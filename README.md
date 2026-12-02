@@ -1,0 +1,56 @@
+# LuckyTalk 投票 BOT＋假後端
+
+依 LuckyTalk 雙向 BOT 契約 `bot-two-way-api-contract.md` **v0.8.1**（micro-desktop-gp 分支 `feat/bot-fullfunction`）實作。
+後端還沒做 BOT 雙向 phase 2，先用本 repo 的假後端開發；接真後端時只改 `BASE_URL` 與 `BOT_TOKEN`。
+
+需要 Node ≥ 22.5（用內建 `node:sqlite`，執行時會印一行 ExperimentalWarning）。
+
+```bash
+pnpm install
+pnpm test          # 單元＋端對端
+pnpm typecheck
+```
+
+## 用法
+
+```
+/vote 午餐吃什麼 | 便當 | 麵 | 飯
+/vote 這週哪幾天有空 | 一 | 二 | 三 --multi
+```
+
+- 卡片：Markdown 內文，票數條在程式碼區塊裡；一個 `select`（單選 `maxValues: 1`，複選＝選項數）；一顆「結束投票」，`allowedUids` 只放發起人。
+- 重選＝改票。同一個 `interactionId` 只算一次。
+- 結束後改成最終結果，`components` 與 `buttons` 都送 `null` 移除。
+- 刻意不做：匿名、截止時間、看誰投了什麼。
+
+## 手動跑
+
+```bash
+PORT=8787 pnpm fake
+# 另一個終端：建 BOT 與房間
+curl -s localhost:8787/__test/bots  -d '{"botId":7,"uid":"bot-vote","token":"ltbot-dev"}'
+curl -s localhost:8787/__test/rooms -d '{"roomId":100,"members":["u1","u2","u3"],"bots":[7]}'
+BASE_URL=http://127.0.0.1:8787 BOT_TOKEN=ltbot-dev DB_PATH=./vote.db pnpm bot
+# 模擬 u1 打指令（走契約的真實路徑，x-test-uid 代替登入）
+curl -s localhost:8787/api/bot/command/invoke -H 'x-test-uid: u1' \
+  --data-urlencode roomId=100 --data-urlencode botId=7 --data-urlencode command=vote \
+  --data-urlencode 'args=午餐 | 便當 | 麵'
+curl -s localhost:8787/__test/rooms/100/messages
+```
+
+## 結構
+
+| 路徑                    | 職責                                                                                                                                                                                                             |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/contract/types.ts` | 契約型別與錯誤碼                                                                                                                                                                                                 |
+| `src/fake-backend/`     | 假後端：`updates`（§4.2 長輪詢）、`messages`（§4.3 發訊、§10 編輯）、`interactions`（§9.3 觸發、§16.3 select、§9.5 ack）、`commands`（§19.1）、`validate`、`markdown`（§15.2 子集）、`testRoutes`（`/__test/*`） |
+| `src/bot/`              | 投票 BOT：`apiClient`、`poller`、`handlers`、`tally`（計票規則）、`store`（SQLite）、`render`、`editQueue`、`parseCommand`                                                                                       |
+| `test/`                 | 假後端每條規則、計票單元測試、端對端（三人投票）                                                                                                                                                                 |
+
+## 與契約的對照與限制
+
+- **編輯限流**（§10.2 第 5a 列）：每支 BOT 對每則訊息每秒至多編輯 1 次。BOT 用 `editQueue` 合併成最新狀態，每秒最多送一次；遇到 429 依 `Retry-After` 重試。
+- **同一人連續改票**：§9.3 第 7 列規定同一人對同一元件已有未逾期的 pending 互動時，回傳那一筆、不建新的。BOT 通常在幾十毫秒內 ack，實務上不會撞到；但在 BOT 還沒 ack 之前重選，第二次會被併回第一次。
+- **假後端沒做的**：§2 訊息投遞（BOT 收不到 `message` update）、§4.4／§4.5 檔案、§16.1 卡片形狀（只擋 `target`）、§17 H5、§18、§19.2／§19.3、命名連結的 Markdown 解析。
+- **契約 v0.8.1 才定義 `command` update 的形狀**（v0.8.0 只寫「另加 'command'」）。
+- 未量：手機會不會畫 `select` 元件。

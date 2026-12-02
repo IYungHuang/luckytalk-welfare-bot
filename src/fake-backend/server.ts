@@ -1,0 +1,149 @@
+// 假後端 HTTP 伺服器：只實作投票 BOT 會用到的端點，資料放記憶體。
+
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { Code } from '../contract/types'
+import { systemClock, type Clock } from './clock'
+import { invokeCommand, setCommands } from './commands'
+import { ack, press } from './interactions'
+import { editMessage, sendMessage } from './messages'
+import { fail, State, type BotRec, type HttpResult } from './state'
+import { handleTestRoute } from './testRoutes'
+import { getUpdates } from './updates'
+
+const MAX_BODY = 64 * 1024 // [§4.3 第 1 列][§8.0] 64 KB
+
+export interface FakeBackend {
+	state: State
+	server: Server
+	url: string
+	close(): Promise<void>
+}
+
+class TooLarge extends Error {}
+
+function readBody(req: IncomingMessage): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const chunks: Buffer[] = []
+		let size = 0
+		req.on('data', (c: Buffer) => {
+			size += c.length
+			if (size > MAX_BODY) {
+				reject(new TooLarge())
+				req.resume()
+				return
+			}
+			chunks.push(c)
+		})
+		req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+		req.on('error', reject)
+	})
+}
+
+function send(res: ServerResponse, r: HttpResult): void {
+	if (res.writableEnded || res.destroyed) return
+	res.writeHead(r.status, { 'Content-Type': 'application/json', ...(r.headers ?? {}) })
+	res.end(r.body === undefined ? '' : JSON.stringify(r.body))
+}
+
+/** [§0.2] Authorization: Bot <apiToken> */
+function authBot(state: State, req: IncomingMessage): BotRec | HttpResult {
+	const m = /^Bot (\S+)$/.exec(req.headers.authorization ?? '')
+	const bot = m ? state.botByToken(m[1]) : undefined
+	if (!bot) return fail(Code.B1_UNAUTHORIZED, 401) // [§0.2] 401
+	if (!bot.enabled) return fail(Code.B3_DISABLED, 403) // [§0.2] 兩者同時成立回 B3
+	if (!bot.replyEnabled) return fail(Code.B4_REPLY_DISABLED, 403)
+	return bot
+}
+
+const isResult = (v: unknown): v is HttpResult =>
+	typeof v === 'object' && v !== null && 'status' in v
+
+export function startFakeBackend(
+	opts: { port?: number; clock?: Clock } = {},
+): Promise<FakeBackend> {
+	const clock = opts.clock ?? systemClock()
+	const state = new State(clock)
+	clock.onAdvance(() => state.sweepExpired())
+	// [§9.5] 逾期排程：deadline 之後 5 秒內完成轉換
+	const sweeper = setInterval(() => state.sweepExpired(), 250)
+	sweeper.unref()
+
+	const handle = async (
+		req: IncomingMessage,
+		res: ServerResponse,
+	): Promise<HttpResult | undefined> => {
+		const url = new URL(req.url ?? '/', 'http://x')
+		const path = url.pathname
+		const method = req.method ?? 'GET'
+
+		if (path.startsWith('/__test/')) {
+			const raw = method === 'GET' ? '' : await readBody(req)
+			return handleTestRoute(state, method, path, url.searchParams, raw)
+		}
+
+		if (path.startsWith('/api/bot/v1/')) {
+			const raw = method === 'GET' ? '' : await readBody(req)
+			const bot = authBot(state, req)
+			if (isResult(bot)) return bot
+			if (method === 'GET' && path === '/api/bot/v1/updates') {
+				return getUpdates(state, bot, url.searchParams, (fn) => res.on('close', fn))
+			}
+			let body: Record<string, unknown>
+			try {
+				const parsed = JSON.parse(raw)
+				if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
+					throw new Error()
+				body = parsed
+			} catch {
+				return fail(Code.B6_BAD_PARAM)
+			}
+			if (method === 'POST' && path === '/api/bot/v1/messages/send')
+				return sendMessage(state, bot, body)
+			if (method === 'POST' && path === '/api/bot/v1/messages/edit')
+				return editMessage(state, bot, body)
+			if (method === 'POST' && path === '/api/bot/v1/interactions/ack') return ack(state, bot, body)
+			if (method === 'POST' && path === '/api/bot/v1/commands/set')
+				return setCommands(state, bot, body)
+			return { status: 404 }
+		}
+
+		// 管理端點（使用者呼叫）：一律 HTTP 200。假後端以 x-test-uid header 代替登入
+		if (
+			method === 'POST' &&
+			(path === '/api/bot/interaction/press' || path === '/api/bot/command/invoke')
+		) {
+			const form = new URLSearchParams(await readBody(req))
+			const uid = String(req.headers['x-test-uid'] ?? '')
+			return path.endsWith('/press') ? press(state, uid, form) : invokeCommand(state, uid, form)
+		}
+		return { status: 404 }
+	}
+
+	const server = createServer((req, res) => {
+		handle(req, res)
+			.then((r) => r && send(res, r))
+			.catch((e) => {
+				if (e instanceof TooLarge) return send(res, { status: 413 }) // [§0.2] 413 可無 body
+				send(res, { status: 500, body: { code: -1, message: String(e), data: null } })
+			})
+	})
+
+	return new Promise((resolve) => {
+		server.listen(opts.port ?? 0, '127.0.0.1', () => {
+			const { port } = server.address() as AddressInfo
+			resolve({
+				state,
+				server,
+				url: `http://127.0.0.1:${port}`,
+				close: () =>
+					new Promise<void>((done) => {
+						clearInterval(sweeper)
+						for (const b of state.bots.values()) b.waiter?.finish({ status: 503 })
+						server.closeAllConnections()
+						server.close(() => done())
+					}),
+			})
+		})
+	})
+}

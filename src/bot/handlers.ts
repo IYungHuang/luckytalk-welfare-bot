@@ -1,0 +1,124 @@
+// 收到 update 之後做的事。
+
+import type { CommandUpdate, InteractionUpdate, Update } from '../contract/types'
+import { ApiError, type ApiClient } from './apiClient'
+import type { EditQueue } from './editQueue'
+import { parseVoteArgs } from './parseCommand'
+import { clampAckText, END_ID, renderPoll, SELECT_ID } from './render'
+import type { PollRow, Store } from './store'
+import { VoteService } from './tally'
+
+export const COMMAND_NAME = 'vote'
+
+export class Handlers {
+	private votes: VoteService
+
+	constructor(
+		private api: ApiClient,
+		private store: Store,
+		private edits: EditQueue,
+		private log: (msg: string) => void = () => {},
+	) {
+		this.votes = new VoteService(store)
+	}
+
+	async handle(u: Update): Promise<void> {
+		if (u.kind === 'command') return this.onCommand(u)
+		if (u.kind === 'interaction') return this.onInteraction(u)
+		// message 類 update 投票 BOT 不處理
+	}
+
+	private async ack(interactionId: string, text: string): Promise<void> {
+		try {
+			const r = await this.api.ack(interactionId, clampAckText(text))
+			// I9＝已逾期：使用者那邊已收到 expired，這裡只記錄
+			if (r.code !== 1) this.log(`ack ${interactionId} code=${r.code}`)
+		} catch (e) {
+			this.log(`ack 例外 ${String(e)}`)
+		}
+	}
+
+	private card(poll: PollRow) {
+		const fresh = this.store.getPoll(poll.id) ?? poll
+		const t = this.votes.tally(poll.id)
+		return renderPoll(fresh, t.options, t.voters)
+	}
+
+	private scheduleEdit(poll: PollRow): void {
+		if (poll.messageId === null) return
+		this.edits.schedule(poll.id, {
+			roomId: poll.roomId,
+			messageId: poll.messageId,
+			build: () => this.card(poll),
+		})
+	}
+
+	private async onCommand(u: CommandUpdate): Promise<void> {
+		if (u.command !== COMMAND_NAME) return this.ack(u.interactionId, '不認得這個指令')
+		const spec = parseVoteArgs(u.args)
+		if (typeof spec === 'string') return this.ack(u.interactionId, spec)
+
+		// 以指令的 interactionId 冪等：同一個指令重送（§1.3 Q7）不會建兩個投票、發兩張卡
+		const poll = this.store.createPoll({
+			commandInteractionId: u.interactionId,
+			roomId: u.roomId,
+			threadRootId: u.threadRootId,
+			creatorUid: u.presserUid,
+			title: spec.title,
+			multi: spec.multi,
+			options: spec.options,
+		})
+		const card = this.card(poll)
+		try {
+			const r = await this.api.send({
+				clientMsgId: `vote-${u.interactionId}`, // [§1.4] 同一個 clientMsgId 重送回第一次的結果
+				roomId: u.roomId,
+				...(u.threadRootId ? { threadRootId: u.threadRootId } : {}),
+				content: card.content,
+				parseMode: 'markdown',
+				components: card.components ?? undefined,
+				buttons: card.buttons ?? undefined,
+			})
+			if (r.code !== 1) return this.ack(u.interactionId, `建立投票失敗（錯誤碼 ${r.code}）`)
+			this.store.setMessageId(poll.id, r.data.messageId)
+		} catch (e) {
+			this.log(`send 例外 ${String(e)}`)
+			const code = e instanceof ApiError ? e.status : '?'
+			return this.ack(u.interactionId, `建立投票失敗（${code}）`)
+		}
+		return this.ack(u.interactionId, '已建立投票')
+	}
+
+	private async onInteraction(u: InteractionUpdate): Promise<void> {
+		const poll = this.store.pollByMessage(u.roomId, u.messageId)
+		if (!poll) return this.ack(u.interactionId, '找不到這個投票')
+
+		if (u.buttonId === SELECT_ID) {
+			// 先寫庫（去重＋記票），再 ack，最後排編輯：ack 不等編輯，免得超過 10 秒期限
+			const r = this.votes.castVote(poll, u.presserUid, u.values ?? [], u.interactionId)
+			if (r.status === 'closed') return this.ack(u.interactionId, '投票已結束')
+			if (r.status === 'invalid') return this.ack(u.interactionId, '選項不正確')
+			if (r.status === 'duplicate') return this.ack(u.interactionId, '已記錄')
+			const labels = this.store
+				.options(poll.id)
+				.filter((o) => r.values.includes(o.value))
+				.map((o) => o.label)
+			await this.ack(u.interactionId, `已記錄：${labels.join('、')}`)
+			this.scheduleEdit(poll)
+			return
+		}
+
+		if (u.buttonId === END_ID) {
+			const r = this.votes.endPoll(poll, u.presserUid, u.interactionId)
+			if (r.status === 'notCreator') return this.ack(u.interactionId, '只有發起人能結束投票')
+			if (r.status === 'alreadyClosed' || r.status === 'duplicate') {
+				return this.ack(u.interactionId, '投票已結束')
+			}
+			await this.ack(u.interactionId, '投票已結束')
+			this.scheduleEdit(poll) // 最終編輯：components 與 buttons 送 null 移除
+			return
+		}
+
+		return this.ack(u.interactionId, '不認得這個選項')
+	}
+}

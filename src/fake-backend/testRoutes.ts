@@ -1,0 +1,91 @@
+// /__test/*：假後端專用的設定與觀察端點，不是契約的一部分。
+//   POST /__test/bots            { botId, uid, token, name?, enabled?, replyEnabled? }
+//   POST /__test/rooms           { roomId, members: string[], bots: number[], threads?: string[] }
+//   GET  /__test/rooms/:id/messages
+//   GET  /__test/messages/:id    → { message, edits }
+//   GET  /__test/results?uid=    → 推給該 uid 的 BotInteractionResult（§9.6）
+//   POST /__test/clock/advance   { ms }（只有手動時鐘有效）
+// 模擬使用者打指令、送出選擇，走契約的真實路徑：
+//   POST /api/bot/command/invoke、POST /api/bot/interaction/press，header x-test-uid 指定使用者。
+
+import type { HttpResult, State } from './state'
+import { ok } from './state'
+
+const bad = (msg: string): HttpResult => ({
+	status: 400,
+	body: { code: -1, message: msg, data: null },
+})
+
+export function handleTestRoute(
+	state: State,
+	method: string,
+	path: string,
+	query: URLSearchParams,
+	raw: string,
+): HttpResult {
+	let body: Record<string, any> = {}
+	if (raw) {
+		try {
+			body = JSON.parse(raw)
+		} catch {
+			return bad('bad json')
+		}
+	}
+
+	if (method === 'POST' && path === '/__test/bots') {
+		state.bots.set(body.botId, {
+			botId: body.botId,
+			uid: body.uid,
+			name: body.name ?? `bot${body.botId}`,
+			token: body.token,
+			enabled: body.enabled ?? true,
+			replyEnabled: body.replyEnabled ?? true,
+			commands: [],
+			nextUpdateId: 1,
+			W: 0,
+			R: 0,
+			queue: [],
+			waiter: null,
+		})
+		return ok(null)
+	}
+
+	if (method === 'POST' && path === '/__test/rooms') {
+		state.rooms.set(body.roomId, {
+			roomId: body.roomId,
+			members: new Set(body.members ?? []),
+			bots: new Set(body.bots ?? []),
+			threads: new Set(body.threads ?? []),
+		})
+		return ok(null)
+	}
+
+	let m = /^\/__test\/rooms\/(\d+)\/messages$/.exec(path)
+	if (method === 'GET' && m) {
+		const roomId = Number(m[1])
+		const list = [...state.messages.values()].filter((x) => x.roomId === roomId)
+		return ok(list.map((x) => state.toBotMessage(x)))
+	}
+
+	m = /^\/__test\/messages\/(\d+)$/.exec(path)
+	if (method === 'GET' && m) {
+		const msg = state.messages.get(Number(m[1]))
+		if (!msg) return { status: 404 }
+		const edits = state.editLog.filter((e) => e.messageId === msg.messageId)
+		return ok({ message: state.toBotMessage(msg), edits })
+	}
+
+	if (method === 'GET' && path === '/__test/results') {
+		const uid = query.get('uid')
+		return ok(state.results.filter((r) => uid === null || r.uid === uid))
+	}
+
+	if (method === 'POST' && path === '/__test/clock/advance') {
+		const clock = state.clock as { advance?: (ms: number) => void }
+		if (!clock.advance) return bad('not a manual clock')
+		clock.advance(Number(body.ms))
+		return ok(null)
+	}
+
+	return { status: 404 }
+}

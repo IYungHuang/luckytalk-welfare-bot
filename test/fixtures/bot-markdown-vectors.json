@@ -1,0 +1,615 @@
+{
+	"note": "parseMode: \"markdown\" 的輸入 → 預期的 content 與 entities。offset／length 為 UTF-16 code unit。entities 無區段時為 null。",
+	"cases": [
+		{
+			"name": "粗體",
+			"markdown": "**粗**體",
+			"content": "粗體",
+			"entities": [
+				{
+					"type": "bold",
+					"offset": 0,
+					"length": 1
+				}
+			]
+		},
+		{
+			"name": "斜體：星號",
+			"markdown": "*斜*體",
+			"content": "斜體",
+			"entities": [
+				{
+					"type": "italic",
+					"offset": 0,
+					"length": 1
+				}
+			]
+		},
+		{
+			"name": "斜體：底線",
+			"markdown": "_斜_ 體",
+			"content": "斜 體",
+			"entities": [
+				{
+					"type": "italic",
+					"offset": 0,
+					"length": 1
+				}
+			]
+		},
+		{
+			"name": "刪除線",
+			"markdown": "~~刪~~ 除",
+			"content": "刪 除",
+			"entities": [
+				{
+					"type": "strike",
+					"offset": 0,
+					"length": 1
+				}
+			]
+		},
+		{
+			"name": "單波浪不是刪除線",
+			"markdown": "~單~",
+			"content": "~單~",
+			"entities": null
+		},
+		{
+			"name": "行內程式碼",
+			"markdown": "用 `npm ci` 安裝",
+			"content": "用 npm ci 安裝",
+			"entities": [
+				{
+					"type": "code",
+					"offset": 2,
+					"length": 6
+				}
+			]
+		},
+		{
+			"name": "程式碼區塊帶語言",
+			"markdown": "```python\nprint(1)\n```",
+			"content": "print(1)",
+			"entities": [
+				{
+					"type": "pre",
+					"offset": 0,
+					"length": 8,
+					"language": "python"
+				}
+			]
+		},
+		{
+			"name": "程式碼區塊未標語言：不帶 language 鍵",
+			"markdown": "```\nx = 1\n```",
+			"content": "x = 1",
+			"entities": [
+				{
+					"type": "pre",
+					"offset": 0,
+					"length": 5
+				}
+			]
+		},
+		{
+			"name": "程式碼區塊前後有文字",
+			"markdown": "前\n```\nprint(1)\n```\n後",
+			"content": "前\nprint(1)\n後",
+			"entities": [
+				{
+					"type": "pre",
+					"offset": 2,
+					"length": 8
+				}
+			]
+		},
+		{
+			"name": "程式碼區塊內的符號與網址照原文",
+			"markdown": "```\n**x** https://a.com\n```",
+			"content": "**x** https://a.com",
+			"entities": [
+				{
+					"type": "pre",
+					"offset": 0,
+					"length": 19
+				}
+			]
+		},
+		{
+			"name": "引用",
+			"markdown": "> 引用一行",
+			"content": "引用一行",
+			"entities": [
+				{
+					"type": "blockquote",
+					"offset": 0,
+					"length": 4
+				}
+			]
+		},
+		{
+			"name": "巢狀引用壓平成單層",
+			"markdown": ">> 巢狀",
+			"content": "巢狀",
+			"entities": [
+				{
+					"type": "blockquote",
+					"offset": 0,
+					"length": 2
+				}
+			]
+		},
+		{
+			"name": "引用含粗體，後接文字",
+			"markdown": "> 原訊息：**失敗**\n\n已重跑",
+			"content": "原訊息：失敗\n\n已重跑",
+			"entities": [
+				{
+					"type": "blockquote",
+					"offset": 0,
+					"length": 6
+				},
+				{
+					"type": "bold",
+					"offset": 4,
+					"length": 2
+				}
+			]
+		},
+		{
+			"name": "命名連結",
+			"markdown": "詳見 [文件](https://a.com/d)",
+			"content": "詳見 文件",
+			"entities": [
+				{
+					"type": "textLink",
+					"offset": 3,
+					"length": 2,
+					"url": "https://a.com/d"
+				}
+			]
+		},
+		{
+			"name": "非 http(s) 連結照原文",
+			"markdown": "[x](javascript:alert(1))",
+			"content": "[x](javascript:alert(1))",
+			"entities": null
+		},
+		{
+			"name": "裸網址不產生區段",
+			"markdown": "see https://a.com",
+			"content": "see https://a.com",
+			"entities": null
+		},
+		{
+			"name": "無序清單轉成「• 」開頭",
+			"markdown": "- a\n- b",
+			"content": "• a\n• b",
+			"entities": null
+		},
+		{
+			"name": "有序清單保留編號",
+			"markdown": "1. a\n2. b",
+			"content": "1. a\n2. b",
+			"entities": null
+		},
+		{
+			"name": "換行一律保留（不合併成空白）",
+			"markdown": "第一行\n第二行",
+			"content": "第一行\n第二行",
+			"entities": null
+		},
+		{
+			"name": "不支援的語法照原文：標題",
+			"markdown": "# 標題",
+			"content": "# 標題",
+			"entities": null
+		},
+		{
+			"name": "不支援的語法照原文：HTML",
+			"markdown": "<b>x</b>",
+			"content": "<b>x</b>",
+			"entities": null
+		},
+		{
+			"name": "跳脫字元：顯示符號、不產生區段",
+			"markdown": "\\*not\\*",
+			"content": "*not*",
+			"entities": null
+		},
+		{
+			"name": "UTF-16：emoji 之後的區段位移以 code unit 計",
+			"markdown": "😀**ab**",
+			"content": "😀ab",
+			"entities": [
+				{
+					"type": "bold",
+					"offset": 2,
+					"length": 2
+				}
+			]
+		},
+		{
+			"name": "粗體包住行內程式碼：兩個區段範圍相同",
+			"markdown": "**`x`**",
+			"content": "x",
+			"entities": [
+				{
+					"type": "code",
+					"offset": 0,
+					"length": 1
+				},
+				{
+					"type": "bold",
+					"offset": 0,
+					"length": 1
+				}
+			]
+		},
+		{
+			"name": "粗體命名連結",
+			"markdown": "**[文件](https://a.com/d)**",
+			"content": "文件",
+			"entities": [
+				{
+					"type": "textLink",
+					"offset": 0,
+					"length": 2,
+					"url": "https://a.com/d"
+				},
+				{
+					"type": "bold",
+					"offset": 0,
+					"length": 2
+				}
+			]
+		},
+		{
+			"name": "沒有任何格式：entities 為 null",
+			"markdown": "純文字",
+			"content": "純文字",
+			"entities": null
+		},
+		{
+			"name": "CRLF 原樣保留，位移含 \\r",
+			"markdown": "a\r\n**b**",
+			"content": "a\r\nb",
+			"entities": [
+				{
+					"type": "bold",
+					"offset": 3,
+					"length": 1
+				}
+			]
+		},
+		{
+			"name": "區段內含非 BMP 字元",
+			"markdown": "**😀a**",
+			"content": "😀a",
+			"entities": [
+				{
+					"type": "bold",
+					"offset": 0,
+					"length": 3
+				}
+			]
+		},
+		{
+			"name": "CJK 擴充 B 字元佔 2",
+			"markdown": "𠀀**x**",
+			"content": "𠀀x",
+			"entities": [
+				{
+					"type": "bold",
+					"offset": 2,
+					"length": 1
+				}
+			]
+		},
+		{
+			"name": "波浪圍欄程式碼區塊",
+			"markdown": "~~~\ncode\n~~~",
+			"content": "code",
+			"entities": [
+				{
+					"type": "pre",
+					"offset": 0,
+					"length": 4
+				}
+			]
+		},
+		{
+			"name": "三種無序清單標記都轉成「• 」",
+			"markdown": "- a\n* b\n+ c",
+			"content": "• a\n• b\n• c",
+			"entities": null
+		},
+		{
+			"name": "水平線照原文",
+			"markdown": "* * *",
+			"content": "* * *",
+			"entities": null
+		},
+		{
+			"name": "HTML 實體參照照原文、不解碼",
+			"markdown": "&amp; **x**",
+			"content": "&amp; x",
+			"entities": [
+				{
+					"type": "bold",
+					"offset": 6,
+					"length": 1
+				}
+			]
+		},
+		{
+			"name": "autolink 照原文",
+			"markdown": "<https://a.com>",
+			"content": "<https://a.com>",
+			"entities": null
+		},
+		{
+			"name": "連結標題捨棄",
+			"markdown": "[文件](https://a.com/d \"說明\")",
+			"content": "文件",
+			"entities": [
+				{
+					"type": "textLink",
+					"offset": 0,
+					"length": 2,
+					"url": "https://a.com/d"
+				}
+			]
+		},
+		{
+			"name": "空的連結文字照原文",
+			"markdown": "[](https://a.com)",
+			"content": "[](https://a.com)",
+			"entities": null
+		},
+		{
+			"name": "標題整塊照原文，其中的粗體也不解析",
+			"markdown": "# **x**",
+			"content": "# **x**",
+			"entities": null
+		},
+		{
+			"name": "雙底線粗體",
+			"markdown": "__粗__ 體",
+			"content": "粗 體",
+			"entities": [
+				{
+					"type": "bold",
+					"offset": 0,
+					"length": 1
+				}
+			]
+		},
+		{
+			"name": "有序清單內的行內語法照常解析",
+			"markdown": "1. **a**\n2. b",
+			"content": "1. a\n2. b",
+			"entities": [
+				{
+					"type": "bold",
+					"offset": 3,
+					"length": 1
+				}
+			]
+		},
+		{
+			"name": "行內程式碼照原文（不去首尾空白）",
+			"markdown": "`  x  `",
+			"content": "  x  ",
+			"entities": [
+				{
+					"type": "code",
+					"offset": 0,
+					"length": 5
+				}
+			]
+		},
+		{
+			"name": "多行引用合成一個區段",
+			"markdown": "> a\n> b",
+			"content": "a\nb",
+			"entities": [
+				{
+					"type": "blockquote",
+					"offset": 0,
+					"length": 3
+				}
+			]
+		},
+		{
+			"name": "引用無 lazy continuation：第二行不在引用內",
+			"markdown": "> 引用 @acc\n一般文字 **粗**",
+			"content": "引用 @acc\n一般文字 粗",
+			"entities": [
+				{
+					"type": "blockquote",
+					"offset": 0,
+					"length": 7
+				},
+				{
+					"type": "bold",
+					"offset": 13,
+					"length": 1
+				}
+			]
+		},
+		{
+			"name": "引用後空行再接文字",
+			"markdown": "> a\n\nb",
+			"content": "a\n\nb",
+			"entities": [
+				{
+					"type": "blockquote",
+					"offset": 0,
+					"length": 1
+				}
+			]
+		},
+		{
+			"name": "引用內的行內語法",
+			"markdown": "> **粗** 與 `碼`",
+			"content": "粗 與 碼",
+			"entities": [
+				{
+					"type": "code",
+					"offset": 4,
+					"length": 1
+				},
+				{
+					"type": "bold",
+					"offset": 0,
+					"length": 1
+				},
+				{
+					"type": "blockquote",
+					"offset": 0,
+					"length": 5
+				}
+			]
+		},
+		{
+			"name": "引用標記前 3 個空白一併刪除",
+			"markdown": "   > x",
+			"content": "x",
+			"entities": [
+				{
+					"type": "blockquote",
+					"offset": 0,
+					"length": 1
+				}
+			]
+		},
+		{
+			"name": "引用標記前 4 個空白是縮排程式碼，照原文",
+			"markdown": "    > x",
+			"content": "    > x",
+			"entities": null
+		},
+		{
+			"name": "引用標記後多個空白只刪一個",
+			"markdown": ">   x",
+			"content": "  x",
+			"entities": [
+				{
+					"type": "blockquote",
+					"offset": 0,
+					"length": 3
+				}
+			]
+		},
+		{
+			"name": "圖片整段照原文，不產生 textLink",
+			"markdown": "![a](https://x.com/i.png)",
+			"content": "![a](https://x.com/i.png)",
+			"entities": null
+		},
+		{
+			"name": "圖片與一般連結並存",
+			"markdown": "![a](https://x.com/i.png) 與 [b](https://x.com)",
+			"content": "![a](https://x.com/i.png) 與 b",
+			"entities": [
+				{
+					"type": "textLink",
+					"offset": 28,
+					"length": 1,
+					"url": "https://x.com"
+				}
+			]
+		},
+		{
+			"name": "行中三個波浪照原文",
+			"markdown": "x ~~~a~~~ y",
+			"content": "x ~~~a~~~ y",
+			"entities": null
+		},
+		{
+			"name": "行中四個波浪照原文",
+			"markdown": "x ~~~~a~~~~ y",
+			"content": "x ~~~~a~~~~ y",
+			"entities": null
+		},
+		{
+			"name": "減號後無空白不是清單",
+			"markdown": "-a",
+			"content": "-a",
+			"entities": null
+		},
+		{
+			"name": "減號單獨一行不是清單",
+			"markdown": "-",
+			"content": "-",
+			"entities": null
+		},
+		{
+			"name": "有序清單編號必須後接空白",
+			"markdown": "1.a",
+			"content": "1.a",
+			"entities": null
+		},
+		{
+			"name": "未關閉的圍欄一路到文末",
+			"markdown": "```js\nlet a = 1\n**x**",
+			"content": "let a = 1\n**x**",
+			"entities": [
+				{
+					"type": "pre",
+					"offset": 0,
+					"length": 15,
+					"language": "js"
+				}
+			]
+		},
+		{
+			"name": "未關閉的圍欄前有文字",
+			"markdown": "前\n```\nx",
+			"content": "前\nx",
+			"entities": [
+				{
+					"type": "pre",
+					"offset": 2,
+					"length": 1
+				}
+			]
+		},
+		{
+			"name": "圍欄關閉行的圍欄字元較短則不是關閉",
+			"markdown": "````\nx\n```\ny\n````",
+			"content": "x\n```\ny",
+			"entities": [
+				{
+					"type": "pre",
+					"offset": 0,
+					"length": 7
+				}
+			]
+		}
+	],
+	"rejectCases": [
+		{
+			"name": "減號加空白但無內容：解析後為空 → §6 #B6",
+			"markdown": "- ",
+			"expectedError": "B6"
+		},
+		{
+			"name": "圍欄開頭後立即結束文件：解析後為空 → §6 #B6",
+			"markdown": "```",
+			"expectedError": "B6"
+		},
+		{
+			"name": "行首三個波浪是波浪圍欄，解析後內容為空 → §6 #B6",
+			"markdown": "~~~a~~~ x",
+			"expectedError": "B6"
+		},
+		{
+			"name": "raw JSON body 含落單代理字元（須在 JSON 解碼前檢查，測試時代入有效 clientMsgId 與 roomId）→ §6 #B6",
+			"rawBodyExample": "{\"clientMsgId\":\"<uuid>\",\"roomId\":1,\"content\":\"\\ud800\",\"parseMode\":\"markdown\"}",
+			"expectedError": "B6"
+		}
+	]
+}
