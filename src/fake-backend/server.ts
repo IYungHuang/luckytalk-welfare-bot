@@ -60,10 +60,14 @@ const isResult = (v: unknown): v is HttpResult =>
 	typeof v === 'object' && v !== null && 'status' in v
 
 export function startFakeBackend(
-	opts: { port?: number; clock?: Clock } = {},
+	opts: { port?: number; clock?: Clock; idBase?: number } = {},
 ): Promise<FakeBackend> {
 	const clock = opts.clock ?? systemClock()
 	const state = new State(clock)
+	if (opts.idBase !== undefined) {
+		state.idBase = opts.idBase
+		state.nextMessageId = opts.idBase
+	}
 	clock.onAdvance(() => state.sweepExpired())
 	// [§9.5] 逾期排程：deadline 之後 5 秒內完成轉換
 	const sweeper = setInterval(() => state.sweepExpired(), 250)

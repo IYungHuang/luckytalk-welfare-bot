@@ -41,7 +41,7 @@ export function handleTestRoute(
 			enabled: body.enabled ?? true,
 			replyEnabled: body.replyEnabled ?? true,
 			commands: [],
-			nextUpdateId: 1,
+			nextUpdateId: state.idBase,
 			W: 0,
 			R: 0,
 			queue: [],

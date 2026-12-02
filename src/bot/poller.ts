@@ -46,7 +46,10 @@ export async function runPoller(opts: {
 
 		for (const u of updates) {
 			// [§1.3 Q7] 至少一次：同一 updateId 可能重來，以 offset 跳過已處理的
-			if (next !== undefined && u.updateId < next) continue
+			if (next !== undefined && u.updateId < next) {
+				log(`略過 updateId ${u.updateId}（小於已處理的 offset ${next}）`)
+				continue
+			}
 			try {
 				await handle(u)
 			} catch (e) {

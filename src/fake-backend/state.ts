@@ -118,6 +118,8 @@ export class State {
 	editLog: EditLogEntry[] = []
 	/** [§9.6] 推給觸發者的結果（假後端沒有 WS，收在這裡供測試讀） */
 	results: Array<InteractionResult & { uid: string }> = []
+	/** 編號起點。CLI 以啟動時刻起算，重啟後不重用舊編號（契約 §1.3 Q1 永不重用） */
+	idBase = 1
 	nextMessageId = 1000
 	limiter: Limiter
 

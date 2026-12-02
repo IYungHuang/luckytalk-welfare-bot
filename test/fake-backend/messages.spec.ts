@@ -167,12 +167,22 @@ describe('§10 編輯', () => {
 		expect(m.editTime).toBe(r.body.data.editTime)
 	})
 
-	it('buttons: null、components: null → 移除（IV14／G8）', async () => {
+	it('buttons: null、components: null → 移除（G8）', async () => {
 		const id = await card()
 		await edit(id, { content: '結果', buttons: null, components: null })
 		const m = await read(id)
 		expect(m.buttons).toBeNull()
 		expect(m.components).toBeNull()
+	})
+
+	it('只給 botCard: null → botCard 移除、buttons 還在、content 不變（IV14）', async () => {
+		const r = await sendCard({ botCard: { v: 1, kind: 'generic', title: '卡' } })
+		const id = r.body.data.messageId as number
+		await edit(id, { botCard: null })
+		const m = await read(id)
+		expect(m.botCard).toBeNull()
+		expect(m.buttons).toHaveLength(1)
+		expect(m.content).toBe('投票：按 結束 收工')
 	})
 
 	it('每支 BOT 對每則訊息每秒至多 1 次 → 429 + Retry-After', async () => {

@@ -96,7 +96,11 @@ export class Handlers {
 		if (u.buttonId === SELECT_ID) {
 			// 先寫庫（去重＋記票），再 ack，最後排編輯：ack 不等編輯，免得超過 10 秒期限
 			const r = this.votes.castVote(poll, u.presserUid, u.values ?? [], u.interactionId)
-			if (r.status === 'closed') return this.ack(u.interactionId, '投票已結束')
+			if (r.status === 'closed') {
+				// 卡片若還沒定案（上次最終編輯失敗、或 BOT 重啟過），補送一次
+				this.scheduleEdit(poll)
+				return this.ack(u.interactionId, '投票已結束')
+			}
 			if (r.status === 'invalid') return this.ack(u.interactionId, '選項不正確')
 			if (r.status === 'duplicate') return this.ack(u.interactionId, '已記錄')
 			const labels = this.store
@@ -112,6 +116,7 @@ export class Handlers {
 			const r = this.votes.endPoll(poll, u.presserUid, u.interactionId)
 			if (r.status === 'notCreator') return this.ack(u.interactionId, '只有發起人能結束投票')
 			if (r.status === 'alreadyClosed' || r.status === 'duplicate') {
+				this.scheduleEdit(poll)
 				return this.ack(u.interactionId, '投票已結束')
 			}
 			await this.ack(u.interactionId, '投票已結束')

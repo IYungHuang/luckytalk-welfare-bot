@@ -3,7 +3,7 @@
 依 LuckyTalk 雙向 BOT 契約 `bot-two-way-api-contract.md` **v0.8.1**（micro-desktop-gp 分支 `feat/bot-fullfunction`）實作。
 後端還沒做 BOT 雙向 phase 2，先用本 repo 的假後端開發；接真後端時只改 `BASE_URL` 與 `BOT_TOKEN`。
 
-需要 Node ≥ 22.5（用內建 `node:sqlite`，執行時會印一行 ExperimentalWarning）。
+需要 Node ≥ 22.13：資料庫用 Node 內建的 `node:sqlite`，22.5–22.12 要加 `--experimental-sqlite` 才能用，22.13 起不必（[官方文件](https://nodejs.org/api/sqlite.html) History 表）。執行時會印一行 ExperimentalWarning，無害。
 
 ```bash
 pnpm install
@@ -31,6 +31,7 @@ PORT=8787 pnpm fake
 curl -s localhost:8787/__test/bots  -d '{"botId":7,"uid":"bot-vote","token":"ltbot-dev"}'
 curl -s localhost:8787/__test/rooms -d '{"roomId":100,"members":["u1","u2","u3"],"bots":[7]}'
 BASE_URL=http://127.0.0.1:8787 BOT_TOKEN=ltbot-dev DB_PATH=./vote.db pnpm bot
+# 假後端資料全在記憶體：重啟假後端（BOT、房間、已註冊的指令都會清空）就要一起重啟 BOT
 # 模擬 u1 打指令（走契約的真實路徑，x-test-uid 代替登入）
 curl -s localhost:8787/api/bot/command/invoke -H 'x-test-uid: u1' \
   --data-urlencode roomId=100 --data-urlencode botId=7 --data-urlencode command=vote \
