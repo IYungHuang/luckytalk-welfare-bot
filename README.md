@@ -1,6 +1,6 @@
 # LuckyTalk 投票 BOT＋假後端
 
-依 LuckyTalk 雙向 BOT 契約 `bot-two-way-api-contract.md` **v0.8.1**（micro-desktop-gp 分支 `feat/bot-fullfunction`）實作。
+依 LuckyTalk 雙向 BOT 契約 `bot-two-way-api-contract.md` **v0.9.1**（§19.1 `memberCount`；v0.9.0 新增的格式與元件未用到）（micro-desktop-gp 分支 `feat/bot-fullfunction`）實作。
 後端還沒做 BOT 雙向 phase 2，先用本 repo 的假後端開發；接真後端時只改 `BASE_URL` 與 `BOT_TOKEN`。
 
 需要 Node ≥ 22.13：資料庫用 Node 內建的 `node:sqlite`，22.5–22.12 要加 `--experimental-sqlite` 才能用，22.13 起不必（[官方文件](https://nodejs.org/api/sqlite.html) History 表）。執行時會印一行 ExperimentalWarning，無害。
@@ -38,6 +38,24 @@ curl -s localhost:8787/api/bot/command/invoke -H 'x-test-uid: u1' \
   --data-urlencode 'args=午餐 | 便當 | 麵'
 curl -s localhost:8787/__test/rooms/100/messages
 ```
+
+## 接桌面看畫面（開發橋接）
+
+桌面 `feat/bot-fullfunction` 有開發專用的 `src/utils/devFakeBotBridge.ts`（只在 dev 掛上 `window`）。
+
+1. 照上面「手動跑」起假後端、建 BOT（`/__test/bots`）、起 BOT。房間不用建，橋接會建。
+2. 桌面 `npm run dev`，登入真站，點進要測的房。
+3. DevTools console：`startFakeBotBridge()`（預設 `{ base: 'http://127.0.0.1:8787', botId: 7 }`，可另給 `roomId`）。
+4. 在輸入框打 `/vote 午餐 | 便當 | 麵`。停止：`stopFakeBotBridge()`。
+
+橋接做的事：
+
+- 把假後端的房間設成目前這個真實房，成員照抄真實群組的人類成員（`memberCount` 才對），但只有登入的人能真的打指令。
+- `command/invoke`、`interaction/press`、`room-commands` 改打假後端，帶 `x-test-uid`，不帶真站 token。
+- 每 0.3 秒輪詢 `/__test/rooms/:id/messages` 與 `/__test/results`，餵給 `onWsMessage`、`applyBotMessageEdit`、`applyResult`。
+
+假後端為此提供 CORS（回映 `Origin`）與 §19.1 的 `GET /api/bot/room-commands`。
+訊息會寫進桌面的本機表；只接主房，不接討論串。
 
 ## 結構
 

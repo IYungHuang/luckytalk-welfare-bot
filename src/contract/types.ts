@@ -148,6 +148,8 @@ export interface CommandUpdate {
 	command: string
 	args: string | null
 	deadlineAt: number
+	/** [§19.1 v0.9.1] invoke 受理當下該房的有效人類成員數 */
+	memberCount: number
 }
 
 export interface MessageUpdate {

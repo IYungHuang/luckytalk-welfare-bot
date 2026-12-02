@@ -14,6 +14,7 @@ const poll = (over: Partial<PollRow> = {}): PollRow => ({
 	title: '午餐*吃什麼',
 	multi: false,
 	closed: false,
+	memberCount: null,
 	...over,
 })
 const opts = [
@@ -61,6 +62,13 @@ describe('renderPoll', () => {
 		expect(c.components).toBeNull()
 		expect(c.buttons).toBeNull()
 		expect(parseMarkdown(c.content).content).toContain('投票已結束，共 3 人投票。最高票：麵')
+	})
+
+	it('有 memberCount：顯示 N／M 人（投票中與已結束）', () => {
+		const open = renderPoll(poll({ memberCount: 12 }), opts, 3)
+		expect(parseMarkdown(open.content).content).toContain('3／12 人已投票。')
+		const closed = renderPoll(poll({ memberCount: 12, closed: true }), opts, 3)
+		expect(parseMarkdown(closed.content).content).toContain('投票已結束，共 3／12 人投票。')
 	})
 
 	it('沒人投票：條全空、0%', () => {

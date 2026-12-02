@@ -47,6 +47,8 @@ export function invokeCommand(state: State, uid: string, form: URLSearchParams):
 	const deadlineAt = state.clock.now() + DEADLINE_MS
 	// [§19.1 v0.8.1] args：有給且非空字串時原樣（不 trim）；缺席或空字串為 null
 	const args = argsRaw ? argsRaw : null
+	// [§19.1 v0.9.1] 受理當下計算，之後不改寫。假後端的 members 只放人類（BOT 在 room.bots）
+	const memberCount = room.members.size
 	state.enqueue(bot, (updateId) => {
 		state.interactions.set(interactionId, {
 			interactionId,
@@ -74,7 +76,34 @@ export function invokeCommand(state: State, uid: string, form: URLSearchParams):
 			command,
 			args,
 			deadlineAt,
+			memberCount,
 		}
 	})
 	return ok({ interactionId, deadlineAt })
+}
+
+/**
+ * [§19.1] GET /api/bot/room-commands?roomId=（呼叫者以 x-test-uid 模擬登入）
+ * 群組房回傳所有在該房有效、enabled 且 replyEnabled 之 BOT 的指令（假後端未實作 §19.3 私聊房）。
+ */
+export function roomCommands(state: State, uid: string, query: URLSearchParams): HttpResult {
+	const room = state.rooms.get(Number(query.get('roomId')))
+	if (!room || !room.members.has(uid)) return fail(Code.I2_NOT_MEMBER) // [§19.1] #I2
+	if (state.limiter.hit(`room-commands:${uid}`, 60, 60_000) !== null)
+		return fail(Code.I7_TOO_FREQUENT) // [§19.1] 60 次／分
+	const list = []
+	for (const botId of room.bots) {
+		const bot = state.bots.get(botId)
+		if (!bot || !bot.enabled || !bot.replyEnabled) continue
+		for (const c of bot.commands) {
+			list.push({
+				botId,
+				botName: bot.name,
+				name: c.name,
+				description: c.description,
+				...(c.argsHint ? { argsHint: c.argsHint } : {}),
+			})
+		}
+	}
+	return ok(list)
 }

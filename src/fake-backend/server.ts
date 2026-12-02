@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import { Code } from '../contract/types'
 import { systemClock, type Clock } from './clock'
-import { invokeCommand, setCommands } from './commands'
+import { invokeCommand, roomCommands, setCommands } from './commands'
 import { ack, press } from './interactions'
 import { editMessage, sendMessage } from './messages'
 import { fail, State, type BotRec, type HttpResult } from './state'
@@ -40,9 +40,27 @@ function readBody(req: IncomingMessage): Promise<string> {
 	})
 }
 
-function send(res: ServerResponse, r: HttpResult): void {
+/**
+ * 開發橋接用：桌面 dev server（另一個 origin）直接從瀏覽器打假後端。
+ * 只回映請求的 Origin，配合桌面 axios 的 withCredentials。
+ */
+function corsHeaders(req: IncomingMessage): Record<string, string> {
+	const origin = req.headers.origin
+	if (!origin) return {}
+	return {
+		'Access-Control-Allow-Origin': origin,
+		'Access-Control-Allow-Credentials': 'true',
+		'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+		'Access-Control-Allow-Headers':
+			req.headers['access-control-request-headers'] ?? 'Content-Type, x-test-uid',
+		'Access-Control-Max-Age': '600',
+		Vary: 'Origin',
+	}
+}
+
+function send(res: ServerResponse, r: HttpResult, cors: Record<string, string> = {}): void {
 	if (res.writableEnded || res.destroyed) return
-	res.writeHead(r.status, { 'Content-Type': 'application/json', ...(r.headers ?? {}) })
+	res.writeHead(r.status, { 'Content-Type': 'application/json', ...cors, ...(r.headers ?? {}) })
 	res.end(r.body === undefined ? '' : JSON.stringify(r.body))
 }
 
@@ -80,6 +98,8 @@ export function startFakeBackend(
 		const url = new URL(req.url ?? '/', 'http://x')
 		const path = url.pathname
 		const method = req.method ?? 'GET'
+
+		if (method === 'OPTIONS') return { status: 204 }
 
 		if (path.startsWith('/__test/')) {
 			const raw = method === 'GET' ? '' : await readBody(req)
@@ -121,15 +141,19 @@ export function startFakeBackend(
 			const uid = String(req.headers['x-test-uid'] ?? '')
 			return path.endsWith('/press') ? press(state, uid, form) : invokeCommand(state, uid, form)
 		}
+		if (method === 'GET' && path === '/api/bot/room-commands') {
+			return roomCommands(state, String(req.headers['x-test-uid'] ?? ''), url.searchParams)
+		}
 		return { status: 404 }
 	}
 
 	const server = createServer((req, res) => {
+		const cors = corsHeaders(req)
 		handle(req, res)
-			.then((r) => r && send(res, r))
+			.then((r) => r && send(res, r, cors))
 			.catch((e) => {
-				if (e instanceof TooLarge) return send(res, { status: 413 }) // [§0.2] 413 可無 body
-				send(res, { status: 500, body: { code: -1, message: String(e), data: null } })
+				if (e instanceof TooLarge) return send(res, { status: 413 }, cors) // [§0.2] 413 可無 body
+				send(res, { status: 500, body: { code: -1, message: String(e), data: null } }, cors)
 			})
 	})
 

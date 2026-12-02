@@ -52,7 +52,7 @@ it('三人投票、改票、非發起人不能結束、發起人結束後卡片�
 	expect(inv.body.code).toBe(1)
 	expect(await resultOf('u1', inv.body.data.interactionId)).toMatchObject({
 		result: 'acked',
-		text: '已建立投票',
+		text: '已建立投票「午餐*吃什麼」，3 個選項（第一段是標題）',
 		command: 'vote',
 	})
 
@@ -113,7 +113,7 @@ it('三人投票、改票、非發起人不能結束、發起人結束後卡片�
 			'███████░░░ 2 票  67%  麵',
 			'░░░░░░░░░░ 0 票   0%  飯',
 			'```',
-			'投票已結束，共 3 人投票。最高票：麵',
+			'投票已結束，共 3／3 人投票。最高票：麵',
 		].join('\n'),
 	)
 

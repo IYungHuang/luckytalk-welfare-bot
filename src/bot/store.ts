@@ -12,6 +12,8 @@ export interface PollRow {
 	title: string
 	multi: boolean
 	closed: boolean
+	/** [§19.1 v0.9.1] 發起當下的群組人數；舊資料為 null */
+	memberCount: number | null
 }
 
 export interface OptionRow {
@@ -70,6 +72,7 @@ function toPoll(r: Row): PollRow {
 		title: String(r.title),
 		multi: Number(r.multi) === 1,
 		closed: Number(r.closed) === 1,
+		memberCount: r.member_count == null ? null : Number(r.member_count),
 	}
 }
 
@@ -81,6 +84,10 @@ export class Store {
 		this.db.exec('PRAGMA foreign_keys = ON')
 		if (path !== ':memory:') this.db.exec('PRAGMA journal_mode = WAL')
 		this.db.exec(SCHEMA)
+		// 舊庫補欄位（v0.9.1 之前建的投票沒有人數）
+		const cols = this.db.prepare('PRAGMA table_info(polls)').all() as Row[]
+		if (!cols.some((c) => c.name === 'member_count'))
+			this.db.exec('ALTER TABLE polls ADD COLUMN member_count INTEGER')
 	}
 
 	close(): void {
@@ -109,6 +116,7 @@ export class Store {
 		title: string
 		multi: boolean
 		options: string[]
+		memberCount: number | null
 	}): PollRow {
 		return this.tx(() => {
 			const existing = this.db
@@ -117,8 +125,8 @@ export class Store {
 			if (existing) return toPoll(existing)
 			const r = this.db
 				.prepare(
-					`INSERT INTO polls (command_interaction_id, room_id, thread_root_id, creator_uid, title, multi, created_at)
-					 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+					`INSERT INTO polls (command_interaction_id, room_id, thread_root_id, creator_uid, title, multi, member_count, created_at)
+					 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 				)
 				.run(
 					p.commandInteractionId,
@@ -127,6 +135,7 @@ export class Store {
 					p.creatorUid,
 					p.title,
 					p.multi ? 1 : 0,
+					p.memberCount,
 					Date.now(),
 				)
 			const id = Number(r.lastInsertRowid)

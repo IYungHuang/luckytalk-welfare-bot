@@ -67,6 +67,8 @@ export class Handlers {
 			title: spec.title,
 			multi: spec.multi,
 			options: spec.options,
+			// 契約 v0.9.1 前的後端不帶；正整數以外一律當沒有
+			memberCount: Number.isInteger(u.memberCount) && u.memberCount > 0 ? u.memberCount : null,
 		})
 		const card = this.card(poll)
 		try {
@@ -86,7 +88,11 @@ export class Handlers {
 			const code = e instanceof ApiError ? e.status : '?'
 			return this.ack(u.interactionId, `建立投票失敗（${code}）`)
 		}
-		return this.ack(u.interactionId, '已建立投票')
+		// 寫出標題與選項數：第一段是標題，使用者常誤以為是選項（2026-12-02 實測）
+		return this.ack(
+			u.interactionId,
+			`已建立投票「${spec.title}」，${spec.options.length} 個選項（第一段是標題）`,
+		)
 	}
 
 	private async onInteraction(u: InteractionUpdate): Promise<void> {

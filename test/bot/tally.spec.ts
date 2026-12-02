@@ -13,6 +13,7 @@ function poll(multi = false): PollRow {
 		creatorUid: 'u1',
 		title: '午餐',
 		multi,
+		memberCount: null,
 		options: ['便當', '麵', '飯'],
 	})
 }
@@ -96,7 +97,41 @@ describe('計票', () => {
 			title: 't',
 			multi: false,
 			options: ['a', 'b'],
+			memberCount: null,
 		}
 		expect(store.createPoll(spec).id).toBe(store.createPoll(spec).id)
+	})
+})
+
+describe('Store 舊庫遷移', () => {
+	it('v0.9.1 前建的庫沒有 member_count：開庫時補欄位，舊投票讀成 null', async () => {
+		const { DatabaseSync } = await import('node:sqlite')
+		const { mkdtempSync } = await import('node:fs')
+		const { tmpdir } = await import('node:os')
+		const { join } = await import('node:path')
+		const path = join(mkdtempSync(join(tmpdir(), 'vote-')), 'old.db')
+		const old = new DatabaseSync(path)
+		old.exec(`CREATE TABLE polls (
+			id INTEGER PRIMARY KEY AUTOINCREMENT, command_interaction_id TEXT NOT NULL UNIQUE,
+			room_id INTEGER NOT NULL, thread_root_id TEXT, message_id INTEGER, creator_uid TEXT NOT NULL,
+			title TEXT NOT NULL, multi INTEGER NOT NULL, closed INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL)`)
+		old.exec(`INSERT INTO polls (command_interaction_id, room_id, creator_uid, title, multi, created_at)
+			VALUES ('old', 1, 'u1', '舊', 0, 0)`)
+		old.close()
+		const s = new Store(path)
+		expect(s.getPoll(1)!.memberCount).toBeNull()
+		const p = s.createPoll({
+			commandInteractionId: 'new',
+			roomId: 1,
+			threadRootId: null,
+			creatorUid: 'u1',
+			title: '新',
+			multi: false,
+			options: ['a'],
+			memberCount: 5,
+		})
+		expect(p.memberCount).toBe(5)
+		s.close()
+		expect(() => new Store(path).close()).not.toThrow() // 第二次開不重複加欄位
 	})
 })

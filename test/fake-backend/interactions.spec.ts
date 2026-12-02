@@ -198,6 +198,7 @@ describe('§19.1 斜線指令', () => {
 				command: 'vote',
 				args: ' 午餐 | 麵 | 飯 ', // 原樣，不 trim
 				deadlineAt: r.body.data.deadlineAt,
+				memberCount: 3, // u1、u2、u3；BOT 不計
 			},
 		])
 		expect((await h.test('GET', `/__test/rooms/${ROOM}/messages`)).body.data.length).toBe(before)

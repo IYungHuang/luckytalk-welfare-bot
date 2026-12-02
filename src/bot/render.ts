@@ -39,6 +39,8 @@ export function renderPoll(poll: PollRow, options: OptionTally[], voters: number
 	const mode = poll.multi ? '複選' : '單選'
 	const head = `**📊 ${escapeMarkdown(poll.title)}**（${poll.closed ? '已結束' : mode}）`
 	const body = '```\n' + bars(options, voters) + '\n```'
+	// 分母是發起當下的人數（契約 §19.1 memberCount），之後有人進出不更新
+	const turnout = poll.memberCount === null ? `${voters} 人` : `${voters}／${poll.memberCount} 人`
 
 	if (poll.closed) {
 		const max = Math.max(0, ...options.map((o) => o.count))
@@ -50,7 +52,7 @@ export function renderPoll(poll: PollRow, options: OptionTally[], voters: number
 						.map((o) => o.label)
 						.join('、')
 		return {
-			content: `${head}\n${body}\n投票已結束，共 ${voters} 人投票。最高票：${escapeMarkdown(top)}`,
+			content: `${head}\n${body}\n投票已結束，共 ${turnout}投票。最高票：${escapeMarkdown(top)}`,
 			components: null,
 			buttons: null,
 		}
@@ -58,7 +60,7 @@ export function renderPoll(poll: PollRow, options: OptionTally[], voters: number
 
 	return {
 		content:
-			`${head}\n${body}\n${voters} 人已投票。` +
+			`${head}\n${body}\n${turnout}已投票。` +
 			`用下方選單投票，重選即改票。發起人可按「${END_LABEL}」。`,
 		components: [
 			{
