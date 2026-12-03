@@ -129,7 +129,8 @@ export function sendMessage(state: State, bot: BotRec, body: Record<string, unkn
 	const components = body.components != null ? (body.components as BotComponent[]) : null
 	if (buttons || components) {
 		if (body.uploadId != null) return fail(Code.I1_BAD_BUTTONS) // [§8.3] 與 uploadId 同時給 → I1
-		if (buttons && validateButtons(buttons) !== null) return fail(Code.I1_BAD_BUTTONS)
+		if (buttons && validateButtons(buttons, bot.webAppDomains) !== null)
+			return fail(Code.I1_BAD_BUTTONS)
 		if (components && validateComponents(components) !== null) return fail(Code.I1_BAD_BUTTONS)
 		if (!idsDisjoint(buttons, components)) return fail(Code.I1_BAD_BUTTONS)
 		if (!labelsInContent(rendered.content, buttons, components)) {
@@ -216,7 +217,11 @@ export function editMessage(state: State, bot: BotRec, body: Record<string, unkn
 		if (typeof c !== 'object' || Array.isArray(c) || has(c as object, 'target'))
 			return fail(Code.B10_BAD_CARD)
 	}
-	if (hasButtons && body.buttons !== null && validateButtons(body.buttons) !== null) {
+	if (
+		hasButtons &&
+		body.buttons !== null &&
+		validateButtons(body.buttons, bot.webAppDomains) !== null
+	) {
 		return fail(Code.I1_BAD_BUTTONS)
 	}
 	if (hasComponents && body.components !== null && validateComponents(body.components) !== null) {

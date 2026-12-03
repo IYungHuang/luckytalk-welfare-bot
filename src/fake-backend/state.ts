@@ -46,6 +46,10 @@ export interface BotRec {
 	token: string
 	enabled: boolean
 	replyEnabled: boolean
+	/** [§17.1] 擁有者 uid（假後端以 x-test-uid 比對） */
+	owner: string | null
+	/** [§17.1] 小寫純主機名，0–5 筆 */
+	webAppDomains: string[]
 	commands: BotCommand[]
 	/** [§1.3 Q1] 每支 BOT 自己的序列，永不重用 */
 	nextUpdateId: number
@@ -62,6 +66,14 @@ export interface RoomRec {
 	members: Set<string>
 	bots: Set<number>
 	threads: Set<string>
+	/** [§17.3] 群組暱稱（uid → groupNickName） */
+	nicks: Map<string, string>
+}
+
+/** [§17.3] 使用者資料：個人暱稱與 avatar 欄位原值 */
+export interface UserRec {
+	nickName: string
+	avatar: string
 }
 
 export interface MsgRec {
@@ -111,6 +123,9 @@ export interface EditLogEntry {
 export class State {
 	bots = new Map<number, BotRec>()
 	rooms = new Map<number, RoomRec>()
+	users = new Map<string, UserRec>()
+	/** [§17.3] 使用者端對外網址的 origin（avatarUrl 用） */
+	siteOrigin = 'https://lt.example.com'
 	messages = new Map<number, MsgRec>()
 	interactions = new Map<string, InteractionRec>()
 	/** [§1.4] (botId, clientMsgId) → 第一次的回應 */

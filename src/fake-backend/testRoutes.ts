@@ -1,6 +1,8 @@
 // /__test/*：假後端專用的設定與觀察端點，不是契約的一部分。
-//   POST /__test/bots            { botId, uid, token, name?, enabled?, replyEnabled? }
+//   POST /__test/bots            { botId, uid, token, name?, enabled?, replyEnabled?, owner?, webAppDomains? }
 //   POST /__test/rooms           { roomId, members: string[], bots: number[], threads?: string[] }
+//   POST /__test/users           { uid, nickName?, avatar? }（§17.3 initData.user 的來源）
+//   POST /__test/rooms/nick      { roomId, uid, groupNickName }（§17.3 群組暱稱）
 //   GET  /__test/rooms/:id/messages
 //   GET  /__test/messages/:id    → { message, edits }
 //   GET  /__test/results?uid=    → 推給該 uid 的 BotInteractionResult（§9.6）
@@ -40,6 +42,8 @@ export function handleTestRoute(
 			token: body.token,
 			enabled: body.enabled ?? true,
 			replyEnabled: body.replyEnabled ?? true,
+			owner: body.owner ?? null,
+			webAppDomains: (body.webAppDomains ?? []).map((d: string) => d.toLowerCase()),
 			commands: [],
 			nextUpdateId: state.idBase,
 			W: 0,
@@ -56,7 +60,20 @@ export function handleTestRoute(
 			members: new Set(body.members ?? []),
 			bots: new Set(body.bots ?? []),
 			threads: new Set(body.threads ?? []),
+			nicks: new Map(),
 		})
+		return ok(null)
+	}
+
+	if (method === 'POST' && path === '/__test/users') {
+		state.users.set(body.uid, { nickName: body.nickName ?? '', avatar: body.avatar ?? '' })
+		return ok(null)
+	}
+
+	if (method === 'POST' && path === '/__test/rooms/nick') {
+		const room = state.rooms.get(body.roomId)
+		if (!room) return { status: 404 }
+		room.nicks.set(body.uid, body.groupNickName ?? '')
 		return ok(null)
 	}
 

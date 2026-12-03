@@ -21,8 +21,33 @@ function validUids(v: unknown): boolean {
 	return new Set(v).size === v.length
 }
 
+/** [§17.2] webApp：只准 url／title；url 為 https、無帳密、≤ 2048、無空白控制字元、主機在清單內 */
+function validWebApp(w: unknown, domains: string[]): boolean {
+	if (!isObj(w)) return false
+	if (Object.keys(w).some((k) => k !== 'url' && k !== 'title')) return false
+	// [§15.3 E6／E7] 空白、C0／C1 控制字元、雙向覆寫字元
+	if (
+		!isStr(w.url) ||
+		w.url.length > 2048 ||
+		/[\s\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(w.url)
+	)
+		return false
+	let u: URL
+	try {
+		u = new URL(w.url)
+	} catch {
+		return false
+	}
+	if (u.protocol !== 'https:' || u.username || u.password) return false
+	if (!domains.includes(u.hostname.toLowerCase())) return false
+	if (!absent(w.title)) {
+		if (!isStr(w.title) || trimLen(w.title) < 1 || trimLen(w.title) > 40) return false
+	}
+	return true
+}
+
 /** [§8.2] buttons 形狀與值域。不合 → I1 */
-export function validateButtons(v: unknown): number | null {
+export function validateButtons(v: unknown, webAppDomains: string[] = []): number | null {
 	if (!Array.isArray(v) || v.length < 1 || v.length > 5) return Code.I1_BAD_BUTTONS // [§8.2] 列數 1–5
 	let total = 0
 	const ids = new Set<string>()
@@ -51,7 +76,10 @@ export function validateButtons(v: unknown): number | null {
 				}
 				if (!absent(b.allowedUids)) return Code.I1_BAD_BUTTONS // [§8.2] url 與 allowedUids 不得同時有值
 			}
-			if (!absent(b.webApp)) return Code.I1_BAD_BUTTONS // [假後端] §17 未實作
+			if (!absent(b.webApp)) {
+				if (!absent(b.url)) return Code.I1_BAD_BUTTONS // [§17.2] 與 url 互斥
+				if (!validWebApp(b.webApp, webAppDomains)) return Code.I1_BAD_BUTTONS
+			}
 			if (!absent(b.allowedUids) && !validUids(b.allowedUids)) return Code.I1_BAD_BUTTONS
 		}
 	}

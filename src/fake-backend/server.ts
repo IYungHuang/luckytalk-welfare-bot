@@ -9,6 +9,7 @@ import { ack, press } from './interactions'
 import { editMessage, sendMessage } from './messages'
 import { fail, State, type BotRec, type HttpResult } from './state'
 import { handleTestRoute } from './testRoutes'
+import { launch, setWebAppDomains } from './webapp'
 import { getUpdates } from './updates'
 
 const MAX_BODY = 64 * 1024 // [§4.3 第 1 列][§8.0] 64 KB
@@ -140,6 +141,16 @@ export function startFakeBackend(
 			const form = new URLSearchParams(await readBody(req))
 			const uid = String(req.headers['x-test-uid'] ?? '')
 			return path.endsWith('/press') ? press(state, uid, form) : invokeCommand(state, uid, form)
+		}
+		if (
+			method === 'POST' &&
+			(path === '/api/bot/webapp/launch' || path === '/api/bot/set-web-app-domains')
+		) {
+			const form = new URLSearchParams(await readBody(req))
+			const uid = String(req.headers['x-test-uid'] ?? '')
+			return path.endsWith('/launch')
+				? launch(state, uid, form)
+				: setWebAppDomains(state, uid, form)
 		}
 		if (method === 'GET' && path === '/api/bot/room-commands') {
 			return roomCommands(state, String(req.headers['x-test-uid'] ?? ''), url.searchParams)

@@ -256,6 +256,8 @@ describe('§9.5 邊界（不經逾期掃描，直接測 CAS）', () => {
 			token: 't',
 			enabled: true,
 			replyEnabled: true,
+			owner: null,
+			webAppDomains: [],
 			commands: [],
 			nextUpdateId: 2,
 			W: 0,
