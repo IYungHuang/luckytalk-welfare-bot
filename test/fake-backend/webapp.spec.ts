@@ -18,7 +18,9 @@ describe('§17.3 固定測試向量（W9a）', () => {
 			authDate: '1764720000',
 			buttonId: 'play',
 			lang: 'zh-TW',
+			memberCount: '3',
 			messageId: '9001',
+			role: 'member',
 			roomId: '212006',
 			uid: '10086',
 			user: JSON.stringify({
@@ -35,11 +37,11 @@ describe('§17.3 固定測試向量（W9a）', () => {
 		)
 	})
 	it('hash', () => {
-		expect(r.hash).toBe('04a389dc9b5aef8b69df8c98d3a30a6b2832a7d3856e858120b678cc77c6f4a0')
+		expect(r.hash).toBe('028663c29b368c405695af906f9bf45ab8bcc4453274283871e080e223f9fa7a')
 	})
 	it('initData', () => {
 		expect(r.initData).toBe(
-			'authDate=1764720000&buttonId=play&lang=zh-TW&messageId=9001&roomId=212006&uid=10086&user=%7B%22nickName%22%3A%22A%26B%3DC%20%F0%9F%8E%AE%20x%2Fy%22%2C%22avatarUrl%22%3A%22https%3A%2F%2Flt.example.com%2Fresource%2Fa1b2.png%22%7D&hash=04a389dc9b5aef8b69df8c98d3a30a6b2832a7d3856e858120b678cc77c6f4a0',
+			'authDate=1764720000&buttonId=play&lang=zh-TW&memberCount=3&messageId=9001&role=member&roomId=212006&uid=10086&user=%7B%22nickName%22%3A%22A%26B%3DC%20%F0%9F%8E%AE%20x%2Fy%22%2C%22avatarUrl%22%3A%22https%3A%2F%2Flt.example.com%2Fresource%2Fa1b2.png%22%7D&hash=028663c29b368c405695af906f9bf45ab8bcc4453274283871e080e223f9fa7a',
 		)
 	})
 })
@@ -296,6 +298,26 @@ describe('§17 端點', () => {
 			const u = parseLaunch((await launch('u1', mid)).body.data.launchUrl).fields.user
 			expect(JSON.parse(u).avatarUrl, avatar).toBe(want)
 		}
+	})
+
+	it('W14：memberCount 為簽發當下的人類成員數，有人退出後下次簽發跟著變', async () => {
+		const mid = await sendGame()
+		const a = parseLaunch((await launch('u1', mid)).body.data.launchUrl).fields
+		expect(a.memberCount).toBe('2')
+		expect(verify(a, BOT_TOKEN)).toBe(true)
+		await h.test('POST', '/__test/rooms/leave', { roomId: ROOM, uid: 'u2' })
+		const b = parseLaunch((await launch('u1', mid)).body.data.launchUrl).fields
+		expect(b.memberCount).toBe('1')
+	})
+
+	it('W15：群主 role=owner，其他人 role=member', async () => {
+		const mid = await sendGame()
+		await h.test('POST', '/__test/rooms/owner', { roomId: ROOM, uid: 'u1' })
+		const a = parseLaunch((await launch('u1', mid)).body.data.launchUrl).fields
+		const b = parseLaunch((await launch('u2', mid)).body.data.launchUrl).fields
+		expect(a.role).toBe('owner')
+		expect(b.role).toBe('member')
+		expect(verify(a, BOT_TOKEN) && verify(b, BOT_TOKEN)).toBe(true)
 	})
 
 	it('W4：allowedUids 不含觸發者 → I6', async () => {

@@ -68,6 +68,8 @@ export interface RoomRec {
 	threads: Set<string>
 	/** [§17.3] 群組暱稱（uid → groupNickName） */
 	nicks: Map<string, string>
+	/** [§17.3 role] 群主（rule = 99）的 uid；假後端不建模其他 rule */
+	owner?: string
 }
 
 /** [§17.3] 使用者資料：個人暱稱與 avatar 欄位原值 */

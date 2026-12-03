@@ -144,7 +144,10 @@ export function launch(state: State, uid: string, form: URLSearchParams): HttpRe
 	const fields: Record<string, string> = {
 		authDate: String(authDate),
 		buttonId,
+		// v0.11.0：人類成員數（members 只放人類）與觸發者本人的身分
+		memberCount: String(room.members.size),
 		messageId: String(messageId),
+		role: room.owner === uid ? 'owner' : 'member',
 		roomId: String(roomId),
 		uid,
 		user,
