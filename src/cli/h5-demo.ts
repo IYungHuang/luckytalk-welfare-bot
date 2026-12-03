@@ -50,9 +50,9 @@ pre{background:#8882;padding:8px;white-space:pre-wrap;word-break:break-all}</sty
 <script>
 const log = (s) => (document.getElementById('log').textContent += s + '\\n')
 const api = window.LuckyTalkWebApp
-document.getElementById('bridge').textContent = api
-  ? 'bridge ' + api.version + '，主題 ' + api.getTheme()
-  : 'bridge 不存在（H5 視為 0.0）'
+const bridgeEl = document.getElementById('bridge')
+if (!api) bridgeEl.textContent = 'bridge 不存在（H5 視為 0.0）'
+else api.getTheme().then((t) => (bridgeEl.textContent = 'bridge ' + api.version + '，主題 ' + t))
 const m = /(?:^#|&)ltWebAppData=([^&]*)/.exec(location.hash)
 const initData = m ? decodeURIComponent(m[1]) : ''
 fetch('/verify', { method: 'POST', body: initData })
