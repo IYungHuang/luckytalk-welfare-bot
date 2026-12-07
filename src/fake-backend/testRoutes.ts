@@ -57,14 +57,75 @@ export function handleTestRoute(
 	}
 
 	if (method === 'POST' && path === '/__test/rooms') {
+		const readScopes = new Map<number, 'mentions' | 'all'>()
+		const bots: number[] = body.bots ?? []
+		for (const botId of bots) {
+			readScopes.set(botId, body.readScopes?.[String(botId)] ?? 'all')
+		}
 		state.rooms.set(body.roomId, {
 			roomId: body.roomId,
 			members: new Set(body.members ?? []),
-			bots: new Set(body.bots ?? []),
+			bots: new Set(bots),
 			threads: new Set(body.threads ?? []),
 			nicks: new Map(),
+			readScopes,
+			isDm: Boolean(body.isDm),
 		})
 		return ok(null)
+	}
+
+	if (method === 'POST' && path === '/__test/rooms/read-scope') {
+		const room = state.rooms.get(body.roomId)
+		if (!room) return { status: 404 }
+		room.readScopes.set(body.botId, body.readScope)
+		return ok(null)
+	}
+
+	if (method === 'POST' && path === '/__test/rooms/message') {
+		const room = state.rooms.get(body.roomId)
+		if (!room) return { status: 404 }
+		const messageId = state.nextMessageId++
+		const sendTime = state.clock.now()
+		const fileData = body.fileBase64 ? Buffer.from(body.fileBase64, 'base64') : null
+		const msg = {
+			roomId: room.roomId,
+			messageId,
+			threadRootId: body.threadRootId ?? null,
+			replyMessageId: body.replyMessageId ?? null,
+			sendUid: body.sendUid ?? 'u1',
+			botId: null,
+			viaApi: false,
+			type: fileData ? (String(body.mimeType ?? '').startsWith('image/') ? 1 : 2) : 0,
+			content: body.content ?? null,
+			entities: null,
+			botCard: null,
+			buttons: null,
+			components: null,
+			tagUidList: body.tagUidList ?? [],
+			sendTime,
+			editTime: null,
+			withdrawn: false,
+			blobUrl: fileData ? `/api/bot/v1/files/${messageId}` : null,
+			fileName: fileData ? (body.fileName ?? 'file.bin') : null,
+			fileSize: fileData ? fileData.length : null,
+			mimeType: fileData ? (body.mimeType ?? 'application/octet-stream') : null,
+			fileData,
+		}
+		state.messages.set(messageId, msg)
+		if (body.botId !== undefined) {
+			const bot = state.bots.get(body.botId)
+			if (bot) {
+				state.deliveries.add(`${bot.botId}:${messageId}`)
+				state.enqueue(bot, (updateId) => ({
+					updateId,
+					kind: 'message',
+					message: state.toBotMessage(msg),
+					trigger: body.trigger ?? 'mention',
+					botStreak: body.botStreak ?? 0,
+				}))
+			}
+		}
+		return ok({ messageId, sendTime })
 	}
 
 	if (method === 'POST' && path === '/__test/users') {
@@ -105,6 +166,19 @@ export function handleTestRoute(
 	if (method === 'GET' && path === '/__test/results') {
 		const uid = query.get('uid')
 		return ok(state.results.filter((r) => uid === null || r.uid === uid))
+	}
+
+	if (method === 'GET' && path === '/__test/ephemerals') {
+		const uid = query.get('uid')
+		return ok(state.ephemerals.filter((e) => uid === null || e.targetUid === uid))
+	}
+
+	if (method === 'GET' && path === '/__test/typings') {
+		return ok(state.typings)
+	}
+
+	if (method === 'GET' && path === '/__test/reactions') {
+		return ok(state.reactions)
 	}
 
 	if (method === 'POST' && path === '/__test/clock/advance') {

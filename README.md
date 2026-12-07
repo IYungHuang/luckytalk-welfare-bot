@@ -1,7 +1,8 @@
-# LuckyTalk 投票 BOT＋假後端
+# LuckyTalk 雙向 BOT 基礎驗證機器人（含投票＋假後端）
 
-依 LuckyTalk 雙向 BOT 契約 `bot-two-way-api-contract.md` **v0.9.1**（§19.1 `memberCount`；v0.9.0 新增的格式與元件未用到）；假後端另依 **v0.10.3** 實作 §17.1–§17.3（H5 按鈕）（micro-desktop-gp 分支 `feat/bot-fullfunction`）實作。
-後端還沒做 BOT 雙向 phase 2，先用本 repo 的假後端開發；接真後端時只改 `BASE_URL` 與 `BOT_TOKEN`。
+依 LuckyTalk 雙向 BOT 契約 `bot-two-way-api-contract.md` **v0.11.0**（micro-desktop-gp 分支 `feat/bot-fullfunction`）實作。
+保留原有 `/vote` 投票功能與假後端，並擴充成驗證後端上線後運作基礎的第一支全功能 BOT（含長輪詢／Webhook 模式、檔案上下傳、Markdown、通用卡片、表單/Checklist、H5 Bridge 1.2、Ephemeral、歷史/刪除/表情與 CLI 冒煙測試）。
+接真後端時只需設定 `BASE_URL` 與 `BOT_TOKEN`。
 
 需要 Node ≥ 22.13：資料庫用 Node 內建的 `node:sqlite`，22.5–22.12 要加 `--experimental-sqlite` 才能用，22.13 起不必（[官方文件](https://nodejs.org/api/sqlite.html) History 表）。執行時會印一行 ExperimentalWarning，無害。
 
@@ -22,6 +23,36 @@ pnpm typecheck
 - 重選＝改票。同一個 `interactionId` 只算一次。
 - 結束後改成最終結果，`components` 與 `buttons` 都送 `null` 移除。
 - 刻意不做：匿名、截止時間、看誰投了什麼。
+
+## v0.11.0 驗證指令與自動診斷
+
+| 指令 / 觸發                       | 驗證項目                                                                                     |
+| --------------------------------- | -------------------------------------------------------------------------------------------- |
+| `/ping [文字]`                    | §11 typing、§4.3 發訊、`mentions`、`memberCount`、`threadRootId`                             |
+| `/md`                             | §15 全套 7 種 Markdown 格式（`bold`/`italic`/`strike`/`code`/`pre`/`blockquote`/`textLink`） |
+| `/buttons`                        | §8 多列按鈕、`style`（primary/secondary/danger）、`allowedUids`、`url` 外連                  |
+| `/card`                           | §16.1 `GenericBotCard`（含 `fields`、`link`、`table` 與 §4.4 圖片上傳）                      |
+| `/form`                           | §16.2 `formButton` Modal 表單、`checklist`（含空陣列 `[]`）與 `select`                       |
+| `/h5 [https://...]`               | §17 H5 按鈕與 `initData` 驗簽（需將網域加入 `webAppDomains`）                                |
+| `/file [檔名]`                    | §4.4 分片上傳（init / chunk / chunks）並發送檔案                                             |
+| `/ephemeral`                      | §19.2 僅觸發者可見的 Ephemeral 訊息（含 `url` 按鈕）                                         |
+| `/ops`                            | §18.3 表情回應、§18.2 歷史訊息、互動觸發 §19.4 編輯歷史與 §18.1 刪除                         |
+| `/selftest`                       | 在聊天室自動執行一輪基礎驗證（含冪等與 `delete`）並回報檢查表                                |
+| `@mention` / 回覆 / 討論串 / 私訊 | §2 `message` update 診斷（回報 `trigger`、`botStreak`；若帶檔案則測 §4.5 下載與 SHA-256）    |
+
+## CLI 自動冒煙測試（接真後端後一鍵驗證）
+
+```bash
+BASE_URL=https://your-api.example.com BOT_TOKEN=<your-token> ROOM_ID=<測試房號> \
+  TARGET_UID=<你的uid> H5_URL=https://h5.localtest.me:8443/ pnpm smoke
+```
+
+## Webhook 主動推送模式（§18.4）
+
+```bash
+BASE_URL=https://your-api.example.com BOT_TOKEN=<your-token> \
+  BOT_MODE=webhook WEBHOOK_PORT=8790 WEBHOOK_SECRET=<callbackSecret> pnpm bot
+```
 
 ## 手動跑
 
@@ -44,7 +75,7 @@ curl -s localhost:8787/__test/rooms/100/messages
 假後端實作 `POST /api/bot/set-web-app-domains`（擁有者＝`/__test/bots` 的 `owner`）、按鈕 `webApp` 驗證、`POST /api/bot/webapp/launch`（initData 以 BOT token 衍生的密鑰簽章，`test/fake-backend/webapp.spec.ts` 含契約固定測試向量）。
 `initData.user` 的來源：`/__test/users`（個人暱稱、`avatar`）與 `/__test/rooms/nick`（群組暱稱）；頭像網址的站台是 `https://lt.example.com`。
 
-`pnpm h5` 起一個 H5 示範頁＋它自己的後端：頁面把 `ltWebAppData` 交給 `/verify`，後端以 `BOT_TOKEN` 驗簽，並有 §17.7 bridge 的手動按鈕。網域必須通過 §17.1（不可 `localhost`／IP），用 `h5.localtest.me`（公開 DNS 解析到 127.0.0.1）；憑證要簽給這個主機名，客戶端要信任簽發它的 CA。
+`pnpm h5` 起一個 H5 示範頁＋它自己的後端：頁面把 `ltWebAppData` 交給 `/verify`，後端以 `BOT_TOKEN` 驗簽，並提供 **bridge 1.2**（含 `getInitData()` 重簽按鈕、`memberCount` 與 `role` 顯示）與 §17.7 手動測試按鈕。網域必須通過 §17.1（不可 `localhost`／IP），用 `h5.localtest.me`（公開 DNS 解析到 127.0.0.1）；憑證要簽給這個主機名，客戶端要信任簽發它的 CA。
 
 ```bash
 BOT_TOKEN=ltbot-dev CERT=srv.pem KEY=srv.key PORT=8443 pnpm h5

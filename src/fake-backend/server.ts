@@ -6,13 +6,23 @@ import { Code } from '../contract/types'
 import { systemClock, type Clock } from './clock'
 import { invokeCommand, roomCommands, setCommands } from './commands'
 import { ack, press } from './interactions'
-import { editMessage, sendMessage } from './messages'
+import {
+	deleteMessage,
+	editMessage,
+	getHistory,
+	sendEphemeral,
+	sendMessage,
+	setReaction,
+} from './messages'
+import { downloadFile, uploadChunk, uploadChunks, uploadInit } from './files'
 import { fail, State, type BotRec, type HttpResult } from './state'
 import { handleTestRoute } from './testRoutes'
+import { sendTyping } from './typing'
 import { launch, setWebAppDomains } from './webapp'
 import { getUpdates } from './updates'
 
 const MAX_BODY = 64 * 1024 // [§4.3 第 1 列][§8.0] 64 KB
+const MAX_CHUNK_BODY = 6 * 1024 * 1024 // [§4.4] 5MB 分片 + multipart overhead
 
 export interface FakeBackend {
 	state: State
@@ -23,22 +33,26 @@ export interface FakeBackend {
 
 class TooLarge extends Error {}
 
-function readBody(req: IncomingMessage): Promise<string> {
+function readRawBody(req: IncomingMessage, maxBytes = MAX_BODY): Promise<Buffer> {
 	return new Promise((resolve, reject) => {
 		const chunks: Buffer[] = []
 		let size = 0
 		req.on('data', (c: Buffer) => {
 			size += c.length
-			if (size > MAX_BODY) {
+			if (size > maxBytes) {
 				reject(new TooLarge())
 				req.resume()
 				return
 			}
 			chunks.push(c)
 		})
-		req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+		req.on('end', () => resolve(Buffer.concat(chunks)))
 		req.on('error', reject)
 	})
+}
+
+async function readBody(req: IncomingMessage): Promise<string> {
+	return (await readRawBody(req, MAX_BODY)).toString('utf8')
 }
 
 /**
@@ -61,6 +75,11 @@ function corsHeaders(req: IncomingMessage): Record<string, string> {
 
 function send(res: ServerResponse, r: HttpResult, cors: Record<string, string> = {}): void {
 	if (res.writableEnded || res.destroyed) return
+	if (r.rawBody !== undefined) {
+		res.writeHead(r.status, { ...cors, ...(r.headers ?? {}) })
+		res.end(r.rawBody)
+		return
+	}
 	res.writeHead(r.status, { 'Content-Type': 'application/json', ...cors, ...(r.headers ?? {}) })
 	res.end(r.body === undefined ? '' : JSON.stringify(r.body))
 }
@@ -108,11 +127,30 @@ export function startFakeBackend(
 		}
 
 		if (path.startsWith('/api/bot/v1/')) {
+			if (method === 'POST' && path === '/api/bot/v1/files/upload/chunk') {
+				const rawBuf = await readRawBody(req, MAX_CHUNK_BODY)
+				const bot = authBot(state, req)
+				if (isResult(bot)) return bot
+				const form = await new Response(new Uint8Array(rawBuf), {
+					headers: { 'content-type': req.headers['content-type'] ?? '' },
+				}).formData()
+				return uploadChunk(state, bot, form)
+			}
 			const raw = method === 'GET' ? '' : await readBody(req)
 			const bot = authBot(state, req)
 			if (isResult(bot)) return bot
 			if (method === 'GET' && path === '/api/bot/v1/updates') {
 				return getUpdates(state, bot, url.searchParams, (fn) => res.on('close', fn))
+			}
+			if (method === 'GET' && path === '/api/bot/v1/files/upload/chunks') {
+				return uploadChunks(state, bot, url.searchParams)
+			}
+			const fileMatch = /^\/api\/bot\/v1\/files\/(\d+)$/.exec(path)
+			if (method === 'GET' && fileMatch) {
+				return downloadFile(state, bot, Number(fileMatch[1]))
+			}
+			if (method === 'GET' && path === '/api/bot/v1/messages/history') {
+				return getHistory(state, bot, url.searchParams)
 			}
 			let body: Record<string, unknown>
 			try {
@@ -127,6 +165,15 @@ export function startFakeBackend(
 				return sendMessage(state, bot, body)
 			if (method === 'POST' && path === '/api/bot/v1/messages/edit')
 				return editMessage(state, bot, body)
+			if (method === 'POST' && path === '/api/bot/v1/messages/delete')
+				return deleteMessage(state, bot, body)
+			if (method === 'POST' && path === '/api/bot/v1/messages/reaction')
+				return setReaction(state, bot, body)
+			if (method === 'POST' && path === '/api/bot/v1/messages/ephemeral')
+				return sendEphemeral(state, bot, body)
+			if (method === 'POST' && path === '/api/bot/v1/typing') return sendTyping(state, bot, body)
+			if (method === 'POST' && path === '/api/bot/v1/files/upload/init')
+				return uploadInit(state, bot, body)
 			if (method === 'POST' && path === '/api/bot/v1/interactions/ack') return ack(state, bot, body)
 			if (method === 'POST' && path === '/api/bot/v1/commands/set')
 				return setCommands(state, bot, body)

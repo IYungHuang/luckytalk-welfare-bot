@@ -7,25 +7,31 @@ import { parseVoteArgs } from './parseCommand'
 import { clampAckText, END_ID, renderPoll, SELECT_ID } from './render'
 import type { PollRow, Store } from './store'
 import { VoteService } from './tally'
+import { VerifyHandlers, type VerifyOptions } from './verifyHandlers'
 
 export const COMMAND_NAME = 'vote'
 
 export class Handlers {
 	private votes: VoteService
+	private verify: VerifyHandlers
 
 	constructor(
 		private api: ApiClient,
 		private store: Store,
 		private edits: EditQueue,
 		private log: (msg: string) => void = () => {},
+		verifyOpts: VerifyOptions = {},
 	) {
 		this.votes = new VoteService(store)
+		this.verify = new VerifyHandlers(api, edits, { ...verifyOpts, log })
 	}
 
 	async handle(u: Update): Promise<void> {
 		if (u.kind === 'command') return this.onCommand(u)
 		if (u.kind === 'interaction') return this.onInteraction(u)
-		// message 類 update 投票 BOT 不處理
+		if (u.kind === 'message') return this.verify.handleMessage(u)
+		if (u.kind === 'message_withdrawn') return this.verify.handleWithdrawn(u)
+		if (u.kind === 'message_edited') return this.verify.handleEdited(u)
 	}
 
 	private async ack(interactionId: string, text: string): Promise<void> {
@@ -54,7 +60,7 @@ export class Handlers {
 	}
 
 	private async onCommand(u: CommandUpdate): Promise<void> {
-		if (u.command !== COMMAND_NAME) return this.ack(u.interactionId, '不認得這個指令')
+		if (u.command !== COMMAND_NAME) return this.verify.handleCommand(u)
 		const spec = parseVoteArgs(u.args)
 		if (typeof spec === 'string') return this.ack(u.interactionId, spec)
 
@@ -96,6 +102,7 @@ export class Handlers {
 	}
 
 	private async onInteraction(u: InteractionUpdate): Promise<void> {
+		if (u.buttonId.startsWith('v_')) return this.verify.handleInteraction(u)
 		const poll = this.store.pollByMessage(u.roomId, u.messageId)
 		if (!poll) return this.ack(u.interactionId, '找不到這個投票')
 

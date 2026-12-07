@@ -1,5 +1,5 @@
-// 型別依據：LuckyTalk 雙向 BOT 契約 bot-two-way-api-contract.md v0.8.1
-// （micro-desktop-gp 分支 feat/bot-fullfunction）。只收投票會用到的部分。
+// 型別依據：LuckyTalk 雙向 BOT 契約 bot-two-way-api-contract.md v0.11.0
+// （micro-desktop-gp 分支 feat/bot-fullfunction）。
 
 /** §0.2 回應信封。BOT 服務用 `message`（桌面 global.d.ts 的 ResType 註解） */
 export interface Envelope<T> {
@@ -22,6 +22,8 @@ export const Code = {
 	B10_BAD_CARD: -11010,
 	B11_BAD_UPLOAD: -11011,
 	B12_TOO_MANY_ENTITIES: -11012,
+	B13_NO_HISTORY_SCOPE: -11013,
+	B14_WEBHOOK_MODE: -11014,
 	RATE_LIMITED: -11020,
 	I1_BAD_BUTTONS: -11101,
 	I2_NOT_MEMBER: -11102,
@@ -42,6 +44,7 @@ export const Code = {
 	M1_FORBIDDEN: -10007,
 	M3_NO_BOT: -10010,
 	M9_BAD_DOMAINS: -11209,
+	M10_BAD_CALLBACK: -11210,
 	M11_DOMAIN_BLOCKED: -11211,
 } as const
 
@@ -101,7 +104,50 @@ export interface FormButtonComponent {
 	modal: { title: string; submitLabel?: string; fields: FormField[] }
 }
 
-export type BotComponent = SelectComponent | FormButtonComponent
+export interface ChecklistItem {
+	value: string
+	label: string
+	checked?: boolean
+}
+
+export interface ChecklistComponent {
+	kind: 'checklist'
+	id: string
+	title?: string
+	items: ChecklistItem[]
+	allowedUids?: string[] | null
+}
+
+export type BotComponent = SelectComponent | FormButtonComponent | ChecklistComponent
+
+/** §16.1 通用結構化卡片 */
+export interface GenericBotCard {
+	v: 1
+	kind: 'generic'
+	title: string
+	subtitle?: string
+	color?: 'info' | 'success' | 'warning' | 'danger' | 'neutral'
+	fields?: Array<{
+		name: string
+		value: string
+		inline?: boolean
+	}>
+	image?: {
+		uploadId?: string
+		filePath?: string
+		alt?: string
+	}
+	link?: {
+		label?: string
+		url: string
+	}
+	footer?: string
+	table?: {
+		headers: string[]
+		align?: Array<'left' | 'center' | 'right'>
+		rows: string[][]
+	}
+}
 
 /** §4.2 + §8.5 + §10.3 + §15.7 + §16.2 */
 export interface BotMessage {
@@ -138,7 +184,7 @@ export interface InteractionUpdate {
 	buttonId: string
 	presserUid: string
 	deadlineAt: number
-	componentKind?: 'button' | 'select' | 'form'
+	componentKind?: 'button' | 'select' | 'form' | 'checklist'
 	values?: string[]
 	formValues?: Record<string, string>
 }
@@ -166,7 +212,21 @@ export interface MessageUpdate {
 	botStreak: number
 }
 
-export type Update = MessageUpdate | InteractionUpdate | CommandUpdate
+export interface MessageWithdrawnUpdate {
+	updateId: number
+	kind: 'message_withdrawn'
+	roomId: number
+	messageId: number
+}
+
+export interface MessageEditedUpdate {
+	updateId: number
+	kind: 'message_edited'
+	message: BotMessage
+}
+
+export type Update =
+	MessageUpdate | InteractionUpdate | CommandUpdate | MessageWithdrawnUpdate | MessageEditedUpdate
 
 /** §4.3 request */
 export interface SendRequest {
@@ -224,4 +284,88 @@ export interface InteractionResult {
 	command?: string
 	result: 'acked' | 'expired'
 	text: string | null
+}
+
+/** §18.1 */
+export interface DeleteRequest {
+	roomId: number
+	messageId: number
+}
+
+export interface DeleteResult {
+	roomId: number
+	messageId: number
+	deletedAt: number
+}
+
+/** §18.2 */
+export interface HistoryQuery {
+	roomId: number
+	threadRootId?: string
+	beforeMessageId?: number
+	limit?: number
+}
+
+/** §18.3 */
+export interface ReactionRequest {
+	roomId: number
+	messageId: number
+	emoji: string
+	action: 'add' | 'remove'
+}
+
+export interface ReactionResult {
+	roomId: number
+	messageId: number
+	emoji: string
+	action: 'add' | 'remove'
+}
+
+/** §11.1 */
+export interface TypingRequest {
+	roomId: number
+	threadRootId?: string
+}
+
+/** §19.2 */
+export interface EphemeralRequest {
+	roomId: number
+	targetUid: string
+	content: string
+	parseMode?: 'markdown'
+	threadRootId?: string
+	buttons?: Button[][]
+}
+
+export interface EphemeralResult {
+	ephemeralId: string
+	sendTime: number
+}
+
+/** §4.4 */
+export interface UploadInitRequest {
+	roomId: number
+	fileName: string
+	fileSize: number
+	originalFileSize: number
+	mimeType: string
+	isCompressed: boolean
+	threadRootId?: string
+}
+
+export interface UploadInitResult {
+	uploadId: string
+	chunkSize: number
+	totalChunks: number
+}
+
+export interface UploadChunkResult {
+	uploadedBytes: number
+	etag: string
+}
+
+export interface UploadChunksResult {
+	uploadId: string
+	completedChunks: number[]
+	totalChunks: number
 }

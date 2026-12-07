@@ -151,6 +151,27 @@ export function validateComponents(v: unknown): number | null {
 					return Code.I1_BAD_BUTTONS
 				if (f.inputType === 'select' && !validOptions(f.options)) return Code.I1_BAD_BUTTONS
 			}
+		} else if (c.kind === 'checklist') {
+			if (!absent(c.title) && (!isStr(c.title) || trimLen(c.title) < 1 || trimLen(c.title) > 60)) {
+				return Code.I1_BAD_BUTTONS
+			}
+			if (!Array.isArray(c.items) || c.items.length < 1 || c.items.length > 20) {
+				return Code.I1_BAD_BUTTONS
+			}
+			const values = new Set<string>()
+			for (const item of c.items) {
+				if (!isObj(item)) return Code.I1_BAD_BUTTONS
+				if (!isStr(item.value) || !OPTION_VALUE_RE.test(item.value) || values.has(item.value)) {
+					return Code.I1_BAD_BUTTONS
+				}
+				values.add(item.value)
+				if (!isStr(item.label) || trimLen(item.label) < 1 || trimLen(item.label) > 100) {
+					return Code.I1_BAD_BUTTONS
+				}
+				if (!absent(item.checked) && typeof item.checked !== 'boolean') {
+					return Code.I1_BAD_BUTTONS
+				}
+			}
 		} else {
 			return Code.I1_BAD_BUTTONS
 		}
@@ -214,4 +235,116 @@ export function validateCommands(v: unknown): BotCommand[] | null {
 		out.push(cmd)
 	}
 	return out
+}
+
+const GENERIC_CARD_KEYS = new Set([
+	'v',
+	'kind',
+	'title',
+	'subtitle',
+	'color',
+	'fields',
+	'image',
+	'link',
+	'footer',
+	'table',
+])
+const CARD_COLORS = new Set(['info', 'success', 'warning', 'danger', 'neutral'])
+const TABLE_ALIGNS = new Set(['left', 'center', 'right'])
+
+/** [§16.1] 驗證 GenericBotCard。不合 → Code.B10_BAD_CARD，否則 null */
+export function validateGenericCard(card: unknown, isEdit = false): number | null {
+	if (!isObj(card)) return Code.B10_BAD_CARD
+	if (Object.prototype.hasOwnProperty.call(card, 'target')) return Code.B10_BAD_CARD
+	if (card.kind !== 'generic') return null // 非 generic 卡片沿用舊假後端簡化檢查
+	for (const k of Object.keys(card)) {
+		if (!GENERIC_CARD_KEYS.has(k)) return Code.B10_BAD_CARD
+	}
+	if (card.v !== 1) return Code.B10_BAD_CARD
+	if (!isStr(card.title) || trimLen(card.title) < 1 || trimLen(card.title) > 100) {
+		return Code.B10_BAD_CARD
+	}
+	if (
+		!absent(card.subtitle) &&
+		(!isStr(card.subtitle) || trimLen(card.subtitle) < 1 || card.subtitle.length > 200)
+	) {
+		return Code.B10_BAD_CARD
+	}
+	if (!absent(card.color) && (!isStr(card.color) || !CARD_COLORS.has(card.color))) {
+		return Code.B10_BAD_CARD
+	}
+	if (
+		!absent(card.footer) &&
+		(!isStr(card.footer) || trimLen(card.footer) < 1 || card.footer.length > 100)
+	) {
+		return Code.B10_BAD_CARD
+	}
+	if (!absent(card.fields)) {
+		if (!Array.isArray(card.fields) || card.fields.length < 1 || card.fields.length > 10) {
+			return Code.B10_BAD_CARD
+		}
+		for (const f of card.fields) {
+			if (!isObj(f)) return Code.B10_BAD_CARD
+			if (!isStr(f.name) || trimLen(f.name) < 1 || trimLen(f.name) > 40) return Code.B10_BAD_CARD
+			if (!isStr(f.value) || trimLen(f.value) < 1 || trimLen(f.value) > 200)
+				return Code.B10_BAD_CARD
+			if (!absent(f.inline) && typeof f.inline !== 'boolean') return Code.B10_BAD_CARD
+		}
+	}
+	if (!absent(card.link)) {
+		if (!isObj(card.link) || !isStr(card.link.url) || card.link.url.length > 2048) {
+			return Code.B10_BAD_CARD
+		}
+		if (/[\s\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/.test(card.link.url)) {
+			return Code.B10_BAD_CARD
+		}
+		try {
+			const u = new URL(card.link.url)
+			if (u.protocol !== 'http:' && u.protocol !== 'https:') return Code.B10_BAD_CARD
+		} catch {
+			return Code.B10_BAD_CARD
+		}
+		if (
+			!absent(card.link.label) &&
+			(!isStr(card.link.label) || trimLen(card.link.label) < 1 || trimLen(card.link.label) > 40)
+		) {
+			return Code.B10_BAD_CARD
+		}
+	}
+	if (!absent(card.image)) {
+		if (!isObj(card.image) || Object.keys(card.image).length === 0) return Code.B10_BAD_CARD
+		if (!isEdit && !absent(card.image.filePath)) return Code.B10_BAD_CARD
+		if (!absent(card.image.uploadId) && !isStr(card.image.uploadId)) return Code.B10_BAD_CARD
+		if (!absent(card.image.filePath) && !isStr(card.image.filePath)) return Code.B10_BAD_CARD
+		if (
+			!absent(card.image.alt) &&
+			(!isStr(card.image.alt) || trimLen(card.image.alt) < 1 || card.image.alt.length > 100)
+		) {
+			return Code.B10_BAD_CARD
+		}
+	}
+	if (!absent(card.table)) {
+		if (!isObj(card.table)) return Code.B10_BAD_CARD
+		const t = card.table
+		if (!Array.isArray(t.headers) || t.headers.length < 1 || t.headers.length > 6) {
+			return Code.B10_BAD_CARD
+		}
+		for (const h of t.headers) {
+			if (!isStr(h) || trimLen(h) < 1 || trimLen(h) > 40) return Code.B10_BAD_CARD
+		}
+		if (!absent(t.align)) {
+			if (!Array.isArray(t.align) || t.align.length !== t.headers.length) return Code.B10_BAD_CARD
+			if (!t.align.every((a) => isStr(a) && TABLE_ALIGNS.has(a))) return Code.B10_BAD_CARD
+		}
+		if (!Array.isArray(t.rows) || t.rows.length < 1 || t.rows.length > 20) {
+			return Code.B10_BAD_CARD
+		}
+		for (const row of t.rows) {
+			if (!Array.isArray(row) || row.length !== t.headers.length) return Code.B10_BAD_CARD
+			for (const cell of row) {
+				if (!isStr(cell) || cell.length > 200) return Code.B10_BAD_CARD
+			}
+		}
+	}
+	return null
 }

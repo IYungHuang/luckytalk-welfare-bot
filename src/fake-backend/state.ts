@@ -16,6 +16,7 @@ import { Limiter, type Clock } from './clock'
 export interface HttpResult {
 	status: number
 	body?: unknown
+	rawBody?: Buffer
 	headers?: Record<string, string>
 }
 
@@ -70,6 +71,10 @@ export interface RoomRec {
 	nicks: Map<string, string>
 	/** [§17.3 role] 群主（rule = 99）的 uid；假後端不建模其他 rule */
 	owner?: string
+	/** [§18.2] BOT 讀取範圍（botId → 'mentions' | 'all'） */
+	readScopes: Map<number, 'mentions' | 'all'>
+	/** [§19.3] 是否為 1-on-1 BOT 私聊房 */
+	isDm?: boolean
 }
 
 /** [§17.3] 使用者資料：個人暱稱與 avatar 欄位原值 */
@@ -97,11 +102,17 @@ export interface MsgRec {
 	sendTime: number
 	editTime: number | null
 	withdrawn: boolean
+	deletedAt?: number | null
+	blobUrl: string | null
+	fileName: string | null
+	fileSize: number | null
+	mimeType: string | null
+	fileData?: Buffer | null
 }
 
 export interface InteractionRec {
 	interactionId: string
-	kind: 'button' | 'select' | 'form' | 'command'
+	kind: 'button' | 'select' | 'form' | 'checklist' | 'command'
 	botId: number
 	roomId: number
 	messageId: number | null
@@ -122,6 +133,52 @@ export interface EditLogEntry {
 	editTime: number
 }
 
+export interface UploadRec {
+	uploadId: string
+	botId: number
+	roomId: number
+	fileName: string
+	fileSize: number
+	mimeType: string
+	chunkSize: number
+	totalChunks: number
+	chunks: Map<number, Buffer>
+	used: boolean
+}
+
+export interface EphemeralRec {
+	ephemeralId: string
+	roomId: number
+	targetUid: string
+	threadRootId: string | null
+	botUid: string
+	content: string
+	entities: MessageEntity[] | null
+	buttons: Button[][] | null
+	sendTime: number
+}
+
+export interface ReactionRec {
+	roomId: number
+	messageId: number
+	uid: string
+	emoji: string
+}
+
+export interface TypingRec {
+	roomId: number
+	threadRootId: string | null
+	botUid: string
+	ts: number
+}
+
+export interface EditHistoryEntry {
+	version: number
+	content: string
+	entities: MessageEntity[] | null
+	editTime: number
+}
+
 export class State {
 	bots = new Map<number, BotRec>()
 	rooms = new Map<number, RoomRec>()
@@ -135,6 +192,12 @@ export class State {
 	editLog: EditLogEntry[] = []
 	/** [§9.6] 推給觸發者的結果（假後端沒有 WS，收在這裡供測試讀） */
 	results: Array<InteractionResult & { uid: string }> = []
+	uploads = new Map<string, UploadRec>()
+	deliveries = new Set<string>()
+	reactions: ReactionRec[] = []
+	ephemerals: EphemeralRec[] = []
+	typings: TypingRec[] = []
+	editHistory = new Map<number, EditHistoryEntry[]>()
 	/** 編號起點。CLI 以啟動時刻起算，重啟後不重用舊編號（契約 §1.3 Q1 永不重用） */
 	idBase = 1
 	nextMessageId = 1000
@@ -213,10 +276,10 @@ export class State {
 			tagUidList: m.tagUidList,
 			atAll: false,
 			botCard: gone ? null : m.botCard,
-			blobUrl: null,
-			fileName: null,
-			fileSize: null,
-			mimeType: null,
+			blobUrl: gone ? null : m.blobUrl,
+			fileName: gone ? null : m.fileName,
+			fileSize: gone ? null : m.fileSize,
+			mimeType: gone ? null : m.mimeType,
 			buttons: gone ? null : m.buttons,
 			components: gone ? null : m.components,
 			entities: gone ? null : m.entities,

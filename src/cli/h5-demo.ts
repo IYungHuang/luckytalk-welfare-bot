@@ -9,11 +9,10 @@
 import { createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:https'
+import { pathToFileURL } from 'node:url'
 
 const token = process.env.BOT_TOKEN ?? 'ltbot-dev'
 const port = Number(process.env.PORT ?? 8443)
-const cert = readFileSync(process.env.CERT ?? 'srv.pem')
-const key = readFileSync(process.env.KEY ?? 'srv.key')
 
 /** H5 後端驗簽：取收到的全部鍵（排除 hash）依字母序重組，並驗 authDate 未逾 5 分鐘 */
 export function verifyInitData(initData: string, apiToken: string, nowMs = Date.now()) {
@@ -44,6 +43,7 @@ pre{background:#8882;padding:8px;white-space:pre-wrap;word-break:break-all}</sty
 <div>
 <button id="b-open">openLink</button>
 <button id="b-confirm">enableClosingConfirmation</button>
+<button id="b-refresh">getInitData() (v1.2)</button>
 <button id="b-close">close()</button>
 </div>
 <pre id="log"></pre>
@@ -53,33 +53,52 @@ const api = window.LuckyTalkWebApp
 const bridgeEl = document.getElementById('bridge')
 if (!api) bridgeEl.textContent = 'bridge 不存在（H5 視為 0.0）'
 else api.getTheme().then((t) => (bridgeEl.textContent = 'bridge ' + api.version + '，主題 ' + t))
+function renderVerify(v) {
+  const el = document.getElementById('verify')
+  const f = v.fields || {}
+  el.textContent = (v.hashOk && v.fresh ? '✅ 驗簽通過' : '❌ 驗簽失敗') +
+    '（hash ' + v.hashOk + '，' + v.ageSec + ' 秒前簽發，role=' + (f.role || '-') + '，memberCount=' + (f.memberCount || '-') + '）'
+  log(JSON.stringify(f, null, 2))
+}
 const m = /(?:^#|&)ltWebAppData=([^&]*)/.exec(location.hash)
 const initData = m ? decodeURIComponent(m[1]) : ''
 fetch('/verify', { method: 'POST', body: initData })
   .then((r) => r.json())
-  .then((v) => {
-    const el = document.getElementById('verify')
-    el.textContent = (v.hashOk && v.fresh ? '✅ 驗簽通過' : '❌ 驗簽失敗') +
-      '（hash ' + v.hashOk + '，' + v.ageSec + ' 秒前簽發）'
-    log(JSON.stringify(v.fields, null, 2))
-  })
+  .then(renderVerify)
 document.getElementById('b-open').onclick = () => api && api.openLink('https://example.org/FROM-H5')
 document.getElementById('b-confirm').onclick = () => { api && api.enableClosingConfirmation(); log('confirm on') }
+document.getElementById('b-refresh').onclick = async () => {
+  if (!api || !api.getInitData) { log('bridge 不支援 getInitData (需 >= 1.2)'); return }
+  try {
+    const fresh = await api.getInitData()
+    const v = await fetch('/verify', { method: 'POST', body: fresh }).then((r) => r.json())
+    log('--- getInitData() 重簽 ---')
+    renderVerify(v)
+  } catch (e) {
+    log('getInitData 失敗: ' + (e && e.code ? e.code : String(e)))
+  }
+}
 document.getElementById('b-close').onclick = () => api && api.close()
 </script></body></html>`
 
-createServer({ cert, key }, (req, res) => {
-	if (req.method === 'POST' && req.url === '/verify') {
-		let body = ''
-		req.on('data', (c) => (body += c))
-		req.on('end', () => {
-			const v = verifyInitData(body, token)
-			console.log(`[verify] hashOk=${v.hashOk} fresh=${v.fresh} uid=${v.fields.uid ?? '-'}`)
-			res.writeHead(200, { 'Content-Type': 'application/json' })
-			res.end(JSON.stringify(v))
-		})
-		return
-	}
-	res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-	res.end(page)
-}).listen(port, '127.0.0.1', () => console.log(`h5 demo on https://h5.localtest.me:${port}/`))
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+	const cert = readFileSync(process.env.CERT ?? 'srv.pem')
+	const key = readFileSync(process.env.KEY ?? 'srv.key')
+	createServer({ cert, key }, (req, res) => {
+		if (req.method === 'POST' && req.url === '/verify') {
+			let body = ''
+			req.on('data', (c) => (body += c))
+			req.on('end', () => {
+				const v = verifyInitData(body, token)
+				console.log(
+					`[verify] hashOk=${v.hashOk} fresh=${v.fresh} uid=${v.fields.uid ?? '-'} role=${v.fields.role ?? '-'} memberCount=${v.fields.memberCount ?? '-'}`,
+				)
+				res.writeHead(200, { 'Content-Type': 'application/json' })
+				res.end(JSON.stringify(v))
+			})
+			return
+		}
+		res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+		res.end(page)
+	}).listen(port, '127.0.0.1', () => console.log(`h5 demo on https://h5.localtest.me:${port}/`))
+}

@@ -18,6 +18,7 @@ type Target =
 	| { kind: 'button'; button: Button }
 	| { kind: 'select'; comp: Extract<BotComponent, { kind: 'select' }> }
 	| { kind: 'form'; comp: Extract<BotComponent, { kind: 'formButton' }> }
+	| { kind: 'checklist'; comp: Extract<BotComponent, { kind: 'checklist' }> }
 
 function findTarget(
 	buttons: Button[][] | null,
@@ -29,6 +30,7 @@ function findTarget(
 	const c = components?.find((x) => x.id === id)
 	if (c?.kind === 'select') return { kind: 'select', comp: c }
 	if (c?.kind === 'formButton') return { kind: 'form', comp: c }
+	if (c?.kind === 'checklist') return { kind: 'checklist', comp: c }
 	return null
 }
 
@@ -104,6 +106,19 @@ export function press(state: State, uid: string, form: URLSearchParams): HttpRes
 				return fail(Code.I5_BAD_OPTION)
 		}
 		formValues = v as Record<string, string>
+	} else if (target.kind === 'checklist') {
+		const v = parseJson(form.get('values'))
+		const allowed = new Set(target.comp.items.map((o) => o.value))
+		if (
+			!Array.isArray(v) ||
+			!v.every((x) => typeof x === 'string') ||
+			new Set(v).size !== v.length ||
+			v.length > target.comp.items.length ||
+			!v.every((x) => allowed.has(x))
+		) {
+			return fail(Code.I5_BAD_OPTION)
+		}
+		values = v as string[]
 	}
 
 	// [§9.3 第 6 列] allowedUids
