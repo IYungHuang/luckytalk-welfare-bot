@@ -5,7 +5,7 @@ import { ApiClient } from './apiClient'
 import { loadConfig, type BotConfig } from './config'
 import { EditQueue } from './editQueue'
 import { COMMAND_NAME, Handlers } from './handlers'
-import { runPoller } from './poller'
+import { offsetKeyFor, runPoller } from './poller'
 import { Store } from './store'
 import { VERIFY_COMMANDS } from './verifyHandlers'
 import { startWebhookServer } from './webhookServer'
@@ -66,6 +66,7 @@ export async function startBot(
 		store,
 		handle: (u) => handlers.handle(u),
 		signal: ac.signal,
+		offsetKey: offsetKeyFor(cfg.baseUrl, cfg.token),
 		timeoutSec: opts.pollTimeoutSec,
 		log,
 	})

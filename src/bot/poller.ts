@@ -4,14 +4,23 @@ import { Superseded, type ApiClient, type Sleep } from './apiClient'
 import { realSleep } from './apiClient'
 import type { Store } from './store'
 import type { Update } from '../contract/types'
+import { createHash } from 'node:crypto'
 
-const OFFSET_KEY = 'nextOffset'
+// 進度依「後端＋BOT」分開存：同一個 vote.db 先接假後端再接真後端時，假後端留下的大
+// updateId 會讓真後端的每一筆都被當成已處理而略過（2026-12-12 實測：offset 1796218124072
+// 略過真後端的 updateId 3）。key 用 token 的雜湊，不存明文；輪替 token 等於從頭開始，
+// 伺服器的確認水位不重設（契約 §4.2），最多重處理一筆（至少一次，本來就要冪等）。
+export function offsetKeyFor(baseUrl: string, token: string): string {
+	const bot = createHash('sha256').update(token).digest('hex').slice(0, 16)
+	return `nextOffset:${baseUrl.replace(/\/+$/, '')}:${bot}`
+}
 
 export async function runPoller(opts: {
 	api: ApiClient
 	store: Store
 	handle: (u: Update) => Promise<void>
 	signal: AbortSignal
+	offsetKey: string
 	timeoutSec?: number
 	log?: (msg: string) => void
 	sleep?: Sleep
@@ -19,7 +28,7 @@ export async function runPoller(opts: {
 	const { api, store, handle, signal } = opts
 	const log = opts.log ?? (() => {})
 	const sleep = opts.sleep ?? realSleep
-	const saved = store.getMeta(OFFSET_KEY)
+	const saved = store.getMeta(opts.offsetKey)
 	let next: number | undefined = saved ? Number(saved) : undefined
 
 	while (!signal.aborted) {
@@ -56,7 +65,7 @@ export async function runPoller(opts: {
 				log(`處理 update ${u.updateId} 失敗：${String(e)}`)
 			}
 			next = u.updateId + 1
-			store.setMeta(OFFSET_KEY, String(next))
+			store.setMeta(opts.offsetKey, String(next))
 		}
 	}
 }
