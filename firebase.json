@@ -1,0 +1,35 @@
+{
+	"hosting": {
+		"public": "public",
+		"ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+		"headers": [
+			{
+				"source": "/api/**",
+				"headers": [
+					{
+						"key": "Cache-Control",
+						"value": "no-store"
+					}
+				]
+			},
+			{
+				"source": "/webhook",
+				"headers": [
+					{
+						"key": "Cache-Control",
+						"value": "no-store"
+					}
+				]
+			}
+		],
+		"rewrites": [
+			{
+				"source": "**",
+				"run": {
+					"serviceId": "luckytalk-h5-arcade",
+					"region": "asia-east1"
+				}
+			}
+		]
+	}
+}

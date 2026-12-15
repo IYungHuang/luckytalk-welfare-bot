@@ -1,0 +1,33 @@
+{
+	"name": "luckytalk-vote-bot",
+	"version": "0.1.0",
+	"private": true,
+	"type": "module",
+	"engines": {
+		"node": ">=22.13"
+	},
+	"scripts": {
+		"test": "vitest run",
+		"typecheck": "tsc --noEmit",
+		"build:h5": "tsc -p tsconfig.build.json",
+		"build:cloud": "tsc -p tsconfig.build.json",
+		"cloud": "tsx src/cli/cloud-server.ts",
+		"fake": "tsx src/cli/fake-backend.ts",
+		"bot": "tsx src/bot/main.ts",
+		"h5": "tsx src/cli/h5-demo.ts",
+		"h5:lab": "tsx src/cli/h5-lab.ts",
+		"smoke": "tsx src/cli/smoke.ts",
+		"format": "prettier --write .",
+		"format:check": "prettier --check ."
+	},
+	"devDependencies": {
+		"@types/node": "^22.20.7",
+		"prettier": "^3.10.1",
+		"tsx": "^4.23.15",
+		"typescript": "^5.9.3",
+		"vitest": "^5.1.2"
+	},
+	"dependencies": {
+		"@google-cloud/firestore": "^9.4.1"
+	}
+}

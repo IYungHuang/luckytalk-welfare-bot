@@ -1,0 +1,2563 @@
+// LuckyTalk H5 互動拼盤 v2（DEMO 與公司內部專用，桌面＋iOS／Android 雙端通用）
+// 功能：
+//   1. 井字棋（入座／離座／換邊／清場／認輸／累計戰績／自動回群）
+//   2. 黑白棋 8x8（合法步提示／翻子／無步自動 Pass 橫幅／認輸／換邊／自動回群）
+//   3. 猜拳（可選 1／3／5 戰制／暗牌出拳／同步開牌／每回合歷史紀錄／自動回群）
+//   4. 俄羅斯方塊（Next 預覽／Ghost 虛線／Hold 暫存／暫停／等級加速／隊友迷你棋盤／合作清行＋對戰送垃圾行）
+//   5. 群組投票（自訂題目／單選多選切換／增刪選項／結束鎖定／開新投票／一鍵公佈）
+//   6. 幸運輪盤（Canvas 同步轉盤／常用範本／不重複抽取／抽獎歷史紀錄／一鍵公佈）
+//   7. 通用：5 分鐘 initData 過期自動呼叫 LuckyTalkWebApp.getInitData() 續票重試、Web Audio 音效開關
+
+import { randomUUID } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { KvBackend } from '../cloud/kvBackend.js'
+import { LeaderboardStore } from '../cloud/leaderboard.js'
+import {
+	drawMultipleItems,
+	formatOrderShare,
+	formatTeamsShare,
+	newOrderState,
+	newTeamState,
+	ORDER_TEMPLATES,
+	parseMenuLines,
+	POLL_TEMPLATES,
+	shuffleIntoGroups,
+	summarizeByPerson,
+	summarizeForShop,
+	type OrderState,
+	type PrizeWinnerRecord,
+	type TeamState,
+} from '../cloud/welfare.js'
+import { verifyInitData } from './h5-demo.js'
+
+interface Player {
+	uid: string
+	name: string
+}
+
+// ── 1. 井字棋 ──────────────────────────────────────────────
+type TttMark = 'X' | 'O'
+interface TttState {
+	board: ('' | TttMark)[]
+	players: { X: Player | null; O: Player | null }
+	turn: TttMark
+	winner: null | TttMark | 'draw'
+	winLine: number[] | null
+	wins: { X: number; O: number; draw: number }
+	round: number
+	note: string
+}
+const TTT_LINES = [
+	[0, 1, 2],
+	[3, 4, 5],
+	[6, 7, 8],
+	[0, 3, 6],
+	[1, 4, 7],
+	[2, 5, 8],
+	[0, 4, 8],
+	[2, 4, 6],
+]
+function newTtt(round = 1): TttState {
+	return {
+		board: Array(9).fill(''),
+		players: { X: null, O: null },
+		turn: 'X',
+		winner: null,
+		winLine: null,
+		wins: { X: 0, O: 0, draw: 0 },
+		round,
+		note: '',
+	}
+}
+function checkTtt(b: ('' | TttMark)[]): { winner: null | TttMark | 'draw'; winLine: number[] | null } {
+	for (const l of TTT_LINES) {
+		if (b[l[0]] && b[l[0]] === b[l[1]] && b[l[0]] === b[l[2]]) return { winner: b[l[0]] as TttMark, winLine: l }
+	}
+	return b.every(Boolean) ? { winner: 'draw', winLine: null } : { winner: null, winLine: null }
+}
+
+// ── 2. 黑白棋 8x8 ──────────────────────────────────────────
+type OthColor = 'B' | 'W'
+interface OthState {
+	board: ('' | OthColor)[]
+	players: { B: Player | null; W: Player | null }
+	turn: OthColor
+	winner: null | OthColor | 'draw'
+	scores: { B: number; W: number }
+	validMoves: number[]
+	lastMove: number | null
+	round: number
+	passBanner: string
+}
+const DIRS = [
+	[-1, -1],
+	[-1, 0],
+	[-1, 1],
+	[0, -1],
+	[0, 1],
+	[1, -1],
+	[1, 0],
+	[1, 1],
+]
+function othFlips(board: ('' | OthColor)[], idx: number, color: OthColor): number[] {
+	if (board[idx]) return []
+	const opp: OthColor = color === 'B' ? 'W' : 'B'
+	const r0 = Math.floor(idx / 8)
+	const c0 = idx % 8
+	const all: number[] = []
+	for (const [dr, dc] of DIRS) {
+		let r = r0 + dr
+		let c = c0 + dc
+		const line: number[] = []
+		while (r >= 0 && r < 8 && c >= 0 && c < 8) {
+			const v = board[r * 8 + c]
+			if (v === opp) line.push(r * 8 + c)
+			else if (v === color) {
+				if (line.length) all.push(...line)
+				break
+			} else break
+			r += dr
+			c += dc
+		}
+	}
+	return all
+}
+function othValidMoves(board: ('' | OthColor)[], color: OthColor): number[] {
+	const out: number[] = []
+	for (let i = 0; i < 64; i++) if (othFlips(board, i, color).length) out.push(i)
+	return out
+}
+function othScores(board: ('' | OthColor)[]) {
+	let B = 0
+	let W = 0
+	for (const c of board) {
+		if (c === 'B') B++
+		else if (c === 'W') W++
+	}
+	return { B, W }
+}
+function newOth(round = 1): OthState {
+	const board = Array<'' | OthColor>(64).fill('')
+	board[27] = 'W'
+	board[28] = 'B'
+	board[35] = 'B'
+	board[36] = 'W'
+	return {
+		board,
+		players: { B: null, W: null },
+		turn: 'B',
+		winner: null,
+		scores: { B: 2, W: 2 },
+		validMoves: othValidMoves(board, 'B'),
+		lastMove: null,
+		round,
+		passBanner: '',
+	}
+}
+
+// ── 3. 猜拳（1 / 3 / 5 戰制 + 歷史紀錄）────────────────────
+type RpsPick = 'rock' | 'paper' | 'scissors'
+interface RpsHistoryItem {
+	round: number
+	A: RpsPick
+	B: RpsPick
+	winner: 'A' | 'B' | 'draw'
+}
+interface RpsState {
+	players: { A: Player | null; B: Player | null }
+	picks: { A: RpsPick | null; B: RpsPick | null }
+	revealed: { A: RpsPick; B: RpsPick; roundWinner: 'A' | 'B' | 'draw' } | null
+	scores: { A: number; B: number }
+	bestOf: 1 | 3 | 5
+	round: number
+	matchWinner: 'A' | 'B' | null
+	history: RpsHistoryItem[]
+}
+function newRps(bestOf: 1 | 3 | 5 = 3): RpsState {
+	return {
+		players: { A: null, B: null },
+		picks: { A: null, B: null },
+		revealed: null,
+		scores: { A: 0, B: 0 },
+		bestOf,
+		round: 1,
+		matchWinner: null,
+		history: [],
+	}
+}
+function judgeRps(a: RpsPick, b: RpsPick): 'A' | 'B' | 'draw' {
+	if (a === b) return 'draw'
+	if ((a === 'rock' && b === 'scissors') || (a === 'scissors' && b === 'paper') || (a === 'paper' && b === 'rock'))
+		return 'A'
+	return 'B'
+}
+
+// ── 4. 俄羅斯方塊（合作 / 對戰 + 隊友迷你棋盤 + 垃圾行攻擊）──
+interface TetrisEntry {
+	uid: string
+	name: string
+	score: number
+	lines: number
+	mini: string // 200 字元 '0'|'1'..'7' 壓縮棋盤快照
+	alive: boolean
+	updatedAt: number
+}
+interface GarbageEvent {
+	seq: number
+	fromUid: string
+	fromName: string
+	lines: number
+	at: number
+}
+interface TetrisState {
+	mode: 'coop' | 'versus'
+	coopGoal: number
+	totalLines: number
+	cleared: boolean
+	board: Record<string, TetrisEntry>
+	garbageSeq: number
+	lastGarbage: GarbageEvent | null
+}
+function newTetris(): TetrisState {
+	return {
+		mode: 'coop',
+		coopGoal: 10,
+		totalLines: 0,
+		cleared: false,
+		board: {},
+		garbageSeq: 0,
+		lastGarbage: null,
+	}
+}
+
+// ── 5. 群組投票（含匿名／報名上限／已投進度）────────────────
+interface PollState {
+	title: string
+	options: Array<{ id: string; label: string; voters: Player[] }>
+	multi: boolean
+	closed: boolean
+	anonymous: boolean
+	capacity: number | null
+	memberCount: number | null
+}
+function newPoll(): PollState {
+	return {
+		title: '今天下午茶要點什麼？',
+		multi: false,
+		closed: false,
+		anonymous: false,
+		capacity: null,
+		memberCount: null,
+		options: [
+			{ id: 'o1', label: '🧋 珍珠奶茶', voters: [] },
+			{ id: 'o2', label: '☕ 美式咖啡', voters: [] },
+			{ id: 'o3', label: '🍰 提拉米蘇', voters: [] },
+			{ id: 'o4', label: '🍗 鹹酥雞', voters: [] },
+		],
+	}
+}
+
+// ── 6. 幸運輪盤／尾牙抽獎機（自助獎池／獎項／連抽 N 名）──────
+interface WheelHistory {
+	spinId: number
+	result: string
+	by: string
+	at: number
+}
+interface WheelState {
+	items: string[]
+	backupItems: string[]
+	noRepeat: boolean
+	spinId: number
+	targetIndex: number
+	result: string | null
+	spunBy: string | null
+	spunAt: number
+	history: WheelHistory[]
+	prizeName: string
+	drawCount: number
+	pool: Player[]
+	winners: PrizeWinnerRecord[]
+}
+function newWheel(): WheelState {
+	const items = ['拉麵 🍜', '壽司 🍣', '火鍋 🍲', '披薩 🍕', '漢堡 🍔', '便當 🍱']
+	return {
+		items: [...items],
+		backupItems: [...items],
+		noRepeat: true,
+		spinId: 0,
+		targetIndex: 0,
+		result: null,
+		spunBy: null,
+		spunAt: 0,
+		history: [],
+		prizeName: '幸運獎',
+		drawCount: 1,
+		pool: [],
+		winners: [],
+	}
+}
+
+// ── Hub 總狀態 ─────────────────────────────────────────────
+interface ArcadeHub {
+	id: string
+	rooms: Set<number>
+	subscribers: Set<ServerResponse>
+	ttt: TttState
+	oth: OthState
+	rps: RpsState
+	tetris: TetrisState
+	poll: PollState
+	wheel: WheelState
+	order: OrderState
+	team: TeamState
+}
+
+const hubs = new Map<string, ArcadeHub>()
+const leaderboard = new LeaderboardStore()
+const ARCADE_COL = 'arcade_hubs'
+const MAX_ARCADE_SSE = 60
+const SSE_MAX_AGE_MS = 15 * 60 * 1000
+let arcadeBackend: KvBackend | null = null
+const pendingArcadeWrites = new Set<Promise<void>>()
+let activeArcadeSse = 0
+
+export async function flushArcadePersistence(): Promise<void> {
+	while (pendingArcadeWrites.size > 0) {
+		await Promise.allSettled([...pendingArcadeWrites])
+	}
+	await leaderboard.flush()
+}
+
+export function closeAllArcadeSse(): void {
+	for (const h of hubs.values()) {
+		for (const s of h.subscribers) {
+			try {
+				s.end()
+			} catch {
+				// ignore
+			}
+		}
+		h.subscribers.clear()
+	}
+	activeArcadeSse = 0
+}
+
+export async function initArcadePersistence(backend: KvBackend): Promise<number> {
+	arcadeBackend = backend
+	const [docs] = await Promise.all([
+		backend.list<Record<string, unknown>>(ARCADE_COL),
+		leaderboard.init(backend),
+	])
+	for (const { data } of docs) {
+		if (typeof data.id !== 'string') continue
+		hubs.set(data.id, {
+			id: data.id,
+			rooms: new Set(Array.isArray(data.rooms) ? data.rooms.map(Number) : []),
+			subscribers: new Set(),
+			ttt: (data.ttt as TttState) ?? newTtt(),
+			oth: (data.oth as OthState) ?? newOth(),
+			rps: (data.rps as RpsState) ?? newRps(),
+			tetris: (data.tetris as TetrisState) ?? newTetris(),
+			poll: { ...newPoll(), ...((data.poll as Partial<PollState>) ?? {}) },
+			wheel: { ...newWheel(), ...((data.wheel as Partial<WheelState>) ?? {}) },
+			order: (data.order as OrderState) ?? newOrderState(),
+			team: (data.team as TeamState) ?? newTeamState(),
+		})
+	}
+	return docs.length
+}
+
+function persistHub(h: ArcadeHub) {
+	if (!arcadeBackend) return
+	const payload = {
+		id: h.id,
+		rooms: [...h.rooms],
+		ttt: h.ttt,
+		oth: h.oth,
+		rps: h.rps,
+		tetris: h.tetris,
+		poll: h.poll,
+		wheel: h.wheel,
+		order: h.order,
+		team: h.team,
+		updatedAt: Date.now(),
+	}
+	const p = arcadeBackend
+		.set(ARCADE_COL, h.id, payload)
+		.catch((err) => {
+			console.error(`[h5-arcade] persist failed hub=${h.id}:`, err)
+		})
+		.finally(() => {
+			pendingArcadeWrites.delete(p)
+		})
+	pendingArcadeWrites.add(p)
+}
+
+function getHub(id: string): ArcadeHub {
+	let h = hubs.get(id)
+	if (!h) {
+		h = {
+			id,
+			rooms: new Set(),
+			subscribers: new Set(),
+			ttt: newTtt(),
+			oth: newOth(),
+			rps: newRps(),
+			tetris: newTetris(),
+			poll: newPoll(),
+			wheel: newWheel(),
+			order: newOrderState(),
+			team: newTeamState(),
+		}
+		hubs.set(id, h)
+	}
+	return h
+}
+
+function publicHub(h: ArcadeHub) {
+	const uniqueVoters = new Set<string>()
+	for (const o of h.poll.options) for (const v of o.voters) uniqueVoters.add(v.uid)
+	return {
+		id: h.id,
+		online: h.subscribers.size,
+		ttt: h.ttt,
+		oth: h.oth,
+		rps: {
+			players: h.rps.players,
+			ready: { A: Boolean(h.rps.picks.A), B: Boolean(h.rps.picks.B) },
+			revealed: h.rps.revealed,
+			scores: h.rps.scores,
+			bestOf: h.rps.bestOf,
+			round: h.rps.round,
+			matchWinner: h.rps.matchWinner,
+			history: h.rps.history.slice(-8),
+		},
+		tetris: {
+			mode: h.tetris.mode,
+			coopGoal: h.tetris.coopGoal,
+			totalLines: h.tetris.totalLines,
+			cleared: h.tetris.cleared,
+			garbageSeq: h.tetris.garbageSeq,
+			lastGarbage: h.tetris.lastGarbage,
+			ranking: Object.values(h.tetris.board).sort((a, b) => b.score - a.score),
+		},
+		poll: {
+			...h.poll,
+			voterCount: uniqueVoters.size,
+			options: h.poll.options.map((o) => ({
+				id: o.id,
+				label: o.label,
+				count: o.voters.length,
+				voters: h.poll.anonymous ? o.voters.map((v) => ({ uid: v.uid, name: '匿名' })) : o.voters,
+			})),
+		},
+		wheel: {
+			...h.wheel,
+			history: h.wheel.history.slice(-10),
+			winners: h.wheel.winners.slice(-15),
+		},
+		order: {
+			...h.order,
+			shopSummary: summarizeForShop(h.order.entries),
+			personSummary: summarizeByPerson(h.order.entries),
+		},
+		team: h.team,
+	}
+}
+
+function broadcastHub(h: ArcadeHub, persist = true) {
+	if (persist) persistHub(h)
+	const data = `data: ${JSON.stringify(publicHub(h))}\n\n`
+	for (const s of h.subscribers) {
+		try {
+			s.write(data)
+		} catch {
+			h.subscribers.delete(s)
+		}
+	}
+}
+
+function extractPlayer(fields: Record<string, string>): Player {
+	let name = ''
+	if (fields.user) {
+		try {
+			const u = JSON.parse(fields.user) as { nickName?: string; name?: string }
+			name = (u.nickName || u.name || '').trim()
+		} catch {
+			// ignore
+		}
+	}
+	const uid = fields.uid || 'guest'
+	return { uid, name: name || uid.slice(0, 8) }
+}
+
+async function sendToRooms(h: ArcadeHub, content: string, ctx: { token: string; botApiBase: string }) {
+	if (!ctx.botApiBase) return { ok: false, error: 'NO_BOT_API_BASE' }
+	const results: number[] = []
+	for (const roomId of h.rooms) {
+		try {
+			const r = await fetch(`${ctx.botApiBase}/api/bot/v1/messages/send`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', Authorization: `Bot ${ctx.token}` },
+				body: JSON.stringify({
+					clientMsgId: `arc-${randomUUID().slice(0, 12)}`,
+					roomId,
+					content,
+				}),
+			})
+			results.push(r.status)
+		} catch (e) {
+			console.error('[h5-arcade] sendToRooms failed', roomId, e)
+		}
+	}
+	return { ok: results.some((s) => s >= 200 && s < 300), rooms: [...h.rooms] }
+}
+
+const ARCADE_HTML = `<!doctype html>
+<html lang="zh-Hant"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>LuckyTalk 互動拼盤</title>
+<style>
+  :root{--bg:#f2f5f9;--card:#fff;--fg:#0f172a;--muted:#64748b;--bd:#d1d9e6;--pri:#2563eb;--x:#ef4444;--o:#2563eb;--win:#10b981;--warn:#f59e0b;--cell:#e8eef6;--felt:#15803d;--felt2:#166534}
+  :root[data-theme="dark"]{--bg:#0e1217;--card:#171d26;--fg:#f1f5f9;--muted:#94a3b8;--bd:#283242;--pri:#3b82f6;--x:#f87171;--o:#60a5fa;--win:#34d399;--warn:#fbbf24;--cell:#212936;--felt:#14532d;--felt2:#166534}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;font:14px/1.45 "PingFang TC","PingFang SC","Noto Sans TC","Hiragino Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);padding:calc(10px + env(safe-area-inset-top)) 10px calc(32px + env(safe-area-inset-bottom))}
+  .shell{max-width:480px;margin:0 auto}
+  .hdr{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+  .hdr h1{font-size:16px;margin:0;white-space:nowrap}
+  .hdr-r{display:flex;align-items:center;gap:6px}
+  .pill{font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--bd);background:var(--card);color:var(--muted);white-space:nowrap}
+  .icon-btn{padding:4px 8px;border-radius:8px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font-size:12px;cursor:pointer}
+  .nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:10px}
+  .nav button{padding:8px 4px;border-radius:10px;border:1px solid var(--bd);background:var(--card);color:var(--fg);font-size:12px;font-weight:600;cursor:pointer}
+  .nav button.active{background:var(--pri);color:#fff;border-color:var(--pri)}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:10px}
+  .panel{display:none}.panel.active{display:block}
+  .status{text-align:center;font-weight:700;font-size:14px;margin:6px 0 8px;min-height:20px}
+  .banner{text-align:center;font-size:12px;padding:5px 8px;border-radius:8px;background:rgba(245,158,11,.15);color:var(--warn);margin-bottom:8px;display:none}
+  .banner.show{display:block}
+  .row{display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;margin:6px 0}
+  .btn{padding:7px 11px;border-radius:9px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);font-size:12px;font-weight:600;cursor:pointer}
+  .btn.pri{background:var(--pri);color:#fff;border-color:var(--pri)}
+  .btn.warn{border-color:var(--warn);color:var(--warn)}
+  .btn.danger{border-color:var(--x);color:var(--x)}
+  .btn.sm{padding:4px 8px;font-size:11px}
+  .pgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
+  .pbox{padding:7px 9px;border-radius:10px;border:2px solid var(--bd);background:var(--bg);font-size:12px}
+  .pbox.act{border-color:var(--pri)}
+  .muted{font-size:12px;color:var(--muted)}
+  /* TTT */
+  .ttt{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:280px;margin:0 auto 10px}
+  .ttt button{aspect-ratio:1/1;border-radius:12px;border:2px solid var(--bd);background:var(--cell);font-size:40px;font-weight:800;cursor:pointer}
+  .ttt button.X{color:var(--x)}.ttt button.O{color:var(--o)}.ttt button.win{border-color:var(--win);box-shadow:0 0 0 2px var(--win) inset}
+  /* Othello */
+  .oth{display:grid;grid-template-columns:repeat(8,1fr);gap:2px;background:var(--felt2);padding:4px;border-radius:10px;max-width:340px;margin:0 auto 10px}
+  .oth button{aspect-ratio:1/1;border:0;border-radius:4px;background:var(--felt);display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+  .disc{width:78%;height:78%;border-radius:50%;box-shadow:0 2px 4px rgba(0,0,0,.4)}
+  .disc.B{background:radial-gradient(circle at 30% 30%,#444,#0b0d10)}
+  .disc.W{background:radial-gradient(circle at 30% 30%,#fff,#cbd5e1)}
+  .dot{width:26%;height:26%;border-radius:50%;background:rgba(255,255,255,.5)}
+  .oth button.last{outline:2px solid #facc15;outline-offset:-2px}
+  /* RPS */
+  .rps-picks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+  .rps-picks button{padding:12px 6px;border-radius:12px;border:2px solid var(--bd);background:var(--bg);color:var(--fg);font-size:26px;cursor:pointer}
+  .rps-picks button span{display:block;font-size:12px;margin-top:3px}
+  .rps-stage{display:flex;justify-content:space-around;align-items:center;padding:12px;background:var(--bg);border-radius:12px;margin:8px 0;font-size:34px}
+  .hist{max-height:110px;overflow:auto;font-size:12px;background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:6px 8px;margin-top:8px}
+  /* Tetris */
+  .tet-top{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
+  .tet-wrap{display:flex;gap:10px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
+  #tet-cv{background:#090d12;border:2px solid var(--bd);border-radius:8px;display:block}
+  .tet-side{min-width:165px;flex:1}
+  .tet-mini-row{display:flex;gap:6px;margin:6px 0}
+  .tet-box{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:5px;text-align:center;flex:1}
+  .tet-pad{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:8px}
+  .tet-pad button{padding:11px 0;border-radius:9px;border:1px solid var(--bd);background:var(--cell);color:var(--fg);font-size:15px;font-weight:700;cursor:pointer}
+  .bar-bg{height:10px;background:var(--cell);border-radius:999px;overflow:hidden;margin:4px 0 8px}
+  .bar-fg{height:100%;background:var(--win);transition:width .25s}
+  .mates{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+  .mate{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:4px;text-align:center;font-size:11px}
+  /* Poll */
+  .poll-opt{border:1px solid var(--bd);border-radius:10px;padding:9px 10px;margin:6px 0;cursor:pointer;background:var(--bg);position:relative;overflow:hidden}
+  .poll-opt .fill{position:absolute;left:0;top:0;bottom:0;background:rgba(59,130,246,.2);pointer-events:none;transition:width .25s}
+  .poll-opt .line{position:relative;display:flex;justify-content:space-between;align-items:center;gap:6px;font-weight:600}
+  .poll-opt .voters{position:relative;font-size:11px;color:var(--muted);margin-top:3px}
+  input[type=text],textarea,select{width:100%;padding:7px 9px;border-radius:8px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);font-size:13px;margin:3px 0}
+  /* Wheel */
+  .wheel-box{position:relative;width:264px;height:264px;margin:6px auto 10px}
+  .pointer{position:absolute;top:-6px;left:50%;transform:translateX(-50%);width:0;height:0;border-left:10px solid transparent;border-right:10px solid transparent;border-top:20px solid #ef4444;z-index:2;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4))}
+  #wheel-cv{width:264px;height:264px;border-radius:50%;display:block}
+  /* Toast */
+  .toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(15,23,42,.92);color:#fff;padding:8px 14px;border-radius:999px;font-size:12px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:99;max-width:90vw;text-align:center}
+  .toast.show{opacity:1}
+</style>
+</head><body>
+<div class="shell">
+  <div class="hdr">
+    <h1>互動拼盤</h1>
+    <div class="hdr-r">
+      <button id="btn-sfx" class="icon-btn" title="音效">🔊</button>
+      <span id="me-pill" class="pill">連線中…</span>
+    </div>
+  </div>
+
+  <div id="nav" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+      <span class="muted" style="font-size:11px;font-weight:700;min-width:56px">📋 福委</span>
+      <button class="btn sm active" data-t="order">🧋 團購</button>
+      <button class="btn sm" data-t="poll">📊 投票</button>
+      <button class="btn sm" data-t="wheel">🎡 抽獎</button>
+      <button class="btn sm" data-t="team">🎲 分組</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+      <span class="muted" style="font-size:11px;font-weight:700;min-width:56px">🎮 休閒</span>
+      <button class="btn sm" data-t="ttt">❌ 井字棋</button>
+      <button class="btn sm" data-t="oth">⚫ 黑白棋</button>
+      <button class="btn sm" data-t="rps">✊ 猜拳</button>
+      <button class="btn sm" data-t="tetris">🧱 方塊</button>
+      <button class="btn sm" data-t="rank">🏆 排行</button>
+    </div>
+  </div>
+
+  <!-- 1. 井字棋 -->
+  <section class="panel active card" id="p-ttt">
+    <div class="pgrid">
+      <div id="ttt-px" class="pbox"><b>❌ X</b> <span id="ttt-xn">空位</span> (<b id="ttt-xw">0</b>勝)</div>
+      <div id="ttt-po" class="pbox"><b>⭕ O</b> <span id="ttt-on">空位</span> (<b id="ttt-ow">0</b>勝)</div>
+    </div>
+    <div id="ttt-st" class="status"></div>
+    <div id="ttt-bd" class="ttt"></div>
+    <div class="row">
+      <button class="btn pri" id="ttt-join">入座</button>
+      <button class="btn" id="ttt-swap">換邊</button>
+      <button class="btn" id="ttt-leave">離座</button>
+      <button class="btn danger" id="ttt-resign">認輸</button>
+      <button class="btn" id="ttt-reset">再來一局</button>
+      <button class="btn sm" id="ttt-clear">清場</button>
+    </div>
+  </section>
+
+  <!-- 2. 黑白棋 -->
+  <section class="panel card" id="p-oth">
+    <div class="pgrid">
+      <div id="oth-pb" class="pbox">⚫ <span id="oth-bn">空位</span> (<b id="oth-bs">2</b>)</div>
+      <div id="oth-pw" class="pbox">⚪ <span id="oth-wn">空位</span> (<b id="oth-ws">2</b>)</div>
+    </div>
+    <div id="oth-pass" class="banner"></div>
+    <div id="oth-st" class="status"></div>
+    <div id="oth-bd" class="oth"></div>
+    <div class="row">
+      <button class="btn pri" id="oth-join">入座</button>
+      <button class="btn" id="oth-swap">換邊</button>
+      <button class="btn" id="oth-leave">離座</button>
+      <button class="btn danger" id="oth-resign">認輸</button>
+      <button class="btn" id="oth-reset">重新開局</button>
+      <button class="btn sm" id="oth-clear">清場</button>
+    </div>
+  </section>
+
+  <!-- 3. 猜拳 -->
+  <section class="panel card" id="p-rps">
+    <div class="pgrid">
+      <div id="rps-pa" class="pbox">A: <span id="rps-an">空位</span> (<b id="rps-as">0</b>)</div>
+      <div id="rps-pb" class="pbox">B: <span id="rps-bn">空位</span> (<b id="rps-bs">0</b>)</div>
+    </div>
+    <div class="row">
+      <span class="muted">賽制：</span>
+      <button class="btn sm" data-bo="1">1 戰</button>
+      <button class="btn sm" data-bo="3">3 戰 2 勝</button>
+      <button class="btn sm" data-bo="5">5 戰 3 勝</button>
+    </div>
+    <div id="rps-st" class="status">暗牌出拳</div>
+    <div class="rps-stage">
+      <div id="rps-sa">❔</div>
+      <div style="font-size:15px;font-weight:700">VS</div>
+      <div id="rps-sb">❔</div>
+    </div>
+    <div class="rps-picks">
+      <button data-rps="rock">✊<span>石頭</span></button>
+      <button data-rps="paper">✋<span>布</span></button>
+      <button data-rps="scissors">✌️<span>剪刀</span></button>
+    </div>
+    <div class="row">
+      <button class="btn pri" id="rps-join">入座</button>
+      <button class="btn" id="rps-leave">離座</button>
+      <button class="btn" id="rps-reset">重開新局</button>
+      <button class="btn sm" id="rps-clear">清場</button>
+    </div>
+    <div id="rps-hist" class="hist muted">尚無出拳紀錄</div>
+  </section>
+
+  <!-- 4. 俄羅斯方塊（合作 / 對戰） -->
+  <section class="panel card" id="p-tetris">
+    <div class="tet-top">
+      <div class="row" style="margin:0">
+        <button class="btn pri sm" id="tet-start">開始／重來</button>
+        <button class="btn sm" id="tet-pause">暫停</button>
+        <button class="btn sm" id="tet-m-coop">合作</button>
+        <button class="btn sm" id="tet-m-vs">對戰</button>
+      </div>
+      <span class="muted" id="tet-lv">Lv.1</span>
+    </div>
+    <div class="status" id="tet-coop-st" style="margin:2px 0 4px">合作目標：0 / 10 行</div>
+    <div class="bar-bg"><div id="tet-bar" class="bar-fg" style="width:0%"></div></div>
+    <div class="tet-wrap">
+      <div>
+        <canvas id="tet-cv" width="200" height="400"></canvas>
+        <div class="tet-pad">
+          <button id="t-hold" title="暫存">H</button>
+          <button id="t-l">◀</button>
+          <button id="t-rot">⟳</button>
+          <button id="t-r">▶</button>
+          <button id="t-drop">⬇</button>
+        </div>
+      </div>
+      <div class="tet-side">
+        <div class="tet-mini-row">
+          <div class="tet-box"><div class="muted">NEXT</div><canvas id="tet-next" width="64" height="48"></canvas></div>
+          <div class="tet-box"><div class="muted">HOLD</div><canvas id="tet-hold" width="64" height="48"></canvas></div>
+        </div>
+        <div class="muted">分數：<b id="tet-sc">0</b>｜消行：<b id="tet-ln">0</b></div>
+        <div class="row" style="justify-content:flex-start">
+          <button class="btn sm" id="tet-goal">+10目標</button>
+        </div>
+        <div class="muted" style="margin-top:6px;font-weight:700">即時排行</div>
+        <div id="tet-rank" class="muted">尚無紀錄</div>
+      </div>
+    </div>
+    <div class="muted" style="margin-top:8px;font-weight:700">隊友／對手即時棋盤</div>
+    <div id="tet-mates" class="mates"><span class="muted">等待其他玩家加入…</span></div>
+  </section>
+
+  <!-- 5. 群組投票與活動報名（福委會完整版） -->
+  <section class="panel card" id="p-poll">
+    <div id="poll-title" class="status"></div>
+    <div id="poll-meta" class="muted" style="text-align:center;margin-bottom:6px"></div>
+    <div id="poll-list"></div>
+    <div class="row">
+      <input id="poll-new-opt" type="text" placeholder="新增選項…" style="flex:1;margin:0">
+      <button class="btn sm" id="poll-add">＋新增選項</button>
+    </div>
+    <div class="row">
+      <button class="btn sm" id="poll-copy">📋 複製名單</button>
+      <button class="btn sm pri" id="poll-share">📣 公佈結果到群</button>
+    </div>
+    <details style="margin-top:8px">
+      <summary class="muted" style="cursor:pointer">⚙️ 主揪設定（單多選／匿名／截單／開新投票）</summary>
+      <div class="row" style="margin-top:6px">
+        <button class="btn sm" id="poll-mode">單選中（點切多選）</button>
+        <button class="btn sm" id="poll-anon">實名中（點切匿名）</button>
+        <button class="btn sm warn" id="poll-close-toggle">結束投票</button>
+      </div>
+      <div class="row">
+        <span class="muted">福委範本：</span>
+        <button class="btn sm" data-ptpl="dinner">聚餐時間</button>
+        <button class="btn sm" data-ptpl="trip">員工旅遊</button>
+        <button class="btn sm" data-ptpl="signup">限額報名</button>
+        <button class="btn sm" data-ptpl="survey">匿名調查</button>
+      </div>
+      <input id="poll-edit-title" type="text" placeholder="新投票題目">
+      <input id="poll-edit-cap" type="text" placeholder="每項名額上限（留空不限，例如 8）">
+      <textarea id="poll-edit-opts" rows="3" placeholder="選項（每行一項，留空則只改題目）"></textarea>
+      <div class="row">
+        <button class="btn pri sm" id="poll-create">套用新投票</button>
+      </div>
+    </details>
+  </section>
+
+  <!-- 6. 尾牙抽獎機／幸運輪盤 -->
+  <section class="panel card" id="p-wheel">
+    <div id="wheel-st" class="status">點擊「🎡 單抽轉盤」或「🎁 連抽 N 名」，全場同步開獎！</div>
+    <div class="wheel-box">
+      <div class="pointer"></div>
+      <canvas id="wheel-cv" width="264" height="264"></canvas>
+    </div>
+    <div class="row">
+      <button class="btn pri" id="wheel-spin">🎡 單抽轉盤</button>
+      <button class="btn" id="wheel-norep">不重複抽：開</button>
+      <button class="btn" id="wheel-restore">還原名單</button>
+      <button class="btn" id="wheel-share">📣 公佈得獎</button>
+    </div>
+    <div class="row" style="background:var(--bg);padding:8px;border-radius:10px;border:1px solid var(--bd)">
+      <input id="wheel-prize" type="text" placeholder="獎項名稱（如：頭獎 AirPods）" style="flex:2;margin:0">
+      <input id="wheel-count" type="text" value="1" placeholder="人數" style="width:52px;flex:none;text-align:center;margin:0">
+      <button class="btn pri sm" id="wheel-draw-n">🎁 連抽 N 名</button>
+    </div>
+    <div class="row" style="background:var(--bg);padding:8px;border-radius:10px;border:1px solid var(--bd)">
+      <button class="btn sm pri" id="wheel-pool-toggle">🙋 我要參加抽獎</button>
+      <button class="btn sm" id="wheel-pool-use">載入獎池到轉盤</button>
+    </div>
+    <div id="wheel-pool-view" class="muted" style="margin:4px 0">自助獎池（0 人）：尚無人報名</div>
+    <div class="row" style="justify-content:space-between;margin-top:8px">
+      <span class="muted" style="font-weight:700">🏆 得獎總表</span>
+      <button class="btn sm" id="wheel-copy-winners">📋 複製得獎總表</button>
+    </div>
+    <div id="wheel-winners" class="hist muted">尚無得獎紀錄</div>
+    <div class="muted" style="margin-top:6px;font-weight:700">📜 轉盤歷史</div>
+    <div id="wheel-hist" class="hist muted">尚無抽獎紀錄</div>
+    <details style="margin-top:8px">
+      <summary class="muted" style="cursor:pointer">⚙️ 主揪名單與彩排管理（清空獎池／清除彩排紀錄）</summary>
+      <div class="row" style="margin-top:6px">
+        <span class="muted">範本：</span>
+        <button class="btn sm" data-tpl="lunch">午餐</button>
+        <button class="btn sm" data-tpl="pay">誰買單</button>
+        <button class="btn sm" data-tpl="tea">下午茶</button>
+        <button class="btn sm" data-tpl="truth">大冒險</button>
+      </div>
+      <textarea id="wheel-items" rows="3" placeholder="每行一個選項或抽獎名單"></textarea>
+      <div class="row">
+        <button class="btn sm pri" id="wheel-save">套用自訂名單</button>
+        <button class="btn sm warn" id="wheel-clear-winners">🧹 清除彩排紀錄</button>
+        <button class="btn sm danger" id="wheel-pool-clear">清空自助獎池</button>
+      </div>
+    </details>
+  </section>
+
+  <!-- 8. 🧋 福委團購／下午茶點餐 -->
+  <section class="panel card" id="p-order">
+    <div id="order-title" class="status">🧋 下午茶團購</div>
+    <div id="order-meta" class="muted" style="text-align:center;margin-bottom:6px"></div>
+    <div style="background:var(--bg);padding:8px;border-radius:10px;border:1px solid var(--bd);margin:6px 0">
+      <div class="muted" style="font-weight:700;margin-bottom:4px">我要點餐</div>
+      <select id="order-item-sel"></select>
+      <div class="row" style="margin:4px 0 0">
+        <input id="order-note" type="text" placeholder="備註（如：微糖去冰、加珍珠）" style="flex:2;margin:0">
+        <input id="order-extra" type="text" placeholder="+加價" title="加料加價（元）" style="width:58px;flex:none;text-align:center;margin:0">
+        <input id="order-qty" type="text" value="1" title="數量" style="width:42px;flex:none;text-align:center;margin:0">
+        <button class="btn pri sm" id="order-add">＋點餐</button>
+      </div>
+      <div class="row" style="margin:6px 0 0;justify-content:flex-start">
+        <span class="muted" style="font-size:11px">快選：</span>
+        <button class="btn sm" data-ntag="無糖">無糖</button>
+        <button class="btn sm" data-ntag="微糖">微糖</button>
+        <button class="btn sm" data-ntag="去冰">去冰</button>
+        <button class="btn sm" data-ntag="少冰">少冰</button>
+        <button class="btn sm" data-ntag="加珍珠" data-nextra="10">加珍珠+$10</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button class="btn sm" id="order-copy-shop">📋 複製給店家</button>
+      <button class="btn sm" id="order-share-shop">📣 公佈店家單</button>
+      <button class="btn sm" id="order-share-bill">💰 公佈收款單</button>
+    </div>
+    <div class="muted" style="margin-top:8px;font-weight:700">🧾 店家品項彙總</div>
+    <div id="order-shop-view" class="hist muted">尚無人點餐</div>
+    <div class="muted" style="margin-top:8px;font-weight:700">💰 個人收款清單（點擊切換已收款）</div>
+    <div id="order-bill-view" class="hist muted">尚無人點餐</div>
+    <details style="margin-top:8px">
+      <summary class="muted" style="cursor:pointer">⚙️ 主揪設定（截單／常用店家範本／開新團購）</summary>
+      <div class="row" style="margin-top:6px">
+        <button class="btn sm warn" id="order-close-toggle">截單</button>
+        <button class="btn sm danger" id="order-clear">清空點餐紀錄</button>
+      </div>
+      <div class="row">
+        <span class="muted">常用菜單：</span>
+        <button class="btn sm" data-otpl="drinks">五十嵐</button>
+        <button class="btn sm" data-otpl="coffee">咖啡輕食</button>
+        <button class="btn sm" data-otpl="bento">午餐便當</button>
+      </div>
+      <input id="order-edit-shop" type="text" placeholder="店名（如：五十嵐、梁社漢）">
+      <div class="row" style="margin:2px 0">
+        <input id="order-edit-deadline" type="text" placeholder="預計截單時間（如：15:00）" style="flex:1;margin:0">
+        <input id="order-edit-pay" type="text" placeholder="收款方式（如：Line Pay / 找小明）" style="flex:1;margin:0">
+      </div>
+      <textarea id="order-edit-menu" rows="4" placeholder="每行一個品項＋價格，例如：&#10;珍珠奶茶 60&#10;四季春青茶 35&#10;排骨便當 110"></textarea>
+      <div class="row">
+        <button class="btn pri sm" id="order-create">建立／更新團購單</button>
+      </div>
+    </details>
+  </section>
+
+  <!-- 9. 🎲 活動隨機分組 -->
+  <section class="panel card" id="p-team">
+    <div id="team-title" class="status">🎲 活動隨機分組</div>
+    <div class="row" style="margin-top:0">
+      <button class="btn pri sm" id="team-join-toggle">🙋 加入分組</button>
+      <select id="team-mode" style="width:auto;margin:0;padding:4px 6px;font-size:12px">
+        <option value="byGroups">分幾組</option>
+        <option value="bySize">每組幾人</option>
+      </select>
+      <input id="team-count" type="text" value="2" style="width:46px;flex:none;text-align:center;margin:0">
+      <button class="btn pri sm" id="team-shuffle">🎲 開始分組</button>
+    </div>
+    <div id="team-members-view" class="muted" style="margin:6px 0">目前名單（0 人）：尚無人加入</div>
+    <div class="row" style="justify-content:space-between;margin-top:6px">
+      <span class="muted" style="font-weight:700">分組結果</span>
+      <div style="display:flex;gap:6px">
+        <button class="btn sm" id="team-copy">📋 複製結果</button>
+        <button class="btn sm" id="team-share">📣 公佈到群</button>
+      </div>
+    </div>
+    <div id="team-result" class="hist muted">尚未分組</div>
+    <details style="margin-top:8px">
+      <summary class="muted" style="cursor:pointer">⚙️ 主揪設定（補名單／改標題／清空）</summary>
+      <input id="team-edit-title" type="text" placeholder="活動名稱（如：尾牙桌次、密室逃脫分組）">
+      <textarea id="team-extra-names" rows="3" placeholder="額外名單（每行一人，會與上方已報名成員合併分組）"></textarea>
+      <div class="row">
+        <button class="btn sm pri" id="team-save-extra">套用名單與標題</button>
+        <button class="btn sm danger" id="team-clear">清空分組</button>
+      </div>
+    </details>
+  </section>
+
+  <!-- 7. 全群總排行榜 -->
+  <section class="panel card" id="p-rank">
+    <div class="row" style="justify-content:space-between">
+      <b id="rank-heading">🏆 全群跨局總排行榜（第 1 季）</b>
+      <div style="display:flex;gap:6px">
+        <button class="btn sm" id="rank-refresh">🔄 重新整理</button>
+        <button class="btn sm" id="rank-copy">📋 複製榜單</button>
+        <button class="btn pri sm" id="rank-share">📣 公佈到群</button>
+      </div>
+    </div>
+    <div class="muted" style="margin:6px 0 4px;font-weight:700">🏅 對戰總勝場榜（井字棋＋黑白棋＋猜拳）</div>
+    <div id="rank-overall" class="hist muted">尚無對戰勝場紀錄</div>
+    <div class="muted" style="margin:10px 0 4px;font-weight:700">🧱 本季俄羅斯方塊最高分</div>
+    <div id="rank-tetris" class="hist muted">尚無方塊紀錄</div>
+    <div class="muted" style="margin:10px 0 4px;font-weight:700">📜 近期對戰紀錄</div>
+    <div id="rank-recent" class="hist muted">尚無對戰紀錄</div>
+    <div class="muted" style="margin:10px 0 4px;font-weight:700">🏛️ 歷屆賽季冠軍</div>
+    <div id="rank-seasons" class="hist muted">尚無歷史賽季</div>
+    <div class="row" style="justify-content:flex-end;margin-top:8px">
+      <button class="btn sm danger" id="rank-reset-season">🏁 結算本季並開新賽季（群主）</button>
+    </div>
+  </section>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id)
+const api = window.LuckyTalkWebApp
+const applyTheme = (t) => (document.documentElement.dataset.theme = t === 'dark' ? 'dark' : 'light')
+if (api) {
+  api.ready && api.ready()
+  api.getTheme && api.getTheme().then(applyTheme).catch(() => {})
+  api.onThemeChanged && api.onThemeChanged(applyTheme)
+}
+
+// ── Toast & SFX ──
+let toastTimer = null
+function showToast(msg) {
+  const el = $('toast')
+  el.textContent = msg
+  el.classList.add('show')
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200)
+}
+let sfxOn = true
+let audioCtx = null
+$('btn-sfx').onclick = () => {
+  sfxOn = !sfxOn
+  $('btn-sfx').textContent = sfxOn ? '🔊' : '🔇'
+}
+function beep(freq = 520, dur = 0.06, type = 'sine') {
+  if (!sfxOn) return
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)()
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain()
+    o.type = type; o.frequency.value = freq
+    g.gain.setValueAtTime(0.08, audioCtx.currentTime)
+    g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur)
+    o.connect(g); g.connect(audioCtx.destination)
+    o.start(); o.stop(audioCtx.currentTime + dur)
+  } catch {}
+}
+
+// ── InitData + 5 分鐘自動續票 ──
+const hashM = /(?:^#|&)ltWebAppData=([^&]*)/.exec(location.hash)
+let initData = hashM ? decodeURIComponent(hashM[1]) : ''
+const qs = new URLSearchParams(location.search)
+const queryHub = qs.get('hub') || qs.get('game') || ''
+const queryTitle = qs.get('title') || ''
+const initTab = qs.get('tab') || 'order'
+
+let hubId = ''
+let me = { uid: '', name: '' }
+let state = null
+let lastSpinId = 0
+let lastGarbageSeq = 0
+let wheelAngle = 0
+let renewing = null
+
+async function renewInitData() {
+  if (!api || !api.getInitData) return false
+  if (renewing) return renewing
+  renewing = (async () => {
+    try {
+      const fresh = await api.getInitData()
+      if (fresh) {
+        initData = fresh
+        showToast('已自動續簽身分票據')
+        return true
+      }
+    } catch (e) {
+      showToast('票據續簽失敗，請重開視窗')
+    } finally {
+      renewing = null
+    }
+    return false
+  })()
+  return renewing
+}
+
+async function post(path, body = {}, retried = false) {
+  const r = await fetch('/api/arcade/' + path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ initData, hubId, ...body }),
+  })
+  if (r.status === 401 && !retried) {
+    const ok = await renewInitData()
+    if (ok) return post(path, body, true)
+  }
+  const d = await r.json()
+  if (d.state) renderAll(d.state)
+  return d
+}
+
+// ── Nav ──
+function switchTab(t) {
+  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
+  document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
+  if (t === 'rank') loadLeaderboard()
+}
+let lastLeaderboard = null
+async function loadLeaderboard() {
+  try {
+    const q = hubId ? ('?hub=' + encodeURIComponent(hubId)) : ''
+    const r = await fetch('/api/arcade/leaderboard' + q)
+    const d = await r.json()
+    if (!d.ok || !d.leaderboard) return
+    const lb = d.leaderboard
+    lastLeaderboard = lb
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+    const medals = ['🥇', '🥈', '🥉']
+    $('rank-heading').textContent = '🏆 全群跨局總排行榜（第 ' + (lb.season || 1) + ' 季）'
+    $('rank-overall').innerHTML = lb.overall.length
+      ? lb.overall.map((p, i) => (medals[i] || (i + 1) + '.') + ' <b>' + esc(p.name) + '</b>：<b>' + p.totalWins + '</b> 勝（❌' + p.tttWins + ' / ⚫' + p.othWins + ' / ✊' + p.rpsWins + '）').join('<br>')
+      : '尚無對戰勝場紀錄（打完一局井字棋、黑白棋或猜拳就會自動累計！）'
+    $('rank-tetris').innerHTML = lb.tetris.length
+      ? lb.tetris.map((p, i) => (medals[i] || (i + 1) + '.') + ' <b>' + esc(p.name) + '</b>：最高 <b>' + p.tetrisBestScore + '</b> 分（累計 ' + p.tetrisTotalLines + ' 行）').join('<br>')
+      : '尚無方塊紀錄（玩一場俄羅斯方塊即自動寫入歷史最高分！）'
+    $('rank-recent').innerHTML = lb.recentMatches.length
+      ? lb.recentMatches.map((m) => esc(m.summary)).join('<br>')
+      : '尚無對戰紀錄'
+    $('rank-seasons').innerHTML = (lb.seasonHistory && lb.seasonHistory.length)
+      ? lb.seasonHistory.map((sh) => '第 ' + sh.season + ' 季：對戰冠軍 ' + esc(sh.topOverall[0]?.name || '無') + ' / 方塊冠軍 ' + esc(sh.topTetris[0]?.name || '無')).join('<br>')
+      : '尚無歷史賽季'
+  } catch {}
+}
+$('rank-refresh').onclick = () => loadLeaderboard()
+$('rank-copy').onclick = async () => {
+  if (!lastLeaderboard) { showToast('尚無排行資料'); return }
+  const lb = lastLeaderboard
+  const lines = ['🏆 第 ' + (lb.season || 1) + ' 季排行榜']
+  if (lb.overall.length) {
+    lines.push('【對戰總勝場】')
+    lb.overall.forEach((p, i) => lines.push((i + 1) + '. ' + p.name + '：' + p.totalWins + '勝'))
+  }
+  if (lb.tetris.length) {
+    lines.push('【俄羅斯方塊最高分】')
+    lb.tetris.forEach((p, i) => lines.push((i + 1) + '. ' + p.name + '：' + p.tetrisBestScore + '分'))
+  }
+  try { await navigator.clipboard.writeText(lines.join('\\n')); showToast('已複製排行榜名單！') } catch { showToast('複製失敗') }
+}
+$('rank-share').onclick = () => post('leaderboard/share').then((d) => showToast(d.ok ? '已公佈排行榜到群組！' : (d.error || '公佈失敗')))
+$('rank-reset-season').onclick = async () => {
+  if (!confirm('確定要結算本季並開啟新賽季嗎？（本季冠軍會封存至歷屆紀錄，積分將歸零）')) return
+  const d = await post('leaderboard/reset-season')
+  showToast(d.ok ? '已結算本季並開啟第 ' + d.season + ' 季！' : (d.error || '只有群主可結算賽季'))
+  if (d.ok) loadLeaderboard()
+}
+$('nav').onclick = (e) => { const b = e.target.closest('button'); if (b) { beep(440, 0.04); switchTab(b.dataset.t) } }
+switchTab(initTab)
+
+// ── Build Grids ──
+const tttBd = $('ttt-bd')
+for (let i = 0; i < 9; i++) {
+  const b = document.createElement('button')
+  b.dataset.idx = String(i)
+  b.onclick = () => { beep(600, 0.05); post('ttt/move', { index: i }) }
+  tttBd.appendChild(b)
+}
+const othBd = $('oth-bd')
+for (let i = 0; i < 64; i++) {
+  const b = document.createElement('button')
+  b.dataset.idx = String(i)
+  b.onclick = () => { beep(500, 0.05); post('oth/move', { index: i }) }
+  othBd.appendChild(b)
+}
+
+// Bind buttons
+$('ttt-join').onclick = () => post('ttt/join')
+$('ttt-swap').onclick = () => post('ttt/swap')
+$('ttt-leave').onclick = () => post('ttt/leave')
+$('ttt-resign').onclick = () => post('ttt/resign')
+$('ttt-reset').onclick = () => post('ttt/reset')
+$('ttt-clear').onclick = () => post('ttt/clear')
+
+$('oth-join').onclick = () => post('oth/join')
+$('oth-swap').onclick = () => post('oth/swap')
+$('oth-leave').onclick = () => post('oth/leave')
+$('oth-resign').onclick = () => post('oth/resign')
+$('oth-reset').onclick = () => post('oth/reset')
+$('oth-clear').onclick = () => post('oth/clear')
+
+$('rps-join').onclick = () => post('rps/join')
+$('rps-leave').onclick = () => post('rps/leave')
+$('rps-reset').onclick = () => post('rps/reset')
+$('rps-clear').onclick = () => post('rps/clear')
+document.querySelectorAll('[data-bo]').forEach((b) => {
+  b.onclick = () => post('rps/bestof', { bestOf: Number(b.dataset.bo) })
+})
+document.querySelectorAll('[data-rps]').forEach((b) => {
+  b.onclick = () => { beep(660, 0.05); post('rps/pick', { pick: b.dataset.rps }) }
+})
+
+$('poll-mode').onclick = () => post('poll/toggle-multi')
+$('poll-anon').onclick = () => post('poll/toggle-anon').then((d) => { if (!d.ok && d.error) showToast(d.error) })
+$('poll-close-toggle').onclick = () => post('poll/toggle-close')
+$('poll-add').onclick = () => {
+  const label = $('poll-new-opt').value.trim()
+  if (!label) return
+  $('poll-new-opt').value = ''
+  post('poll/add', { label })
+}
+document.querySelectorAll('[data-ptpl]').forEach((b) => {
+  b.onclick = () => post('poll/template', { template: b.dataset.ptpl }).then(() => showToast('已套用福委範本'))
+})
+$('poll-create').onclick = () => {
+  const title = $('poll-edit-title').value.trim()
+  const capRaw = $('poll-edit-cap').value.trim()
+  const capacity = capRaw ? Number(capRaw) : null
+  const opts = $('poll-edit-opts').value.split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean)
+  if (!title && opts.length < 2 && !capRaw) { showToast('請輸入題目、名額或至少 2 個選項'); return }
+  post('poll/create', { title, options: opts, capacity })
+  $('poll-edit-title').value = ''; $('poll-edit-cap').value = ''; $('poll-edit-opts').value = ''
+  showToast('已更新投票')
+}
+$('poll-copy').onclick = async () => {
+  if (!state?.poll) return
+  const po = state.poll
+  const lines = ['選項,票數,名單']
+  po.options.forEach((o) => lines.push('"' + o.label.replace(/"/g, '""') + '",' + o.voters.length + ',"' + (po.anonymous ? '匿名' : o.voters.map((v) => v.name).join('、')) + '"'))
+  try { await navigator.clipboard.writeText(lines.join('\\n')); showToast('已複製投票名單 CSV！') } catch { showToast('複製失敗') }
+}
+$('poll-share').onclick = async () => { const r = await post('poll/share'); showToast(r.ok ? '已公佈到聊天室' : '公佈失敗') }
+
+const WHEEL_TPLS = {
+  lunch: ['拉麵 🍜','壽司 🍣','火鍋 🍲','披薩 🍕','漢堡 🍔','便當 🍱','牛肉麵 🥩','義大利麵 🍝'],
+  pay: ['下一位說話的','上次請客的','抽到再轉一次','石頭剪刀布輸的','群主請客 👑','AA 制'],
+  tea: ['珍珠奶茶 🧋','美式咖啡 ☕','水果茶 🍹','鹹酥雞 🍗','雞蛋糕 🧇','豆花 🍮'],
+  truth: ['分享最近尷尬事','唱兩句歌 🎤','模仿一個表情符號','誇獎左邊的人','深蹲 5 下','喝一杯水 💧'],
+}
+document.querySelectorAll('[data-tpl]').forEach((b) => {
+  b.onclick = () => post('wheel/items', { items: WHEEL_TPLS[b.dataset.tpl] })
+})
+$('wheel-spin').onclick = () => { beep(720, 0.07); post('wheel/spin', { prize: $('wheel-prize').value.trim() }) }
+$('wheel-draw-n').onclick = () => {
+  const count = Math.max(1, Math.min(20, Number($('wheel-count').value) || 1))
+  const prize = $('wheel-prize').value.trim() || '幸運獎'
+  beep(800, 0.08)
+  post('wheel/draw', { count, prize }).then((d) => {
+    if (d.picked && d.picked.length) showToast('🎉 ' + prize + '：' + d.picked.join('、'))
+  })
+}
+$('wheel-pool-toggle').onclick = () => post('wheel/pool-toggle')
+$('wheel-pool-use').onclick = () => post('wheel/pool-use').then((d) => showToast(d.ok ? '已載入獎池名單到轉盤' : (d.error || '獎池至少需 2 人')))
+$('wheel-pool-clear').onclick = () => { if (confirm('確定清空自助獎池名單？')) post('wheel/pool-clear') }
+$('wheel-clear-winners').onclick = () => { if (confirm('確定清除所有彩排／得獎紀錄？')) post('wheel/clear-winners').then(() => showToast('已清除彩排紀錄')) }
+$('wheel-norep').onclick = () => post('wheel/toggle-norepeat')
+$('wheel-restore').onclick = () => post('wheel/restore')
+$('wheel-share').onclick = async () => { const r = await post('wheel/share'); showToast(r.ok ? '已公佈得獎名單到聊天室' : '公佈失敗') }
+$('wheel-copy-winners').onclick = async () => {
+  if (!state?.wheel?.winners?.length) { showToast('尚無得獎紀錄'); return }
+  const txt = state.wheel.winners.map((w) => '【' + w.prize + '】' + w.names.join('、')).join('\\n')
+  try { await navigator.clipboard.writeText(txt); showToast('已複製得獎總表！') } catch { showToast('複製失敗') }
+}
+$('wheel-save').onclick = () => {
+  const items = $('wheel-items').value.split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean)
+  if (items.length < 2) { showToast('至少需要 2 個項目'); return }
+  post('wheel/items', { items })
+}
+
+// ── Order (團購點餐) ──
+$('order-close-toggle').onclick = () => post('order/toggle-close')
+document.querySelectorAll('[data-ntag]').forEach((b) => {
+  b.onclick = () => {
+    const cur = $('order-note').value.trim()
+    const tag = b.dataset.ntag
+    if (!cur.includes(tag)) $('order-note').value = cur ? (cur + ' ' + tag) : tag
+    if (b.dataset.nextra) {
+      const prev = Number($('order-extra').value) || 0
+      $('order-extra').value = String(prev + Number(b.dataset.nextra))
+    }
+  }
+})
+document.querySelectorAll('[data-otpl]').forEach((b) => {
+  b.onclick = () => post('order/template', { template: b.dataset.otpl }).then(() => showToast('已套用常用店家菜單'))
+})
+$('order-add').onclick = () => {
+  const itemId = $('order-item-sel').value
+  const note = $('order-note').value.trim()
+  const extraPrice = Math.max(0, Math.min(9999, Number($('order-extra').value) || 0))
+  const qty = Math.max(1, Math.min(20, Number($('order-qty').value) || 1))
+  if (!itemId) return
+  beep(620, 0.05)
+  post('order/add', { itemId, note, extraPrice, qty }).then((d) => {
+    if (d.ok) { $('order-note').value = ''; $('order-extra').value = ''; $('order-qty').value = '1'; showToast('點餐成功！') }
+  })
+}
+$('order-create').onclick = () => {
+  const shopName = $('order-edit-shop').value.trim()
+  const deadline = $('order-edit-deadline').value.trim()
+  const payInfo = $('order-edit-pay').value.trim()
+  const menuText = $('order-edit-menu').value.trim()
+  if (!shopName && !menuText && !deadline && !payInfo) { showToast('請輸入店名、菜單或截單資訊'); return }
+  post('order/create', { shopName, deadline, payInfo, menuText }).then((d) => {
+    if (d.ok) { $('order-edit-shop').value = ''; $('order-edit-deadline').value = ''; $('order-edit-pay').value = ''; $('order-edit-menu').value = ''; showToast('已更新團購單！') }
+  })
+}
+$('order-clear').onclick = () => { if (confirm('確定清空目前所有點餐紀錄？')) post('order/clear') }
+$('order-share-shop').onclick = async () => { const r = await post('order/share', { mode: 'shop' }); showToast(r.ok ? '已公佈店家彙總到群組' : '公佈失敗') }
+$('order-share-bill').onclick = async () => { const r = await post('order/share', { mode: 'billing' }); showToast(r.ok ? '已公佈收款清單到群組' : '公佈失敗') }
+$('order-copy-shop').onclick = async () => {
+  const sum = state?.order?.shopSummary
+  if (!sum || !sum.rows.length) { showToast('尚無人點餐'); return }
+  const lines = [state.order.shopName + ' 訂單：']
+  sum.rows.forEach((r) => lines.push(r.itemName + (r.note ? '(' + r.note + ')' : '') + ' x' + r.qty + (r.price ? ' ($' + r.subtotal + ')' : '')))
+  lines.push('共 ' + sum.totalQty + ' 份，合計 $' + sum.totalAmount)
+  try { await navigator.clipboard.writeText(lines.join('\\n')); showToast('已複製店家訂單！') } catch { showToast('複製失敗') }
+}
+
+// ── Team (隨機分組) ──
+$('team-join-toggle').onclick = () => post('team/toggle-join')
+$('team-shuffle').onclick = () => {
+  const mode = $('team-mode').value
+  const groupCount = Math.max(2, Math.min(20, Number($('team-count').value) || 2))
+  beep(700, 0.06)
+  post('team/shuffle', { groupCount, mode }).then((d) => showToast(d.ok ? '分組完成！' : (d.error || '人數不足')))
+}
+$('team-copy').onclick = async () => {
+  const groups = state?.team?.groups
+  if (!groups || !groups.length) { showToast('尚未分組'); return }
+  const lines = ['🎲 ' + state.team.title]
+  groups.forEach((g, i) => lines.push('第 ' + (i + 1) + ' 組（' + g.length + '人）：' + g.join('、')))
+  try { await navigator.clipboard.writeText(lines.join('\\n')); showToast('已複製分組結果！') } catch { showToast('複製失敗') }
+}
+$('team-share').onclick = async () => { const r = await post('team/share'); showToast(r.ok ? '已公佈分組結果到群組' : '公佈失敗') }
+$('team-save-extra').onclick = () => {
+  const title = $('team-edit-title').value.trim()
+  const extraNames = $('team-extra-names').value.split(/\\r?\\n/).map((s) => s.trim()).filter(Boolean)
+  post('team/config', { title, extraNames }).then(() => showToast('已更新分組名單'))
+}
+$('team-clear').onclick = () => post('team/clear')
+
+const RPS_EMOJI = { rock: '✊', paper: '✋', scissors: '✌️' }
+
+function renderAll(s) {
+  state = s
+  $('me-pill').textContent = (me.name || '訪客') + ' · ' + s.online + ' 在線'
+
+  // 1. TTT
+  const t = s.ttt
+  const myTtt = t.players.X?.uid === me.uid ? 'X' : t.players.O?.uid === me.uid ? 'O' : null
+  $('ttt-xn').textContent = t.players.X ? t.players.X.name + (t.players.X.uid === me.uid ? '(你)' : '') : '空位'
+  $('ttt-on').textContent = t.players.O ? t.players.O.name + (t.players.O.uid === me.uid ? '(你)' : '') : '空位'
+  $('ttt-xw').textContent = String(t.wins.X)
+  $('ttt-ow').textContent = String(t.wins.O)
+  $('ttt-px').className = 'pbox' + (!t.winner && t.turn === 'X' ? ' act' : '')
+  $('ttt-po').className = 'pbox' + (!t.winner && t.turn === 'O' ? ' act' : '')
+  $('ttt-st').textContent = t.note || (t.winner === 'draw' ? '🤝 平手！' : t.winner ? '🏆 ' + (t.players[t.winner]?.name || t.winner) + ' 獲勝！' : myTtt === t.turn ? '輪到你了 (' + myTtt + ')' : '輪到 ' + t.turn)
+  for (let i = 0; i < 9; i++) {
+    const b = tttBd.children[i], v = t.board[i]
+    b.textContent = v
+    b.className = (v || '') + (t.winLine && t.winLine.includes(i) ? ' win' : '')
+    b.disabled = Boolean(v) || Boolean(t.winner) || myTtt !== t.turn
+  }
+
+  // 2. Othello
+  const o = s.oth
+  const myOth = o.players.B?.uid === me.uid ? 'B' : o.players.W?.uid === me.uid ? 'W' : null
+  $('oth-bn').textContent = o.players.B ? o.players.B.name + (o.players.B.uid === me.uid ? '(你)' : '') : '空位'
+  $('oth-wn').textContent = o.players.W ? o.players.W.name + (o.players.W.uid === me.uid ? '(你)' : '') : '空位'
+  $('oth-bs').textContent = String(o.scores.B)
+  $('oth-ws').textContent = String(o.scores.W)
+  $('oth-pb').className = 'pbox' + (!o.winner && o.turn === 'B' ? ' act' : '')
+  $('oth-pw').className = 'pbox' + (!o.winner && o.turn === 'W' ? ' act' : '')
+  $('oth-pass').textContent = o.passBanner || ''
+  $('oth-pass').classList.toggle('show', Boolean(o.passBanner))
+  $('oth-st').textContent = o.winner === 'draw' ? '🤝 黑白平手！' : o.winner ? '🏆 ' + (o.winner === 'B' ? '黑棋' : '白棋') + ' (' + (o.players[o.winner]?.name || o.winner) + ') 獲勝！' : myOth === o.turn ? '輪到你了（' + (myOth === 'B' ? '黑' : '白') + '）' : '輪到 ' + (o.turn === 'B' ? '黑棋' : '白棋')
+  const validSet = new Set(myOth === o.turn ? o.validMoves : [])
+  for (let i = 0; i < 64; i++) {
+    const b = othBd.children[i], v = o.board[i]
+    b.className = o.lastMove === i ? 'last' : ''
+    b.innerHTML = v ? '<div class="disc ' + v + '"></div>' : validSet.has(i) ? '<div class="dot"></div>' : ''
+    b.disabled = !validSet.has(i) || Boolean(o.winner)
+  }
+
+  // 3. RPS
+  const r = s.rps
+  const myRps = r.players.A?.uid === me.uid ? 'A' : r.players.B?.uid === me.uid ? 'B' : null
+  $('rps-an').textContent = r.players.A ? r.players.A.name + (r.players.A.uid === me.uid ? '(你)' : '') : '空位'
+  $('rps-bn').textContent = r.players.B ? r.players.B.name + (r.players.B.uid === me.uid ? '(你)' : '') : '空位'
+  $('rps-as').textContent = String(r.scores.A)
+  $('rps-bs').textContent = String(r.scores.B)
+  document.querySelectorAll('[data-bo]').forEach((b) => b.classList.toggle('pri', Number(b.dataset.bo) === r.bestOf))
+  $('rps-sa').textContent = r.revealed ? RPS_EMOJI[r.revealed.A] : r.ready.A ? '✅' : '❔'
+  $('rps-sb').textContent = r.revealed ? RPS_EMOJI[r.revealed.B] : r.ready.B ? '✅' : '❔'
+  if (r.matchWinner) {
+    $('rps-st').textContent = '🏆 ' + (r.players[r.matchWinner]?.name || r.matchWinner) + ' 贏得 ' + r.bestOf + ' 戰制勝利！'
+  } else if (r.revealed) {
+    const rw = r.revealed.roundWinner
+    $('rps-st').textContent = rw === 'draw' ? '平手！請繼續下一回合出拳' : '本回合 ' + (r.players[rw]?.name || rw) + ' 勝！請繼續出拳'
+  } else {
+    $('rps-st').textContent = myRps ? (r.ready[myRps] ? '已暗牌出拳，等待對手…' : '第 ' + r.round + ' 回合：請出拳！') : '請點「入座」開始對決'
+  }
+  $('rps-hist').innerHTML = r.history.length
+    ? r.history.slice().reverse().map((x) => 'R' + x.round + '：' + RPS_EMOJI[x.A] + ' vs ' + RPS_EMOJI[x.B] + ' → ' + (x.winner === 'draw' ? '平' : (r.players[x.winner]?.name || x.winner) + ' 勝')).join('<br>')
+    : '尚無出拳紀錄'
+
+  // 4. Tetris
+  const te = s.tetris
+  $('tet-m-coop').classList.toggle('pri', te.mode === 'coop')
+  $('tet-m-vs').classList.toggle('pri', te.mode === 'versus')
+  $('tet-coop-st').textContent = te.mode === 'coop'
+    ? (te.cleared ? '🎉 合作通關！' : '🤝 合作目標：') + '全場累計消 ' + te.totalLines + ' / ' + te.coopGoal + ' 行'
+    : '⚔️ 對戰模式：一次消 2+ 行會送垃圾行給對手！'
+  $('tet-bar').style.width = Math.min(100, Math.round((te.totalLines / Math.max(1, te.coopGoal)) * 100)) + '%'
+  $('tet-rank').innerHTML = te.ranking.length
+    ? te.ranking.map((x, idx) => (idx + 1) + '. ' + x.name + '：' + x.score + '分 (' + x.lines + '行)').join('<br>')
+    : '尚無紀錄'
+  renderMates(te.ranking)
+  if (te.garbageSeq > lastGarbageSeq) {
+    lastGarbageSeq = te.garbageSeq
+    const g = te.lastGarbage
+    if (te.mode === 'versus' && g && g.fromUid !== me.uid && tTimer && !tPaused) {
+      addGarbageLines(g.lines)
+      showToast('⚔️ ' + g.fromName + ' 送了 ' + g.lines + ' 行垃圾行！')
+      beep(220, 0.14, 'sawtooth')
+    }
+  }
+
+  // 5. Poll
+  const po = s.poll
+  const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  $('poll-title').textContent = (po.closed ? '🔒 [已結束] ' : '📊 ') + po.title
+  const prog = po.memberCount ? ('已投 ' + (po.voterCount || 0) + ' / ' + po.memberCount + ' 人') : ('已投 ' + (po.voterCount || 0) + ' 人')
+  $('poll-meta').textContent = prog + (po.capacity ? (' · 每項限額 ' + po.capacity + ' 人（超出自動候補）') : '') + (po.anonymous ? ' · 🔒 匿名' : ' · 實名')
+  $('poll-mode').textContent = po.multi ? '多選中（點切單選）' : '單選中（點切多選）'
+  $('poll-anon').textContent = po.anonymous ? '匿名中（點切實名）' : '實名中（點切匿名）'
+  $('poll-anon').classList.toggle('pri', po.anonymous)
+  $('poll-close-toggle').textContent = po.closed ? '重新開放' : '結束投票'
+  const totalVotes = po.options.reduce((acc, x) => acc + x.voters.length, 0)
+  $('poll-list').innerHTML = po.options.map((opt) => {
+    const pct = totalVotes ? Math.round((opt.voters.length / totalVotes) * 100) : 0
+    const voted = opt.voters.some((v) => v.uid === me.uid)
+    const capTag = po.capacity ? (' / ' + po.capacity + (opt.voters.length >= po.capacity ? '（額滿）' : '')) : ''
+    let voterText = '尚無人投票'
+    if (opt.voters.length) {
+      if (po.anonymous) voterText = '🔒 已匿名（共 ' + opt.voters.length + ' 人）'
+      else voterText = opt.voters.map((v, i) => (po.capacity && i >= po.capacity) ? (esc(v.name) + '[候補#' + (i - po.capacity + 1) + ']') : esc(v.name)).join('、')
+    }
+    return '<div class="poll-opt" data-oid="' + opt.id + '" style="' + (voted ? 'border-color:var(--pri)' : '') + '">' +
+      '<div class="fill" style="width:' + pct + '%"></div>' +
+      '<div class="line"><span>' + (voted ? '✓ ' : '') + esc(opt.label) + '</span><span>' + opt.voters.length + capTag + ' 票 (' + pct + '%) <button class="btn sm" data-del="' + opt.id + '" style="margin-left:4px;padding:1px 5px">✕</button></span></div>' +
+      '<div class="voters">' + voterText + '</div></div>'
+  }).join('')
+  document.querySelectorAll('.poll-opt').forEach((el) => {
+    el.onclick = (e) => {
+      const del = e.target.closest('[data-del]')
+      if (del) { e.stopPropagation(); post('poll/del', { optionId: del.dataset.del }); return }
+      if (!po.closed) { beep(560, 0.04); post('poll/vote', { optionId: el.dataset.oid }) }
+    }
+  })
+
+  // 6. Wheel
+  const w = s.wheel
+  $('wheel-norep').textContent = '不重複抽：' + (w.noRepeat ? '開' : '關')
+  $('wheel-norep').classList.toggle('pri', w.noRepeat)
+  if (document.activeElement !== $('wheel-items')) $('wheel-items').value = w.items.join('\\n')
+  const inPool = (w.pool || []).some((p) => p.uid === me.uid)
+  $('wheel-pool-toggle').textContent = inPool ? '✅ 已報名（點取消）' : '🙋 我要參加抽獎'
+  $('wheel-pool-view').textContent = '自助獎池（' + (w.pool || []).length + ' 人）：' + ((w.pool || []).map((p) => p.name).join('、') || '尚無人報名')
+  $('wheel-winners').innerHTML = (w.winners && w.winners.length)
+    ? w.winners.slice().reverse().map((x) => '🎁 <b>' + esc(x.prize) + '</b>：' + esc(x.names.join('、'))).join('<br>')
+    : '尚無得獎紀錄'
+  $('wheel-hist').innerHTML = w.history.length
+    ? w.history.slice().reverse().map((x) => '#' + x.spinId + ' ' + esc(x.by) + ' → 【' + esc(x.result) + '】').join('<br>')
+    : '尚無抽獎紀錄'
+  if (w.spinId > lastSpinId) {
+    lastSpinId = w.spinId
+    animateWheel(w)
+  } else {
+    drawWheel(w.items, wheelAngle)
+    if (w.result) $('wheel-st').textContent = '🎉 ' + (w.spunBy || '') + ' 抽中：【' + w.result + '】'
+  }
+
+  // 8. Order (團購點餐)
+  if (s.order) {
+    const od = s.order
+    $('order-title').textContent = (od.closed ? '🔒 [已截單] ' : '🧋 ') + od.shopName + '（共 ' + od.shopSummary.totalQty + ' 份 · $' + od.shopSummary.totalAmount + '）'
+    const metaParts = []
+    if (od.deadline) metaParts.push('⏰ 截單：' + od.deadline)
+    if (od.payInfo) metaParts.push('💳 收款：' + od.payInfo)
+    $('order-meta').textContent = metaParts.join(' ｜ ')
+    $('order-close-toggle').textContent = od.closed ? '重新開單' : '截單'
+    $('order-add').disabled = od.closed
+    const sel = $('order-item-sel')
+    const prevVal = sel.value
+    sel.innerHTML = od.menu.map((m) => '<option value="' + esc(m.id) + '">' + esc(m.name) + (m.price ? ' ($' + m.price + ')' : '') + '</option>').join('')
+    if (prevVal && od.menu.some((m) => m.id === prevVal)) sel.value = prevVal
+    $('order-shop-view').innerHTML = od.shopSummary.rows.length
+      ? od.shopSummary.rows.map((r) => '• <b>' + esc(r.itemName) + '</b>' + (r.note ? '（' + esc(r.note) + '）' : '') + ' × <b>' + r.qty + '</b>' + (r.price ? ' — $' + r.subtotal : '') + ' <span class="muted">[' + esc(r.buyers.join('、')) + ']</span>').join('<br>')
+      : '尚無人點餐'
+    $('order-bill-view').innerHTML = od.personSummary.rows.length
+      ? od.personSummary.rows.map((p) => {
+          const itemsHtml = p.items.map((it) => {
+            const delBtn = it.uid === me.uid && !od.closed ? ' <button class="btn sm" data-odel="' + it.id + '" style="padding:0 4px">✕</button>' : ''
+            return esc(it.itemName) + (it.note ? '(' + esc(it.note) + ')' : '') + (it.qty > 1 ? '×' + it.qty : '') + delBtn
+          }).join('、')
+          return '<div style="margin:3px 0"><button class="btn sm" data-opaid="' + esc(p.uid) + '" style="padding:1px 6px;margin-right:4px">' + (p.allPaid ? '✅ 已收' : '⏳ 未收') + '</button><b>' + esc(p.name) + '</b>：$' + p.totalAmount + '（' + itemsHtml + '）</div>'
+        }).join('')
+      : '尚無人點餐'
+    document.querySelectorAll('[data-opaid]').forEach((b) => { b.onclick = () => post('order/toggle-paid', { targetUid: b.dataset.opaid }) })
+    document.querySelectorAll('[data-odel]').forEach((b) => { b.onclick = () => post('order/remove', { entryId: b.dataset.odel }) })
+  }
+
+  // 9. Team (隨機分組)
+  if (s.team) {
+    const tm = s.team
+    $('team-title').textContent = '🎲 ' + tm.title
+    const joined = tm.members.some((m) => m.uid === me.uid)
+    $('team-join-toggle').textContent = joined ? '✅ 已加入（點退出）' : '🙋 加入分組'
+    const allNames = [...tm.members.map((m) => m.name), ...tm.extraNames]
+    $('team-members-view').textContent = '目前名單（' + allNames.length + ' 人）：' + (allNames.join('、') || '尚無人加入')
+    if (document.activeElement !== $('team-extra-names')) $('team-extra-names').value = tm.extraNames.join('\\n')
+    $('team-result').innerHTML = tm.groups.length
+      ? tm.groups.map((g, i) => '<b>第 ' + (i + 1) + ' 組（' + g.length + ' 人）</b>：' + esc(g.join('、'))).join('<br>')
+      : '尚未分組'
+  }
+}
+
+// ── Wheel Canvas ──
+const WCOLORS = ['#ef4444','#f59e0b','#10b981','#3b82f6','#8b5cf6','#ec4899','#14b8a6','#f97316']
+function drawWheel(items, angle) {
+  const cv = $('wheel-cv'), ctx = cv.getContext('2d')
+  const cx = 132, cy = 132, r = 128
+  ctx.clearRect(0, 0, 264, 264)
+  const n = Math.max(1, items.length), arc = (Math.PI * 2) / n
+  for (let i = 0; i < n; i++) {
+    const a0 = angle + i * arc
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.arc(cx, cy, r, a0, a0 + arc); ctx.closePath()
+    ctx.fillStyle = WCOLORS[i % WCOLORS.length]; ctx.fill()
+    ctx.save(); ctx.translate(cx, cy); ctx.rotate(a0 + arc / 2)
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'right'
+    ctx.fillText(items[i].slice(0, 10), r - 12, 4)
+    ctx.restore()
+  }
+  ctx.beginPath(); ctx.arc(cx, cy, 17, 0, Math.PI * 2); ctx.fillStyle = '#fff'; ctx.fill()
+}
+function animateWheel(w) {
+  const n = Math.max(1, w.items.length), arc = (Math.PI * 2) / n
+  const targetCenter = -Math.PI / 2 - (w.targetIndex + 0.5) * arc
+  const start = wheelAngle
+  const delta = ((targetCenter - start) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) + 5 * Math.PI * 2
+  const t0 = performance.now(), dur = 2400
+  $('wheel-st').textContent = '🎡 ' + (w.spunBy || '') + ' 正在轉動…'
+  const step = (now) => {
+    const p = Math.min(1, (now - t0) / dur)
+    wheelAngle = start + delta * (1 - Math.pow(1 - p, 3))
+    drawWheel(w.items, wheelAngle)
+    if (p < 1) requestAnimationFrame(step)
+    else {
+      beep(880, 0.12)
+      $('wheel-st').textContent = '🎉 ' + (w.spunBy || '') + ' 轉到了：【' + w.result + '】'
+    }
+  }
+  requestAnimationFrame(step)
+}
+
+// ── Tetris Engine（Next / Ghost / Hold / Pause / Level / Garbage / Mini Boards）──
+const SHAPES = [
+  [[1,1,1,1]],
+  [[1,1],[1,1]],
+  [[0,1,0],[1,1,1]],
+  [[0,1,1],[1,1,0]],
+  [[1,1,0],[0,1,1]],
+  [[1,0,0],[1,1,1]],
+  [[0,0,1],[1,1,1]],
+]
+const TCOL = ['#06b6d4','#eab308','#a855f7','#22c55e','#ef4444','#3b82f6','#f97316','#64748b']
+let tg = null, tp = null, tNext = null, tHold = null, tHoldUsed = false
+let tTimer = null, tPaused = false, tScore = 0, tLines = 0
+
+function randPiece() {
+  const i = Math.floor(Math.random() * SHAPES.length)
+  return { i, m: SHAPES[i].map((r) => [...r]), c: i + 1, x: 3, y: 0 }
+}
+function drawSmall(cvId, piece) {
+  const cv = $(cvId), ctx = cv.getContext('2d')
+  ctx.clearRect(0, 0, cv.width, cv.height)
+  if (!piece) return
+  const m = SHAPES[piece.i], col = TCOL[piece.i]
+  const sz = 11, ox = Math.floor((cv.width - m[0].length * sz) / 2), oy = Math.floor((cv.height - m.length * sz) / 2)
+  m.forEach((r, dy) => r.forEach((v, dx) => { if (v) { ctx.fillStyle = col; ctx.fillRect(ox + dx * sz, oy + dy * sz, sz - 1, sz - 1) } }))
+}
+function collide(m, ox, oy) {
+  for (let y = 0; y < m.length; y++) for (let x = 0; x < m[y].length; x++) {
+    if (!m[y][x]) continue
+    const nx = ox + x, ny = oy + y
+    if (nx < 0 || nx >= 10 || ny >= 20 || (ny >= 0 && tg[ny][nx])) return true
+  }
+  return false
+}
+function ghostY() {
+  let y = tp.y
+  while (!collide(tp.m, tp.x, y + 1)) y++
+  return y
+}
+function drawTet() {
+  const cv = $('tet-cv'), ctx = cv.getContext('2d')
+  ctx.fillStyle = '#090d12'; ctx.fillRect(0, 0, 200, 400)
+  if (!tg) return
+  for (let y = 0; y < 20; y++) for (let x = 0; x < 10; x++) if (tg[y][x]) {
+    ctx.fillStyle = TCOL[tg[y][x] - 1] || '#64748b'
+    ctx.fillRect(x * 20 + 1, y * 20 + 1, 18, 18)
+  }
+  if (tp) {
+    const gy = ghostY()
+    ctx.strokeStyle = 'rgba(255,255,255,0.28)'
+    tp.m.forEach((r, dy) => r.forEach((v, dx) => { if (v) ctx.strokeRect((tp.x + dx) * 20 + 2, (gy + dy) * 20 + 2, 16, 16) }))
+    tp.m.forEach((r, dy) => r.forEach((v, dx) => {
+      if (v) { ctx.fillStyle = TCOL[tp.c - 1]; ctx.fillRect((tp.x + dx) * 20 + 1, (tp.y + dy) * 20 + 1, 18, 18) }
+    }))
+  }
+  if (tPaused) {
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, 200, 400)
+    ctx.fillStyle = '#fff'; ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center'
+    ctx.fillText('PAUSED', 100, 200)
+  }
+}
+function encodeMini() {
+  if (!tg) return ''
+  let s = ''
+  for (let y = 0; y < 20; y++) for (let x = 0; x < 10; x++) s += String(tg[y][x] || 0)
+  return s
+}
+function renderMates(ranking) {
+  const others = ranking.filter((x) => x.uid !== me.uid && x.mini)
+  const box = $('tet-mates')
+  if (!others.length) { box.innerHTML = '<span class="muted">等待其他玩家加入…</span>'; return }
+  box.innerHTML = ''
+  for (const m of others.slice(0, 4)) {
+    const wrap = document.createElement('div')
+    wrap.className = 'mate'
+    const cv = document.createElement('canvas')
+    cv.width = 60; cv.height = 120
+    const ctx = cv.getContext('2d')
+    ctx.fillStyle = '#090d12'; ctx.fillRect(0, 0, 60, 120)
+    for (let i = 0; i < 200; i++) {
+      const v = Number(m.mini[i] || 0)
+      if (v) { ctx.fillStyle = TCOL[v - 1] || '#64748b'; ctx.fillRect((i % 10) * 6, Math.floor(i / 10) * 6, 5, 5) }
+    }
+    const lbl = document.createElement('div')
+    lbl.textContent = m.name.slice(0, 8) + ' (' + m.score + ')'
+    wrap.appendChild(cv); wrap.appendChild(lbl); box.appendChild(wrap)
+  }
+}
+function addGarbageLines(n) {
+  if (!tg) return
+  for (let i = 0; i < n; i++) {
+    const hole = Math.floor(Math.random() * 10)
+    const row = Array.from({ length: 10 }, (_, x) => (x === hole ? 0 : 8))
+    tg.shift(); tg.push(row)
+  }
+  drawTet()
+}
+function syncTimerSpeed() {
+  if (!tTimer) return
+  clearInterval(tTimer)
+  const lv = Math.min(10, 1 + Math.floor(tLines / 5))
+  $('tet-lv').textContent = 'Lv.' + lv
+  tTimer = setInterval(stepTet, Math.max(140, 560 - (lv - 1) * 45))
+}
+function spawnTet() {
+  tp = tNext || randPiece()
+  tp.x = 3; tp.y = 0
+  tNext = randPiece()
+  tHoldUsed = false
+  drawSmall('tet-next', tNext)
+  drawSmall('tet-hold', tHold)
+  if (collide(tp.m, tp.x, tp.y)) {
+    clearInterval(tTimer); tTimer = null
+    showToast('Game Over！分數 ' + tScore)
+    beep(180, 0.2, 'sawtooth')
+    post('tetris/score', { score: tScore, linesDelta: 0, mini: encodeMini(), alive: false })
+  }
+}
+function lockTet() {
+  tp.m.forEach((r, dy) => r.forEach((v, dx) => { if (v && tp.y + dy >= 0) tg[tp.y + dy][tp.x + dx] = tp.c }))
+  let cleared = 0
+  for (let y = 19; y >= 0; y--) {
+    if (tg[y].every(Boolean)) { tg.splice(y, 1); tg.unshift(Array(10).fill(0)); cleared++; y++ }
+  }
+  if (cleared) {
+    tLines += cleared
+    tScore += cleared * cleared * 100
+    $('tet-sc').textContent = String(tScore); $('tet-ln').textContent = String(tLines)
+    beep(780, 0.09)
+    syncTimerSpeed()
+  }
+  post('tetris/score', { score: tScore, linesDelta: cleared, mini: encodeMini(), alive: true })
+  spawnTet()
+}
+function stepTet() {
+  if (!tp || tPaused) return
+  if (!collide(tp.m, tp.x, tp.y + 1)) tp.y++
+  else lockTet()
+  drawTet()
+}
+function startTet() {
+  tg = Array.from({ length: 20 }, () => Array(10).fill(0))
+  tScore = 0; tLines = 0; tPaused = false; tHold = null; tNext = randPiece()
+  $('tet-sc').textContent = '0'; $('tet-ln').textContent = '0'; $('tet-lv').textContent = 'Lv.1'
+  spawnTet(); drawTet()
+  if (tTimer) clearInterval(tTimer)
+  tTimer = setInterval(stepTet, 560)
+  post('tetris/score', { score: 0, linesDelta: 0, mini: encodeMini(), alive: true })
+}
+$('tet-start').onclick = startTet
+$('tet-pause').onclick = () => { if (!tTimer) return; tPaused = !tPaused; $('tet-pause').textContent = tPaused ? '繼續' : '暫停'; drawTet() }
+$('tet-m-coop').onclick = () => post('tetris/mode', { mode: 'coop' })
+$('tet-m-vs').onclick = () => post('tetris/mode', { mode: 'versus' })
+$('tet-goal').onclick = () => post('tetris/goal')
+$('t-l').onclick = () => { if (tp && !tPaused && !collide(tp.m, tp.x - 1, tp.y)) { tp.x--; drawTet() } }
+$('t-r').onclick = () => { if (tp && !tPaused && !collide(tp.m, tp.x + 1, tp.y)) { tp.x++; drawTet() } }
+$('t-rot').onclick = () => {
+  if (!tp || tPaused) return
+  const rot = tp.m[0].map((_, i) => tp.m.map((r) => r[i]).reverse())
+  if (!collide(rot, tp.x, tp.y)) { tp.m = rot; drawTet() }
+}
+$('t-drop').onclick = () => {
+  if (!tp || tPaused) return
+  tp.y = ghostY(); lockTet(); drawTet()
+}
+$('t-hold').onclick = () => {
+  if (!tp || tPaused || tHoldUsed) return
+  tHoldUsed = true
+  const cur = { i: tp.i, m: SHAPES[tp.i].map((r) => [...r]), c: tp.i + 1, x: 3, y: 0 }
+  if (tHold) { tp = tHold; tp.x = 3; tp.y = 0; tHold = cur }
+  else { tHold = cur; spawnTet(); tHoldUsed = true }
+  drawSmall('tet-hold', tHold); drawTet()
+}
+addEventListener('keydown', (e) => {
+  if (!$('p-tetris').classList.contains('active') || !tp) return
+  if (e.key === 'ArrowLeft') $('t-l').click()
+  else if (e.key === 'ArrowRight') $('t-r').click()
+  else if (e.key === 'ArrowUp') $('t-rot').click()
+  else if (e.key === 'ArrowDown') stepTet()
+  else if (e.key === 'c' || e.key === 'C') $('t-hold').click()
+  else if (e.key === 'p' || e.key === 'P') $('tet-pause').click()
+  else if (e.key === ' ') { e.preventDefault(); $('t-drop').click() }
+})
+
+// ── Boot ──
+;(async () => {
+  const d = await post('join', { hub: queryHub, title: queryTitle })
+  if (!d.ok) { $('me-pill').textContent = '驗簽失敗'; return }
+  me = d.player
+  hubId = d.state.id
+  lastGarbageSeq = d.state.tetris.garbageSeq || 0
+  renderAll(d.state)
+  let fallbackTimer = null
+  const startFallbackPoll = () => {
+    if (fallbackTimer) return
+    fallbackTimer = setInterval(async () => {
+      if (document.hidden) return
+      try {
+        const sr = await fetch('/api/arcade/state?hub=' + encodeURIComponent(hubId))
+        const sd = await sr.json()
+        if (sd.ok && sd.state) renderAll(sd.state)
+      } catch {}
+    }, 5000)
+  }
+  const stopFallbackPoll = () => {
+    if (!fallbackTimer) return
+    clearInterval(fallbackTimer)
+    fallbackTimer = null
+  }
+  const es = new EventSource('/api/arcade/events?hub=' + encodeURIComponent(hubId))
+  es.onopen = () => stopFallbackPoll()
+  es.onmessage = (ev) => renderAll(JSON.parse(ev.data))
+  es.onerror = () => startFallbackPoll()
+  addEventListener('beforeunload', () => { stopFallbackPoll(); es.close() })
+})()
+</script>
+</body></html>`
+
+export async function handleArcadeRequest(
+	req: IncomingMessage,
+	res: ServerResponse,
+	u: URL,
+	ctx: {
+		token: string
+		botApiBase: string
+		readBody: (req: IncomingMessage) => Promise<Buffer>
+		json: (res: ServerResponse, status: number, data: unknown) => void
+	},
+): Promise<boolean> {
+	if (req.method === 'GET' && u.pathname === '/arcade') {
+		res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+		res.end(ARCADE_HTML)
+		return true
+	}
+	if (!u.pathname.startsWith('/api/arcade/')) return false
+
+	if (req.method === 'GET' && u.pathname === '/api/arcade/state') {
+		const id = u.searchParams.get('hub') || ''
+		if (!id) return ctx.json(res, 400, { ok: false }), true
+		const h = hubs.get(id)
+		if (!h) return ctx.json(res, 404, { ok: false, error: 'HUB_NOT_FOUND' }), true
+		ctx.json(res, 200, { ok: true, state: publicHub(h) })
+		return true
+	}
+
+	if (req.method === 'GET' && u.pathname === '/api/arcade/leaderboard') {
+		const roomParam = (u.searchParams.get('roomId') || '').trim()
+		const hubParam = (u.searchParams.get('hub') || '').trim()
+		let roomKey = roomParam
+		if (!roomKey && hubParam) {
+			const h = hubs.get(hubParam)
+			const firstRoom = h ? [...h.rooms][0] : undefined
+			if (firstRoom) roomKey = String(firstRoom)
+			else {
+				const prefix = hubParam.split(':')[0]
+				if (/^\d+$/.test(prefix)) roomKey = prefix
+			}
+		}
+		ctx.json(res, 200, { ok: true, leaderboard: leaderboard.getRoomView(roomKey || 'global') })
+		return true
+	}
+
+	if (req.method === 'GET' && u.pathname === '/api/arcade/events') {
+		const id = u.searchParams.get('hub') || ''
+		if (!id) return ctx.json(res, 400, { ok: false }), true
+		const h = hubs.get(id)
+		if (!h) return ctx.json(res, 404, { ok: false, error: 'HUB_NOT_FOUND' }), true
+		if (activeArcadeSse >= MAX_ARCADE_SSE) {
+			return ctx.json(res, 503, { ok: false, error: 'TOO_MANY_SSE_CLIENTS' }), true
+		}
+		res.writeHead(200, {
+			'Content-Type': 'text/event-stream; charset=utf-8',
+			'Cache-Control': 'no-cache, no-transform',
+			Connection: 'keep-alive',
+			'X-Accel-Buffering': 'no',
+		})
+		res.write(': ok\n\n')
+		activeArcadeSse += 1
+		h.subscribers.add(res)
+		broadcastHub(h, false)
+		const idleTimer = setTimeout(() => {
+			try {
+				res.end()
+			} catch {
+				// ignore
+			}
+		}, SSE_MAX_AGE_MS)
+		req.on('close', () => {
+			clearTimeout(idleTimer)
+			if (h.subscribers.delete(res)) {
+				activeArcadeSse = Math.max(0, activeArcadeSse - 1)
+				broadcastHub(h, false)
+			}
+		})
+		return true
+	}
+
+	if (req.method !== 'POST') return false
+	let body: Record<string, any>
+	try {
+		body = JSON.parse((await ctx.readBody(req)).toString('utf8') || '{}') as Record<string, any>
+	} catch {
+		ctx.json(res, 400, { ok: false, error: 'BAD_JSON' })
+		return true
+	}
+	const v = verifyInitData(String(body.initData ?? ''), ctx.token)
+	if (!v.hashOk || !v.fresh) {
+		ctx.json(res, 401, { ok: false, error: 'INIT_DATA_INVALID' })
+		return true
+	}
+	const player = extractPlayer(v.fields)
+	const roomId = Number(v.fields.roomId)
+	const hubId =
+		String(body.hubId || body.hub || '').trim() ||
+		`${v.fields.roomId || 'r'}:${v.fields.messageId || 'm'}`
+	const h = getHub(hubId)
+	if (Number.isInteger(roomId) && roomId > 0) h.rooms.add(roomId)
+
+	const action = u.pathname.slice('/api/arcade/'.length)
+
+	if (action === 'join') {
+		if (h.ttt.players.X?.uid !== player.uid && h.ttt.players.O?.uid !== player.uid) {
+			if (!h.ttt.players.X) h.ttt.players.X = player
+			else if (!h.ttt.players.O) h.ttt.players.O = player
+		}
+		const initTitle = String(body.title || '').trim().slice(0, 50)
+		const hasVotes = h.poll.options.some((o) => o.voters.length > 0)
+		if (initTitle && !hasVotes) h.poll.title = initTitle
+		const mc = Number(v.fields.memberCount)
+		if (Number.isInteger(mc) && mc > 0) h.poll.memberCount = mc
+		broadcastHub(h)
+		ctx.json(res, 200, { ok: true, player, state: publicHub(h) })
+		return true
+	}
+
+	// ── 1. TTT ──
+	if (action === 'ttt/join') {
+		if (h.ttt.players.X?.uid !== player.uid && h.ttt.players.O?.uid !== player.uid) {
+			if (!h.ttt.players.X) h.ttt.players.X = player
+			else if (!h.ttt.players.O) h.ttt.players.O = player
+		}
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'ttt/leave') {
+		if (h.ttt.players.X?.uid === player.uid) h.ttt.players.X = null
+		if (h.ttt.players.O?.uid === player.uid) h.ttt.players.O = null
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'ttt/swap') {
+		const tmp = h.ttt.players.X
+		h.ttt.players.X = h.ttt.players.O
+		h.ttt.players.O = tmp
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'ttt/clear') {
+		h.ttt = newTtt(1)
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'ttt/resign') {
+		const mk: TttMark | null =
+			h.ttt.players.X?.uid === player.uid ? 'X' : h.ttt.players.O?.uid === player.uid ? 'O' : null
+		if (mk && !h.ttt.winner) {
+			const w: TttMark = mk === 'X' ? 'O' : 'X'
+			h.ttt.winner = w
+			h.ttt.wins[w] += 1
+			h.ttt.note = `🏳️ ${player.name} 認輸，${h.ttt.players[w]?.name ?? w} 獲勝！`
+			leaderboard.recordMatch(h.rooms, {
+				game: 'ttt',
+				winner: h.ttt.players[w],
+				loser: player,
+				draw: false,
+				summary: `❌⭕ 井字棋：${h.ttt.players[w]?.name ?? w} 勝 ${player.name}（認輸）`,
+			})
+			void sendToRooms(h, `❌⭕ 井字棋：${h.ttt.note}`, ctx)
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'ttt/move') {
+		const idx = Number(body.index)
+		const mk: TttMark | null =
+			h.ttt.players.X?.uid === player.uid ? 'X' : h.ttt.players.O?.uid === player.uid ? 'O' : null
+		if (mk && !h.ttt.winner && h.ttt.turn === mk && idx >= 0 && idx < 9 && !h.ttt.board[idx]) {
+			h.ttt.board[idx] = mk
+			const r = checkTtt(h.ttt.board)
+			h.ttt.winner = r.winner
+			h.ttt.winLine = r.winLine
+			if (!r.winner) h.ttt.turn = mk === 'X' ? 'O' : 'X'
+			else {
+				h.ttt.wins[r.winner] += 1
+				const sym = (c: '' | TttMark) => (c === 'X' ? '❌' : c === 'O' ? '⭕' : '⬜')
+				const grid = [0, 3, 6].map((i) => sym(h.ttt.board[i]) + sym(h.ttt.board[i + 1]) + sym(h.ttt.board[i + 2])).join('\n')
+				const msg =
+					r.winner === 'draw'
+						? `🤝 井字棋平手！\n${grid}`
+						: `🏆 井字棋：${h.ttt.players[r.winner]?.name ?? r.winner} (${r.winner}) 獲勝！\n${grid}`
+				if (r.winner === 'draw') {
+					leaderboard.recordMatch(h.rooms, {
+						game: 'ttt',
+						winner: h.ttt.players.X,
+						loser: h.ttt.players.O,
+						draw: true,
+						summary: `❌⭕ 井字棋：${h.ttt.players.X?.name ?? 'X'} 與 ${h.ttt.players.O?.name ?? 'O'} 平手`,
+					})
+				} else {
+					const loserMark: TttMark = r.winner === 'X' ? 'O' : 'X'
+					leaderboard.recordMatch(h.rooms, {
+						game: 'ttt',
+						winner: h.ttt.players[r.winner],
+						loser: h.ttt.players[loserMark],
+						draw: false,
+						summary: `❌⭕ 井字棋：${h.ttt.players[r.winner]?.name ?? r.winner} 擊敗 ${h.ttt.players[loserMark]?.name ?? loserMark}`,
+					})
+				}
+				void sendToRooms(h, msg, ctx)
+			}
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'ttt/reset') {
+		const { players, wins, round } = h.ttt
+		h.ttt = newTtt(round + 1)
+		h.ttt.players = players
+		h.ttt.wins = wins
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+
+	// ── 2. Othello ──
+	if (action === 'oth/join') {
+		if (h.oth.players.B?.uid !== player.uid && h.oth.players.W?.uid !== player.uid) {
+			if (!h.oth.players.B) h.oth.players.B = player
+			else if (!h.oth.players.W) h.oth.players.W = player
+		}
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'oth/leave') {
+		if (h.oth.players.B?.uid === player.uid) h.oth.players.B = null
+		if (h.oth.players.W?.uid === player.uid) h.oth.players.W = null
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'oth/swap') {
+		const tmp = h.oth.players.B
+		h.oth.players.B = h.oth.players.W
+		h.oth.players.W = tmp
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'oth/clear') {
+		h.oth = newOth(1)
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'oth/resign') {
+		const col: OthColor | null =
+			h.oth.players.B?.uid === player.uid ? 'B' : h.oth.players.W?.uid === player.uid ? 'W' : null
+		if (col && !h.oth.winner) {
+			const w: OthColor = col === 'B' ? 'W' : 'B'
+			h.oth.winner = w
+			h.oth.passBanner = `🏳️ ${player.name} 認輸`
+			leaderboard.recordMatch(h.rooms, {
+				game: 'oth',
+				winner: h.oth.players[w],
+				loser: player,
+				draw: false,
+				summary: `⚫⚪ 黑白棋：${h.oth.players[w]?.name ?? w} 勝 ${player.name}（認輸）`,
+			})
+			void sendToRooms(h, `⚫⚪ 黑白棋：${player.name} 認輸，${h.oth.players[w]?.name ?? w} 獲勝！`, ctx)
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'oth/move') {
+		const idx = Number(body.index)
+		const col: OthColor | null =
+			h.oth.players.B?.uid === player.uid ? 'B' : h.oth.players.W?.uid === player.uid ? 'W' : null
+		if (col && !h.oth.winner && h.oth.turn === col && idx >= 0 && idx < 64) {
+			const flips = othFlips(h.oth.board, idx, col)
+			if (flips.length) {
+				h.oth.board[idx] = col
+				for (const f of flips) h.oth.board[f] = col
+				h.oth.lastMove = idx
+				h.oth.scores = othScores(h.oth.board)
+				h.oth.passBanner = ''
+				const opp: OthColor = col === 'B' ? 'W' : 'B'
+				const oppMoves = othValidMoves(h.oth.board, opp)
+				const myMoves = othValidMoves(h.oth.board, col)
+				if (oppMoves.length) {
+					h.oth.turn = opp
+					h.oth.validMoves = oppMoves
+				} else if (myMoves.length) {
+					h.oth.turn = col
+					h.oth.validMoves = myMoves
+					h.oth.passBanner = `${opp === 'B' ? '黑棋' : '白棋'}無合法步，自動 Pass！換回${col === 'B' ? '黑棋' : '白棋'}`
+				} else {
+					h.oth.validMoves = []
+					h.oth.winner =
+						h.oth.scores.B === h.oth.scores.W ? 'draw' : h.oth.scores.B > h.oth.scores.W ? 'B' : 'W'
+					const msg =
+						h.oth.winner === 'draw'
+							? `🤝 黑白棋平手（⚫ ${h.oth.scores.B} : ⚪ ${h.oth.scores.W}）`
+							: `🏆 黑白棋：${h.oth.players[h.oth.winner]?.name ?? h.oth.winner} 獲勝（⚫ ${h.oth.scores.B} : ⚪ ${h.oth.scores.W}）！`
+					if (h.oth.winner === 'draw') {
+						leaderboard.recordMatch(h.rooms, {
+							game: 'oth',
+							winner: h.oth.players.B,
+							loser: h.oth.players.W,
+							draw: true,
+							summary: `⚫⚪ 黑白棋平手（${h.oth.scores.B}:${h.oth.scores.W}）`,
+						})
+					} else {
+						const loserCol: OthColor = h.oth.winner === 'B' ? 'W' : 'B'
+						leaderboard.recordMatch(h.rooms, {
+							game: 'oth',
+							winner: h.oth.players[h.oth.winner],
+							loser: h.oth.players[loserCol],
+							draw: false,
+							summary: `⚫⚪ 黑白棋：${h.oth.players[h.oth.winner]?.name ?? h.oth.winner} 勝 ${h.oth.players[loserCol]?.name ?? loserCol}（${h.oth.scores.B}:${h.oth.scores.W}）`,
+						})
+					}
+					void sendToRooms(h, msg, ctx)
+				}
+				broadcastHub(h)
+			}
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'oth/reset') {
+		const prev = h.oth.players
+		h.oth = newOth(h.oth.round + 1)
+		h.oth.players = prev
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+
+	// ── 3. RPS ──
+	if (action === 'rps/join') {
+		if (h.rps.players.A?.uid !== player.uid && h.rps.players.B?.uid !== player.uid) {
+			if (!h.rps.players.A) h.rps.players.A = player
+			else if (!h.rps.players.B) h.rps.players.B = player
+		}
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'rps/leave') {
+		if (h.rps.players.A?.uid === player.uid) {
+			h.rps.players.A = null
+			h.rps.picks.A = null
+		}
+		if (h.rps.players.B?.uid === player.uid) {
+			h.rps.players.B = null
+			h.rps.picks.B = null
+		}
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'rps/clear') {
+		h.rps = newRps(h.rps.bestOf)
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'rps/bestof') {
+		const bo = Number(body.bestOf)
+		if (bo === 1 || bo === 3 || bo === 5) {
+			const prev = h.rps.players
+			h.rps = newRps(bo)
+			h.rps.players = prev
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'rps/pick') {
+		const pick = body.pick as RpsPick
+		if (!['rock', 'paper', 'scissors'].includes(pick)) return ctx.json(res, 400, { ok: false }), true
+		if (h.rps.players.A?.uid !== player.uid && h.rps.players.B?.uid !== player.uid) {
+			if (!h.rps.players.A) h.rps.players.A = player
+			else if (!h.rps.players.B) h.rps.players.B = player
+		}
+		const side = h.rps.players.A?.uid === player.uid ? 'A' : h.rps.players.B?.uid === player.uid ? 'B' : null
+		if (side && !h.rps.matchWinner) {
+			h.rps.revealed = null
+			h.rps.picks[side] = pick
+			if (h.rps.picks.A && h.rps.picks.B) {
+				const rw = judgeRps(h.rps.picks.A, h.rps.picks.B)
+				if (rw === 'A') h.rps.scores.A += 1
+				else if (rw === 'B') h.rps.scores.B += 1
+				h.rps.revealed = { A: h.rps.picks.A, B: h.rps.picks.B, roundWinner: rw }
+				h.rps.history.push({ round: h.rps.round, A: h.rps.picks.A, B: h.rps.picks.B, winner: rw })
+				h.rps.picks = { A: null, B: null }
+				h.rps.round += 1
+				const need = Math.ceil(h.rps.bestOf / 2)
+				if (h.rps.scores.A >= need || h.rps.scores.B >= need) {
+					h.rps.matchWinner = h.rps.scores.A >= need ? 'A' : 'B'
+					const loserSide = h.rps.matchWinner === 'A' ? 'B' : 'A'
+					const wName = h.rps.players[h.rps.matchWinner]?.name ?? h.rps.matchWinner
+					const lName = h.rps.players[loserSide]?.name ?? loserSide
+					leaderboard.recordMatch(h.rooms, {
+						game: 'rps',
+						winner: h.rps.players[h.rps.matchWinner],
+						loser: h.rps.players[loserSide],
+						draw: false,
+						summary: `✊✋✌️ 猜拳：${wName} 勝 ${lName}（${h.rps.scores.A}:${h.rps.scores.B}）`,
+					})
+					void sendToRooms(
+						h,
+						`✊✋✌️ 猜拳（${h.rps.bestOf} 戰制）：🏆 ${wName} 獲勝（${h.rps.scores.A} : ${h.rps.scores.B}）！`,
+						ctx,
+					)
+				}
+			}
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'rps/reset') {
+		const prev = h.rps.players
+		h.rps = newRps(h.rps.bestOf)
+		h.rps.players = prev
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+
+	// ── 4. Tetris ──
+	if (action === 'tetris/mode') {
+		if (body.mode === 'coop' || body.mode === 'versus') {
+			h.tetris.mode = body.mode
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'tetris/goal') {
+		h.tetris.coopGoal = h.tetris.coopGoal >= 30 ? 10 : h.tetris.coopGoal + 10
+		h.tetris.cleared = h.tetris.totalLines >= h.tetris.coopGoal
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'tetris/score') {
+		const score = Math.max(0, Math.floor(Number(body.score) || 0))
+		const linesDelta = Math.max(0, Math.min(4, Math.floor(Number(body.linesDelta) || 0)))
+		const mini = typeof body.mini === 'string' && body.mini.length === 200 ? body.mini : ''
+		const cur = h.tetris.board[player.uid] ?? {
+			uid: player.uid,
+			name: player.name,
+			score: 0,
+			lines: 0,
+			mini: '',
+			alive: true,
+			updatedAt: 0,
+		}
+		cur.name = player.name
+		cur.score = Math.max(cur.score, score)
+		cur.lines += linesDelta
+		if (mini) cur.mini = mini
+		cur.alive = body.alive !== false
+		cur.updatedAt = Date.now()
+		h.tetris.board[player.uid] = cur
+		leaderboard.recordTetris(h.rooms, player, score, linesDelta)
+		if (linesDelta > 0) {
+			const wasCleared = h.tetris.cleared
+			h.tetris.totalLines += linesDelta
+			if (h.tetris.mode === 'coop' && !wasCleared && h.tetris.totalLines >= h.tetris.coopGoal) {
+				h.tetris.cleared = true
+				const names = Object.values(h.tetris.board).map((x) => `${x.name}(${x.lines}行)`).join('、')
+				void sendToRooms(h, `🧱 俄羅斯方塊合作通關！全場累計消滿 ${h.tetris.coopGoal} 行：${names}`, ctx)
+			}
+			if (h.tetris.mode === 'versus' && linesDelta >= 2) {
+				h.tetris.garbageSeq += 1
+				h.tetris.lastGarbage = {
+					seq: h.tetris.garbageSeq,
+					fromUid: player.uid,
+					fromName: player.name,
+					lines: linesDelta - 1,
+					at: Date.now(),
+				}
+			}
+		}
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+
+	// ── 7. Leaderboard Share ──
+	if (action === 'leaderboard/share') {
+		const roomKey = Number.isInteger(roomId) && roomId > 0 ? String(roomId) : 'global'
+		const lb = leaderboard.getRoomView(roomKey)
+		const medals = ['🥇', '🥈', '🥉']
+		const lines = ['🏆 **全群跨局總排行榜**']
+		if (lb.overall.length) {
+			lines.push('**🏅 對戰總勝場**')
+			lb.overall.slice(0, 5).forEach((p, i) => {
+				lines.push(`${medals[i] ?? `${i + 1}.`} ${p.name}：${p.totalWins} 勝（❌${p.tttWins} / ⚫${p.othWins} / ✊${p.rpsWins}）`)
+			})
+		}
+		if (lb.tetris.length) {
+			lines.push('**🧱 俄羅斯方塊最高分**')
+			lb.tetris.slice(0, 5).forEach((p, i) => {
+				lines.push(`${medals[i] ?? `${i + 1}.`} ${p.name}：${p.tetrisBestScore} 分（累計 ${p.tetrisTotalLines} 行）`)
+			})
+		}
+		if (!lb.overall.length && !lb.tetris.length) {
+			lines.push('目前尚無戰績紀錄，快來開局搶佔榜首！')
+		}
+		const r = await sendToRooms(h, lines.join('\n'), ctx)
+		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
+	}
+	if (action === 'leaderboard/reset-season') {
+		const role = v.fields.role || ''
+		if (role && role !== 'owner') {
+			return ctx.json(res, 403, { ok: false, error: '只有群主可以結算本季並開啟新賽季' }), true
+		}
+		const roomKey = Number.isInteger(roomId) && roomId > 0 ? String(roomId) : 'global'
+		const archived = leaderboard.resetSeason(roomKey, player.name)
+		const lbNow = leaderboard.getRoomView(roomKey)
+		const lines = [
+			`🏁 **第 ${archived.season} 季排行榜結算**（由 ${player.name} 結算，已開啟第 ${lbNow.season} 季）`,
+		]
+		if (archived.topOverall.length) {
+			lines.push(
+				'🏅 對戰前三名：' +
+					archived.topOverall.map((p, i) => `${i + 1}.${p.name}(${p.totalWins}勝)`).join('、'),
+			)
+		}
+		if (archived.topTetris.length) {
+			lines.push(
+				'🧱 方塊前三名：' +
+					archived.topTetris.map((p, i) => `${i + 1}.${p.name}(${p.tetrisBestScore}分)`).join('、'),
+			)
+		}
+		void sendToRooms(h, lines.join('\n'), ctx)
+		return ctx.json(res, 200, { ok: true, season: lbNow.season, state: publicHub(h) }), true
+	}
+
+	// ── 5. Poll ──
+	if (action === 'poll/toggle-multi') {
+		h.poll.multi = !h.poll.multi
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'poll/toggle-anon') {
+		const hasVotes = h.poll.options.some((o) => o.voters.length > 0)
+		if (hasVotes && h.poll.anonymous) {
+			return ctx.json(res, 400, { ok: false, error: '已有人參與匿名投票，為保護隱私不可切回實名' }), true
+		}
+		h.poll.anonymous = !h.poll.anonymous
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'poll/template') {
+		const tpl = POLL_TEMPLATES[String(body.template || '')]
+		if (tpl) {
+			h.poll.title = tpl.title
+			h.poll.multi = tpl.multi
+			h.poll.anonymous = tpl.anonymous
+			h.poll.capacity = tpl.capacity
+			h.poll.closed = false
+			h.poll.options = tpl.options.map((label, i) => ({
+				id: 'o' + i + '-' + Date.now().toString(36),
+				label,
+				voters: [],
+			}))
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'poll/toggle-close') {
+		h.poll.closed = !h.poll.closed
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'poll/vote') {
+		if (!h.poll.closed) {
+			const oid = String(body.optionId || '')
+			const target = h.poll.options.find((o) => o.id === oid)
+			if (target) {
+				const had = target.voters.some((x) => x.uid === player.uid)
+				if (!h.poll.multi) {
+					for (const o of h.poll.options) o.voters = o.voters.filter((x) => x.uid !== player.uid)
+				}
+				if (!had) target.voters.push(player)
+				else if (h.poll.multi) target.voters = target.voters.filter((x) => x.uid !== player.uid)
+				broadcastHub(h)
+			}
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'poll/add') {
+		const label = String(body.label || '').trim().slice(0, 30)
+		if (label && h.poll.options.length < 12) {
+			h.poll.options.push({ id: 'o' + Date.now().toString(36), label, voters: [] })
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'poll/del') {
+		const oid = String(body.optionId || '')
+		if (h.poll.options.length > 2) {
+			h.poll.options = h.poll.options.filter((o) => o.id !== oid)
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'poll/create') {
+		const title = String(body.title || '').trim().slice(0, 50)
+		const opts = Array.isArray(body.options)
+			? body.options.map((x) => String(x).trim().slice(0, 30)).filter(Boolean).slice(0, 12)
+			: []
+		if (title) h.poll.title = title
+		if (body.capacity !== undefined) {
+			const c = Number(body.capacity)
+			h.poll.capacity = Number.isInteger(c) && c > 0 && c <= 500 ? c : null
+		}
+		if (opts.length >= 2) {
+			h.poll.options = opts.map((label, i) => ({ id: 'o' + i + '-' + Date.now().toString(36), label, voters: [] }))
+			h.poll.closed = false
+		}
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'poll/share') {
+		const cap = h.poll.capacity
+		const lines = h.poll.options.map((o) => {
+			if (h.poll.anonymous) return `• ${o.label}：${o.voters.length} 票（匿名）`
+			const names = o.voters
+				.map((x, i) => (cap && i >= cap ? `${x.name}[候補#${i - cap + 1}]` : x.name))
+				.join('、')
+			return `• ${o.label}：${o.voters.length} 票${names ? '（' + names + '）' : ''}`
+		})
+		const r = await sendToRooms(h, `📊 投票結果《${h.poll.title}》${h.poll.closed ? '（已結束）' : ''}\n${lines.join('\n')}`, ctx)
+		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
+	}
+
+	// ── 6. Wheel / 尾牙抽獎機 ──
+	if (action === 'wheel/toggle-norepeat') {
+		h.wheel.noRepeat = !h.wheel.noRepeat
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'wheel/pool-toggle') {
+		const idx = h.wheel.pool.findIndex((p) => p.uid === player.uid)
+		if (idx >= 0) h.wheel.pool.splice(idx, 1)
+		else h.wheel.pool.push(player)
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'wheel/pool-use') {
+		const names = h.wheel.pool.map((p) => p.name).filter(Boolean)
+		if (names.length < 2) {
+			return ctx.json(res, 400, { ok: false, error: '自助獎池至少需要 2 人才能載入轉盤' }), true
+		}
+		h.wheel.items = [...names]
+		h.wheel.backupItems = [...names]
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'wheel/pool-clear') {
+		h.wheel.pool = []
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'wheel/clear-winners') {
+		h.wheel.winners = []
+		h.wheel.history = []
+		h.wheel.result = null
+		h.wheel.items = [...h.wheel.backupItems]
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'wheel/draw') {
+		const prize = String(body.prize || '').trim().slice(0, 30) || '幸運獎'
+		const count = Math.max(1, Math.min(20, Number(body.count) || 1))
+		const { picked, remaining } = drawMultipleItems(h.wheel.items, count, h.wheel.noRepeat)
+		if (picked.length > 0) {
+			if (h.wheel.noRepeat && remaining.length >= 2) {
+				h.wheel.items = remaining
+			}
+			h.wheel.prizeName = prize
+			h.wheel.drawCount = count
+			h.wheel.result = picked.join('、')
+			h.wheel.spunBy = player.name
+			h.wheel.spunAt = Date.now()
+			h.wheel.winners.push({ prize, names: picked, at: h.wheel.spunAt, by: player.name })
+			h.wheel.spinId += 1
+			h.wheel.history.push({ spinId: h.wheel.spinId, result: `${prize}: ${picked.join('、')}`, by: player.name, at: h.wheel.spunAt })
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, picked, state: publicHub(h) }), true
+	}
+	if (action === 'wheel/restore') {
+		h.wheel.items = [...h.wheel.backupItems]
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'wheel/items') {
+		const items = Array.isArray(body.items)
+			? body.items.map((x) => String(x).trim().slice(0, 20)).filter(Boolean).slice(0, 60)
+			: []
+		if (items.length >= 2) {
+			h.wheel.items = [...items]
+			h.wheel.backupItems = [...items]
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'wheel/spin') {
+		if (h.wheel.noRepeat && h.wheel.result && h.wheel.items.length > 2) {
+			const prevIdx = h.wheel.items.indexOf(h.wheel.result)
+			if (prevIdx >= 0) h.wheel.items.splice(prevIdx, 1)
+		}
+		const n = h.wheel.items.length
+		const idx = Math.floor(Math.random() * n)
+		const prize = String(body.prize || '').trim().slice(0, 30)
+		h.wheel.spinId += 1
+		h.wheel.targetIndex = idx
+		h.wheel.result = h.wheel.items[idx]
+		h.wheel.spunBy = player.name
+		h.wheel.spunAt = Date.now()
+		h.wheel.history.push({ spinId: h.wheel.spinId, result: h.wheel.result, by: player.name, at: h.wheel.spunAt })
+		if (prize) {
+			h.wheel.prizeName = prize
+			h.wheel.winners.push({ prize, names: [h.wheel.result], at: h.wheel.spunAt, by: player.name })
+		}
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'wheel/share') {
+		let msg: string
+		if (h.wheel.winners.length > 0) {
+			const rows = h.wheel.winners.map((w) => `🎁 **${w.prize}**：${w.names.join('、')}`)
+			msg = `🎡 **尾牙／活動得獎名單**\n${rows.join('\n')}`
+		} else if (h.wheel.result) {
+			msg = `🎡 幸運輪盤結果：${h.wheel.spunBy ?? player.name} 轉到了【${h.wheel.result}】！`
+		} else {
+			msg = `🎡 幸運輪盤尚未開獎`
+		}
+		const r = await sendToRooms(h, msg, ctx)
+		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
+	}
+
+	// ── 8. Order (團購點餐) ──
+	if (action === 'order/toggle-close') {
+		h.order.closed = !h.order.closed
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'order/template') {
+		const tpl = ORDER_TEMPLATES[String(body.template || '')]
+		if (tpl) {
+			h.order.shopName = tpl.shopName
+			h.order.menu = [...tpl.menu]
+			h.order.entries = []
+			h.order.closed = false
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'order/create') {
+		const shopName = String(body.shopName || '').trim().slice(0, 40)
+		const deadline = String(body.deadline || '').trim().slice(0, 30)
+		const payInfo = String(body.payInfo || '').trim().slice(0, 60)
+		const menuText = String(body.menuText || '')
+		if (shopName) h.order.shopName = shopName
+		if (deadline) h.order.deadline = deadline
+		if (payInfo) h.order.payInfo = payInfo
+		if (menuText.trim()) {
+			const parsed = parseMenuLines(menuText)
+			if (parsed.length > 0) {
+				h.order.menu = parsed
+				h.order.entries = []
+				h.order.closed = false
+			}
+		}
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'order/add') {
+		if (!h.order.closed) {
+			const item = h.order.menu.find((m) => m.id === String(body.itemId || ''))
+			const qty = Math.max(1, Math.min(20, Math.floor(Number(body.qty) || 1)))
+			const extraPrice = Math.max(0, Math.min(9999, Math.floor(Number(body.extraPrice) || 0)))
+			const note = String(body.note || '').trim().slice(0, 40)
+			if (item && h.order.entries.length < 300) {
+				h.order.entries.push({
+					id: randomUUID().slice(0, 10),
+					uid: player.uid,
+					name: player.name,
+					itemId: item.id,
+					itemName: item.name,
+					price: item.price,
+					extraPrice,
+					note,
+					qty,
+					paid: false,
+					at: Date.now(),
+				})
+				broadcastHub(h)
+			}
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'order/remove') {
+		if (!h.order.closed) {
+			const eid = String(body.entryId || '')
+			h.order.entries = h.order.entries.filter((e) => !(e.id === eid && e.uid === player.uid))
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'order/toggle-paid') {
+		const targetUid = String(body.targetUid || '')
+		const mine = h.order.entries.filter((e) => e.uid === targetUid)
+		if (mine.length > 0) {
+			const nextPaid = !mine.every((e) => e.paid)
+			for (const e of mine) e.paid = nextPaid
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'order/clear') {
+		h.order.entries = []
+		h.order.closed = false
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'order/share') {
+		const mode = body.mode === 'billing' ? 'billing' : 'shop'
+		const r = await sendToRooms(h, formatOrderShare(h.order, mode), ctx)
+		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
+	}
+
+	// ── 9. Team (隨機分組) ──
+	if (action === 'team/toggle-join') {
+		const idx = h.team.members.findIndex((m) => m.uid === player.uid)
+		if (idx >= 0) h.team.members.splice(idx, 1)
+		else h.team.members.push(player)
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'team/config') {
+		const title = String(body.title || '').trim().slice(0, 40)
+		if (title) h.team.title = title
+		if (Array.isArray(body.extraNames)) {
+			h.team.extraNames = body.extraNames.map((x) => String(x).trim().slice(0, 20)).filter(Boolean).slice(0, 100)
+		}
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'team/shuffle') {
+		const mode = body.mode === 'bySize' ? 'bySize' : 'byGroups'
+		const groupCount = Math.max(2, Math.min(20, Math.floor(Number(body.groupCount) || 2)))
+		const allNames = [...h.team.members.map((m) => m.name), ...h.team.extraNames]
+		if (allNames.length < 2) {
+			return ctx.json(res, 400, { ok: false, error: '至少需要 2 人才能分組' }), true
+		}
+		h.team.groupCount = groupCount
+		h.team.groups = shuffleIntoGroups(allNames, groupCount, mode)
+		h.team.lastShuffledBy = player.name
+		h.team.lastShuffledAt = Date.now()
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'team/clear') {
+		h.team.members = []
+		h.team.extraNames = []
+		h.team.groups = []
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'team/share') {
+		const r = await sendToRooms(h, formatTeamsShare(h.team), ctx)
+		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
+	}
+
+	ctx.json(res, 404, { ok: false, error: 'UNKNOWN_ACTION' })
+	return true
+}
