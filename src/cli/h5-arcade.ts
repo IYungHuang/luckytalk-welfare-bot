@@ -18,6 +18,7 @@ import {
 	formatTeamsShare,
 	newOrderState,
 	newTeamState,
+	ORDER_TEMPLATES,
 	parseMenuLines,
 	POLL_TEMPLATES,
 	shuffleIntoGroups,
@@ -283,7 +284,7 @@ function newWheel(): WheelState {
 	return {
 		items: [...items],
 		backupItems: [...items],
-		noRepeat: false,
+		noRepeat: true,
 		spinId: 0,
 		targetIndex: 0,
 		result: null,
@@ -602,16 +603,22 @@ const ARCADE_HTML = `<!doctype html>
     </div>
   </div>
 
-  <div class="nav" id="nav">
-    <button class="active" data-t="ttt">❌ 井字棋</button>
-    <button data-t="oth">⚫ 黑白棋</button>
-    <button data-t="rps">✊ 猜拳</button>
-    <button data-t="tetris">🧱 方塊</button>
-    <button data-t="order">🧋 團購</button>
-    <button data-t="poll">📊 投票</button>
-    <button data-t="wheel">🎡 抽獎</button>
-    <button data-t="team">🎲 分組</button>
-    <button data-t="rank">🏆 排行</button>
+  <div id="nav" style="display:flex;flex-direction:column;gap:6px;margin-bottom:10px">
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+      <span class="muted" style="font-size:11px;font-weight:700;min-width:56px">📋 福委</span>
+      <button class="btn sm active" data-t="order">🧋 團購</button>
+      <button class="btn sm" data-t="poll">📊 投票</button>
+      <button class="btn sm" data-t="wheel">🎡 抽獎</button>
+      <button class="btn sm" data-t="team">🎲 分組</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+      <span class="muted" style="font-size:11px;font-weight:700;min-width:56px">🎮 休閒</span>
+      <button class="btn sm" data-t="ttt">❌ 井字棋</button>
+      <button class="btn sm" data-t="oth">⚫ 黑白棋</button>
+      <button class="btn sm" data-t="rps">✊ 猜拳</button>
+      <button class="btn sm" data-t="tetris">🧱 方塊</button>
+      <button class="btn sm" data-t="rank">🏆 排行</button>
+    </div>
   </div>
 
   <!-- 1. 井字棋 -->
@@ -728,27 +735,29 @@ const ARCADE_HTML = `<!doctype html>
   <section class="panel card" id="p-poll">
     <div id="poll-title" class="status"></div>
     <div id="poll-meta" class="muted" style="text-align:center;margin-bottom:6px"></div>
-    <div class="row" style="margin-top:0">
-      <button class="btn sm" id="poll-mode">單選中（點切多選）</button>
-      <button class="btn sm" id="poll-anon">實名中（點切匿名）</button>
-      <button class="btn sm warn" id="poll-close-toggle">結束投票</button>
-      <button class="btn sm" id="poll-copy">📋 複製名單</button>
-      <button class="btn sm pri" id="poll-share">公佈結果到群</button>
-    </div>
     <div id="poll-list"></div>
     <div class="row">
-      <input id="poll-new-opt" type="text" placeholder="新增選項…">
+      <input id="poll-new-opt" type="text" placeholder="新增選項…" style="flex:1;margin:0">
       <button class="btn sm" id="poll-add">＋新增選項</button>
     </div>
     <div class="row">
-      <span class="muted">福委範本：</span>
-      <button class="btn sm" data-ptpl="dinner">聚餐時間</button>
-      <button class="btn sm" data-ptpl="trip">員工旅遊</button>
-      <button class="btn sm" data-ptpl="signup">限額報名</button>
-      <button class="btn sm" data-ptpl="survey">匿名調查</button>
+      <button class="btn sm" id="poll-copy">📋 複製名單</button>
+      <button class="btn sm pri" id="poll-share">📣 公佈結果到群</button>
     </div>
     <details style="margin-top:8px">
-      <summary class="muted" style="cursor:pointer">⚙️ 編輯題目／名額上限／開新投票</summary>
+      <summary class="muted" style="cursor:pointer">⚙️ 主揪設定（單多選／匿名／截單／開新投票）</summary>
+      <div class="row" style="margin-top:6px">
+        <button class="btn sm" id="poll-mode">單選中（點切多選）</button>
+        <button class="btn sm" id="poll-anon">實名中（點切匿名）</button>
+        <button class="btn sm warn" id="poll-close-toggle">結束投票</button>
+      </div>
+      <div class="row">
+        <span class="muted">福委範本：</span>
+        <button class="btn sm" data-ptpl="dinner">聚餐時間</button>
+        <button class="btn sm" data-ptpl="trip">員工旅遊</button>
+        <button class="btn sm" data-ptpl="signup">限額報名</button>
+        <button class="btn sm" data-ptpl="survey">匿名調查</button>
+      </div>
       <input id="poll-edit-title" type="text" placeholder="新投票題目">
       <input id="poll-edit-cap" type="text" placeholder="每項名額上限（留空不限，例如 8）">
       <textarea id="poll-edit-opts" rows="3" placeholder="選項（每行一項，留空則只改題目）"></textarea>
@@ -760,14 +769,14 @@ const ARCADE_HTML = `<!doctype html>
 
   <!-- 6. 尾牙抽獎機／幸運輪盤 -->
   <section class="panel card" id="p-wheel">
-    <div id="wheel-st" class="status">點擊「開始轉盤」或「批次連抽」，全場同步看結果！</div>
+    <div id="wheel-st" class="status">點擊「🎡 單抽轉盤」或「🎁 連抽 N 名」，全場同步開獎！</div>
     <div class="wheel-box">
       <div class="pointer"></div>
       <canvas id="wheel-cv" width="264" height="264"></canvas>
     </div>
     <div class="row">
       <button class="btn pri" id="wheel-spin">🎡 單抽轉盤</button>
-      <button class="btn" id="wheel-norep">不重複抽：關</button>
+      <button class="btn" id="wheel-norep">不重複抽：開</button>
       <button class="btn" id="wheel-restore">還原名單</button>
       <button class="btn" id="wheel-share">📣 公佈得獎</button>
     </div>
@@ -779,56 +788,84 @@ const ARCADE_HTML = `<!doctype html>
     <div class="row" style="background:var(--bg);padding:8px;border-radius:10px;border:1px solid var(--bd)">
       <button class="btn sm pri" id="wheel-pool-toggle">🙋 我要參加抽獎</button>
       <button class="btn sm" id="wheel-pool-use">載入獎池到轉盤</button>
-      <button class="btn sm danger" id="wheel-pool-clear">清空獎池</button>
     </div>
     <div id="wheel-pool-view" class="muted" style="margin:4px 0">自助獎池（0 人）：尚無人報名</div>
-    <div class="row">
-      <span class="muted">範本：</span>
-      <button class="btn sm" data-tpl="lunch">午餐</button>
-      <button class="btn sm" data-tpl="pay">誰買單</button>
-      <button class="btn sm" data-tpl="tea">下午茶</button>
-      <button class="btn sm" data-tpl="truth">大冒險</button>
-    </div>
-    <textarea id="wheel-items" rows="3" placeholder="每行一個選項或抽獎名單"></textarea>
-    <div class="row">
-      <button class="btn sm" id="wheel-save">套用自訂名單</button>
+    <div class="row" style="justify-content:space-between;margin-top:8px">
+      <span class="muted" style="font-weight:700">🏆 得獎總表</span>
       <button class="btn sm" id="wheel-copy-winners">📋 複製得獎總表</button>
     </div>
-    <div class="muted" style="margin-top:6px;font-weight:700">🏆 得獎總表</div>
     <div id="wheel-winners" class="hist muted">尚無得獎紀錄</div>
     <div class="muted" style="margin-top:6px;font-weight:700">📜 轉盤歷史</div>
     <div id="wheel-hist" class="hist muted">尚無抽獎紀錄</div>
+    <details style="margin-top:8px">
+      <summary class="muted" style="cursor:pointer">⚙️ 主揪名單與彩排管理（清空獎池／清除彩排紀錄）</summary>
+      <div class="row" style="margin-top:6px">
+        <span class="muted">範本：</span>
+        <button class="btn sm" data-tpl="lunch">午餐</button>
+        <button class="btn sm" data-tpl="pay">誰買單</button>
+        <button class="btn sm" data-tpl="tea">下午茶</button>
+        <button class="btn sm" data-tpl="truth">大冒險</button>
+      </div>
+      <textarea id="wheel-items" rows="3" placeholder="每行一個選項或抽獎名單"></textarea>
+      <div class="row">
+        <button class="btn sm pri" id="wheel-save">套用自訂名單</button>
+        <button class="btn sm warn" id="wheel-clear-winners">🧹 清除彩排紀錄</button>
+        <button class="btn sm danger" id="wheel-pool-clear">清空自助獎池</button>
+      </div>
+    </details>
   </section>
 
   <!-- 8. 🧋 福委團購／下午茶點餐 -->
   <section class="panel card" id="p-order">
     <div id="order-title" class="status">🧋 下午茶團購</div>
-    <div class="row" style="margin-top:0">
-      <button class="btn sm warn" id="order-close-toggle">截單</button>
-      <button class="btn sm" id="order-copy-shop">📋 複製給店家</button>
-      <button class="btn sm pri" id="order-share-shop">📣 公佈店家單</button>
-      <button class="btn sm" id="order-share-bill">💰 公佈收款單</button>
-    </div>
+    <div id="order-meta" class="muted" style="text-align:center;margin-bottom:6px"></div>
     <div style="background:var(--bg);padding:8px;border-radius:10px;border:1px solid var(--bd);margin:6px 0">
       <div class="muted" style="font-weight:700;margin-bottom:4px">我要點餐</div>
       <select id="order-item-sel"></select>
       <div class="row" style="margin:4px 0 0">
-        <input id="order-note" type="text" placeholder="備註（如：微糖去冰、加珍珠）" style="flex:1;margin:0">
-        <input id="order-qty" type="text" value="1" style="width:48px;flex:none;text-align:center;margin:0">
+        <input id="order-note" type="text" placeholder="備註（如：微糖去冰、加珍珠）" style="flex:2;margin:0">
+        <input id="order-extra" type="text" placeholder="+加價" title="加料加價（元）" style="width:58px;flex:none;text-align:center;margin:0">
+        <input id="order-qty" type="text" value="1" title="數量" style="width:42px;flex:none;text-align:center;margin:0">
         <button class="btn pri sm" id="order-add">＋點餐</button>
       </div>
+      <div class="row" style="margin:6px 0 0;justify-content:flex-start">
+        <span class="muted" style="font-size:11px">快選：</span>
+        <button class="btn sm" data-ntag="無糖">無糖</button>
+        <button class="btn sm" data-ntag="微糖">微糖</button>
+        <button class="btn sm" data-ntag="去冰">去冰</button>
+        <button class="btn sm" data-ntag="少冰">少冰</button>
+        <button class="btn sm" data-ntag="加珍珠" data-nextra="10">加珍珠+$10</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <button class="btn sm" id="order-copy-shop">📋 複製給店家</button>
+      <button class="btn sm" id="order-share-shop">📣 公佈店家單</button>
+      <button class="btn sm" id="order-share-bill">💰 公佈收款單</button>
     </div>
     <div class="muted" style="margin-top:8px;font-weight:700">🧾 店家品項彙總</div>
     <div id="order-shop-view" class="hist muted">尚無人點餐</div>
-    <div class="muted" style="margin-top:8px;font-weight:700">💰 個人收款清單（點擊可切換已收款）</div>
+    <div class="muted" style="margin-top:8px;font-weight:700">💰 個人收款清單（點擊切換已收款）</div>
     <div id="order-bill-view" class="hist muted">尚無人點餐</div>
     <details style="margin-top:8px">
-      <summary class="muted" style="cursor:pointer">⚙️ 福委開新團購／批次貼上菜單</summary>
+      <summary class="muted" style="cursor:pointer">⚙️ 主揪設定（截單／常用店家範本／開新團購）</summary>
+      <div class="row" style="margin-top:6px">
+        <button class="btn sm warn" id="order-close-toggle">截單</button>
+        <button class="btn sm danger" id="order-clear">清空點餐紀錄</button>
+      </div>
+      <div class="row">
+        <span class="muted">常用菜單：</span>
+        <button class="btn sm" data-otpl="drinks">五十嵐</button>
+        <button class="btn sm" data-otpl="coffee">咖啡輕食</button>
+        <button class="btn sm" data-otpl="bento">午餐便當</button>
+      </div>
       <input id="order-edit-shop" type="text" placeholder="店名（如：五十嵐、梁社漢）">
+      <div class="row" style="margin:2px 0">
+        <input id="order-edit-deadline" type="text" placeholder="預計截單時間（如：15:00）" style="flex:1;margin:0">
+        <input id="order-edit-pay" type="text" placeholder="收款方式（如：Line Pay / 找小明）" style="flex:1;margin:0">
+      </div>
       <textarea id="order-edit-menu" rows="4" placeholder="每行一個品項＋價格，例如：&#10;珍珠奶茶 60&#10;四季春青茶 35&#10;排骨便當 110"></textarea>
       <div class="row">
-        <button class="btn pri sm" id="order-create">建立新團購單</button>
-        <button class="btn sm danger" id="order-clear">清空點餐紀錄</button>
+        <button class="btn pri sm" id="order-create">建立／更新團購單</button>
       </div>
     </details>
   </section>
@@ -838,16 +875,24 @@ const ARCADE_HTML = `<!doctype html>
     <div id="team-title" class="status">🎲 活動隨機分組</div>
     <div class="row" style="margin-top:0">
       <button class="btn pri sm" id="team-join-toggle">🙋 加入分組</button>
-      <span class="muted">分幾組：</span>
-      <input id="team-count" type="text" value="2" style="width:48px;flex:none;text-align:center;margin:0">
+      <select id="team-mode" style="width:auto;margin:0;padding:4px 6px;font-size:12px">
+        <option value="byGroups">分幾組</option>
+        <option value="bySize">每組幾人</option>
+      </select>
+      <input id="team-count" type="text" value="2" style="width:46px;flex:none;text-align:center;margin:0">
       <button class="btn pri sm" id="team-shuffle">🎲 開始分組</button>
-      <button class="btn sm" id="team-share">📣 公佈到群</button>
     </div>
-    <div id="team-members-view" class="muted" style="margin:6px 0">已報名成員（0 人）：尚無人加入</div>
-    <div class="muted" style="margin-top:6px;font-weight:700">分組結果</div>
+    <div id="team-members-view" class="muted" style="margin:6px 0">目前名單（0 人）：尚無人加入</div>
+    <div class="row" style="justify-content:space-between;margin-top:6px">
+      <span class="muted" style="font-weight:700">分組結果</span>
+      <div style="display:flex;gap:6px">
+        <button class="btn sm" id="team-copy">📋 複製結果</button>
+        <button class="btn sm" id="team-share">📣 公佈到群</button>
+      </div>
+    </div>
     <div id="team-result" class="hist muted">尚未分組</div>
     <details style="margin-top:8px">
-      <summary class="muted" style="cursor:pointer">⚙️ 補充自訂名單／改標題</summary>
+      <summary class="muted" style="cursor:pointer">⚙️ 主揪設定（補名單／改標題／清空）</summary>
       <input id="team-edit-title" type="text" placeholder="活動名稱（如：尾牙桌次、密室逃脫分組）">
       <textarea id="team-extra-names" rows="3" placeholder="額外名單（每行一人，會與上方已報名成員合併分組）"></textarea>
       <div class="row">
@@ -863,13 +908,14 @@ const ARCADE_HTML = `<!doctype html>
       <b id="rank-heading">🏆 全群跨局總排行榜（第 1 季）</b>
       <div style="display:flex;gap:6px">
         <button class="btn sm" id="rank-refresh">🔄 重新整理</button>
+        <button class="btn sm" id="rank-copy">📋 複製榜單</button>
         <button class="btn pri sm" id="rank-share">📣 公佈到群</button>
       </div>
     </div>
     <div class="muted" style="margin:6px 0 4px;font-weight:700">🏅 對戰總勝場榜（井字棋＋黑白棋＋猜拳）</div>
-    <div id="rank-overall" class="hist muted">載入中…</div>
-    <div class="muted" style="margin:10px 0 4px;font-weight:700">🧱 俄羅斯方塊歷史最高分</div>
-    <div id="rank-tetris" class="hist muted">載入中…</div>
+    <div id="rank-overall" class="hist muted">尚無對戰勝場紀錄</div>
+    <div class="muted" style="margin:10px 0 4px;font-weight:700">🧱 本季俄羅斯方塊最高分</div>
+    <div id="rank-tetris" class="hist muted">尚無方塊紀錄</div>
     <div class="muted" style="margin:10px 0 4px;font-weight:700">📜 近期對戰紀錄</div>
     <div id="rank-recent" class="hist muted">尚無對戰紀錄</div>
     <div class="muted" style="margin:10px 0 4px;font-weight:700">🏛️ 歷屆賽季冠軍</div>
@@ -925,7 +971,7 @@ let initData = hashM ? decodeURIComponent(hashM[1]) : ''
 const qs = new URLSearchParams(location.search)
 const queryHub = qs.get('hub') || qs.get('game') || ''
 const queryTitle = qs.get('title') || ''
-const initTab = qs.get('tab') || 'ttt'
+const initTab = qs.get('tab') || 'order'
 
 let hubId = ''
 let me = { uid: '', name: '' }
@@ -977,6 +1023,7 @@ function switchTab(t) {
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
   if (t === 'rank') loadLeaderboard()
 }
+let lastLeaderboard = null
 async function loadLeaderboard() {
   try {
     const q = hubId ? ('?hub=' + encodeURIComponent(hubId)) : ''
@@ -984,6 +1031,7 @@ async function loadLeaderboard() {
     const d = await r.json()
     if (!d.ok || !d.leaderboard) return
     const lb = d.leaderboard
+    lastLeaderboard = lb
     const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
     const medals = ['🥇', '🥈', '🥉']
     $('rank-heading').textContent = '🏆 全群跨局總排行榜（第 ' + (lb.season || 1) + ' 季）'
@@ -1002,6 +1050,20 @@ async function loadLeaderboard() {
   } catch {}
 }
 $('rank-refresh').onclick = () => loadLeaderboard()
+$('rank-copy').onclick = async () => {
+  if (!lastLeaderboard) { showToast('尚無排行資料'); return }
+  const lb = lastLeaderboard
+  const lines = ['🏆 第 ' + (lb.season || 1) + ' 季排行榜']
+  if (lb.overall.length) {
+    lines.push('【對戰總勝場】')
+    lb.overall.forEach((p, i) => lines.push((i + 1) + '. ' + p.name + '：' + p.totalWins + '勝'))
+  }
+  if (lb.tetris.length) {
+    lines.push('【俄羅斯方塊最高分】')
+    lb.tetris.forEach((p, i) => lines.push((i + 1) + '. ' + p.name + '：' + p.tetrisBestScore + '分'))
+  }
+  try { await navigator.clipboard.writeText(lines.join('\\n')); showToast('已複製排行榜名單！') } catch { showToast('複製失敗') }
+}
 $('rank-share').onclick = () => post('leaderboard/share').then((d) => showToast(d.ok ? '已公佈排行榜到群組！' : (d.error || '公佈失敗')))
 $('rank-reset-season').onclick = async () => {
   if (!confirm('確定要結算本季並開啟新賽季嗎？（本季冠軍會封存至歷屆紀錄，積分將歸零）')) return
@@ -1055,7 +1117,7 @@ document.querySelectorAll('[data-rps]').forEach((b) => {
 })
 
 $('poll-mode').onclick = () => post('poll/toggle-multi')
-$('poll-anon').onclick = () => post('poll/toggle-anon')
+$('poll-anon').onclick = () => post('poll/toggle-anon').then((d) => { if (!d.ok && d.error) showToast(d.error) })
 $('poll-close-toggle').onclick = () => post('poll/toggle-close')
 $('poll-add').onclick = () => {
   const label = $('poll-new-opt').value.trim()
@@ -1105,7 +1167,8 @@ $('wheel-draw-n').onclick = () => {
 }
 $('wheel-pool-toggle').onclick = () => post('wheel/pool-toggle')
 $('wheel-pool-use').onclick = () => post('wheel/pool-use').then((d) => showToast(d.ok ? '已載入獎池名單到轉盤' : (d.error || '獎池至少需 2 人')))
-$('wheel-pool-clear').onclick = () => post('wheel/pool-clear')
+$('wheel-pool-clear').onclick = () => { if (confirm('確定清空自助獎池名單？')) post('wheel/pool-clear') }
+$('wheel-clear-winners').onclick = () => { if (confirm('確定清除所有彩排／得獎紀錄？')) post('wheel/clear-winners').then(() => showToast('已清除彩排紀錄')) }
 $('wheel-norep').onclick = () => post('wheel/toggle-norepeat')
 $('wheel-restore').onclick = () => post('wheel/restore')
 $('wheel-share').onclick = async () => { const r = await post('wheel/share'); showToast(r.ok ? '已公佈得獎名單到聊天室' : '公佈失敗') }
@@ -1122,22 +1185,39 @@ $('wheel-save').onclick = () => {
 
 // ── Order (團購點餐) ──
 $('order-close-toggle').onclick = () => post('order/toggle-close')
+document.querySelectorAll('[data-ntag]').forEach((b) => {
+  b.onclick = () => {
+    const cur = $('order-note').value.trim()
+    const tag = b.dataset.ntag
+    if (!cur.includes(tag)) $('order-note').value = cur ? (cur + ' ' + tag) : tag
+    if (b.dataset.nextra) {
+      const prev = Number($('order-extra').value) || 0
+      $('order-extra').value = String(prev + Number(b.dataset.nextra))
+    }
+  }
+})
+document.querySelectorAll('[data-otpl]').forEach((b) => {
+  b.onclick = () => post('order/template', { template: b.dataset.otpl }).then(() => showToast('已套用常用店家菜單'))
+})
 $('order-add').onclick = () => {
   const itemId = $('order-item-sel').value
   const note = $('order-note').value.trim()
+  const extraPrice = Math.max(0, Math.min(9999, Number($('order-extra').value) || 0))
   const qty = Math.max(1, Math.min(20, Number($('order-qty').value) || 1))
   if (!itemId) return
   beep(620, 0.05)
-  post('order/add', { itemId, note, qty }).then((d) => {
-    if (d.ok) { $('order-note').value = ''; $('order-qty').value = '1'; showToast('點餐成功！') }
+  post('order/add', { itemId, note, extraPrice, qty }).then((d) => {
+    if (d.ok) { $('order-note').value = ''; $('order-extra').value = ''; $('order-qty').value = '1'; showToast('點餐成功！') }
   })
 }
 $('order-create').onclick = () => {
   const shopName = $('order-edit-shop').value.trim()
+  const deadline = $('order-edit-deadline').value.trim()
+  const payInfo = $('order-edit-pay').value.trim()
   const menuText = $('order-edit-menu').value.trim()
-  if (!shopName && !menuText) { showToast('請輸入店名或菜單'); return }
-  post('order/create', { shopName, menuText }).then((d) => {
-    if (d.ok) { $('order-edit-shop').value = ''; $('order-edit-menu').value = ''; showToast('已建立新團購單！') }
+  if (!shopName && !menuText && !deadline && !payInfo) { showToast('請輸入店名、菜單或截單資訊'); return }
+  post('order/create', { shopName, deadline, payInfo, menuText }).then((d) => {
+    if (d.ok) { $('order-edit-shop').value = ''; $('order-edit-deadline').value = ''; $('order-edit-pay').value = ''; $('order-edit-menu').value = ''; showToast('已更新團購單！') }
   })
 }
 $('order-clear').onclick = () => { if (confirm('確定清空目前所有點餐紀錄？')) post('order/clear') }
@@ -1155,9 +1235,17 @@ $('order-copy-shop').onclick = async () => {
 // ── Team (隨機分組) ──
 $('team-join-toggle').onclick = () => post('team/toggle-join')
 $('team-shuffle').onclick = () => {
-  const groupCount = Math.max(2, Math.min(12, Number($('team-count').value) || 2))
+  const mode = $('team-mode').value
+  const groupCount = Math.max(2, Math.min(20, Number($('team-count').value) || 2))
   beep(700, 0.06)
-  post('team/shuffle', { groupCount }).then((d) => showToast(d.ok ? '分組完成！' : (d.error || '人數不足')))
+  post('team/shuffle', { groupCount, mode }).then((d) => showToast(d.ok ? '分組完成！' : (d.error || '人數不足')))
+}
+$('team-copy').onclick = async () => {
+  const groups = state?.team?.groups
+  if (!groups || !groups.length) { showToast('尚未分組'); return }
+  const lines = ['🎲 ' + state.team.title]
+  groups.forEach((g, i) => lines.push('第 ' + (i + 1) + ' 組（' + g.length + '人）：' + g.join('、')))
+  try { await navigator.clipboard.writeText(lines.join('\\n')); showToast('已複製分組結果！') } catch { showToast('複製失敗') }
 }
 $('team-share').onclick = async () => { const r = await post('team/share'); showToast(r.ok ? '已公佈分組結果到群組' : '公佈失敗') }
 $('team-save-extra').onclick = () => {
@@ -1313,6 +1401,10 @@ function renderAll(s) {
   if (s.order) {
     const od = s.order
     $('order-title').textContent = (od.closed ? '🔒 [已截單] ' : '🧋 ') + od.shopName + '（共 ' + od.shopSummary.totalQty + ' 份 · $' + od.shopSummary.totalAmount + '）'
+    const metaParts = []
+    if (od.deadline) metaParts.push('⏰ 截單：' + od.deadline)
+    if (od.payInfo) metaParts.push('💳 收款：' + od.payInfo)
+    $('order-meta').textContent = metaParts.join(' ｜ ')
     $('order-close-toggle').textContent = od.closed ? '重新開單' : '截單'
     $('order-add').disabled = od.closed
     const sel = $('order-item-sel')
@@ -2133,6 +2225,10 @@ export async function handleArcadeRequest(
 		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
 	}
 	if (action === 'poll/toggle-anon') {
+		const hasVotes = h.poll.options.some((o) => o.voters.length > 0)
+		if (hasVotes && h.poll.anonymous) {
+			return ctx.json(res, 400, { ok: false, error: '已有人參與匿名投票，為保護隱私不可切回實名' }), true
+		}
 		h.poll.anonymous = !h.poll.anonymous
 		broadcastHub(h)
 		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
@@ -2249,6 +2345,14 @@ export async function handleArcadeRequest(
 		broadcastHub(h)
 		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
 	}
+	if (action === 'wheel/clear-winners') {
+		h.wheel.winners = []
+		h.wheel.history = []
+		h.wheel.result = null
+		h.wheel.items = [...h.wheel.backupItems]
+		broadcastHub(h)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
 	if (action === 'wheel/draw') {
 		const prize = String(body.prize || '').trim().slice(0, 30) || '幸運獎'
 		const count = Math.max(1, Math.min(20, Number(body.count) || 1))
@@ -2326,10 +2430,25 @@ export async function handleArcadeRequest(
 		broadcastHub(h)
 		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
 	}
+	if (action === 'order/template') {
+		const tpl = ORDER_TEMPLATES[String(body.template || '')]
+		if (tpl) {
+			h.order.shopName = tpl.shopName
+			h.order.menu = [...tpl.menu]
+			h.order.entries = []
+			h.order.closed = false
+			broadcastHub(h)
+		}
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
 	if (action === 'order/create') {
 		const shopName = String(body.shopName || '').trim().slice(0, 40)
+		const deadline = String(body.deadline || '').trim().slice(0, 30)
+		const payInfo = String(body.payInfo || '').trim().slice(0, 60)
 		const menuText = String(body.menuText || '')
 		if (shopName) h.order.shopName = shopName
+		if (deadline) h.order.deadline = deadline
+		if (payInfo) h.order.payInfo = payInfo
 		if (menuText.trim()) {
 			const parsed = parseMenuLines(menuText)
 			if (parsed.length > 0) {
@@ -2345,6 +2464,7 @@ export async function handleArcadeRequest(
 		if (!h.order.closed) {
 			const item = h.order.menu.find((m) => m.id === String(body.itemId || ''))
 			const qty = Math.max(1, Math.min(20, Math.floor(Number(body.qty) || 1)))
+			const extraPrice = Math.max(0, Math.min(9999, Math.floor(Number(body.extraPrice) || 0)))
 			const note = String(body.note || '').trim().slice(0, 40)
 			if (item && h.order.entries.length < 300) {
 				h.order.entries.push({
@@ -2354,6 +2474,7 @@ export async function handleArcadeRequest(
 					itemId: item.id,
 					itemName: item.name,
 					price: item.price,
+					extraPrice,
 					note,
 					qty,
 					paid: false,
@@ -2412,13 +2533,14 @@ export async function handleArcadeRequest(
 		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
 	}
 	if (action === 'team/shuffle') {
-		const groupCount = Math.max(2, Math.min(12, Math.floor(Number(body.groupCount) || 2)))
+		const mode = body.mode === 'bySize' ? 'bySize' : 'byGroups'
+		const groupCount = Math.max(2, Math.min(20, Math.floor(Number(body.groupCount) || 2)))
 		const allNames = [...h.team.members.map((m) => m.name), ...h.team.extraNames]
 		if (allNames.length < 2) {
 			return ctx.json(res, 400, { ok: false, error: '至少需要 2 人才能分組' }), true
 		}
 		h.team.groupCount = groupCount
-		h.team.groups = shuffleIntoGroups(allNames, groupCount)
+		h.team.groups = shuffleIntoGroups(allNames, groupCount, mode)
 		h.team.lastShuffledBy = player.name
 		h.team.lastShuffledAt = Date.now()
 		broadcastHub(h)

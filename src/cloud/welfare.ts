@@ -22,6 +22,7 @@ export interface OrderEntry {
 	itemId: string
 	itemName: string
 	price: number
+	extraPrice?: number
 	note: string
 	qty: number
 	paid: boolean
@@ -30,20 +31,52 @@ export interface OrderEntry {
 
 export interface OrderState {
 	shopName: string
+	deadline?: string
+	payInfo?: string
 	menu: MenuItem[]
 	entries: OrderEntry[]
 	closed: boolean
 }
 
+export const ORDER_TEMPLATES: Record<string, { shopName: string; menu: MenuItem[] }> = {
+	drinks: {
+		shopName: '五十嵐飲料團',
+		menu: [
+			{ id: 'm1', name: '珍珠奶茶', price: 60 },
+			{ id: 'm2', name: '波霸紅茶拿鐵', price: 70 },
+			{ id: 'm3', name: '四季春青茶', price: 35 },
+			{ id: 'm4', name: '8冰綠', price: 50 },
+			{ id: 'm5', name: '多多綠茶', price: 55 },
+		],
+	},
+	coffee: {
+		shopName: '下午茶咖啡輕食',
+		menu: [
+			{ id: 'm1', name: '美式咖啡', price: 65 },
+			{ id: 'm2', name: '拿鐵咖啡', price: 85 },
+			{ id: 'm3', name: '西西里檸檬咖啡', price: 90 },
+			{ id: 'm4', name: '提拉米蘇', price: 95 },
+			{ id: 'm5', name: '可頌麵包', price: 55 },
+		],
+	},
+	bento: {
+		shopName: '午餐便當團購',
+		menu: [
+			{ id: 'm1', name: '招牌排骨飯', price: 115 },
+			{ id: 'm2', name: '酥炸雞腿飯', price: 125 },
+			{ id: 'm3', name: '滷控肉飯', price: 110 },
+			{ id: 'm4', name: '健康舒肥雞胸餐盒', price: 130 },
+			{ id: 'm5', name: '素食養生便當', price: 105 },
+		],
+	},
+}
+
 export function newOrderState(shopName = '下午茶團購'): OrderState {
 	return {
 		shopName,
-		menu: [
-			{ id: 'm1', name: '珍珠奶茶', price: 60 },
-			{ id: 'm2', name: '四季春青茶', price: 35 },
-			{ id: 'm3', name: '美式咖啡', price: 65 },
-			{ id: 'm4', name: '拿鐵咖啡', price: 85 },
-		],
+		deadline: '',
+		payInfo: '',
+		menu: [...ORDER_TEMPLATES.drinks.menu],
 		entries: [],
 		closed: false,
 	}
@@ -89,17 +122,18 @@ export function summarizeForShop(entries: OrderEntry[]): {
 	let totalAmount = 0
 	for (const e of entries) {
 		const note = e.note.trim()
-		const key = `${e.itemName}\u0000${note}\u0000${e.price}`
+		const unitPrice = e.price + Math.max(0, Number(e.extraPrice) || 0)
+		const key = `${e.itemName}\u0000${note}\u0000${unitPrice}`
 		let row = map.get(key)
 		if (!row) {
-			row = { itemName: e.itemName, note, price: e.price, qty: 0, subtotal: 0, buyers: [] }
+			row = { itemName: e.itemName, note, price: unitPrice, qty: 0, subtotal: 0, buyers: [] }
 			map.set(key, row)
 		}
 		row.qty += e.qty
-		row.subtotal += e.price * e.qty
+		row.subtotal += unitPrice * e.qty
 		row.buyers.push(e.qty > 1 ? `${e.name}×${e.qty}` : e.name)
 		totalQty += e.qty
-		totalAmount += e.price * e.qty
+		totalAmount += unitPrice * e.qty
 	}
 	const rows = [...map.values()].sort((a, b) => a.itemName.localeCompare(b.itemName, 'zh-Hant'))
 	return { rows, totalQty, totalAmount }
@@ -130,7 +164,8 @@ export function summarizeByPerson(entries: OrderEntry[]): {
 		row.name = e.name
 		row.items.push(e)
 		row.totalQty += e.qty
-		row.totalAmount += e.price * e.qty
+		const unitPrice = e.price + Math.max(0, Number(e.extraPrice) || 0)
+		row.totalAmount += unitPrice * e.qty
 		if (!e.paid) row.allPaid = false
 	}
 	const rows = [...map.values()]
@@ -140,7 +175,10 @@ export function summarizeByPerson(entries: OrderEntry[]): {
 	for (const r of rows) {
 		totalAmount += r.totalAmount
 		if (r.allPaid) paidCount += 1
-		else unpaidAmount += r.items.filter((i) => !i.paid).reduce((s, i) => s + i.price * i.qty, 0)
+		else
+			unpaidAmount += r.items
+				.filter((i) => !i.paid)
+				.reduce((s, i) => s + (i.price + Math.max(0, Number(i.extraPrice) || 0)) * i.qty, 0)
 	}
 	return { rows, paidCount, unpaidAmount, totalAmount }
 }
@@ -162,10 +200,14 @@ export function formatOrderShare(order: OrderState, mode: 'shop' | 'billing'): s
 	}
 	const { rows, paidCount, unpaidAmount, totalAmount } = summarizeByPerson(order.entries)
 	const lines = [`💰 **${order.shopName} — 個人收款清單**（已收 ${paidCount}/${rows.length} 人）`]
+	if (order.payInfo) lines.push(`📌 收款方式：${order.payInfo}`)
 	for (const r of rows) {
 		const mark = r.allPaid ? '✅' : '⏳'
 		const detail = r.items
-			.map((i) => `${i.itemName}${i.note ? `(${i.note})` : ''}${i.qty > 1 ? `×${i.qty}` : ''}`)
+			.map((i) => {
+				const extra = Number(i.extraPrice) || 0
+				return `${i.itemName}${i.note ? `(${i.note})` : ''}${extra > 0 ? `+$${extra}` : ''}${i.qty > 1 ? `×${i.qty}` : ''}`
+			})
 			.join('、')
 		lines.push(`${mark} ${r.name}：$${r.totalAmount}（${detail}）`)
 	}
@@ -197,9 +239,17 @@ export function newTeamState(): TeamState {
 	}
 }
 
-export function shuffleIntoGroups(names: string[], groupCount: number): string[][] {
+export function shuffleIntoGroups(
+	names: string[],
+	count: number,
+	mode: 'byGroups' | 'bySize' = 'byGroups',
+): string[][] {
 	const clean = names.map((s) => s.trim()).filter(Boolean)
-	const k = Math.max(2, Math.min(12, Math.floor(groupCount) || 2))
+	if (clean.length === 0) return []
+	const k =
+		mode === 'bySize'
+			? Math.max(1, Math.ceil(clean.length / Math.max(2, Math.min(20, Math.floor(count) || 2))))
+			: Math.max(2, Math.min(12, Math.floor(count) || 2))
 	const copy = [...clean]
 	for (let i = copy.length - 1; i > 0; i -= 1) {
 		const j = randomInt(i + 1)

@@ -62,6 +62,24 @@ describe('Welfare toolkit (團購 / 抽獎 / 分組 / 賽季結算)', () => {
 		const team = newTeamState()
 		team.groups = groups
 		expect(formatTeamsShare(team)).toContain('共 3 組')
+
+		const bySize = shuffleIntoGroups(['A', 'B', 'C', 'D', 'E', 'F', 'G'], 3, 'bySize')
+		expect(bySize).toHaveLength(3)
+		expect(bySize.flat().sort()).toEqual(['A', 'B', 'C', 'D', 'E', 'F', 'G'])
+	})
+
+	it('includes extraPrice (toppings) in shop and personal billing totals', () => {
+		const order = newOrderState('五十嵐')
+		order.payInfo = 'Line Pay'
+		order.entries = [
+			{ id: 'e1', uid: 'u1', name: 'Alice', itemId: 'm1', itemName: '珍珠奶茶', price: 60, extraPrice: 10, note: '微糖去冰 加珍珠', qty: 2, paid: false, at: 1 },
+		]
+		const shop = summarizeForShop(order.entries)
+		expect(shop.totalAmount).toBe(140)
+		const bill = summarizeByPerson(order.entries)
+		expect(bill.unpaidAmount).toBe(140)
+		expect(formatOrderShare(order, 'billing')).toContain('Line Pay')
+		expect(formatOrderShare(order, 'billing')).toContain('+$10')
 	})
 
 	it('archives season champions and resets leaderboard on resetSeason', async () => {
