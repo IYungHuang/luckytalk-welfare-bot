@@ -12,6 +12,7 @@
 		"fake": "tsx src/cli/fake-backend.ts",
 		"bot": "tsx src/bot/main.ts",
 		"h5": "tsx src/cli/h5-demo.ts",
+		"h5:lab": "tsx src/cli/h5-lab.ts",
 		"smoke": "tsx src/cli/smoke.ts",
 		"format": "prettier --write .",
 		"format:check": "prettier --check ."
