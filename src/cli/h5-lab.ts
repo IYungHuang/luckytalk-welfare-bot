@@ -2,7 +2,7 @@
 //
 // 兩種啟動方式：
 //   1. 配 Cloudflare Tunnel / ngrok（推薦，正式 443 HTTPS，桌面與 iOS/Android 免裝 CA）：
-//        BOT_TOKEN=<token> BOT_API_BASE=https://testplugin.p5s3l8v2yl.com PORT=8790 pnpm h5:lab
+//        BOT_TOKEN=<token> BOT_API_BASE=https://your-api.example.com PORT=8790 pnpm h5:lab
 //        cloudflared tunnel --url http://127.0.0.1:8790
 //   2. 本機自簽 HTTPS（限本機或已裝測試 CA 的裝置）：
 //        BOT_TOKEN=<token> CERT=srv.pem KEY=srv.key PORT=8443 pnpm h5:lab

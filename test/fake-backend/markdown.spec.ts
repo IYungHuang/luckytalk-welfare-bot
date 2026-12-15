@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { parseMarkdown } from '../../src/fake-backend/markdown'
 
-// 契約 §15.2 的驗收向量（複製自 micro-desktop-gp feat/bot-fullfunction docs/backend-contracts/）
+// 契約 §15.2 的 Markdown 解析驗收向量。
 const vectors = JSON.parse(
 	readFileSync(new URL('../fixtures/bot-markdown-vectors.json', import.meta.url), 'utf8'),
 )

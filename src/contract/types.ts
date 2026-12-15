@@ -1,5 +1,4 @@
-// 型別依據：LuckyTalk 雙向 BOT 契約 bot-two-way-api-contract.md v0.11.0
-// （micro-desktop-gp 分支 feat/bot-fullfunction）。
+// 型別依據：LuckyTalk 雙向 BOT 契約 bot-two-way-api-contract.md v0.11.0。
 
 /** §0.2 回應信封。BOT 服務用 `message`（桌面 global.d.ts 的 ResType 註解） */
 export interface Envelope<T> {

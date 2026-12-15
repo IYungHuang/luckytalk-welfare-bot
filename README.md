@@ -1,6 +1,6 @@
 # LuckyTalk 雙向 BOT 基礎驗證機器人（含投票＋假後端）
 
-依 LuckyTalk 雙向 BOT 契約 `bot-two-way-api-contract.md` **v0.11.0**（micro-desktop-gp 分支 `feat/bot-fullfunction`）實作。
+依 LuckyTalk 雙向 BOT 契約 `bot-two-way-api-contract.md` **v0.11.0** 實作。
 保留原有 `/vote` 投票功能與假後端，並擴充成驗證後端上線後運作基礎的第一支全功能 BOT（含長輪詢／Webhook 模式、檔案上下傳、Markdown、通用卡片、表單/Checklist、H5 Bridge 1.2、Ephemeral、歷史/刪除/表情與 CLI 冒煙測試）。
 接真後端時只需設定 `BASE_URL` 與 `BOT_TOKEN`。
 
