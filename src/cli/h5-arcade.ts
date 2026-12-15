@@ -302,7 +302,7 @@ function newWheel(): WheelState {
 interface ArcadeHub {
 	id: string
 	rooms: Set<number>
-	subscribers: Set<ServerResponse>
+	subscribers: Map<ServerResponse, string>
 	ttt: TttState
 	oth: OthState
 	rps: RpsState
@@ -331,7 +331,7 @@ export async function flushArcadePersistence(): Promise<void> {
 
 export function closeAllArcadeSse(): void {
 	for (const h of hubs.values()) {
-		for (const s of h.subscribers) {
+		for (const s of h.subscribers.keys()) {
 			try {
 				s.end()
 			} catch {
@@ -354,7 +354,7 @@ export async function initArcadePersistence(backend: KvBackend): Promise<number>
 		hubs.set(data.id, {
 			id: data.id,
 			rooms: new Set(Array.isArray(data.rooms) ? data.rooms.map(Number) : []),
-			subscribers: new Set(),
+			subscribers: new Map(),
 			ttt: (data.ttt as TttState) ?? newTtt(),
 			oth: (data.oth as OthState) ?? newOth(),
 			rps: (data.rps as RpsState) ?? newRps(),
@@ -400,7 +400,7 @@ function getHub(id: string): ArcadeHub {
 		h = {
 			id,
 			rooms: new Set(),
-			subscribers: new Set(),
+			subscribers: new Map(),
 			ttt: newTtt(),
 			oth: newOth(),
 			rps: newRps(),
@@ -418,9 +418,18 @@ function getHub(id: string): ArcadeHub {
 function publicHub(h: ArcadeHub) {
 	const uniqueVoters = new Set<string>()
 	for (const o of h.poll.options) for (const v of o.voters) uniqueVoters.add(v.uid)
+	const uniqueOnline = new Set<string>()
+	for (const [s, uid] of h.subscribers.entries()) {
+		if (s.writableEnded || s.destroyed) {
+			h.subscribers.delete(s)
+			activeArcadeSse = Math.max(0, activeArcadeSse - 1)
+		} else {
+			uniqueOnline.add(uid)
+		}
+	}
 	return {
 		id: h.id,
-		online: h.subscribers.size,
+		online: uniqueOnline.size,
 		ttt: h.ttt,
 		oth: h.oth,
 		rps: {
@@ -469,11 +478,14 @@ function publicHub(h: ArcadeHub) {
 function broadcastHub(h: ArcadeHub, persist = true) {
 	if (persist) persistHub(h)
 	const data = `data: ${JSON.stringify(publicHub(h))}\n\n`
-	for (const s of h.subscribers) {
+	for (const s of h.subscribers.keys()) {
 		try {
+			if (s.writableEnded || s.destroyed) throw new Error('closed')
 			s.write(data)
 		} catch {
-			h.subscribers.delete(s)
+			if (h.subscribers.delete(s)) {
+				activeArcadeSse = Math.max(0, activeArcadeSse - 1)
+			}
 		}
 	}
 }
@@ -1689,7 +1701,7 @@ addEventListener('keydown', (e) => {
     clearInterval(fallbackTimer)
     fallbackTimer = null
   }
-  const es = new EventSource('/api/arcade/events?hub=' + encodeURIComponent(hubId))
+  const es = new EventSource('/api/arcade/events?hub=' + encodeURIComponent(hubId) + '&uid=' + encodeURIComponent(me.uid || ''))
   es.onopen = () => stopFallbackPoll()
   es.onmessage = (ev) => renderAll(JSON.parse(ev.data))
   es.onerror = () => startFallbackPoll()
@@ -1757,23 +1769,39 @@ export async function handleArcadeRequest(
 			'X-Accel-Buffering': 'no',
 		})
 		res.write(': ok\n\n')
+		const sseUid = (u.searchParams.get('uid') || '').trim().slice(0, 64) || `anon-${randomUUID().slice(0, 8)}`
 		activeArcadeSse += 1
-		h.subscribers.add(res)
+		h.subscribers.set(res, sseUid)
 		broadcastHub(h, false)
+		let cleaned = false
+		const cleanup = () => {
+			if (cleaned) return
+			cleaned = true
+			clearInterval(heartbeat)
+			clearTimeout(idleTimer)
+			if (h.subscribers.delete(res)) {
+				activeArcadeSse = Math.max(0, activeArcadeSse - 1)
+				broadcastHub(h, false)
+			}
+		}
+		const heartbeat = setInterval(() => {
+			try {
+				if (res.writableEnded || res.destroyed) cleanup()
+				else res.write(': ping\n\n')
+			} catch {
+				cleanup()
+			}
+		}, 25_000)
 		const idleTimer = setTimeout(() => {
 			try {
 				res.end()
 			} catch {
 				// ignore
 			}
+			cleanup()
 		}, SSE_MAX_AGE_MS)
-		req.on('close', () => {
-			clearTimeout(idleTimer)
-			if (h.subscribers.delete(res)) {
-				activeArcadeSse = Math.max(0, activeArcadeSse - 1)
-				broadcastHub(h, false)
-			}
-		})
+		req.on('close', cleanup)
+		res.on('close', cleanup)
 		return true
 	}
 
