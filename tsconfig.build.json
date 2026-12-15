@@ -1,0 +1,15 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"noEmit": false,
+		"outDir": "dist",
+		"rootDir": "src"
+	},
+	"include": [
+		"src/contract/**/*.ts",
+		"src/bot/**/*.ts",
+		"src/cloud/**/*.ts",
+		"src/cli/h5-*.ts",
+		"src/cli/cloud-server.ts"
+	]
+}

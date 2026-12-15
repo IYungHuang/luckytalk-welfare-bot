@@ -4,7 +4,7 @@
 // 每次送出前都從 SQLite 重讀，送的永遠是當下最新的卡片。
 
 import type { ApiClient, Sleep } from './apiClient'
-import { realSleep } from './apiClient'
+import { realSleep } from './apiClient.js'
 
 const MIN_INTERVAL_MS = 1100 // 1 秒再留 100ms 餘裕
 

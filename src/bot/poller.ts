@@ -1,7 +1,7 @@
 // 長輪詢迴圈（契約 §4.2）。可用 AbortSignal 乾淨中止。
 
-import { Superseded, type ApiClient, type Sleep } from './apiClient'
-import { realSleep } from './apiClient'
+import { Superseded, type ApiClient, type Sleep } from './apiClient.js'
+import { realSleep } from './apiClient.js'
 import type { Store } from './store'
 import type { Update } from '../contract/types'
 import { createHash } from 'node:crypto'

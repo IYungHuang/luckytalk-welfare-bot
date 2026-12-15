@@ -3,6 +3,7 @@
 
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { KvBackend } from '../cloud/kvBackend.js'
 import { verifyInitData } from './h5-demo.js'
 
 type Mark = 'X' | 'O'
@@ -35,6 +36,46 @@ const WIN_LINES = [
 ]
 
 const games = new Map<string, GameState>()
+const TTT_COL = 'ttt_games'
+let tttBackend: KvBackend | null = null
+
+export async function initTttPersistence(backend: KvBackend): Promise<number> {
+	tttBackend = backend
+	const docs = await backend.list<Record<string, unknown>>(TTT_COL)
+	for (const { data } of docs) {
+		if (typeof data.id !== 'string') continue
+		games.set(data.id, {
+			id: data.id,
+			board: Array.isArray(data.board) ? (data.board as Cell[]) : Array<Cell>(9).fill(''),
+			players: (data.players as { X: Player | null; O: Player | null }) ?? { X: null, O: null },
+			turn: data.turn === 'O' ? 'O' : 'X',
+			winner: (data.winner as null | Mark | 'draw') ?? null,
+			winLine: Array.isArray(data.winLine) ? (data.winLine as number[]) : null,
+			rooms: new Set(Array.isArray(data.rooms) ? data.rooms.map(Number) : []),
+			subscribers: new Set(),
+			round: Number(data.round ?? 1),
+		})
+	}
+	return docs.length
+}
+
+function persistGame(g: GameState) {
+	if (!tttBackend) return
+	const payload = {
+		id: g.id,
+		board: g.board,
+		players: g.players,
+		turn: g.turn,
+		winner: g.winner,
+		winLine: g.winLine,
+		rooms: [...g.rooms],
+		round: g.round,
+		updatedAt: Date.now(),
+	}
+	tttBackend.set(TTT_COL, g.id, payload).catch((err) => {
+		console.error(`[h5-ttt] persist failed game=${g.id}:`, err)
+	})
+}
 
 function getOrCreateGame(id: string): GameState {
 	let g = games.get(id)
@@ -69,6 +110,7 @@ function publicView(g: GameState) {
 }
 
 function broadcast(g: GameState) {
+	persistGame(g)
 	const payload = `data: ${JSON.stringify(publicView(g))}\n\n`
 	for (const s of g.subscribers) {
 		try {

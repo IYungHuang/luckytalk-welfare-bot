@@ -10,6 +10,7 @@
 
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { KvBackend } from '../cloud/kvBackend.js'
 import { verifyInitData } from './h5-demo.js'
 
 interface Player {
@@ -280,6 +281,46 @@ interface ArcadeHub {
 }
 
 const hubs = new Map<string, ArcadeHub>()
+const ARCADE_COL = 'arcade_hubs'
+let arcadeBackend: KvBackend | null = null
+
+export async function initArcadePersistence(backend: KvBackend): Promise<number> {
+	arcadeBackend = backend
+	const docs = await backend.list<Record<string, unknown>>(ARCADE_COL)
+	for (const { data } of docs) {
+		if (typeof data.id !== 'string') continue
+		hubs.set(data.id, {
+			id: data.id,
+			rooms: new Set(Array.isArray(data.rooms) ? data.rooms.map(Number) : []),
+			subscribers: new Set(),
+			ttt: (data.ttt as TttState) ?? newTtt(),
+			oth: (data.oth as OthState) ?? newOth(),
+			rps: (data.rps as RpsState) ?? newRps(),
+			tetris: (data.tetris as TetrisState) ?? newTetris(),
+			poll: (data.poll as PollState) ?? newPoll(),
+			wheel: (data.wheel as WheelState) ?? newWheel(),
+		})
+	}
+	return docs.length
+}
+
+function persistHub(h: ArcadeHub) {
+	if (!arcadeBackend) return
+	const payload = {
+		id: h.id,
+		rooms: [...h.rooms],
+		ttt: h.ttt,
+		oth: h.oth,
+		rps: h.rps,
+		tetris: h.tetris,
+		poll: h.poll,
+		wheel: h.wheel,
+		updatedAt: Date.now(),
+	}
+	arcadeBackend.set(ARCADE_COL, h.id, payload).catch((err) => {
+		console.error(`[h5-arcade] persist failed hub=${h.id}:`, err)
+	})
+}
 
 function getHub(id: string): ArcadeHub {
 	let h = hubs.get(id)
@@ -334,6 +375,7 @@ function publicHub(h: ArcadeHub) {
 }
 
 function broadcastHub(h: ArcadeHub) {
+	persistHub(h)
 	const data = `data: ${JSON.stringify(publicHub(h))}\n\n`
 	for (const s of h.subscribers) {
 		try {

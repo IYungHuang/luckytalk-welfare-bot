@@ -1,14 +1,14 @@
 // 投票 BOT 入口。BASE_URL=http://127.0.0.1:8787 BOT_TOKEN=... npm run bot
 
 import { pathToFileURL } from 'node:url'
-import { ApiClient } from './apiClient'
-import { loadConfig, type BotConfig } from './config'
-import { EditQueue } from './editQueue'
-import { COMMAND_NAME, Handlers } from './handlers'
-import { offsetKeyFor, runPoller } from './poller'
-import { Store } from './store'
-import { VERIFY_COMMANDS } from './verifyHandlers'
-import { startWebhookServer } from './webhookServer'
+import { ApiClient } from './apiClient.js'
+import { loadConfig, type BotConfig } from './config.js'
+import { EditQueue } from './editQueue.js'
+import { COMMAND_NAME, Handlers } from './handlers.js'
+import { offsetKeyFor, runPoller } from './poller.js'
+import { Store } from './store.js'
+import { VERIFY_COMMANDS } from './verifyHandlers.js'
+import { startWebhookServer } from './webhookServer.js'
 
 export interface RunningBot {
 	store: Store

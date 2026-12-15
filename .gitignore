@@ -4,3 +4,8 @@ node_modules/
 *.db-wal
 *.db-shm
 coverage/
+dist/
+.firebaserc
+*.pem
+*.key
+*.tok

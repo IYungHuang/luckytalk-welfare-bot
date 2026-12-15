@@ -13,7 +13,7 @@ import type {
 } from '../contract/types'
 import type { ApiClient } from './apiClient'
 import type { EditQueue } from './editQueue'
-import { clampAckText } from './render'
+import { clampAckText } from './render.js'
 
 export const VERIFY_COMMANDS: BotCommand[] = [
 	{

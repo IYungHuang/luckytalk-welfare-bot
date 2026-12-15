@@ -9,6 +9,9 @@
 	"scripts": {
 		"test": "vitest run",
 		"typecheck": "tsc --noEmit",
+		"build:h5": "tsc -p tsconfig.build.json",
+		"build:cloud": "tsc -p tsconfig.build.json",
+		"cloud": "tsx src/cli/cloud-server.ts",
 		"fake": "tsx src/cli/fake-backend.ts",
 		"bot": "tsx src/bot/main.ts",
 		"h5": "tsx src/cli/h5-demo.ts",
@@ -23,5 +26,8 @@
 		"tsx": "^4.23.15",
 		"typescript": "^5.9.3",
 		"vitest": "^5.1.2"
+	},
+	"dependencies": {
+		"@google-cloud/firestore": "^9.4.1"
 	}
 }

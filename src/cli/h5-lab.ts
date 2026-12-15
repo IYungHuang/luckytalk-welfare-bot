@@ -24,7 +24,8 @@ const botApiBase = (process.env.BOT_API_BASE ?? '').replace(/\/+$/, '')
 const certPath = process.env.CERT
 const keyPath = process.env.KEY
 const useHttps = Boolean(certPath && keyPath)
-const port = Number(process.env.PORT ?? (useHttps ? 8443 : 8790))
+const host = process.env.HOST ?? '0.0.0.0'
+const port = Number(process.env.PORT ?? (useHttps ? 8443 : 8080))
 
 let activeSseClients = 0
 
@@ -416,8 +417,12 @@ $('btn-storage').onclick = () => {
 </script>
 </body></html>`
 
-async function handleRequest(req: IncomingMessage, res: ServerResponse) {
+export async function handleRequest(req: IncomingMessage, res: ServerResponse) {
 	const u = new URL(req.url ?? '/', 'http://127.0.0.1')
+
+	if (req.method === 'GET' && (u.pathname === '/healthz' || u.pathname === '/api/health')) {
+		return json(res, 200, { ok: true })
+	}
 
 	if (await handleTttRequest(req, res, u, { token, botApiBase, readBody, json })) return
 	if (await handleArcadeRequest(req, res, u, { token, botApiBase, readBody, json })) return
@@ -542,16 +547,18 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
 			if (!res.headersSent) json(res, 500, { ok: false, error: String(err) })
 		})
 	}
+	if (!process.env.BOT_TOKEN) {
+		console.warn('[h5-lab] warning: BOT_TOKEN 未設定，目前使用本機開發預設值')
+	}
 	if (useHttps) {
 		const cert = readFileSync(certPath!)
 		const key = readFileSync(keyPath!)
-		createHttpsServer({ cert, key }, handler).listen(port, '127.0.0.1', () => {
-			console.log(`h5-lab (HTTPS) listening on https://h5.localtest.me:${port}/`)
+		createHttpsServer({ cert, key }, handler).listen(port, host, () => {
+			console.log(`h5-lab (HTTPS) listening on https://${host === '0.0.0.0' ? 'h5.localtest.me' : host}:${port}/`)
 		})
 	} else {
-		createHttpServer(handler).listen(port, '127.0.0.1', () => {
-			console.log(`h5-lab (HTTP for tunnel) listening on http://127.0.0.1:${port}/`)
-			console.log(`  下一步：用 cloudflared tunnel --url http://127.0.0.1:${port} 取得 443 HTTPS 網址`)
+		createHttpServer(handler).listen(port, host, () => {
+			console.log(`h5-lab (HTTP) listening on http://${host}:${port}/`)
 		})
 	}
 }

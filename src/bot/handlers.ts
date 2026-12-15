@@ -1,13 +1,13 @@
 // 收到 update 之後做的事。
 
 import type { CommandUpdate, InteractionUpdate, Update } from '../contract/types'
-import { ApiError, type ApiClient } from './apiClient'
-import type { EditQueue } from './editQueue'
-import { parseVoteArgs } from './parseCommand'
-import { clampAckText, END_ID, renderPoll, SELECT_ID } from './render'
-import type { PollRow, Store } from './store'
-import { VoteService } from './tally'
-import { VerifyHandlers, type VerifyOptions } from './verifyHandlers'
+import { ApiError, type ApiClient } from './apiClient.js'
+import type { EditQueue } from './editQueue.js'
+import { parseVoteArgs } from './parseCommand.js'
+import { clampAckText, END_ID, renderPoll, SELECT_ID } from './render.js'
+import type { PollRow, Store } from './store.js'
+import { VoteService } from './tally.js'
+import { VerifyHandlers, type VerifyOptions } from './verifyHandlers.js'
 
 export const COMMAND_NAME = 'vote'
 
