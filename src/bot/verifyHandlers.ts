@@ -31,6 +31,7 @@ export const VERIFY_COMMANDS: BotCommand[] = [
 	{ name: 'poll', description: '發起 H5 群組投票／活動報名', argsHint: '[投票題目]' },
 	{ name: 'wheel', description: '開啟尾牙抽獎機／幸運輪盤' },
 	{ name: 'team', description: '發起活動隨機分組', argsHint: '[活動名稱]' },
+	{ name: 'race', description: '開一局偽 3D 房車公路衝刺（1~6 人競速）' },
 	{ name: 'rank', description: '查看全群跨局總排行榜與賽季紀錄' },
 	{ name: 'file', description: '測 §4.4 分片上傳並發送檔案', argsHint: '[檔名]' },
 	{ name: 'ephemeral', description: '測 §19.2 僅自己可見的暫態訊息' },
@@ -108,6 +109,8 @@ export class VerifyHandlers {
 				return this.cmdArcade(u, 'wheel')
 			case 'team':
 				return this.cmdArcade(u, 'team')
+			case 'race':
+				return this.cmdArcade(u, 'race')
 			case 'rank':
 				return this.cmdArcade(u, 'rank')
 			case 'file':
@@ -484,11 +487,11 @@ export class VerifyHandlers {
 
 	private async cmdArcade(
 		u: CommandUpdate,
-		kind: 'arcade' | 'order' | 'poll' | 'wheel' | 'team' | 'rank',
+		kind: 'arcade' | 'order' | 'poll' | 'wheel' | 'team' | 'race' | 'rank',
 	): Promise<void> {
 		const base = (this.opts.h5Url || DEFAULT_H5_URL).replace(/\/+$/, '')
 		const arg = (u.args ?? '').trim()
-		const validTabs = new Set(['ttt', 'oth', 'rps', 'tetris', 'order', 'poll', 'wheel', 'team', 'rank'])
+		const validTabs = new Set(['ttt', 'oth', 'rps', 'tetris', 'order', 'poll', 'wheel', 'team', 'race', 'rank'])
 		const params = new URLSearchParams()
 		let label = '開啟互動拼盤'
 		let title = '互動拼盤'
@@ -522,6 +525,11 @@ export class VerifyHandlers {
 			content = arg
 				? `🎲 隨機分組《${arg.slice(0, 40)}》：點擊 加入隨機分組 報名分隊！`
 				: '🎲 活動隨機分組：點擊 加入隨機分組 報名分隊！'
+		} else if (kind === 'race') {
+			params.set('tab', 'race')
+			label = '進入房車賽道'
+			title = '房車公路衝刺'
+			content = '🏎️ 偽 3D 房車公路衝刺（1~6 人同房競速＋氮氣衝刺）：點擊 進入房車賽道 立即開飆！'
 		} else if (kind === 'rank') {
 			params.set('tab', 'rank')
 			label = '查看全群排行榜'

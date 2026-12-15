@@ -9,9 +9,24 @@
 //   7. 通用：5 分鐘 initData 過期自動呼叫 LuckyTalkWebApp.getInitData() 續票重試、Web Audio 音效開關
 
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { KvBackend } from '../cloud/kvBackend.js'
 import { LeaderboardStore } from '../cloud/leaderboard.js'
+import {
+	advanceRaceClock,
+	configureRaceRoom,
+	formatRaceShare,
+	formatRaceTime,
+	joinRaceRoom,
+	leaveRaceRoom,
+	newRaceRoom,
+	RACE_TRACKS,
+	resetRaceToLobby,
+	startRace,
+	syncRacerTelemetry,
+	type RaceRoomState,
+} from '../cloud/racing.js'
 import {
 	drawMultipleItems,
 	formatOrderShare,
@@ -29,6 +44,7 @@ import {
 	type TeamState,
 } from '../cloud/welfare.js'
 import { verifyInitData } from './h5-demo.js'
+import { RACING_CLIENT_JS } from './h5-racing-client.js'
 
 interface Player {
 	uid: string
@@ -312,6 +328,7 @@ interface ArcadeHub {
 	wheel: WheelState
 	order: OrderState
 	team: TeamState
+	race: RaceRoomState
 }
 
 const hubs = new Map<string, ArcadeHub>()
@@ -365,6 +382,7 @@ export async function initArcadePersistence(backend: KvBackend): Promise<number>
 			wheel: { ...newWheel(), ...((data.wheel as Partial<WheelState>) ?? {}) },
 			order: (data.order as OrderState) ?? newOrderState(),
 			team: (data.team as TeamState) ?? newTeamState(),
+			race: newRaceRoom(),
 		})
 	}
 	return docs.length
@@ -412,6 +430,7 @@ function getHub(id: string): ArcadeHub {
 			wheel: newWheel(),
 			order: newOrderState(),
 			team: newTeamState(),
+			race: newRaceRoom(),
 		}
 		hubs.set(id, h)
 	}
@@ -435,8 +454,10 @@ function publicHub(h: ArcadeHub) {
 		if (now - ts > 15_000) h.lastSeen.delete(uid)
 		else uniqueOnline.add(uid)
 	}
+	advanceRaceClock(h.race, now)
 	return {
 		id: h.id,
+		serverNow: now,
 		online: uniqueOnline.size,
 		ttt: h.ttt,
 		oth: h.oth,
@@ -480,6 +501,7 @@ function publicHub(h: ArcadeHub) {
 			personSummary: summarizeByPerson(h.order.entries),
 		},
 		team: h.team,
+		race: h.race,
 	}
 }
 
@@ -612,6 +634,78 @@ const ARCADE_HTML = `<!doctype html>
   /* Toast */
   .toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(15,23,42,.92);color:#fff;padding:8px 14px;border-radius:999px;font-size:12px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:99;max-width:90vw;text-align:center}
   .toast.show{opacity:1}
+  /* Racing 3D */
+  body.race-wide .shell{max-width:1160px;transition:max-width .2s ease}
+  #p-race.card{background:#0b0f17;color:#e2e8f0;border-color:#1e293b}
+  #p-race .btn{background:#151c28;color:#e2e8f0;border-color:#263142}
+  #p-race .btn.pri{background:#2563eb;color:#fff;border-color:#3b82f6}
+  #p-race .hist{background:#111722;border-color:#1e293b;color:#cbd5e1}
+  #p-race .muted{color:#94a3b8}
+  .race-stage{position:relative;width:100%;aspect-ratio:16/9;background:#090d16;border:1px solid #263142;border-radius:10px;overflow:hidden;user-select:none;-webkit-user-select:none}
+  .race-stage:fullscreen{border:none;border-radius:0;width:100vw;height:100vh;aspect-ratio:auto}
+  #race-cv{width:100%;height:100%;display:block;touch-action:none}
+  .race-hud{position:absolute;inset:0;pointer-events:none;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;color:#f8fafc}
+  .rh-tl{position:absolute;top:12px;left:12px;background:rgba(12,16,24,.78);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.10);border-radius:6px;padding:7px 11px;min-width:154px}
+  .rh-tl-top{display:flex;justify-content:space-between;align-items:center;gap:12px;font-size:10px;font-weight:700;letter-spacing:.08em;color:#cbd5e1}
+  .rh-time{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:19px;font-weight:900;letter-spacing:.02em;color:#fff;margin:2px 0 3px}
+  .rh-sub{display:flex;justify-content:space-between;font-size:10px;color:#cbd5e1;gap:8px}
+  .rh-sec-bars{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;margin:4px 0 3px}
+  .rh-sec-bars span{height:3px;border-radius:1px;background:rgba(255,255,255,.18)}
+  .rh-sec-bars span.done{background:#22c55e}
+  .rh-sec-bars span.cur{background:#ef4444}
+  .rh-tc{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;background:rgba(16,21,30,.84);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.12);border-radius:6px;padding:6px 14px;transition:border-color .15s,background .15s}
+  .rh-tc.warn{border-color:rgba(245,158,11,.75);background:rgba(69,26,3,.82)}
+  .rh-tc.brake{border-color:rgba(239,68,68,.88);background:rgba(69,10,10,.86)}
+  .rh-turn-ico{font-size:19px;font-weight:900;color:#eab308;line-height:1}
+  .rh-turn-name{font-size:12px;font-weight:800;color:#fff;line-height:1.15}
+  .rh-turn-dist{font-size:10px;font-family:ui-monospace,monospace;color:#cbd5e1}
+  .rh-tr{position:absolute;top:12px;right:12px;display:flex;gap:6px;pointer-events:auto}
+  .rh-ico-btn{width:30px;height:30px;border-radius:5px;border:1px solid rgba(255,255,255,.14);background:rgba(15,20,28,.82);color:#e2e8f0;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;backdrop-filter:blur(6px)}
+  .rh-ico-btn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+  .rh-ico-btn:hover{background:rgba(30,41,59,.92);border-color:rgba(255,255,255,.35)}
+  .rh-ico-btn.on{border-color:#38bdf8;color:#38bdf8}
+  .rh-bl{position:absolute;bottom:12px;left:12px;width:128px;height:98px;background:transparent;padding:2px}
+  #race-minimap{width:100%;height:100%;display:block;overflow:visible;filter:drop-shadow(0 2px 5px rgba(0,0,0,.75))}
+  .rh-br{position:absolute;bottom:12px;right:12px;background:rgba(14,18,26,.84);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.12);clip-path:polygon(14px 0,100% 0,100% 100%,0 100%,0 14px);padding:8px 12px 7px 14px;min-width:176px}
+  .rh-rpm{display:grid;grid-template-columns:repeat(14,1fr);gap:2px;margin-bottom:5px}
+  .rh-rpm span{height:5px;border-radius:1px;background:rgba(255,255,255,.14)}
+  .rh-rpm span.g{background:#22c55e;box-shadow:0 0 4px #22c55e}
+  .rh-rpm span.y{background:#eab308;box-shadow:0 0 4px #eab308}
+  .rh-rpm span.r{background:#ef4444;box-shadow:0 0 6px #ef4444}
+  .rh-spd-row{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+  .rh-gear{font-size:24px;font-weight:900;font-style:italic;color:#ef4444;line-height:1;min-width:20px}
+  .rh-spd{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:30px;font-weight:900;font-style:italic;line-height:1;color:#fff}
+  .rh-unit{font-size:10px;font-weight:700;color:#94a3b8;margin-left:2px}
+  .rh-bars{display:flex;flex-direction:column;gap:3px;margin-top:5px}
+  .rh-bar-row{display:flex;align-items:center;gap:6px;font-size:9px;color:#94a3b8;font-weight:700}
+  .rh-bar-row>span{min-width:20px}
+  .rh-bar{flex:1;height:3px;border-radius:1px;background:rgba(255,255,255,.14);overflow:hidden}
+  .rh-bar>i{display:block;height:100%;width:0%;transition:width .06s linear}
+  .rh-bar.thr>i{background:#22c55e}
+  .rh-bar.brk>i{background:#ef4444}
+  .rh-bar.nit>i{background:#38bdf8}
+  .rh-badges{display:flex;justify-content:space-between;align-items:center;margin-top:5px;font-size:9px;font-weight:700;color:#94a3b8;letter-spacing:.05em}
+  .rh-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:radial-gradient(circle,rgba(8,12,21,.44) 0%,rgba(8,12,21,.08) 70%);text-align:center;padding:16px;pointer-events:none;transition:opacity .2s}
+  .rh-center.hidden{opacity:0;pointer-events:none}
+  .rh-center-title{font-size:28px;font-weight:900;letter-spacing:.04em;color:#fff;text-shadow:0 2px 14px rgba(0,0,0,.85)}
+  .rh-center-sub{font-size:13px;font-weight:600;color:#fde047;margin-top:5px;text-shadow:0 1px 8px rgba(0,0,0,.85)}
+  .rh-cd-num{font-size:78px;font-weight:900;font-style:italic;line-height:1;text-shadow:0 4px 20px rgba(0,0,0,.8)}
+  .rh-hit-flash{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 70px 24px rgba(239,68,68,.85);opacity:0;transition:opacity .08s ease-out}
+  @media (min-width:900px){.race-pad{display:none}}
+  @media (max-width:520px){
+    .rh-tl{padding:4px 7px;min-width:104px}
+    .rh-time{font-size:13px}
+    .rh-tc{padding:3px 7px;top:6px}
+    .rh-bl{width:76px;height:60px;bottom:6px;left:6px}
+    .rh-br{padding:5px 8px;min-width:124px;bottom:6px;right:6px}
+    .rh-spd{font-size:20px}
+    .rh-gear{font-size:16px}
+    .rh-center-title{font-size:20px}
+  }
+  .race-pad{display:grid;grid-template-columns:1fr 1fr .8fr 1.1fr;gap:8px;margin-top:8px;user-select:none;-webkit-user-select:none}
+  .race-btn{padding:15px 6px;border-radius:12px;border:2px solid var(--bd);background:var(--cell);color:var(--fg);font-size:16px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+  .race-btn.nitro{border-color:#0284c7;background:rgba(14,165,233,.15);color:#38bdf8}
+  .race-btn.brake{border-color:#dc2626;color:#f87171}
 </style>
 </head><body>
 <div class="shell">
@@ -637,6 +731,7 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-t="oth">⚫ 黑白棋</button>
       <button class="btn sm" data-t="rps">✊ 猜拳</button>
       <button class="btn sm" data-t="tetris">🧱 方塊</button>
+      <button class="btn sm" data-t="race">🏎️ 賽車</button>
       <button class="btn sm" data-t="rank">🏆 排行</button>
     </div>
   </div>
@@ -749,6 +844,82 @@ const ARCADE_HTML = `<!doctype html>
     </div>
     <div class="muted" style="margin-top:8px;font-weight:700">隊友／對手即時棋盤</div>
     <div id="tet-mates" class="mates"><span class="muted">等待其他玩家加入…</span></div>
+  </section>
+
+  <!-- 10. 🏎️ 3D GT3 房車競速（Macau Guia / 4 賽道多人連線） -->
+  <section class="panel card" id="p-race">
+    <div id="race-st" class="status">🏎️ GT3 3D 街道競速・1~6 人同房連線</div>
+    <div id="race-stage" class="race-stage">
+      <canvas id="race-cv"></canvas>
+      <div id="race-hud" class="race-hud">
+        <div id="rh-hit-flash" class="rh-hit-flash"></div>
+        <div class="rh-tl">
+          <div class="rh-tl-top"><span id="rh-lap">LAP 01/02</span><span id="rh-sec">S1 / 5</span></div>
+          <div id="rh-time" class="rh-time">00:00.000</div>
+          <div class="rh-sub"><span id="rh-best">最佳 --:--</span><span id="rh-pos">P1 / 6</span></div>
+          <div id="rh-sec-bars" class="rh-sec-bars"><span class="cur"></span><span></span><span></span><span></span><span></span></div>
+          <div class="rh-sub" style="color:#eab308"><span id="rh-cond">晴天 · 路面濕度 0%</span></div>
+        </div>
+        <div id="rh-turn-box" class="rh-tc">
+          <div id="rh-turn-ico" class="rh-turn-ico">↑</div>
+          <div>
+            <div id="rh-turn-name" class="rh-turn-name">起跑直線</div>
+            <div id="rh-turn-dist" class="rh-turn-dist">--- m</div>
+          </div>
+        </div>
+        <div class="rh-tr">
+          <button id="rh-cam-btn" class="rh-ico-btn" title="切換視角 (C)"><svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+          <button id="rh-line-btn" class="rh-ico-btn on" title="動態賽車線"><svg viewBox="0 0 24 24"><path d="M4 20L9 4M20 20L15 4M12 6v3M12 13v3M12 20v1"/></svg></button>
+          <button id="rh-fs-btn" class="rh-ico-btn" title="全螢幕"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>
+        </div>
+        <div class="rh-bl">
+          <svg id="race-minimap" viewBox="-110 -110 220 220"></svg>
+        </div>
+        <div class="rh-br">
+          <div id="rh-rpm" class="rh-rpm"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+          <div class="rh-spd-row">
+            <span id="rh-gear" class="rh-gear">N</span>
+            <div><span id="rh-spd" class="rh-spd">0</span><span class="rh-unit">km/h</span></div>
+          </div>
+          <div class="rh-bars">
+            <div class="rh-bar-row"><span>油門</span><div class="rh-bar thr"><i id="rh-thr"></i></div></div>
+            <div class="rh-bar-row"><span>煞車</span><div class="rh-bar brk"><i id="rh-brk"></i></div></div>
+            <div class="rh-bar-row"><span>氮氣</span><div class="rh-bar nit"><i id="rh-nit"></i></div></div>
+          </div>
+          <div class="rh-badges"><span id="rh-assist">ABS · TC · AT</span><span id="rh-rpm-num">1200 RPM</span></div>
+        </div>
+        <div id="rh-center" class="rh-center">
+          <div id="rh-center-title" class="rh-center-title">🏎️ MACAU GUIA GT3</div>
+          <div id="rh-center-sub" class="rh-center-sub">點擊下方「🏁 3-2-1 開跑！」立即發車</div>
+        </div>
+      </div>
+    </div>
+    <div class="race-pad">
+      <button class="race-btn" id="rc-left">◀ 左轉</button>
+      <button class="race-btn" id="rc-right">右轉 ▶</button>
+      <button class="race-btn brake" id="rc-brake">🛑</button>
+      <button class="race-btn nitro" id="rc-nitro">🔥 氮氣</button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn pri" id="race-start">🏁 3-2-1 開跑！</button>
+      <button class="btn" id="race-join">🙋 加入車隊</button>
+      <button class="btn sm pri" id="rc-autogas">自動油門：開</button>
+      <button class="btn sm" id="race-reset">回大廳</button>
+      <button class="btn sm" id="race-share">📣 公佈戰報</button>
+    </div>
+    <div class="row" style="margin-top:4px">
+      <span class="muted">賽道：</span>
+      <button class="btn sm pri" data-rtrack="macau">🏁 澳門東望洋</button>
+      <button class="btn sm" data-rtrack="sunset">🌅 夕陽海岸</button>
+      <button class="btn sm" data-rtrack="tokyo">🌃 東京灣</button>
+      <button class="btn sm" data-rtrack="alpine">🏔️ 阿爾卑斯</button>
+      <span class="muted" style="margin-left:4px">圈數：</span>
+      <button class="btn sm" data-rlaps="1">1圈</button>
+      <button class="btn sm pri" data-rlaps="2">2圈</button>
+      <button class="btn sm" data-rlaps="3">3圈</button>
+    </div>
+    <div id="race-roster" class="hist muted">目前尚無車手，直接點「🏁 3-2-1 開跑！」即可開戰！</div>
+    <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：←/→ 或 A/D 轉向・↑/W 油門・↓/S 煞車・空白鍵/Shift 氮氣・C 換視角（過彎＆跟車尾流可集氮氣！）</div>
   </section>
 
   <!-- 5. 群組投票與活動報名（福委會完整版） -->
@@ -936,6 +1107,8 @@ const ARCADE_HTML = `<!doctype html>
     <div id="rank-overall" class="hist muted">尚無對戰勝場紀錄</div>
     <div class="muted" style="margin:10px 0 4px;font-weight:700">🧱 本季俄羅斯方塊最高分</div>
     <div id="rank-tetris" class="hist muted">尚無方塊紀錄</div>
+    <div class="muted" style="margin:10px 0 4px;font-weight:700">🏎️ 本季房車賽車最速榜</div>
+    <div id="rank-racing" class="hist muted">尚無完賽紀錄</div>
     <div class="muted" style="margin:10px 0 4px;font-weight:700">📜 近期對戰紀錄</div>
     <div id="rank-recent" class="hist muted">尚無對戰紀錄</div>
     <div class="muted" style="margin:10px 0 4px;font-weight:700">🏛️ 歷屆賽季冠軍</div>
@@ -988,6 +1161,7 @@ function beep(freq = 520, dur = 0.06, type = 'sine') {
 // ── InitData + 5 分鐘自動續票 ──
 const hashM = /(?:^#|&)ltWebAppData=([^&]*)/.exec(location.hash)
 let initData = hashM ? decodeURIComponent(hashM[1]) : ''
+addEventListener('hashchange', () => { if (location.hash.includes('ltWebAppData=')) location.reload() })
 const qs = new URLSearchParams(location.search)
 const queryHub = qs.get('hub') || qs.get('game') || ''
 const queryTitle = qs.get('title') || ''
@@ -1038,10 +1212,30 @@ async function post(path, body = {}, retried = false) {
 }
 
 // ── Nav ──
+let raceScriptLoaded = false
+function ensureRaceScript() {
+  if (raceScriptLoaded) return
+  raceScriptLoaded = true
+  window.__ARCADE_BRIDGE__ = {
+    post,
+    getMe: () => me,
+    getState: () => state,
+    sfxOn: () => sfxOn,
+    getAudioCtx: () => {
+      try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); return audioCtx } catch { return null }
+    },
+    toast: showToast,
+  }
+  const sc = document.createElement('script')
+  sc.src = '/api/arcade/assets/racing.js'
+  document.body.appendChild(sc)
+}
 function switchTab(t) {
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
+  document.body.classList.toggle('race-wide', t === 'race')
   if (t === 'rank') loadLeaderboard()
+  if (t === 'race') ensureRaceScript()
 }
 let lastLeaderboard = null
 async function loadLeaderboard() {
@@ -1061,6 +1255,13 @@ async function loadLeaderboard() {
     $('rank-tetris').innerHTML = lb.tetris.length
       ? lb.tetris.map((p, i) => (medals[i] || (i + 1) + '.') + ' <b>' + esc(p.name) + '</b>：最高 <b>' + p.tetrisBestScore + '</b> 分（累計 ' + p.tetrisTotalLines + ' 行）').join('<br>')
       : '尚無方塊紀錄（玩一場俄羅斯方塊即自動寫入歷史最高分！）'
+    const fmtRaceMs = (ms) => {
+      const s = ms / 1000, m = Math.floor(s / 60), sec = Math.floor(s % 60), cs = Math.floor((ms % 1000) / 10)
+      return String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0') + '.' + String(cs).padStart(2, '0')
+    }
+    $('rank-racing').innerHTML = (lb.racing && lb.racing.length)
+      ? lb.racing.map((p, i) => (medals[i] || (i + 1) + '.') + ' <b>' + esc(p.name) + '</b>：最速 <b>' + fmtRaceMs(p.raceBestMs) + '</b>' + (p.raceBestTrack ? '（' + esc(p.raceBestTrack) + '）' : '') + ' · 冠軍 ' + (p.raceWins || 0) + ' 次').join('<br>')
+      : '尚無完賽紀錄（跑完一場房車賽車即自動寫入最速榜！）'
     $('rank-recent').innerHTML = lb.recentMatches.length
       ? lb.recentMatches.map((m) => esc(m.summary)).join('<br>')
       : '尚無對戰紀錄'
@@ -1460,6 +1661,11 @@ function renderAll(s) {
       ? tm.groups.map((g, i) => '<b>第 ' + (i + 1) + ' 組（' + g.length + ' 人）</b>：' + esc(g.join('、'))).join('<br>')
       : '尚未分組'
   }
+
+  // 10. Racing
+  if (s.race && window.__RACE_ON_STATE__) {
+    window.__RACE_ON_STATE__(s)
+  }
 }
 
 // ── Wheel Canvas ──
@@ -1687,7 +1893,7 @@ addEventListener('keydown', (e) => {
 // ── Boot ──
 ;(async () => {
   const d = await post('join', { hub: queryHub, title: queryTitle })
-  if (!d.ok) { $('me-pill').textContent = '驗簽失敗'; return }
+  if (!d.ok) { $('me-pill').textContent = '單機試玩（未驗簽）'; return }
   me = d.player
   hubId = d.state.id
   lastGarbageSeq = d.state.tetris.garbageSeq || 0
@@ -1718,6 +1924,18 @@ addEventListener('keydown', (e) => {
 </script>
 </body></html>`
 
+const threeAssetCache = new Map<string, string>()
+function getThreeAsset(file: 'three.module.js' | 'three.core.js'): string {
+	const cached = threeAssetCache.get(file)
+	if (cached) return cached
+	const content = readFileSync(
+		new URL(`../../node_modules/three/build/${file}`, import.meta.url),
+		'utf8',
+	)
+	threeAssetCache.set(file, content)
+	return content
+}
+
 export async function handleArcadeRequest(
 	req: IncomingMessage,
 	res: ServerResponse,
@@ -1735,6 +1953,33 @@ export async function handleArcadeRequest(
 		return true
 	}
 	if (!u.pathname.startsWith('/api/arcade/')) return false
+
+	if (req.method === 'GET' && u.pathname === '/api/arcade/assets/racing.js') {
+		res.writeHead(200, {
+			'Content-Type': 'application/javascript; charset=utf-8',
+			'Cache-Control': 'no-store',
+		})
+		res.end(RACING_CLIENT_JS)
+		return true
+	}
+
+	if (
+		req.method === 'GET' &&
+		(u.pathname === '/api/arcade/assets/three.module.js' ||
+			u.pathname === '/api/arcade/assets/three.core.js')
+	) {
+		const file =
+			u.pathname === '/api/arcade/assets/three.module.js'
+				? 'three.module.js'
+				: 'three.core.js'
+		const code = getThreeAsset(file)
+		res.writeHead(200, {
+			'Content-Type': 'application/javascript; charset=utf-8',
+			'Cache-Control': 'public, max-age=86400',
+		})
+		res.end(code)
+		return true
+	}
 
 	if (req.method === 'GET' && u.pathname === '/api/arcade/state') {
 		const id = u.searchParams.get('hub') || ''
@@ -2594,6 +2839,76 @@ export async function handleArcadeRequest(
 	}
 	if (action === 'team/share') {
 		const r = await sendToRooms(h, formatTeamsShare(h.team), ctx)
+		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
+	}
+
+	// ── 10. Racing (偽 3D 房車公路衝刺) ──
+	if (action === 'race/join') {
+		const ok = joinRaceRoom(h.race, player)
+		broadcastHub(h, false)
+		return ctx.json(res, ok ? 200 : 400, { ok, error: ok ? undefined : '車隊已滿（上限 6 人）', state: publicHub(h) }), true
+	}
+	if (action === 'race/leave') {
+		leaveRaceRoom(h.race, player.uid)
+		broadcastHub(h, false)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'race/config') {
+		configureRaceRoom(h.race, {
+			trackId: typeof body.trackId === 'string' ? body.trackId : undefined,
+			laps: body.laps !== undefined ? Number(body.laps) : undefined,
+		})
+		broadcastHub(h, false)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'race/start') {
+		startRace(h.race, player)
+		broadcastHub(h, false)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'race/reset') {
+		resetRaceToLobby(h.race)
+		broadcastHub(h, false)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'race/sync') {
+		const now = Date.now()
+		const { justFinishedRace } = syncRacerTelemetry(
+			h.race,
+			player,
+			{
+				totalZ: Number(body.totalZ) || 0,
+				x: Number(body.x) || 0,
+				speed: Number(body.speed) || 0,
+				steer: Number(body.steer) || 0,
+				nitro: Boolean(body.nitro),
+				lap: Number(body.lap) || 1,
+				finished: Boolean(body.finished),
+				finishMs: body.finishMs ? Number(body.finishMs) : null,
+			},
+			now,
+		)
+		if (justFinishedRace && h.race.recordedRound !== h.race.round) {
+			h.race.recordedRound = h.race.round
+			const track = RACE_TRACKS[h.race.trackId] ?? RACE_TRACKS.sunset
+			const top = h.race.finalStandings[0]
+			leaderboard.recordRace(h.rooms, {
+				trackName: track.name,
+				results: h.race.finalStandings.map((s) => ({
+					player: { uid: s.uid, name: s.name },
+					rank: s.rank,
+					finishMs: s.finishMs,
+				})),
+				summary: top
+					? `🏎️ 房車賽車（${track.name}）：🥇 ${top.name} ${formatRaceTime(top.finishMs)}`
+					: `🏎️ 房車賽車（${track.name}）完賽`,
+			})
+			broadcastHub(h, false)
+		}
+		return ctx.json(res, 200, { ok: true, serverNow: now, race: h.race }), true
+	}
+	if (action === 'race/share') {
+		const r = await sendToRooms(h, formatRaceShare(h.race), ctx)
 		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
 	}
 
