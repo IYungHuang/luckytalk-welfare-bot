@@ -389,9 +389,9 @@ const ARCADE_HTML = `<!doctype html>
   :root{--bg:#f2f5f9;--card:#fff;--fg:#0f172a;--muted:#64748b;--bd:#d1d9e6;--pri:#2563eb;--x:#ef4444;--o:#2563eb;--win:#10b981;--warn:#f59e0b;--cell:#e8eef6;--felt:#15803d;--felt2:#166534}
   :root[data-theme="dark"]{--bg:#0e1217;--card:#171d26;--fg:#f1f5f9;--muted:#94a3b8;--bd:#283242;--pri:#3b82f6;--x:#f87171;--o:#60a5fa;--win:#34d399;--warn:#fbbf24;--cell:#212936;--felt:#14532d;--felt2:#166534}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-  body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);padding:calc(10px + env(safe-area-inset-top)) 10px calc(32px + env(safe-area-inset-bottom))}
+  body{margin:0;font:14px/1.45 "PingFang TC","PingFang SC","Noto Sans TC","Hiragino Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);padding:calc(10px + env(safe-area-inset-top)) 10px calc(32px + env(safe-area-inset-bottom))}
   .shell{max-width:480px;margin:0 auto}
-  .hdr{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:8px}
+  .hdr{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px}
   .hdr h1{font-size:16px;margin:0;white-space:nowrap}
   .hdr-r{display:flex;align-items:center;gap:6px}
   .pill{font-size:11px;padding:3px 8px;border-radius:999px;border:1px solid var(--bd);background:var(--card);color:var(--muted);white-space:nowrap}
@@ -462,7 +462,7 @@ const ARCADE_HTML = `<!doctype html>
 </head><body>
 <div class="shell">
   <div class="hdr">
-    <h1>LuckyTalk 互動拼盤</h1>
+    <h1>互動拼盤</h1>
     <div class="hdr-r">
       <button id="btn-sfx" class="icon-btn" title="音效">🔊</button>
       <span id="me-pill" class="pill">連線中…</span>
@@ -551,8 +551,10 @@ const ARCADE_HTML = `<!doctype html>
   <section class="panel card" id="p-tetris">
     <div class="tet-top">
       <div class="row" style="margin:0">
-        <button class="btn sm" id="tet-m-coop">🤝 合作模式</button>
-        <button class="btn sm" id="tet-m-vs">⚔️ 對戰送垃圾行</button>
+        <button class="btn pri sm" id="tet-start">開始／重來</button>
+        <button class="btn sm" id="tet-pause">暫停</button>
+        <button class="btn sm" id="tet-m-coop">合作</button>
+        <button class="btn sm" id="tet-m-vs">對戰</button>
       </div>
       <span class="muted" id="tet-lv">Lv.1</span>
     </div>
@@ -576,8 +578,6 @@ const ARCADE_HTML = `<!doctype html>
         </div>
         <div class="muted">分數：<b id="tet-sc">0</b>｜消行：<b id="tet-ln">0</b></div>
         <div class="row" style="justify-content:flex-start">
-          <button class="btn pri sm" id="tet-start">開始／重來</button>
-          <button class="btn sm" id="tet-pause">暫停</button>
           <button class="btn sm" id="tet-goal">+10目標</button>
         </div>
         <div class="muted" style="margin-top:6px;font-weight:700">即時排行</div>
