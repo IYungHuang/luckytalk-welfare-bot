@@ -192,9 +192,9 @@ export class FirestoreBackedStore extends Store {
 		if (!this.hydrating) this.dirtyMeta.add(key)
 	}
 
-	/** 將所有待寫入的變更同步到 Firestore */
+	/** 將所有待寫入的變更同步到 Firestore（失敗時保留 dirty 鍵供下次重試，且不破壞 flushChain） */
 	flush(): Promise<void> {
-		this.flushChain = this.flushChain.then(async () => {
+		const next = this.flushChain.then(async () => {
 			if (this.dirtyPolls.size === 0 && this.dirtyMeta.size === 0) return
 
 			const pollIds = [...this.dirtyPolls]
@@ -202,26 +202,38 @@ export class FirestoreBackedStore extends Store {
 			this.dirtyPolls.clear()
 			this.dirtyMeta.clear()
 
-			const tasks: Promise<void>[] = []
-			for (const id of pollIds) {
-				const doc = this.snapshotPoll(id)
-				if (doc) {
-					tasks.push(
-						this.backend.set(POLLS_COL, String(id), doc as unknown as Record<string, unknown>),
-					)
+			const results = await Promise.allSettled([
+				...pollIds.map(async (id) => {
+					const doc = this.snapshotPoll(id)
+					if (doc) {
+						await this.backend.set(POLLS_COL, String(id), doc as unknown as Record<string, unknown>)
+					}
+					return { kind: 'poll' as const, id }
+				}),
+				...metaKeys.map(async (key) => {
+					const value = this.getMeta(key)
+					if (value !== undefined) {
+						const doc: PersistedMetaDoc = { key, value, updatedAt: Date.now() }
+						await this.backend.set(META_COL, key, doc as unknown as Record<string, unknown>)
+					}
+					return { kind: 'meta' as const, key }
+				}),
+			])
+
+			const errors: unknown[] = []
+			results.forEach((r, idx) => {
+				if (r.status === 'rejected') {
+					errors.push(r.reason)
+					if (idx < pollIds.length) this.dirtyPolls.add(pollIds[idx])
+					else this.dirtyMeta.add(metaKeys[idx - pollIds.length])
 				}
+			})
+			if (errors.length > 0) {
+				throw errors[0]
 			}
-			for (const key of metaKeys) {
-				const value = this.getMeta(key)
-				if (value !== undefined) {
-					const doc: PersistedMetaDoc = { key, value, updatedAt: Date.now() }
-					tasks.push(
-						this.backend.set(META_COL, key, doc as unknown as Record<string, unknown>),
-					)
-				}
-			}
-			await Promise.all(tasks)
 		})
-		return this.flushChain
+		// 確保 flushChain 永不卡在 rejected，同時將當次錯誤回傳給呼叫端
+		this.flushChain = next.catch(() => {})
+		return next
 	}
 }

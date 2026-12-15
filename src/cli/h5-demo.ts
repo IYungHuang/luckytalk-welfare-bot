@@ -6,7 +6,7 @@
 // 網域須通過 §17.1（不可 localhost／IP）：用 h5.localtest.me（公開 DNS 解析到 127.0.0.1），
 // 憑證要簽給這個主機名，而且客戶端要信任簽發它的 CA。
 
-import { createHmac } from 'node:crypto'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { createServer } from 'node:https'
 import { pathToFileURL } from 'node:url'
@@ -17,9 +17,18 @@ const port = Number(process.env.PORT ?? 8443)
 /** H5 後端驗簽：取收到的全部鍵（排除 hash）依字母序重組，並驗 authDate 未逾 5 分鐘 */
 export function verifyInitData(initData: string, apiToken: string, nowMs = Date.now()) {
 	const fields: Record<string, string> = {}
+	if (!initData || !apiToken) {
+		return { hashOk: false, fresh: false, ageSec: NaN, fields }
+	}
 	for (const kv of initData.split('&')) {
 		const i = kv.indexOf('=')
-		if (i > 0) fields[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1))
+		if (i > 0) {
+			try {
+				fields[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1))
+			} catch {
+				return { hashOk: false, fresh: false, ageSec: NaN, fields: {} }
+			}
+		}
 	}
 	const { hash, ...rest } = fields
 	const dcs = Object.keys(rest)
@@ -28,8 +37,12 @@ export function verifyInitData(initData: string, apiToken: string, nowMs = Date.
 		.join('\n')
 	const secret = createHmac('sha256', 'LTWebAppData').update(apiToken, 'utf8').digest()
 	const want = createHmac('sha256', secret).update(dcs, 'utf8').digest('hex')
+	const hashOk =
+		typeof hash === 'string' &&
+		hash.length === want.length &&
+		timingSafeEqual(Buffer.from(want, 'utf8'), Buffer.from(hash, 'utf8'))
 	const ageSec = Math.floor(nowMs / 1000) - Number(rest.authDate)
-	return { hashOk: want === hash, fresh: ageSec >= 0 && ageSec <= 300, ageSec, fields: rest }
+	return { hashOk, fresh: Number.isFinite(ageSec) && ageSec >= 0 && ageSec <= 300, ageSec, fields: rest }
 }
 
 const page = `<!doctype html><html><head><meta charset="utf-8">

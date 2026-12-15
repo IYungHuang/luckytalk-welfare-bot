@@ -37,7 +37,31 @@ const WIN_LINES = [
 
 const games = new Map<string, GameState>()
 const TTT_COL = 'ttt_games'
+const MAX_TTT_SSE = 60
+const SSE_MAX_AGE_MS = 15 * 60 * 1000
 let tttBackend: KvBackend | null = null
+const pendingTttWrites = new Set<Promise<void>>()
+let activeTttSse = 0
+
+export async function flushTttPersistence(): Promise<void> {
+	while (pendingTttWrites.size > 0) {
+		await Promise.allSettled([...pendingTttWrites])
+	}
+}
+
+export function closeAllTttSse(): void {
+	for (const g of games.values()) {
+		for (const s of g.subscribers) {
+			try {
+				s.end()
+			} catch {
+				// ignore
+			}
+		}
+		g.subscribers.clear()
+	}
+	activeTttSse = 0
+}
 
 export async function initTttPersistence(backend: KvBackend): Promise<number> {
 	tttBackend = backend
@@ -72,9 +96,15 @@ function persistGame(g: GameState) {
 		round: g.round,
 		updatedAt: Date.now(),
 	}
-	tttBackend.set(TTT_COL, g.id, payload).catch((err) => {
-		console.error(`[h5-ttt] persist failed game=${g.id}:`, err)
-	})
+	const p = tttBackend
+		.set(TTT_COL, g.id, payload)
+		.catch((err) => {
+			console.error(`[h5-ttt] persist failed game=${g.id}:`, err)
+		})
+		.finally(() => {
+			pendingTttWrites.delete(p)
+		})
+	pendingTttWrites.add(p)
 }
 
 function getOrCreateGame(id: string): GameState {
@@ -109,8 +139,8 @@ function publicView(g: GameState) {
 	}
 }
 
-function broadcast(g: GameState) {
-	persistGame(g)
+function broadcast(g: GameState, persist = true) {
+	if (persist) persistGame(g)
 	const payload = `data: ${JSON.stringify(publicView(g))}\n\n`
 	for (const s of g.subscribers) {
 		try {
@@ -336,15 +366,28 @@ $('btn-close').onclick = () => api && api.close && api.close()
   gameId = d.state.id
   render(d.state)
 
+  let fallbackTimer = null
+  const startFallbackPoll = () => {
+    if (fallbackTimer) return
+    fallbackTimer = setInterval(async () => {
+      if (document.hidden) return
+      try {
+        const sr = await fetch('/api/ttt/state?game=' + encodeURIComponent(gameId))
+        const sd = await sr.json()
+        if (sd.ok && sd.state) render(sd.state)
+      } catch {}
+    }, 5000)
+  }
+  const stopFallbackPoll = () => {
+    if (!fallbackTimer) return
+    clearInterval(fallbackTimer)
+    fallbackTimer = null
+  }
   const es = new EventSource('/api/ttt/events?game=' + encodeURIComponent(gameId))
+  es.onopen = () => stopFallbackPoll()
   es.onmessage = (ev) => render(JSON.parse(ev.data))
-  setInterval(async () => {
-    try {
-      const sr = await fetch('/api/ttt/state?game=' + encodeURIComponent(gameId))
-      const sd = await sr.json()
-      if (sd.ok && sd.state) render(sd.state)
-    } catch {}
-  }, 1000)
+  es.onerror = () => startFallbackPoll()
+  addEventListener('beforeunload', () => { stopFallbackPoll(); es.close() })
 })()
 </script>
 </body></html>`
@@ -372,7 +415,12 @@ export async function handleTttRequest(
 			ctx.json(res, 400, { ok: false, error: 'MISSING_GAME' })
 			return true
 		}
-		ctx.json(res, 200, { ok: true, state: publicView(getOrCreateGame(id)) })
+		const g = games.get(id)
+		if (!g) {
+			ctx.json(res, 404, { ok: false, error: 'GAME_NOT_FOUND' })
+			return true
+		}
+		ctx.json(res, 200, { ok: true, state: publicView(g) })
 		return true
 	}
 
@@ -382,7 +430,15 @@ export async function handleTttRequest(
 			ctx.json(res, 400, { ok: false, error: 'MISSING_GAME' })
 			return true
 		}
-		const g = getOrCreateGame(id)
+		const g = games.get(id)
+		if (!g) {
+			ctx.json(res, 404, { ok: false, error: 'GAME_NOT_FOUND' })
+			return true
+		}
+		if (activeTttSse >= MAX_TTT_SSE) {
+			ctx.json(res, 503, { ok: false, error: 'TOO_MANY_SSE_CLIENTS' })
+			return true
+		}
 		res.writeHead(200, {
 			'Content-Type': 'text/event-stream; charset=utf-8',
 			'Cache-Control': 'no-cache, no-transform',
@@ -390,11 +446,22 @@ export async function handleTttRequest(
 			'X-Accel-Buffering': 'no',
 		})
 		res.write(': ok\n\n')
+		activeTttSse += 1
 		g.subscribers.add(res)
-		broadcast(g)
+		broadcast(g, false)
+		const idleTimer = setTimeout(() => {
+			try {
+				res.end()
+			} catch {
+				// ignore
+			}
+		}, SSE_MAX_AGE_MS)
 		req.on('close', () => {
-			g.subscribers.delete(res)
-			broadcast(g)
+			clearTimeout(idleTimer)
+			if (g.subscribers.delete(res)) {
+				activeTttSse = Math.max(0, activeTttSse - 1)
+				broadcast(g, false)
+			}
 		})
 		return true
 	}

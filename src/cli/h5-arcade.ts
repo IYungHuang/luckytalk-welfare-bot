@@ -284,7 +284,32 @@ interface ArcadeHub {
 const hubs = new Map<string, ArcadeHub>()
 const leaderboard = new LeaderboardStore()
 const ARCADE_COL = 'arcade_hubs'
+const MAX_ARCADE_SSE = 60
+const SSE_MAX_AGE_MS = 15 * 60 * 1000
 let arcadeBackend: KvBackend | null = null
+const pendingArcadeWrites = new Set<Promise<void>>()
+let activeArcadeSse = 0
+
+export async function flushArcadePersistence(): Promise<void> {
+	while (pendingArcadeWrites.size > 0) {
+		await Promise.allSettled([...pendingArcadeWrites])
+	}
+	await leaderboard.flush()
+}
+
+export function closeAllArcadeSse(): void {
+	for (const h of hubs.values()) {
+		for (const s of h.subscribers) {
+			try {
+				s.end()
+			} catch {
+				// ignore
+			}
+		}
+		h.subscribers.clear()
+	}
+	activeArcadeSse = 0
+}
 
 export async function initArcadePersistence(backend: KvBackend): Promise<number> {
 	arcadeBackend = backend
@@ -322,9 +347,15 @@ function persistHub(h: ArcadeHub) {
 		wheel: h.wheel,
 		updatedAt: Date.now(),
 	}
-	arcadeBackend.set(ARCADE_COL, h.id, payload).catch((err) => {
-		console.error(`[h5-arcade] persist failed hub=${h.id}:`, err)
-	})
+	const p = arcadeBackend
+		.set(ARCADE_COL, h.id, payload)
+		.catch((err) => {
+			console.error(`[h5-arcade] persist failed hub=${h.id}:`, err)
+		})
+		.finally(() => {
+			pendingArcadeWrites.delete(p)
+		})
+	pendingArcadeWrites.add(p)
 }
 
 function getHub(id: string): ArcadeHub {
@@ -379,8 +410,8 @@ function publicHub(h: ArcadeHub) {
 	}
 }
 
-function broadcastHub(h: ArcadeHub) {
-	persistHub(h)
+function broadcastHub(h: ArcadeHub, persist = true) {
+	if (persist) persistHub(h)
 	const data = `data: ${JSON.stringify(publicHub(h))}\n\n`
 	for (const s of h.subscribers) {
 		try {
@@ -1261,15 +1292,28 @@ addEventListener('keydown', (e) => {
   hubId = d.state.id
   lastGarbageSeq = d.state.tetris.garbageSeq || 0
   renderAll(d.state)
+  let fallbackTimer = null
+  const startFallbackPoll = () => {
+    if (fallbackTimer) return
+    fallbackTimer = setInterval(async () => {
+      if (document.hidden) return
+      try {
+        const sr = await fetch('/api/arcade/state?hub=' + encodeURIComponent(hubId))
+        const sd = await sr.json()
+        if (sd.ok && sd.state) renderAll(sd.state)
+      } catch {}
+    }, 5000)
+  }
+  const stopFallbackPoll = () => {
+    if (!fallbackTimer) return
+    clearInterval(fallbackTimer)
+    fallbackTimer = null
+  }
   const es = new EventSource('/api/arcade/events?hub=' + encodeURIComponent(hubId))
+  es.onopen = () => stopFallbackPoll()
   es.onmessage = (ev) => renderAll(JSON.parse(ev.data))
-  setInterval(async () => {
-    try {
-      const sr = await fetch('/api/arcade/state?hub=' + encodeURIComponent(hubId))
-      const sd = await sr.json()
-      if (sd.ok && sd.state) renderAll(sd.state)
-    } catch {}
-  }, 1500)
+  es.onerror = () => startFallbackPoll()
+  addEventListener('beforeunload', () => { stopFallbackPoll(); es.close() })
 })()
 </script>
 </body></html>`
@@ -1295,7 +1339,9 @@ export async function handleArcadeRequest(
 	if (req.method === 'GET' && u.pathname === '/api/arcade/state') {
 		const id = u.searchParams.get('hub') || ''
 		if (!id) return ctx.json(res, 400, { ok: false }), true
-		ctx.json(res, 200, { ok: true, state: publicHub(getHub(id)) })
+		const h = hubs.get(id)
+		if (!h) return ctx.json(res, 404, { ok: false, error: 'HUB_NOT_FOUND' }), true
+		ctx.json(res, 200, { ok: true, state: publicHub(h) })
 		return true
 	}
 
@@ -1319,7 +1365,11 @@ export async function handleArcadeRequest(
 	if (req.method === 'GET' && u.pathname === '/api/arcade/events') {
 		const id = u.searchParams.get('hub') || ''
 		if (!id) return ctx.json(res, 400, { ok: false }), true
-		const h = getHub(id)
+		const h = hubs.get(id)
+		if (!h) return ctx.json(res, 404, { ok: false, error: 'HUB_NOT_FOUND' }), true
+		if (activeArcadeSse >= MAX_ARCADE_SSE) {
+			return ctx.json(res, 503, { ok: false, error: 'TOO_MANY_SSE_CLIENTS' }), true
+		}
 		res.writeHead(200, {
 			'Content-Type': 'text/event-stream; charset=utf-8',
 			'Cache-Control': 'no-cache, no-transform',
@@ -1327,17 +1377,34 @@ export async function handleArcadeRequest(
 			'X-Accel-Buffering': 'no',
 		})
 		res.write(': ok\n\n')
+		activeArcadeSse += 1
 		h.subscribers.add(res)
-		broadcastHub(h)
+		broadcastHub(h, false)
+		const idleTimer = setTimeout(() => {
+			try {
+				res.end()
+			} catch {
+				// ignore
+			}
+		}, SSE_MAX_AGE_MS)
 		req.on('close', () => {
-			h.subscribers.delete(res)
-			broadcastHub(h)
+			clearTimeout(idleTimer)
+			if (h.subscribers.delete(res)) {
+				activeArcadeSse = Math.max(0, activeArcadeSse - 1)
+				broadcastHub(h, false)
+			}
 		})
 		return true
 	}
 
 	if (req.method !== 'POST') return false
-	const body = JSON.parse((await ctx.readBody(req)).toString('utf8') || '{}') as Record<string, any>
+	let body: Record<string, any>
+	try {
+		body = JSON.parse((await ctx.readBody(req)).toString('utf8') || '{}') as Record<string, any>
+	} catch {
+		ctx.json(res, 400, { ok: false, error: 'BAD_JSON' })
+		return true
+	}
 	const v = verifyInitData(String(body.initData ?? ''), ctx.token)
 	if (!v.hashOk || !v.fresh) {
 		ctx.json(res, 401, { ok: false, error: 'INIT_DATA_INVALID' })

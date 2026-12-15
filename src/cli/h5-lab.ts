@@ -19,7 +19,9 @@ import { verifyInitData } from './h5-demo.js'
 import { handleTttRequest } from './h5-ttt.js'
 import { handleArcadeRequest } from './h5-arcade.js'
 
-const token = process.env.BOT_TOKEN ?? 'ltbot-dev'
+const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE)
+const token = process.env.BOT_TOKEN ?? (isProduction ? '' : 'ltbot-dev')
+const enableH5Lab = process.env.ENABLE_H5_LAB === 'true' || !isProduction
 const botApiBase = (process.env.BOT_API_BASE ?? '').replace(/\/+$/, '')
 const certPath = process.env.CERT
 const keyPath = process.env.KEY
@@ -51,6 +53,7 @@ function json(res: ServerResponse, status: number, data: unknown) {
 	res.writeHead(status, {
 		'Content-Type': 'application/json; charset=utf-8',
 		'Cache-Control': 'no-store',
+		'X-Content-Type-Options': 'nosniff',
 	})
 	res.end(JSON.stringify(data))
 }
@@ -424,6 +427,10 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse) {
 		return json(res, 200, { ok: true })
 	}
 
+	if (!token) {
+		return json(res, 503, { ok: false, error: 'BOT_TOKEN_NOT_CONFIGURED' })
+	}
+
 	if (await handleTttRequest(req, res, u, { token, botApiBase, readBody, json })) return
 	if (await handleArcadeRequest(req, res, u, { token, botApiBase, readBody, json })) return
 
@@ -474,6 +481,15 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse) {
 		}
 		console.log(`[h5-lab][send-chat] mode=${body.mode} room=${roomId} status=${r.status}`)
 		return json(res, 200, { ok: r.ok && data?.code === 1, status: r.status, response: data })
+	}
+
+	if (!enableH5Lab) {
+		if (req.method === 'GET' && u.pathname === '/') {
+			res.writeHead(302, { Location: '/arcade' })
+			res.end()
+			return
+		}
+		return json(res, 404, { ok: false, error: 'NOT_FOUND' })
 	}
 
 	if (req.method === 'GET' && u.pathname === '/api/events') {

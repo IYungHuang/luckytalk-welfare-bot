@@ -68,6 +68,7 @@ function emptyPlayer(p: LeaderboardPlayer): PlayerStats {
 
 export class LeaderboardStore {
 	private readonly rooms = new Map<string, RoomLeaderboardDoc>()
+	private readonly pendingWrites = new Set<Promise<void>>()
 	private backend: KvBackend | null = null
 
 	async init(backend: KvBackend): Promise<number> {
@@ -111,11 +112,21 @@ export class LeaderboardStore {
 	private persist(doc: RoomLeaderboardDoc) {
 		doc.updatedAt = Date.now()
 		if (!this.backend) return
-		this.backend
+		const p = this.backend
 			.set(LEADERBOARD_COL, doc.roomKey, doc as unknown as Record<string, unknown>)
 			.catch((err) => {
 				console.error(`[leaderboard] persist failed room=${doc.roomKey}:`, err)
 			})
+			.finally(() => {
+				this.pendingWrites.delete(p)
+			})
+		this.pendingWrites.add(p)
+	}
+
+	async flush(): Promise<void> {
+		while (this.pendingWrites.size > 0) {
+			await Promise.allSettled([...this.pendingWrites])
+		}
 	}
 
 	private targetKeys(roomIds: Iterable<number>): string[] {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# LuckyTalk 完整雲端機器人服務（BOT Webhook + H5 測試站／6 合 1 互動拼盤 + Firestore）
+# LuckyTalk 完整雲端機器人服務（BOT Webhook + H5 互動拼盤 + Firestore）
 # Firebase Hosting + Google Cloud Run 一鍵部署腳本
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,21 +9,18 @@ cd "$ROOT_DIR"
 
 SERVICE_NAME="${SERVICE_NAME:-luckytalk-h5-arcade}"
 REGION="${REGION:-asia-east1}"
+SA_NAME="${SA_NAME:-luckytalk-bot-runner}"
 BOT_TOKEN_SECRET="${BOT_TOKEN_SECRET:-luckytalk-bot-token}"
 WEBHOOK_SECRET_NAME="${WEBHOOK_SECRET_NAME:-luckytalk-webhook-secret}"
 
 echo "==> [1/8] 檢查 CLI 與登入狀態"
 
-if ! command -v gcloud >/dev/null 2>&1; then
-	echo "錯誤：找不到 gcloud CLI。請先安裝 Google Cloud SDK：" >&2
-	echo "  macOS: brew install --cask google-cloud-sdk" >&2
-	exit 1
-fi
-
-if ! command -v firebase >/dev/null 2>&1; then
-	echo "錯誤：找不到 firebase CLI。請先安裝：npm install -g firebase-tools" >&2
-	exit 1
-fi
+for cmd in gcloud firebase node curl; do
+	if ! command -v "$cmd" >/dev/null 2>&1; then
+		echo "錯誤：找不到必要工具 '${cmd}'，請先安裝後再執行。" >&2
+		exit 1
+	fi
+done
 
 GCLOUD_ACCOUNT="$(gcloud auth list --filter=status:ACTIVE --format='value(account)' 2>/dev/null | head -n 1 || true)"
 if [[ -z "$GCLOUD_ACCOUNT" ]]; then
@@ -62,8 +59,21 @@ fi
 read -r -p "Cloud Run & Firestore REGION [${REGION}]: " INPUT_REGION
 REGION="${INPUT_REGION:-$REGION}"
 
-if [[ "$REGION" != "asia-east1" ]]; then
-	echo "提醒：firebase.json 預設的 region 為 asia-east1，若改用 ${REGION} 請同步更新 firebase.json。"
+# 確保 REGION 與 SERVICE_NAME 與 firebase.json 一致，避免 Hosting rewrite 指向不存在的服務
+FB_MISMATCH="$(node -e "
+const fs = require('fs');
+const cfg = JSON.parse(fs.readFileSync('firebase.json', 'utf8'));
+const rw = (cfg.hosting?.rewrites || []).find((r) => r.run);
+if (!rw) process.exit(0);
+const errs = [];
+if (rw.run.region !== process.argv[1]) errs.push('region=' + rw.run.region + ' != ' + process.argv[1]);
+if (rw.run.serviceId !== process.argv[2]) errs.push('serviceId=' + rw.run.serviceId + ' != ' + process.argv[2]);
+if (errs.length) console.log(errs.join(', '));
+" "$REGION" "$SERVICE_NAME")"
+if [[ -n "$FB_MISMATCH" ]]; then
+	echo "錯誤：部署參數與 firebase.json 不一致（${FB_MISMATCH}）。" >&2
+	echo "請先同步修改 firebase.json 的 hosting.rewrites[].run 設定後再執行。" >&2
+	exit 1
 fi
 
 if [[ -z "${BOT_API_BASE:-}" ]]; then
@@ -79,39 +89,57 @@ echo "  SERVICE_NAME = $SERVICE_NAME"
 echo "  HOSTING_URL  = $HOSTING_URL"
 echo "  BOT_API_BASE = ${BOT_API_BASE:-（未設定）}"
 
-gcloud config set project "$PROJECT_ID" >/dev/null
-
 echo ""
-echo "==> [3/8] 啟用必要 GCP API（Cloud Run / Build / Artifact Registry / Secret Manager / Firestore）"
+echo "==> [3/8] 啟用必要 GCP API"
 gcloud services enable \
 	run.googleapis.com \
 	cloudbuild.googleapis.com \
 	artifactregistry.googleapis.com \
 	secretmanager.googleapis.com \
 	firestore.googleapis.com \
+	iam.googleapis.com \
 	--project "$PROJECT_ID"
 
 echo ""
-echo "==> [4/8] 檢查並建立 Cloud Firestore 資料庫"
+echo "==> [4/8] 建立最小權限 Service Account 與 Cloud Firestore 資料庫"
+CLOUD_RUN_SA="${SA_NAME}@${PROJECT_ID}.iam.gserviceaccount.com"
+if ! gcloud iam service-accounts describe "$CLOUD_RUN_SA" --project "$PROJECT_ID" >/dev/null 2>&1; then
+	echo "  建立專用服務帳號：${CLOUD_RUN_SA}"
+	gcloud iam service-accounts create "$SA_NAME" \
+		--display-name="LuckyTalk Bot & H5 Cloud Run Runner" \
+		--project "$PROJECT_ID"
+	sleep 3
+else
+	echo "  專用服務帳號已存在：${CLOUD_RUN_SA}"
+fi
+
 if gcloud firestore databases describe --database="(default)" --project "$PROJECT_ID" >/dev/null 2>&1; then
 	echo "  Firestore (default) 資料庫已存在。"
 else
 	echo "  建立 Firestore Native 資料庫於 ${REGION}..."
-	gcloud firestore databases create \
-		--database="(default)" \
-		--location="$REGION" \
-		--type=firestore-native \
-		--project "$PROJECT_ID"
+	for attempt in 1 2 3; do
+		if gcloud firestore databases create \
+			--database="(default)" \
+			--location="$REGION" \
+			--type=firestore-native \
+			--project "$PROJECT_ID"; then
+			break
+		fi
+		echo "  等待 Firestore API 生效後重試（第 ${attempt}/3 次）..."
+		sleep 5
+	done
 fi
 
-PROJECT_NUMBER="$(gcloud projects describe "$PROJECT_ID" --format='value(projectNumber)')"
-CLOUD_RUN_SA="${PROJECT_NUMBER}-compute@developer.gserviceaccount.com"
-
-# 授權 Cloud Run 服務帳號讀寫 Firestore
-gcloud projects add-iam-policy-binding "$PROJECT_ID" \
-	--member="serviceAccount:${CLOUD_RUN_SA}" \
-	--role="roles/datastore.user" \
-	--condition=None >/dev/null
+# 僅授予專用 SA 讀寫 Firestore 權限（最小權限原則）
+for attempt in 1 2 3; do
+	if gcloud projects add-iam-policy-binding "$PROJECT_ID" \
+		--member="serviceAccount:${CLOUD_RUN_SA}" \
+		--role="roles/datastore.user" \
+		--condition=None >/dev/null 2>&1; then
+		break
+	fi
+	sleep 3
+done
 
 echo ""
 echo "==> [5/8] 設定 Secret Manager（BOT_TOKEN 與 WEBHOOK_SECRET）"
@@ -120,10 +148,8 @@ upsert_secret() {
 	local secret_name="$1"
 	local prompt_label="$2"
 	local required="$3"
-	local exists=0
 
 	if gcloud secrets describe "$secret_name" --project "$PROJECT_ID" >/dev/null 2>&1; then
-		exists=1
 		echo "  Secret '${secret_name}' 已存在。"
 		read -r -s -p "請輸入新的 ${prompt_label}（直接按 Enter 沿用現有版本，不顯示也不留歷史）: " secret_val
 		echo ""
@@ -175,9 +201,13 @@ gcloud run deploy "$SERVICE_NAME" \
 	--source . \
 	--project "$PROJECT_ID" \
 	--region "$REGION" \
+	--service-account="$CLOUD_RUN_SA" \
 	--allow-unauthenticated \
 	--port=8080 \
-	--memory=256Mi \
+	--memory=512Mi \
+	--cpu=1 \
+	--cpu-boost \
+	--concurrency=100 \
 	--max-instances=1 \
 	--timeout=3600 \
 	--set-env-vars="$ENV_VARS" \
@@ -204,7 +234,7 @@ HEALTH_STATUS="$(curl -sS -o /tmp/h5_healthz.out -w '%{http_code}' "${HOSTING_UR
 ARCADE_STATUS="$(curl -sS -o /dev/null -w '%{http_code}' "${HOSTING_URL}/arcade")"
 
 echo "  GET ${HOSTING_URL}/api/health -> HTTP ${HEALTH_STATUS} ($(cat /tmp/h5_healthz.out))"
-echo "  GET ${HOSTING_URL}/arcade  -> HTTP ${ARCADE_STATUS}"
+echo "  GET ${HOSTING_URL}/arcade     -> HTTP ${ARCADE_STATUS}"
 rm -f /tmp/h5_healthz.out
 
 if [[ "$HEALTH_STATUS" != "200" || "$ARCADE_STATUS" != "200" ]]; then
@@ -222,6 +252,6 @@ echo "  雙人井字遊戲：   ${HOSTING_URL}/ttt"
 echo ""
 echo "下一步（LuckyTalk 桌面版 BOT 設定）："
 echo "  1. 開啟「允許回覆」"
-echo "  2. 「允許網域」加入：${PROJECT_ID}.web.app"
-echo "  3. 若使用 Webhook 模式，將 Callback URL 設為：${HOSTING_URL}/webhook"
+echo "  2. 「H5 允許網域」加入：${PROJECT_ID}.web.app"
+echo "  3. 「Webhook 推送網址」設為：${HOSTING_URL}/webhook"
 echo "  4. 將 BOT 邀請進公司群組，即可直接使用 /vote、/arcade、/poll、/wheel"

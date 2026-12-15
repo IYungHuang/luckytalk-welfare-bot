@@ -8,8 +8,9 @@
 - **Google Cloud Run**（`node dist/cli/cloud-server.js`）：
   - `POST /webhook`：接收 LuckyTalk 主動推送（§18.4），驗簽 HMAC-SHA256、去重、執行 `/vote` `/arcade` `/poll` `/wheel` 等指令，回應 200 前等編輯佇列送出並同步寫入 Firestore。
   - `/arcade`、`/ttt`、`/`、`/api/*`：提供 H5 測試站、6 合 1 互動拼盤、雙人井字遊戲與 SSE 即時同步。
-  - `GET /healthz`：健康檢查（回傳 `ok`、`store`、`webhook`、`commandsRegistered`）。
-  - `--max-instances=1`、`--timeout=3600`、`--memory=256Mi`：多人共享 SSE 即時推播並兼顧低費用。
+  - `GET /api/health`（本機亦相容 `/healthz`）：健康檢查（回傳 `ok`、`store`、`webhook`、`commandsRegistered`）。
+  - `--memory=512Mi`、`--cpu=1`、`--cpu-boost`、`--concurrency=100`、`--max-instances=1`、`--timeout=3600`，並以最小權限專用 Service Account（`luckytalk-bot-runner`）執行。
+  - 正式環境預設關閉開發測試站端點（`/api/upload`、`/download/*`、`/api/events`），需要時才設 `ENABLE_H5_LAB=true`。
 - **Cloud Firestore**：
   - 使用前綴 `lt_`（可用 `FIRESTORE_PREFIX` 調整），不會與同專案其他資料衝突。
   - `lt_polls` / `lt_meta`：保存 BOT 投票、去重紀錄與 `webhookLastUpdateId`。
@@ -36,7 +37,6 @@
 ## 步驟二：執行一鍵部署取得 `https://<PROJECT_ID>.web.app`
 
 ```bash
-cd /Users/appgongyong/front_end/luckytalk-vote-bot
 ./scripts/deploy-firebase.sh
 ```
 
@@ -46,7 +46,7 @@ cd /Users/appgongyong/front_end/luckytalk-vote-bot
 3. 若尚未建立 `(default)` Firestore Native 資料庫，自動建立於 `asia-east1` 並授權 Cloud Run 讀寫權限（`roles/datastore.user`）。
 4. 以互動隱藏輸入（不留 shell history）建立或更新 `BOT_TOKEN` 與 `WEBHOOK_SECRET`。
 5. 建置容器並部署 `luckytalk-h5-arcade` 至 Cloud Run（自動注入 `FIRESTORE_ENABLED=true` 與 `H5_URL=https://<PROJECT_ID>.web.app`）。
-6. 部署 Firebase Hosting 並自動驗證 `/healthz` 與 `/arcade` 回傳 `HTTP 200`。
+6. 部署 Firebase Hosting 並自動驗證 `/api/health` 與 `/arcade` 回傳 `HTTP 200`。
 
 > 可用環境變數預先帶入非機密參數：
 > ```bash
@@ -117,3 +117,15 @@ gcloud run services update luckytalk-h5-arcade \
 ```
 
 > 更換 `WEBHOOK_SECRET` 步驟相同，只需把 Secret 名稱換成 `luckytalk-webhook-secret`，或直接重跑 `./scripts/deploy-firebase.sh`。
+
+### 異常回滾（Rollback）
+
+若新版部署有異常，可一行切回上一個正常的 Cloud Run Revision：
+
+```bash
+gcloud run revisions list --service luckytalk-h5-arcade --region asia-east1 --project <PROJECT_ID>
+gcloud run services update-traffic luckytalk-h5-arcade \
+  --to-revisions <上一個Revision名稱>=100 \
+  --region asia-east1 \
+  --project <PROJECT_ID>
+```

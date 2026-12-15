@@ -11,9 +11,13 @@ import { verifyWebhookSignature } from '../bot/webhookServer.js'
 import { FirestoreBackedStore } from '../cloud/firestoreStore.js'
 import { FirestoreKvBackend, type KvBackend } from '../cloud/kvBackend.js'
 import type { Update } from '../contract/types.js'
-import { initArcadePersistence } from './h5-arcade.js'
+import {
+	closeAllArcadeSse,
+	flushArcadePersistence,
+	initArcadePersistence,
+} from './h5-arcade.js'
 import { handleRequest as handleH5Request } from './h5-lab.js'
-import { initTttPersistence } from './h5-ttt.js'
+import { closeAllTttSse, flushTttPersistence, initTttPersistence } from './h5-ttt.js'
 
 const SEEN_KEY = 'webhookLastUpdateId'
 
@@ -39,6 +43,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown) {
 	res.writeHead(status, {
 		'Content-Type': 'application/json; charset=utf-8',
 		'Cache-Control': 'no-store',
+		'X-Content-Type-Options': 'nosniff',
 	})
 	res.end(JSON.stringify(body))
 }
@@ -53,10 +58,14 @@ function isFirestoreEnabled(): boolean {
 
 export async function startCloudServer() {
 	const log = (msg: string) => console.log(`[cloud-server] ${msg}`)
+	const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE)
 	const host = process.env.HOST ?? '0.0.0.0'
 	const port = Number(process.env.PORT ?? 8080)
 	const webhookPath = process.env.WEBHOOK_PATH ?? '/webhook'
 	const botToken = process.env.BOT_TOKEN ?? ''
+	if (isProduction && !botToken) {
+		throw new Error('生產環境缺少必要環境變數 BOT_TOKEN，拒絕啟動')
+	}
 	const botApiBase = (process.env.BOT_API_BASE ?? process.env.BASE_URL ?? '').replace(/\/+$/, '')
 	const webhookSecret = process.env.WEBHOOK_SECRET ?? ''
 	const h5Url = (process.env.H5_URL ?? '').replace(/\/+$/, '') || undefined
@@ -117,6 +126,8 @@ export async function startCloudServer() {
 	}
 
 	const webhookEnabled = Boolean(handlers && webhookSecret)
+	const recentUpdateIds = new Set<number>()
+	const MAX_RECENT_UPDATES = 2000
 
 	const server = createServer((req, res) => {
 		;(async () => {
@@ -153,7 +164,7 @@ export async function startCloudServer() {
 				}
 				const seenRaw = store.getMeta(SEEN_KEY)
 				const seen = seenRaw ? Number(seenRaw) : -1
-				if (update.updateId <= seen) {
+				if (recentUpdateIds.has(update.updateId) || (seen >= 0 && update.updateId <= seen - 50)) {
 					res.writeHead(200)
 					res.end('duplicate')
 					return
@@ -162,8 +173,17 @@ export async function startCloudServer() {
 					await handlers.handle(update)
 				} catch (err) {
 					log(`webhook handle error updateId=${update.updateId}: ${String(err)}`)
+					sendJson(res, 500, { ok: false, error: 'HANDLER_ERROR' })
+					return
 				}
-				store.setMeta(SEEN_KEY, String(update.updateId))
+				recentUpdateIds.add(update.updateId)
+				if (recentUpdateIds.size > MAX_RECENT_UPDATES) {
+					const oldest = recentUpdateIds.values().next().value
+					if (oldest !== undefined) recentUpdateIds.delete(oldest)
+				}
+				if (update.updateId > seen) {
+					store.setMeta(SEEN_KEY, String(update.updateId))
+				}
 				// 回應 200 前等編輯佇列送完並 flush 至 Firestore，避免 Cloud Run 降頻或縮容導致資料遺失
 				await edits.idle()
 				if (store instanceof FirestoreBackedStore) {
@@ -177,7 +197,7 @@ export async function startCloudServer() {
 			await handleH5Request(req, res)
 		})().catch((err) => {
 			log(`request error: ${String(err)}`)
-			if (!res.headersSent) sendJson(res, 500, { ok: false, error: String(err) })
+			if (!res.headersSent) sendJson(res, 500, { ok: false, error: 'INTERNAL_ERROR' })
 		})
 	})
 
@@ -191,9 +211,18 @@ export async function startCloudServer() {
 	})
 
 	const stop = async () => {
-		await new Promise<void>((resolve) => server.close(() => resolve()))
+		// 先主動關閉所有 SSE 長連線與 keep-alive，避免 server.close() 阻塞至 Cloud Run SIGKILL
+		closeAllArcadeSse()
+		closeAllTttSse()
+		const closed = new Promise<void>((resolve) => server.close(() => resolve()))
+		server.closeAllConnections?.()
+		await closed
 		if (edits) await edits.idle()
-		if (store instanceof FirestoreBackedStore) await store.flush()
+		await Promise.allSettled([
+			store instanceof FirestoreBackedStore ? store.flush() : Promise.resolve(),
+			flushArcadePersistence(),
+			flushTttPersistence(),
+		])
 		store.close()
 		if (backend) await backend.close()
 	}

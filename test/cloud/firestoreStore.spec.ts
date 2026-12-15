@@ -66,4 +66,28 @@ describe('FirestoreBackedStore', () => {
 
 		s2.close()
 	})
+
+	it('recovers flushChain and retries dirty keys after a transient write error', async () => {
+		const backend = new MemoryKvBackend()
+		const origSet = backend.set.bind(backend)
+		let failOnce = true
+		backend.set = async (col, id, data) => {
+			if (failOnce) {
+				failOnce = false
+				throw new Error('transient network error')
+			}
+			return origSet(col, id, data)
+		}
+
+		const s = new FirestoreBackedStore(backend, () => {})
+		await s.hydrate()
+		s.setMeta('webhookLastUpdateId', '99')
+
+		await expect(s.flush()).rejects.toThrow('transient network error')
+		// 下一次 flush 必須能正常重試並把剛剛失敗的 key 寫進去
+		await s.flush()
+		const saved = await backend.get<{ value: string }>('meta', 'webhookLastUpdateId')
+		expect(saved?.value).toBe('99')
+		s.close()
+	})
 })
