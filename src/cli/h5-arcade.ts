@@ -303,6 +303,7 @@ interface ArcadeHub {
 	id: string
 	rooms: Set<number>
 	subscribers: Map<ServerResponse, string>
+	lastSeen: Map<string, number>
 	ttt: TttState
 	oth: OthState
 	rps: RpsState
@@ -355,6 +356,7 @@ export async function initArcadePersistence(backend: KvBackend): Promise<number>
 			id: data.id,
 			rooms: new Set(Array.isArray(data.rooms) ? data.rooms.map(Number) : []),
 			subscribers: new Map(),
+			lastSeen: new Map(),
 			ttt: (data.ttt as TttState) ?? newTtt(),
 			oth: (data.oth as OthState) ?? newOth(),
 			rps: (data.rps as RpsState) ?? newRps(),
@@ -401,6 +403,7 @@ function getHub(id: string): ArcadeHub {
 			id,
 			rooms: new Set(),
 			subscribers: new Map(),
+			lastSeen: new Map(),
 			ttt: newTtt(),
 			oth: newOth(),
 			rps: newRps(),
@@ -418,6 +421,7 @@ function getHub(id: string): ArcadeHub {
 function publicHub(h: ArcadeHub) {
 	const uniqueVoters = new Set<string>()
 	for (const o of h.poll.options) for (const v of o.voters) uniqueVoters.add(v.uid)
+	const now = Date.now()
 	const uniqueOnline = new Set<string>()
 	for (const [s, uid] of h.subscribers.entries()) {
 		if (s.writableEnded || s.destroyed) {
@@ -426,6 +430,10 @@ function publicHub(h: ArcadeHub) {
 		} else {
 			uniqueOnline.add(uid)
 		}
+	}
+	for (const [uid, ts] of h.lastSeen.entries()) {
+		if (now - ts > 15_000) h.lastSeen.delete(uid)
+		else uniqueOnline.add(uid)
 	}
 	return {
 		id: h.id,
@@ -1690,7 +1698,7 @@ addEventListener('keydown', (e) => {
     fallbackTimer = setInterval(async () => {
       if (document.hidden) return
       try {
-        const sr = await fetch('/api/arcade/state?hub=' + encodeURIComponent(hubId))
+        const sr = await fetch('/api/arcade/state?hub=' + encodeURIComponent(hubId) + '&uid=' + encodeURIComponent(me.uid || ''))
         const sd = await sr.json()
         if (sd.ok && sd.state) renderAll(sd.state)
       } catch {}
@@ -1733,6 +1741,8 @@ export async function handleArcadeRequest(
 		if (!id) return ctx.json(res, 400, { ok: false }), true
 		const h = hubs.get(id)
 		if (!h) return ctx.json(res, 404, { ok: false, error: 'HUB_NOT_FOUND' }), true
+		const pollUid = (u.searchParams.get('uid') || '').trim().slice(0, 64)
+		if (pollUid) h.lastSeen.set(pollUid, Date.now())
 		ctx.json(res, 200, { ok: true, state: publicHub(h) })
 		return true
 	}
@@ -1824,6 +1834,7 @@ export async function handleArcadeRequest(
 		String(body.hubId || body.hub || '').trim() ||
 		`${v.fields.roomId || 'r'}:${v.fields.messageId || 'm'}`
 	const h = getHub(hubId)
+	h.lastSeen.set(player.uid, Date.now())
 	if (Number.isInteger(roomId) && roomId > 0) h.rooms.add(roomId)
 
 	const action = u.pathname.slice('/api/arcade/'.length)

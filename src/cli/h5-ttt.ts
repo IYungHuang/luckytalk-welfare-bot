@@ -21,6 +21,7 @@ interface GameState {
 	winLine: number[] | null
 	rooms: Set<number>
 	subscribers: Map<ServerResponse, string>
+	lastSeen: Map<string, number>
 	round: number
 }
 
@@ -77,6 +78,7 @@ export async function initTttPersistence(backend: KvBackend): Promise<number> {
 			winLine: Array.isArray(data.winLine) ? (data.winLine as number[]) : null,
 			rooms: new Set(Array.isArray(data.rooms) ? data.rooms.map(Number) : []),
 			subscribers: new Map(),
+			lastSeen: new Map(),
 			round: Number(data.round ?? 1),
 		})
 	}
@@ -119,6 +121,7 @@ function getOrCreateGame(id: string): GameState {
 			winLine: null,
 			rooms: new Set(),
 			subscribers: new Map(),
+			lastSeen: new Map(),
 			round: 1,
 		}
 		games.set(id, g)
@@ -127,6 +130,7 @@ function getOrCreateGame(id: string): GameState {
 }
 
 function publicView(g: GameState) {
+	const now = Date.now()
 	const uniqueOnline = new Set<string>()
 	for (const [s, uid] of g.subscribers.entries()) {
 		if (s.writableEnded || s.destroyed) {
@@ -135,6 +139,10 @@ function publicView(g: GameState) {
 		} else {
 			uniqueOnline.add(uid)
 		}
+	}
+	for (const [uid, ts] of g.lastSeen.entries()) {
+		if (now - ts > 15_000) g.lastSeen.delete(uid)
+		else uniqueOnline.add(uid)
 	}
 	return {
 		id: g.id,
@@ -384,7 +392,7 @@ $('btn-close').onclick = () => api && api.close && api.close()
     fallbackTimer = setInterval(async () => {
       if (document.hidden) return
       try {
-        const sr = await fetch('/api/ttt/state?game=' + encodeURIComponent(gameId))
+        const sr = await fetch('/api/ttt/state?game=' + encodeURIComponent(gameId) + '&uid=' + encodeURIComponent(myUid || ''))
         const sd = await sr.json()
         if (sd.ok && sd.state) render(sd.state)
       } catch {}
@@ -432,6 +440,8 @@ export async function handleTttRequest(
 			ctx.json(res, 404, { ok: false, error: 'GAME_NOT_FOUND' })
 			return true
 		}
+		const pollUid = (u.searchParams.get('uid') || '').trim().slice(0, 64)
+		if (pollUid) g.lastSeen.set(pollUid, Date.now())
 		ctx.json(res, 200, { ok: true, state: publicView(g) })
 		return true
 	}
@@ -510,6 +520,7 @@ export async function handleTttRequest(
 			(body.game || '').trim() ||
 			`${v.fields.roomId || 'r'}:${v.fields.messageId || 'm'}`
 		const g = getOrCreateGame(gameId)
+		g.lastSeen.set(player.uid, Date.now())
 		if (Number.isInteger(roomId) && roomId > 0) g.rooms.add(roomId)
 
 		let mark: Mark | null = null
