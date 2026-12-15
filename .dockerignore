@@ -9,6 +9,8 @@ scripts
 public
 .firebaserc
 .firebaserc.example
+.env
+.env.*
 firebase.json
 *.pem
 *.key

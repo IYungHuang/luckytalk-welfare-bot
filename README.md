@@ -54,6 +54,14 @@ BASE_URL=https://your-api.example.com BOT_TOKEN=<your-token> \
   BOT_MODE=webhook WEBHOOK_PORT=8790 WEBHOOK_SECRET=<callbackSecret> pnpm bot
 ```
 
+## 正式部署（Firebase / Docker / 自建主機）
+
+本專案提供整合 **BOT Webhook ＋ H5 互動拼盤 ＋ 跨局排行榜** 的單體雲端服務（`src/cli/cloud-server.ts`）與標準 `Dockerfile`，可部署於任何支援 Docker / Node 22 的環境：
+
+- **通用部署規格、環境變數契約與驗收標準**：[`docs/deploy/README.md`](docs/deploy/README.md)（變數範本見 [`.env.example`](.env.example)）
+- **Firebase Hosting + Cloud Run + Firestore（一鍵腳本）**：[`docs/deploy/firebase.md`](docs/deploy/firebase.md)（`./scripts/deploy-firebase.sh`）
+- **自建主機 / VPS / 公司內網（Docker Compose + Caddy/Nginx）**：[`docs/deploy/docker.md`](docs/deploy/docker.md)（`docker compose up -d --build`）
+
 ## 手動跑
 
 ```bash

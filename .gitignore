@@ -6,6 +6,8 @@ node_modules/
 coverage/
 dist/
 .firebaserc
+.env
+.env.local
 *.pem
 *.key
 *.tok
