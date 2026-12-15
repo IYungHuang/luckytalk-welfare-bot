@@ -11,7 +11,7 @@ COPY tsconfig.json tsconfig.build.json ./
 COPY src/contract ./src/contract
 COPY src/bot ./src/bot
 COPY src/cloud ./src/cloud
-COPY src/cli/h5-lab.ts src/cli/h5-arcade.ts src/cli/h5-ttt.ts src/cli/h5-demo.ts src/cli/cloud-server.ts ./src/cli/
+COPY src/cli/h5-*.ts src/cli/cloud-server.ts ./src/cli/
 RUN pnpm build:cloud
 
 FROM node:22-slim AS runtime

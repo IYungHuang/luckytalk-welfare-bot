@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest'
+import { MemoryKvBackend } from '../../src/cloud/kvBackend.js'
+import { LeaderboardStore } from '../../src/cloud/leaderboard.js'
+import {
+	advanceRaceClock,
+	computeRaceStandings,
+	configureRaceRoom,
+	formatRaceShare,
+	formatRaceTime,
+	getTrackTotalLength,
+	joinRaceRoom,
+	leaveRaceRoom,
+	newRaceRoom,
+	RACE_COUNTDOWN_MS,
+	RACE_MAX_PLAYERS,
+	resetRaceToLobby,
+	startRace,
+	syncRacerTelemetry,
+} from '../../src/cloud/racing.js'
+
+describe('racing room engine', () => {
+	it('joins up to 6 players with unique colors and transfers host on leave', () => {
+		const room = newRaceRoom()
+		for (let i = 1; i <= RACE_MAX_PLAYERS; i++) {
+			expect(joinRaceRoom(room, { uid: `u${i}`, name: `車手${i}` }, 1000)).toBe(true)
+		}
+		expect(joinRaceRoom(room, { uid: 'u7', name: '車手7' }, 1000)).toBe(false)
+		const colors = new Set(Object.values(room.players).map((p) => p.colorIdx))
+		expect(colors.size).toBe(RACE_MAX_PLAYERS)
+		expect(room.hostUid).toBe('u1')
+
+		leaveRaceRoom(room, 'u1')
+		expect(room.hostUid).toBe('u2')
+	})
+
+	it('runs countdown -> racing -> finished and validates finish times', () => {
+		const room = newRaceRoom()
+		configureRaceRoom(room, { trackId: 'tokyo', laps: 2 })
+		expect(room.trackId).toBe('tokyo')
+		expect(room.laps).toBe(2)
+
+		joinRaceRoom(room, { uid: 'u1', name: '小明' }, 10_000)
+		joinRaceRoom(room, { uid: 'u2', name: '小華' }, 10_000)
+		startRace(room, { uid: 'u1', name: '小明' }, 10_000)
+		expect(room.status).toBe('countdown')
+		expect(room.countdownEndAt).toBe(10_000 + RACE_COUNTDOWN_MS)
+
+		const raceStart = room.startedAt
+		advanceRaceClock(room, raceStart + 100)
+		expect(room.status).toBe('racing')
+
+		const goal = getTrackTotalLength('tokyo', 2)
+		// 小明先衝線
+		const r1 = syncRacerTelemetry(
+			room,
+			{ uid: 'u1', name: '小明' },
+			{ totalZ: goal, x: 0.1, speed: 12000, steer: 0, nitro: true, lap: 2, finished: true, finishMs: 42_350 },
+			raceStart + 42_500,
+		)
+		expect(r1.justFinishedRace).toBe(false)
+		expect(room.players.u1.finished).toBe(true)
+		expect(room.players.u1.finishMs).toBe(42_350)
+
+		// 小華接著衝線 -> 全員完賽觸發結算
+		const r2 = syncRacerTelemetry(
+			room,
+			{ uid: 'u2', name: '小華' },
+			{ totalZ: goal, x: -0.2, speed: 11500, steer: 0, nitro: false, lap: 2, finished: true, finishMs: 45_120 },
+			raceStart + 45_200,
+		)
+		expect(r2.justFinishedRace).toBe(true)
+		expect(room.status).toBe('finished')
+		expect(room.finalStandings.map((s) => s.name)).toEqual(['小明', '小華'])
+		expect(formatRaceTime(42_350)).toBe('00:42.35')
+		expect(formatRaceShare(room)).toContain('🥇 **小明** — 00:42.35')
+
+		resetRaceToLobby(room)
+		expect(room.status).toBe('lobby')
+		expect(room.players.u1.finished).toBe(false)
+	})
+
+	it('auto-finishes remaining racers 15s after first finisher', () => {
+		const room = newRaceRoom()
+		joinRaceRoom(room, { uid: 'u1', name: '快手' }, 1000)
+		joinRaceRoom(room, { uid: 'u2', name: '慢手' }, 1000)
+		startRace(room, { uid: 'u1', name: '快手' }, 1000)
+		const t0 = room.startedAt
+		const goal = getTrackTotalLength(room.trackId, room.laps)
+
+		syncRacerTelemetry(
+			room,
+			{ uid: 'u1', name: '快手' },
+			{ totalZ: goal, x: 0, speed: 12000, steer: 0, nitro: false, lap: 2, finished: true, finishMs: 40_000 },
+			t0 + 40_000,
+		)
+		expect(room.status).toBe('racing')
+		advanceRaceClock(room, t0 + 55_500)
+		expect(room.status).toBe('finished')
+		const st = computeRaceStandings(room)
+		expect(st[0].uid).toBe('u1')
+		expect(st[1].finished).toBe(false)
+	})
+
+	it('persists racing fastest time and wins in LeaderboardStore', async () => {
+		const kv = new MemoryKvBackend()
+		const lb = new LeaderboardStore()
+		await lb.init(kv)
+
+		lb.recordRace([211973], {
+			trackName: '夕陽海岸公路',
+			results: [
+				{ player: { uid: 'u2', name: '小華' }, rank: 1, finishMs: 48_200 },
+				{ player: { uid: 'u1', name: '小明' }, rank: 2, finishMs: 51_500 },
+			],
+			summary: '🏎️ 房車賽車（夕陽海岸公路）：🥇 小華 00:48.20',
+		})
+		await lb.flush()
+
+		const view = lb.getRoomView('211973')
+		expect(view.racing).toHaveLength(2)
+		expect(view.racing[0].name).toBe('小華')
+		expect(view.racing[0].raceBestMs).toBe(48_200)
+		expect(view.racing[0].raceWins).toBe(1)
+		expect(view.racing[0].totalWins).toBe(1)
+		expect(view.recentMatches[0].summary).toContain('小華')
+	})
+})

@@ -7,7 +7,7 @@ export interface LeaderboardPlayer {
 	name: string
 }
 
-export type VersusGame = 'ttt' | 'oth' | 'rps'
+export type VersusGame = 'ttt' | 'oth' | 'rps' | 'race'
 
 export interface PlayerStats {
 	uid: string
@@ -22,6 +22,10 @@ export interface PlayerStats {
 	rpsLosses: number
 	tetrisBestScore: number
 	tetrisTotalLines: number
+	raceWins?: number
+	raceRaces?: number
+	raceBestMs?: number
+	raceBestTrack?: string
 	totalWins: number
 	updatedAt: number
 }
@@ -71,6 +75,10 @@ function emptyPlayer(p: LeaderboardPlayer): PlayerStats {
 		rpsLosses: 0,
 		tetrisBestScore: 0,
 		tetrisTotalLines: 0,
+		raceWins: 0,
+		raceRaces: 0,
+		raceBestMs: 0,
+		raceBestTrack: '',
 		totalWins: 0,
 		updatedAt: Date.now(),
 	}
@@ -231,6 +239,56 @@ export class LeaderboardStore {
 		}
 	}
 
+	recordRace(
+		roomIds: Iterable<number>,
+		opts: {
+			trackName: string
+			results: Array<{
+				player: LeaderboardPlayer
+				rank: number
+				finishMs: number | null
+			}>
+			summary: string
+		},
+	): void {
+		const finished = opts.results.filter((r) => r.finishMs && r.finishMs > 0)
+		if (finished.length === 0) return
+		const now = Date.now()
+		const multiPlayer = opts.results.length >= 2
+		for (const key of this.targetKeys(roomIds)) {
+			const doc = this.getOrCreate(key)
+			for (const r of finished) {
+				const s = this.ensurePlayer(doc, r.player)
+				s.raceRaces = (s.raceRaces ?? 0) + 1
+				if (r.rank === 1) {
+					s.raceWins = (s.raceWins ?? 0) + 1
+					if (multiPlayer) {
+						s.totalWins += 1
+					}
+				}
+				if (r.finishMs && (!s.raceBestMs || r.finishMs < s.raceBestMs)) {
+					s.raceBestMs = r.finishMs
+					s.raceBestTrack = opts.trackName
+				}
+			}
+			const winner = finished[0]
+			doc.recentMatches.push({
+				game: 'race',
+				winnerUid: winner?.player.uid ?? null,
+				winnerName: winner?.player.name ?? null,
+				loserUid: null,
+				loserName: null,
+				draw: false,
+				summary: opts.summary,
+				at: now,
+			})
+			if (doc.recentMatches.length > MAX_RECENT_MATCHES) {
+				doc.recentMatches = doc.recentMatches.slice(-MAX_RECENT_MATCHES)
+			}
+			this.persist(doc)
+		}
+	}
+
 	resetSeason(roomKey: string, closedBy: string): SeasonArchive {
 		const doc = this.getOrCreate(roomKey)
 		const view = this.getRoomView(roomKey)
@@ -263,6 +321,7 @@ export class LeaderboardStore {
 				seasonHistory: [] as SeasonArchive[],
 				overall: [] as PlayerStats[],
 				tetris: [] as PlayerStats[],
+				racing: [] as PlayerStats[],
 				recentMatches: [] as MatchRecord[],
 			}
 		}
@@ -275,12 +334,21 @@ export class LeaderboardStore {
 			.filter((p) => p.tetrisBestScore > 0 || p.tetrisTotalLines > 0)
 			.sort((a, b) => b.tetrisBestScore - a.tetrisBestScore || b.tetrisTotalLines - a.tetrisTotalLines)
 			.slice(0, 20)
+		const racing = all
+			.filter((p) => (p.raceBestMs ?? 0) > 0)
+			.sort(
+				(a, b) =>
+					(a.raceBestMs || Infinity) - (b.raceBestMs || Infinity) ||
+					(b.raceWins ?? 0) - (a.raceWins ?? 0),
+			)
+			.slice(0, 20)
 		return {
 			roomKey,
 			season: doc.season,
 			seasonHistory: [...doc.seasonHistory].reverse().slice(0, 6),
 			overall,
 			tetris,
+			racing,
 			recentMatches: [...doc.recentMatches].reverse().slice(0, 15),
 		}
 	}
