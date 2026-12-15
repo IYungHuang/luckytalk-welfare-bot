@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { KvBackend } from '../cloud/kvBackend.js'
+import { LeaderboardStore } from '../cloud/leaderboard.js'
 import { verifyInitData } from './h5-demo.js'
 
 interface Player {
@@ -281,12 +282,16 @@ interface ArcadeHub {
 }
 
 const hubs = new Map<string, ArcadeHub>()
+const leaderboard = new LeaderboardStore()
 const ARCADE_COL = 'arcade_hubs'
 let arcadeBackend: KvBackend | null = null
 
 export async function initArcadePersistence(backend: KvBackend): Promise<number> {
 	arcadeBackend = backend
-	const docs = await backend.list<Record<string, unknown>>(ARCADE_COL)
+	const [docs] = await Promise.all([
+		backend.list<Record<string, unknown>>(ARCADE_COL),
+		leaderboard.init(backend),
+	])
 	for (const { data } of docs) {
 		if (typeof data.id !== 'string') continue
 		hubs.set(data.id, {
@@ -518,6 +523,7 @@ const ARCADE_HTML = `<!doctype html>
     <button data-t="tetris">🧱 方塊</button>
     <button data-t="poll">📊 投票</button>
     <button data-t="wheel">🎡 輪盤</button>
+    <button data-t="rank">🏆 排行</button>
   </div>
 
   <!-- 1. 井字棋 -->
@@ -679,6 +685,23 @@ const ARCADE_HTML = `<!doctype html>
     </div>
     <div id="wheel-hist" class="hist muted">尚無抽獎紀錄</div>
   </section>
+
+  <!-- 7. 全群總排行榜 -->
+  <section class="panel card" id="p-rank">
+    <div class="row" style="justify-content:space-between">
+      <b>🏆 全群跨局總排行榜</b>
+      <div style="display:flex;gap:6px">
+        <button class="btn sm" id="rank-refresh">🔄 重新整理</button>
+        <button class="btn pri sm" id="rank-share">📣 公佈到群</button>
+      </div>
+    </div>
+    <div class="muted" style="margin:6px 0 4px;font-weight:700">🏅 對戰總勝場榜（井字棋＋黑白棋＋猜拳）</div>
+    <div id="rank-overall" class="hist muted">載入中…</div>
+    <div class="muted" style="margin:10px 0 4px;font-weight:700">🧱 俄羅斯方塊歷史最高分</div>
+    <div id="rank-tetris" class="hist muted">載入中…</div>
+    <div class="muted" style="margin:10px 0 4px;font-weight:700">📜 近期對戰紀錄</div>
+    <div id="rank-recent" class="hist muted">尚無對戰紀錄</div>
+  </section>
 </div>
 <div id="toast" class="toast"></div>
 
@@ -776,7 +799,30 @@ async function post(path, body = {}, retried = false) {
 function switchTab(t) {
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
+  if (t === 'rank') loadLeaderboard()
 }
+async function loadLeaderboard() {
+  try {
+    const q = hubId ? ('?hub=' + encodeURIComponent(hubId)) : ''
+    const r = await fetch('/api/arcade/leaderboard' + q)
+    const d = await r.json()
+    if (!d.ok || !d.leaderboard) return
+    const lb = d.leaderboard
+    const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+    const medals = ['🥇', '🥈', '🥉']
+    $('rank-overall').innerHTML = lb.overall.length
+      ? lb.overall.map((p, i) => (medals[i] || (i + 1) + '.') + ' <b>' + esc(p.name) + '</b>：<b>' + p.totalWins + '</b> 勝（❌' + p.tttWins + ' / ⚫' + p.othWins + ' / ✊' + p.rpsWins + '）').join('<br>')
+      : '尚無對戰勝場紀錄（打完一局井字棋、黑白棋或猜拳就會自動累計！）'
+    $('rank-tetris').innerHTML = lb.tetris.length
+      ? lb.tetris.map((p, i) => (medals[i] || (i + 1) + '.') + ' <b>' + esc(p.name) + '</b>：最高 <b>' + p.tetrisBestScore + '</b> 分（累計 ' + p.tetrisTotalLines + ' 行）').join('<br>')
+      : '尚無方塊紀錄（玩一場俄羅斯方塊即自動寫入歷史最高分！）'
+    $('rank-recent').innerHTML = lb.recentMatches.length
+      ? lb.recentMatches.map((m) => esc(m.summary)).join('<br>')
+      : '尚無對戰紀錄'
+  } catch {}
+}
+$('rank-refresh').onclick = () => loadLeaderboard()
+$('rank-share').onclick = () => post('leaderboard/share').then((d) => showToast(d.ok ? '已公佈排行榜到群組！' : (d.error || '公佈失敗')))
 $('nav').onclick = (e) => { const b = e.target.closest('button'); if (b) { beep(440, 0.04); switchTab(b.dataset.t) } }
 switchTab(initTab)
 
@@ -1253,6 +1299,23 @@ export async function handleArcadeRequest(
 		return true
 	}
 
+	if (req.method === 'GET' && u.pathname === '/api/arcade/leaderboard') {
+		const roomParam = (u.searchParams.get('roomId') || '').trim()
+		const hubParam = (u.searchParams.get('hub') || '').trim()
+		let roomKey = roomParam
+		if (!roomKey && hubParam) {
+			const h = hubs.get(hubParam)
+			const firstRoom = h ? [...h.rooms][0] : undefined
+			if (firstRoom) roomKey = String(firstRoom)
+			else {
+				const prefix = hubParam.split(':')[0]
+				if (/^\d+$/.test(prefix)) roomKey = prefix
+			}
+		}
+		ctx.json(res, 200, { ok: true, leaderboard: leaderboard.getRoomView(roomKey || 'global') })
+		return true
+	}
+
 	if (req.method === 'GET' && u.pathname === '/api/arcade/events') {
 		const id = u.searchParams.get('hub') || ''
 		if (!id) return ctx.json(res, 400, { ok: false }), true
@@ -1338,6 +1401,13 @@ export async function handleArcadeRequest(
 			h.ttt.winner = w
 			h.ttt.wins[w] += 1
 			h.ttt.note = `🏳️ ${player.name} 認輸，${h.ttt.players[w]?.name ?? w} 獲勝！`
+			leaderboard.recordMatch(h.rooms, {
+				game: 'ttt',
+				winner: h.ttt.players[w],
+				loser: player,
+				draw: false,
+				summary: `❌⭕ 井字棋：${h.ttt.players[w]?.name ?? w} 勝 ${player.name}（認輸）`,
+			})
 			void sendToRooms(h, `❌⭕ 井字棋：${h.ttt.note}`, ctx)
 			broadcastHub(h)
 		}
@@ -1361,6 +1431,24 @@ export async function handleArcadeRequest(
 					r.winner === 'draw'
 						? `🤝 井字棋平手！\n${grid}`
 						: `🏆 井字棋：${h.ttt.players[r.winner]?.name ?? r.winner} (${r.winner}) 獲勝！\n${grid}`
+				if (r.winner === 'draw') {
+					leaderboard.recordMatch(h.rooms, {
+						game: 'ttt',
+						winner: h.ttt.players.X,
+						loser: h.ttt.players.O,
+						draw: true,
+						summary: `❌⭕ 井字棋：${h.ttt.players.X?.name ?? 'X'} 與 ${h.ttt.players.O?.name ?? 'O'} 平手`,
+					})
+				} else {
+					const loserMark: TttMark = r.winner === 'X' ? 'O' : 'X'
+					leaderboard.recordMatch(h.rooms, {
+						game: 'ttt',
+						winner: h.ttt.players[r.winner],
+						loser: h.ttt.players[loserMark],
+						draw: false,
+						summary: `❌⭕ 井字棋：${h.ttt.players[r.winner]?.name ?? r.winner} 擊敗 ${h.ttt.players[loserMark]?.name ?? loserMark}`,
+					})
+				}
 				void sendToRooms(h, msg, ctx)
 			}
 			broadcastHub(h)
@@ -1410,6 +1498,13 @@ export async function handleArcadeRequest(
 			const w: OthColor = col === 'B' ? 'W' : 'B'
 			h.oth.winner = w
 			h.oth.passBanner = `🏳️ ${player.name} 認輸`
+			leaderboard.recordMatch(h.rooms, {
+				game: 'oth',
+				winner: h.oth.players[w],
+				loser: player,
+				draw: false,
+				summary: `⚫⚪ 黑白棋：${h.oth.players[w]?.name ?? w} 勝 ${player.name}（認輸）`,
+			})
 			void sendToRooms(h, `⚫⚪ 黑白棋：${player.name} 認輸，${h.oth.players[w]?.name ?? w} 獲勝！`, ctx)
 			broadcastHub(h)
 		}
@@ -1445,6 +1540,24 @@ export async function handleArcadeRequest(
 						h.oth.winner === 'draw'
 							? `🤝 黑白棋平手（⚫ ${h.oth.scores.B} : ⚪ ${h.oth.scores.W}）`
 							: `🏆 黑白棋：${h.oth.players[h.oth.winner]?.name ?? h.oth.winner} 獲勝（⚫ ${h.oth.scores.B} : ⚪ ${h.oth.scores.W}）！`
+					if (h.oth.winner === 'draw') {
+						leaderboard.recordMatch(h.rooms, {
+							game: 'oth',
+							winner: h.oth.players.B,
+							loser: h.oth.players.W,
+							draw: true,
+							summary: `⚫⚪ 黑白棋平手（${h.oth.scores.B}:${h.oth.scores.W}）`,
+						})
+					} else {
+						const loserCol: OthColor = h.oth.winner === 'B' ? 'W' : 'B'
+						leaderboard.recordMatch(h.rooms, {
+							game: 'oth',
+							winner: h.oth.players[h.oth.winner],
+							loser: h.oth.players[loserCol],
+							draw: false,
+							summary: `⚫⚪ 黑白棋：${h.oth.players[h.oth.winner]?.name ?? h.oth.winner} 勝 ${h.oth.players[loserCol]?.name ?? loserCol}（${h.oth.scores.B}:${h.oth.scores.W}）`,
+						})
+					}
 					void sendToRooms(h, msg, ctx)
 				}
 				broadcastHub(h)
@@ -1518,7 +1631,16 @@ export async function handleArcadeRequest(
 				const need = Math.ceil(h.rps.bestOf / 2)
 				if (h.rps.scores.A >= need || h.rps.scores.B >= need) {
 					h.rps.matchWinner = h.rps.scores.A >= need ? 'A' : 'B'
+					const loserSide = h.rps.matchWinner === 'A' ? 'B' : 'A'
 					const wName = h.rps.players[h.rps.matchWinner]?.name ?? h.rps.matchWinner
+					const lName = h.rps.players[loserSide]?.name ?? loserSide
+					leaderboard.recordMatch(h.rooms, {
+						game: 'rps',
+						winner: h.rps.players[h.rps.matchWinner],
+						loser: h.rps.players[loserSide],
+						draw: false,
+						summary: `✊✋✌️ 猜拳：${wName} 勝 ${lName}（${h.rps.scores.A}:${h.rps.scores.B}）`,
+					})
 					void sendToRooms(
 						h,
 						`✊✋✌️ 猜拳（${h.rps.bestOf} 戰制）：🏆 ${wName} 獲勝（${h.rps.scores.A} : ${h.rps.scores.B}）！`,
@@ -1572,6 +1694,7 @@ export async function handleArcadeRequest(
 		cur.alive = body.alive !== false
 		cur.updatedAt = Date.now()
 		h.tetris.board[player.uid] = cur
+		leaderboard.recordTetris(h.rooms, player, score, linesDelta)
 		if (linesDelta > 0) {
 			const wasCleared = h.tetris.cleared
 			h.tetris.totalLines += linesDelta
@@ -1593,6 +1716,31 @@ export async function handleArcadeRequest(
 		}
 		broadcastHub(h)
 		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+
+	// ── 7. Leaderboard Share ──
+	if (action === 'leaderboard/share') {
+		const roomKey = Number.isInteger(roomId) && roomId > 0 ? String(roomId) : 'global'
+		const lb = leaderboard.getRoomView(roomKey)
+		const medals = ['🥇', '🥈', '🥉']
+		const lines = ['🏆 **全群跨局總排行榜**']
+		if (lb.overall.length) {
+			lines.push('**🏅 對戰總勝場**')
+			lb.overall.slice(0, 5).forEach((p, i) => {
+				lines.push(`${medals[i] ?? `${i + 1}.`} ${p.name}：${p.totalWins} 勝（❌${p.tttWins} / ⚫${p.othWins} / ✊${p.rpsWins}）`)
+			})
+		}
+		if (lb.tetris.length) {
+			lines.push('**🧱 俄羅斯方塊最高分**')
+			lb.tetris.slice(0, 5).forEach((p, i) => {
+				lines.push(`${medals[i] ?? `${i + 1}.`} ${p.name}：${p.tetrisBestScore} 分（累計 ${p.tetrisTotalLines} 行）`)
+			})
+		}
+		if (!lb.overall.length && !lb.tetris.length) {
+			lines.push('目前尚無戰績紀錄，快來開局搶佔榜首！')
+		}
+		const r = await sendToRooms(h, lines.join('\n'), ctx)
+		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
 	}
 
 	// ── 5. Poll ──
