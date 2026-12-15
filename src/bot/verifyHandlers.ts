@@ -26,6 +26,9 @@ export const VERIFY_COMMANDS: BotCommand[] = [
 	{ name: 'card', description: '測 §16.1 通用結構化卡片（含表格與內嵌圖）' },
 	{ name: 'form', description: '測 §16.2 表單 Modal、Checklist 與 Select' },
 	{ name: 'h5', description: '測 §17 H5 按鈕（可帶網址）', argsHint: '[https://...]' },
+	{ name: 'arcade', description: '開啟 6 合 1 互動拼盤（井字／黑白棋／猜拳／方塊／投票／輪盤）', argsHint: '[ttt|oth|rps|tetris|poll|wheel]' },
+	{ name: 'poll', description: '發起 H5 群組即時投票', argsHint: '[投票題目]' },
+	{ name: 'wheel', description: '發起 H5 幸運輪盤抽籤' },
 	{ name: 'file', description: '測 §4.4 分片上傳並發送檔案', argsHint: '[檔名]' },
 	{ name: 'ephemeral', description: '測 §19.2 僅自己可見的暫態訊息' },
 	{ name: 'ops', description: '測 §18 刪除/歷史/表情與 §19.4 編輯歷史' },
@@ -92,6 +95,12 @@ export class VerifyHandlers {
 				return this.cmdForm(u)
 			case 'h5':
 				return this.cmdH5(u)
+			case 'arcade':
+				return this.cmdArcade(u, 'arcade')
+			case 'poll':
+				return this.cmdArcade(u, 'poll')
+			case 'wheel':
+				return this.cmdArcade(u, 'wheel')
 			case 'file':
 				return this.cmdFile(u)
 			case 'ephemeral':
@@ -462,6 +471,43 @@ export class VerifyHandlers {
 		})
 		if (r.code !== 1) return this.ack(u.interactionId, `h5 失敗 code=${r.code}（網域白名單？）`)
 		return this.ack(u.interactionId, '已發送 H5 按鈕')
+	}
+
+	private async cmdArcade(u: CommandUpdate, kind: 'arcade' | 'poll' | 'wheel'): Promise<void> {
+		const base = (this.opts.h5Url || DEFAULT_H5_URL).replace(/\/+$/, '')
+		const arg = (u.args ?? '').trim()
+		const validTabs = new Set(['ttt', 'oth', 'rps', 'tetris', 'poll', 'wheel'])
+		const params = new URLSearchParams()
+		let label = '開啟互動拼盤'
+		let title = '互動拼盤'
+		let content = '🕹️ 6 合 1 互動拼盤（井字棋／黑白棋／猜拳／方塊／投票／輪盤）：點擊 開啟互動拼盤 一起玩！'
+		if (kind === 'poll') {
+			params.set('tab', 'poll')
+			if (arg) params.set('title', arg.slice(0, 50))
+			label = '參與群組投票'
+			title = '群組投票'
+			content = arg
+				? `📊 群組投票《${arg.slice(0, 50)}》：點擊 參與群組投票 投票！`
+				: '📊 群組即時投票：點擊 參與群組投票 投票！'
+		} else if (kind === 'wheel') {
+			params.set('tab', 'wheel')
+			label = '開啟幸運輪盤'
+			title = '幸運輪盤'
+			content = '🎡 幸運輪盤抽籤：點擊 開啟幸運輪盤 一起轉！'
+		} else if (validTabs.has(arg)) {
+			params.set('tab', arg)
+		}
+		const qs = params.toString()
+		const url = `${base}/arcade${qs ? `?${qs}` : ''}`
+		const r = await this.api.send({
+			clientMsgId: `${kind}-${u.interactionId}`,
+			roomId: u.roomId,
+			...(u.threadRootId ? { threadRootId: u.threadRootId } : {}),
+			content,
+			buttons: [[{ id: `v_${kind}_open`, label, webApp: { url, title } }]],
+		})
+		if (r.code !== 1) return this.ack(u.interactionId, `${kind} 失敗 code=${r.code}（網域白名單？）`)
+		return this.ack(u.interactionId, `已發送${title}按鈕`)
 	}
 
 	private async cmdFile(u: CommandUpdate): Promise<void> {

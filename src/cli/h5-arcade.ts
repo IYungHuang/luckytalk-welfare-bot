@@ -683,6 +683,7 @@ const hashM = /(?:^#|&)ltWebAppData=([^&]*)/.exec(location.hash)
 let initData = hashM ? decodeURIComponent(hashM[1]) : ''
 const qs = new URLSearchParams(location.search)
 const queryHub = qs.get('hub') || qs.get('game') || ''
+const queryTitle = qs.get('title') || ''
 const initTab = qs.get('tab') || 'ttt'
 
 let hubId = ''
@@ -1166,7 +1167,7 @@ addEventListener('keydown', (e) => {
 
 // ── Boot ──
 ;(async () => {
-  const d = await post('join', { hub: queryHub })
+  const d = await post('join', { hub: queryHub, title: queryTitle })
   if (!d.ok) { $('me-pill').textContent = '驗簽失敗'; return }
   me = d.player
   hubId = d.state.id
@@ -1252,6 +1253,9 @@ export async function handleArcadeRequest(
 			if (!h.ttt.players.X) h.ttt.players.X = player
 			else if (!h.ttt.players.O) h.ttt.players.O = player
 		}
+		const initTitle = String(body.title || '').trim().slice(0, 50)
+		const hasVotes = h.poll.options.some((o) => o.voters.length > 0)
+		if (initTitle && !hasVotes) h.poll.title = initTitle
 		broadcastHub(h)
 		ctx.json(res, 200, { ok: true, player, state: publicHub(h) })
 		return true
