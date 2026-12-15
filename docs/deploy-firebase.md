@@ -54,6 +54,19 @@ cd /Users/appgongyong/front_end/luckytalk-vote-bot
 > ```
 > `.firebaserc` 已列入 `.gitignore`，範本見 `.firebaserc.example`。
 
+### 後續更新程式碼（免重填參數快速重部署）
+
+首次部署完成後，Secret Manager、Firestore、權限與 Firebase Hosting 都已經建好。之後只要修改程式碼想重新上線，直接執行以下單行指令即可（**會自動沿用原本所有環境變數與密鑰，完全不用重新輸入**）：
+
+```bash
+gcloud run deploy luckytalk-h5-arcade \
+  --source . \
+  --project <PROJECT_ID> \
+  --region asia-east1
+```
+
+*(僅在修改 `firebase.json` 路由設定時才需另跑 `firebase deploy --only hosting --project <PROJECT_ID>`。)*
+
 ---
 
 ## 步驟三：在 LuckyTalk 桌面版設定 BOT 並加入公司群組
