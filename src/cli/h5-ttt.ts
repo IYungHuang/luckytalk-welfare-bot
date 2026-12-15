@@ -20,7 +20,7 @@ interface GameState {
 	winner: null | Mark | 'draw'
 	winLine: number[] | null
 	rooms: Set<number>
-	subscribers: Set<ServerResponse>
+	subscribers: Map<ServerResponse, string>
 	round: number
 }
 
@@ -51,7 +51,7 @@ export async function flushTttPersistence(): Promise<void> {
 
 export function closeAllTttSse(): void {
 	for (const g of games.values()) {
-		for (const s of g.subscribers) {
+		for (const s of g.subscribers.keys()) {
 			try {
 				s.end()
 			} catch {
@@ -76,7 +76,7 @@ export async function initTttPersistence(backend: KvBackend): Promise<number> {
 			winner: (data.winner as null | Mark | 'draw') ?? null,
 			winLine: Array.isArray(data.winLine) ? (data.winLine as number[]) : null,
 			rooms: new Set(Array.isArray(data.rooms) ? data.rooms.map(Number) : []),
-			subscribers: new Set(),
+			subscribers: new Map(),
 			round: Number(data.round ?? 1),
 		})
 	}
@@ -118,7 +118,7 @@ function getOrCreateGame(id: string): GameState {
 			winner: null,
 			winLine: null,
 			rooms: new Set(),
-			subscribers: new Set(),
+			subscribers: new Map(),
 			round: 1,
 		}
 		games.set(id, g)
@@ -127,6 +127,15 @@ function getOrCreateGame(id: string): GameState {
 }
 
 function publicView(g: GameState) {
+	const uniqueOnline = new Set<string>()
+	for (const [s, uid] of g.subscribers.entries()) {
+		if (s.writableEnded || s.destroyed) {
+			g.subscribers.delete(s)
+			activeTttSse = Math.max(0, activeTttSse - 1)
+		} else {
+			uniqueOnline.add(uid)
+		}
+	}
 	return {
 		id: g.id,
 		board: g.board,
@@ -135,18 +144,21 @@ function publicView(g: GameState) {
 		winner: g.winner,
 		winLine: g.winLine,
 		round: g.round,
-		online: g.subscribers.size,
+		online: uniqueOnline.size,
 	}
 }
 
 function broadcast(g: GameState, persist = true) {
 	if (persist) persistGame(g)
 	const payload = `data: ${JSON.stringify(publicView(g))}\n\n`
-	for (const s of g.subscribers) {
+	for (const s of g.subscribers.keys()) {
 		try {
+			if (s.writableEnded || s.destroyed) throw new Error('closed')
 			s.write(payload)
 		} catch {
-			g.subscribers.delete(s)
+			if (g.subscribers.delete(s)) {
+				activeTttSse = Math.max(0, activeTttSse - 1)
+			}
 		}
 	}
 }
@@ -383,7 +395,7 @@ $('btn-close').onclick = () => api && api.close && api.close()
     clearInterval(fallbackTimer)
     fallbackTimer = null
   }
-  const es = new EventSource('/api/ttt/events?game=' + encodeURIComponent(gameId))
+  const es = new EventSource('/api/ttt/events?game=' + encodeURIComponent(gameId) + '&uid=' + encodeURIComponent(myUid || ''))
   es.onopen = () => stopFallbackPoll()
   es.onmessage = (ev) => render(JSON.parse(ev.data))
   es.onerror = () => startFallbackPoll()
@@ -446,23 +458,39 @@ export async function handleTttRequest(
 			'X-Accel-Buffering': 'no',
 		})
 		res.write(': ok\n\n')
+		const sseUid = (u.searchParams.get('uid') || '').trim().slice(0, 64) || `anon-${randomUUID().slice(0, 8)}`
 		activeTttSse += 1
-		g.subscribers.add(res)
+		g.subscribers.set(res, sseUid)
 		broadcast(g, false)
+		let cleaned = false
+		const cleanup = () => {
+			if (cleaned) return
+			cleaned = true
+			clearInterval(heartbeat)
+			clearTimeout(idleTimer)
+			if (g.subscribers.delete(res)) {
+				activeTttSse = Math.max(0, activeTttSse - 1)
+				broadcast(g, false)
+			}
+		}
+		const heartbeat = setInterval(() => {
+			try {
+				if (res.writableEnded || res.destroyed) cleanup()
+				else res.write(': ping\n\n')
+			} catch {
+				cleanup()
+			}
+		}, 25_000)
 		const idleTimer = setTimeout(() => {
 			try {
 				res.end()
 			} catch {
 				// ignore
 			}
+			cleanup()
 		}, SSE_MAX_AGE_MS)
-		req.on('close', () => {
-			clearTimeout(idleTimer)
-			if (g.subscribers.delete(res)) {
-				activeTttSse = Math.max(0, activeTttSse - 1)
-				broadcast(g, false)
-			}
-		})
+		req.on('close', cleanup)
+		res.on('close', cleanup)
 		return true
 	}
 
