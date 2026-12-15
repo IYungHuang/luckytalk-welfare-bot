@@ -26,9 +26,12 @@ export const VERIFY_COMMANDS: BotCommand[] = [
 	{ name: 'card', description: '測 §16.1 通用結構化卡片（含表格與內嵌圖）' },
 	{ name: 'form', description: '測 §16.2 表單 Modal、Checklist 與 Select' },
 	{ name: 'h5', description: '測 §17 H5 按鈕（可帶網址）', argsHint: '[https://...]' },
-	{ name: 'arcade', description: '開啟 6 合 1 互動拼盤（井字／黑白棋／猜拳／方塊／投票／輪盤）', argsHint: '[ttt|oth|rps|tetris|poll|wheel]' },
-	{ name: 'poll', description: '發起 H5 群組即時投票', argsHint: '[投票題目]' },
-	{ name: 'wheel', description: '發起 H5 幸運輪盤抽籤' },
+	{ name: 'arcade', description: '開啟福委會小工具＋互動拼盤', argsHint: '[order|poll|wheel|team|rank]' },
+	{ name: 'order', description: '發起福委會團購／下午茶點餐', argsHint: '[店名]' },
+	{ name: 'poll', description: '發起 H5 群組投票／活動報名', argsHint: '[投票題目]' },
+	{ name: 'wheel', description: '開啟尾牙抽獎機／幸運輪盤' },
+	{ name: 'team', description: '發起活動隨機分組', argsHint: '[活動名稱]' },
+	{ name: 'rank', description: '查看全群跨局總排行榜與賽季紀錄' },
 	{ name: 'file', description: '測 §4.4 分片上傳並發送檔案', argsHint: '[檔名]' },
 	{ name: 'ephemeral', description: '測 §19.2 僅自己可見的暫態訊息' },
 	{ name: 'ops', description: '測 §18 刪除/歷史/表情與 §19.4 編輯歷史' },
@@ -97,10 +100,16 @@ export class VerifyHandlers {
 				return this.cmdH5(u)
 			case 'arcade':
 				return this.cmdArcade(u, 'arcade')
+			case 'order':
+				return this.cmdArcade(u, 'order')
 			case 'poll':
 				return this.cmdArcade(u, 'poll')
 			case 'wheel':
 				return this.cmdArcade(u, 'wheel')
+			case 'team':
+				return this.cmdArcade(u, 'team')
+			case 'rank':
+				return this.cmdArcade(u, 'rank')
 			case 'file':
 				return this.cmdFile(u)
 			case 'ephemeral':
@@ -473,15 +482,26 @@ export class VerifyHandlers {
 		return this.ack(u.interactionId, '已發送 H5 按鈕')
 	}
 
-	private async cmdArcade(u: CommandUpdate, kind: 'arcade' | 'poll' | 'wheel'): Promise<void> {
+	private async cmdArcade(
+		u: CommandUpdate,
+		kind: 'arcade' | 'order' | 'poll' | 'wheel' | 'team' | 'rank',
+	): Promise<void> {
 		const base = (this.opts.h5Url || DEFAULT_H5_URL).replace(/\/+$/, '')
 		const arg = (u.args ?? '').trim()
-		const validTabs = new Set(['ttt', 'oth', 'rps', 'tetris', 'poll', 'wheel'])
+		const validTabs = new Set(['ttt', 'oth', 'rps', 'tetris', 'order', 'poll', 'wheel', 'team', 'rank'])
 		const params = new URLSearchParams()
 		let label = '開啟互動拼盤'
 		let title = '互動拼盤'
-		let content = '🕹️ 6 合 1 互動拼盤（井字棋／黑白棋／猜拳／方塊／投票／輪盤）：點擊 開啟互動拼盤 一起玩！'
-		if (kind === 'poll') {
+		let content = '🕹️ 福委會小工具＋互動拼盤（團購／投票／抽獎／分組／排行／小遊戲）：點擊 開啟互動拼盤 一起玩！'
+		if (kind === 'order') {
+			params.set('tab', 'order')
+			if (arg) params.set('title', arg.slice(0, 40))
+			label = '我要點餐／看訂單'
+			title = '福委團購點餐'
+			content = arg
+				? `🧋 團購點餐《${arg.slice(0, 40)}》：點擊 我要點餐／看訂單 一起點！`
+				: '🧋 下午茶團購點餐：點擊 我要點餐／看訂單 一起點！'
+		} else if (kind === 'poll') {
 			params.set('tab', 'poll')
 			if (arg) params.set('title', arg.slice(0, 50))
 			label = '參與群組投票'
@@ -491,9 +511,22 @@ export class VerifyHandlers {
 				: '📊 群組即時投票：點擊 參與群組投票 投票！'
 		} else if (kind === 'wheel') {
 			params.set('tab', 'wheel')
-			label = '開啟幸運輪盤'
-			title = '幸運輪盤'
-			content = '🎡 幸運輪盤抽籤：點擊 開啟幸運輪盤 一起轉！'
+			label = '開啟抽獎／輪盤'
+			title = '尾牙抽獎機'
+			content = '🎡 尾牙抽獎機／幸運輪盤：點擊 開啟抽獎／輪盤 報名或開獎！'
+		} else if (kind === 'team') {
+			params.set('tab', 'team')
+			if (arg) params.set('title', arg.slice(0, 40))
+			label = '加入隨機分組'
+			title = '活動隨機分組'
+			content = arg
+				? `🎲 隨機分組《${arg.slice(0, 40)}》：點擊 加入隨機分組 報名分隊！`
+				: '🎲 活動隨機分組：點擊 加入隨機分組 報名分隊！'
+		} else if (kind === 'rank') {
+			params.set('tab', 'rank')
+			label = '查看全群排行榜'
+			title = '全群總排行榜'
+			content = '🏆 全群跨局總排行榜：點擊 查看全群排行榜 看誰是本季冠軍！'
 		} else if (validTabs.has(arg)) {
 			params.set('tab', arg)
 		}

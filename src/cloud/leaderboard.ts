@@ -37,8 +37,18 @@ export interface MatchRecord {
 	at: number
 }
 
+export interface SeasonArchive {
+	season: number
+	closedAt: number
+	closedBy: string
+	topOverall: Array<{ name: string; totalWins: number }>
+	topTetris: Array<{ name: string; tetrisBestScore: number }>
+}
+
 export interface RoomLeaderboardDoc {
 	roomKey: string
+	season: number
+	seasonHistory: SeasonArchive[]
 	players: Record<string, PlayerStats>
 	recentMatches: MatchRecord[]
 	updatedAt: number
@@ -78,6 +88,10 @@ export class LeaderboardStore {
 			const roomKey = typeof data.roomKey === 'string' ? data.roomKey : id
 			this.rooms.set(roomKey, {
 				roomKey,
+				season: Number(data.season ?? 1),
+				seasonHistory: Array.isArray(data.seasonHistory)
+					? (data.seasonHistory as SeasonArchive[])
+					: [],
 				players: (data.players as Record<string, PlayerStats>) ?? {},
 				recentMatches: Array.isArray(data.recentMatches)
 					? (data.recentMatches as MatchRecord[])
@@ -91,7 +105,14 @@ export class LeaderboardStore {
 	private getOrCreate(roomKey: string): RoomLeaderboardDoc {
 		let doc = this.rooms.get(roomKey)
 		if (!doc) {
-			doc = { roomKey, players: {}, recentMatches: [], updatedAt: Date.now() }
+			doc = {
+				roomKey,
+				season: 1,
+				seasonHistory: [],
+				players: {},
+				recentMatches: [],
+				updatedAt: Date.now(),
+			}
 			this.rooms.set(roomKey, doc)
 		}
 		return doc
@@ -210,11 +231,36 @@ export class LeaderboardStore {
 		}
 	}
 
+	resetSeason(roomKey: string, closedBy: string): SeasonArchive {
+		const doc = this.getOrCreate(roomKey)
+		const view = this.getRoomView(roomKey)
+		const archive: SeasonArchive = {
+			season: doc.season,
+			closedAt: Date.now(),
+			closedBy,
+			topOverall: view.overall.slice(0, 3).map((p) => ({ name: p.name, totalWins: p.totalWins })),
+			topTetris: view.tetris
+				.slice(0, 3)
+				.map((p) => ({ name: p.name, tetrisBestScore: p.tetrisBestScore })),
+		}
+		doc.seasonHistory.push(archive)
+		if (doc.seasonHistory.length > 12) {
+			doc.seasonHistory = doc.seasonHistory.slice(-12)
+		}
+		doc.season += 1
+		doc.players = {}
+		doc.recentMatches = []
+		this.persist(doc)
+		return archive
+	}
+
 	getRoomView(roomKey: string) {
 		const doc = this.rooms.get(roomKey)
 		if (!doc) {
 			return {
 				roomKey,
+				season: 1,
+				seasonHistory: [] as SeasonArchive[],
 				overall: [] as PlayerStats[],
 				tetris: [] as PlayerStats[],
 				recentMatches: [] as MatchRecord[],
@@ -231,6 +277,8 @@ export class LeaderboardStore {
 			.slice(0, 20)
 		return {
 			roomKey,
+			season: doc.season,
+			seasonHistory: [...doc.seasonHistory].reverse().slice(0, 6),
 			overall,
 			tetris,
 			recentMatches: [...doc.recentMatches].reverse().slice(0, 15),
