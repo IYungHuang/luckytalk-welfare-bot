@@ -23,6 +23,7 @@ import {
 	startMetalMission,
 	syncMetalPlayer,
 	type MetalRoomState,
+	type SyncMetalInput,
 } from '../cloud/metalslug.js'
 import {
 	advanceRaceClock,
@@ -977,9 +978,9 @@ const ARCADE_HTML = `<!doctype html>
     <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：←/→ 或 A/D 轉向・↑/W 油門・↓/S 煞車・空白鍵/Shift 氮氣・C 換視角（過彎＆跟車尾流可集氮氣！）</div>
   </section>
 
-  <!-- 11. 🪖 鋼鐵突擊 IRON SLUG（合金彈頭風 2 人線上合作） -->
+  <!-- 11. 🪖 鋼鐵突擊 IRON SLUG（合金彈頭風 2–4 人線上合作） -->
   <section class="panel card" id="p-metal">
-    <div id="metal-st" class="status">🪖 鋼鐵突擊 IRON SLUG・2 人線上合作街機射擊</div>
+    <div id="metal-st" class="status">🪖 鋼鐵突擊 IRON SLUG・2–4 人線上合作街機射擊</div>
     <div id="metal-stage" class="metal-stage">
       <canvas id="metal-cv"></canvas>
     </div>
@@ -1018,7 +1019,7 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm pri" data-mchar="0">🪖 馬可（紅頭巾）</button>
       <button class="btn sm" data-mchar="1">🕶️ 菲奧（護目鏡）</button>
     </div>
-    <div id="metal-roster" class="hist muted">目前尚無隊員，點「🙋 加入小隊」或直接「🚀 開始任務！」即可出擊（最多 2 人線上合作）！</div>
+    <div id="metal-roster" class="hist muted">目前尚無隊員，點「🙋 加入小隊」或直接「🚀 開始任務！」即可出擊（最多 4 人線上合作）！</div>
     <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：WASD／方向鍵移動與瞄準・J/Z/空白鍵 射擊・F/V 揮刀（近身解救戰俘）・K/X 跳躍・L/C 手榴彈・E/Shift 上下戰車（按住↓+E 戰車自爆衝鋒！）</div>
   </section>
 
@@ -3171,14 +3172,14 @@ export async function handleArcadeRequest(
 		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 
-	// ── 11. Iron Slug (鋼鐵突擊 2 人線上合作) ──
+	// ── 11. Iron Slug (鋼鐵突擊 2–4 人線上合作) ──
 	if (action === 'metal/join') {
 		const ok = joinMetalRoom(h.metal, player)
 		broadcastHub(h, false)
 		return (
 			ctx.json(res, ok ? 200 : 400, {
 				ok,
-				error: ok ? undefined : '小隊已滿（上限 2 人）',
+				error: ok ? undefined : '小隊已滿（上限 4 人）',
 				state: publicHub(h),
 			}),
 			true
@@ -3245,6 +3246,17 @@ export async function handleArcadeRequest(
 				brokenCrateIds: Array.isArray(body.brokenCrateIds)
 					? (body.brokenCrateIds as string[])
 					: undefined,
+				oilWellDamage:
+					body.oilWellDamage && typeof body.oilWellDamage === 'object'
+						? (body.oilWellDamage as Record<string, number>)
+						: undefined,
+				foundSecretIds: Array.isArray(body.foundSecretIds)
+					? (body.foundSecretIds as string[])
+					: undefined,
+				clearedAmbushIds: Array.isArray(body.clearedAmbushIds)
+					? (body.clearedAmbushIds as string[])
+					: undefined,
+				shots: Array.isArray(body.shots) ? (body.shots as SyncMetalInput['shots']) : undefined,
 				tank: tankBody
 					? {
 							x: Number(tankBody.x) || 0,
