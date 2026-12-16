@@ -3246,6 +3246,15 @@ export async function handleArcadeRequest(
 				brokenCrateIds: Array.isArray(body.brokenCrateIds)
 					? (body.brokenCrateIds as string[])
 					: undefined,
+				explodedBarrelIds: Array.isArray(body.explodedBarrelIds)
+					? (body.explodedBarrelIds as string[])
+					: undefined,
+				destroyedTowerIds: Array.isArray(body.destroyedTowerIds)
+					? (body.destroyedTowerIds as string[])
+					: undefined,
+				detonatedMineIds: Array.isArray(body.detonatedMineIds)
+					? (body.detonatedMineIds as string[])
+					: undefined,
 				oilWellDamage:
 					body.oilWellDamage && typeof body.oilWellDamage === 'object'
 						? (body.oilWellDamage as Record<string, number>)
