@@ -322,10 +322,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '    wet.xy += normalize(sSt + 0.001) * ringMask * 0.026;',
       '    wet.w += ringMask * 0.42;',
       '    if (uCockpit > 0.5) {',
-      '      float cowlY = 0.40 + 0.030 * (1.0 - v.x * v.x);',
-      '      float pillarX = 0.68 - max(0.0, vUv.y - 0.40) * 0.06;',
-      '      float frontGlass = smoothstep(cowlY - 0.015, cowlY + 0.025, vUv.y) * (1.0 - smoothstep(pillarX - 0.02, pillarX + 0.02, abs(v.x))) * (1.0 - smoothstep(0.89, 0.92, vUv.y));',
-      '      float sideGlass = smoothstep(0.38, 0.43, vUv.y) * smoothstep(pillarX + 0.03, pillarX + 0.07, abs(v.x)) * (1.0 - smoothstep(0.89, 0.92, vUv.y));',
+      '      float cowlY = 0.36 + 0.030 * (1.0 - v.x * v.x);',
+      '      float pillarX = 0.76 - max(0.0, vUv.y - 0.36) * 0.06;',
+      '      float frontGlass = smoothstep(cowlY - 0.015, cowlY + 0.025, vUv.y) * (1.0 - smoothstep(pillarX - 0.02, pillarX + 0.02, abs(v.x))) * (1.0 - smoothstep(0.81, 0.85, vUv.y));',
+      '      float sideGlass = smoothstep(0.38, 0.43, vUv.y) * smoothstep(pillarX + 0.03, pillarX + 0.07, abs(v.x)) * (1.0 - smoothstep(0.81, 0.85, vUv.y));',
       '      vec2 dP = lens - uWiperPivot;',
       '      float rP = length(dP);',
       '      float angP = atan(dP.x, dP.y);',
@@ -3932,6 +3932,15 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     tub.box([0, 0.58, -0.42], [1.18, 0.14, 0.56], '#ffffff', 0.02)
     tub.box([-0.60, 0.66, -0.25], [0.06, 0.24, 1.02], '#ffffff', 0.015)
     tub.box([ 0.16, 0.65, -0.44], [0.26, 0.18, 0.36], '#ffffff', 0.015, [0.22, -0.14, 0])
+    // 封閉式碳纖維／麂皮車頂內襯、結構肋條、前擋頂樑、側窗上緣與 A 柱內飾
+    tub.box([0, 1.155, 0.06], [1.14, 0.045, 0.86], '#161a22', 0.015)
+    tub.box([0, 1.132, -0.10], [0.98, 0.016, 0.036], '#1e2430', 0.005)
+    tub.box([0, 1.132,  0.16], [0.98, 0.016, 0.036], '#1e2430', 0.005)
+    tub.box([0, 1.115, -0.35], [1.12, 0.055, 0.14], '#12161e', 0.015, [0.42, 0, 0])
+    tub.box([-0.55, 1.125, 0.06], [0.09, 0.075, 0.90], '#141820', 0.015)
+    tub.box([ 0.55, 1.125, 0.06], [0.09, 0.075, 0.90], '#141820', 0.015)
+    tub.box([-0.555, 0.94, -0.52], [0.045, 0.46, 0.06], '#141820', 0.01, [-0.92, 0, 0])
+    tub.box([ 0.555, 0.94, -0.52], [0.045, 0.46, 0.06], '#141820', 0.01, [-0.92, 0, 0])
     group.add(new THREE.Mesh(tub.finish(), alcantaraMat))
 
     // 右側副駕深藍灰門板＋內凹門把與銀色門鎖拉柄
@@ -3965,14 +3974,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const cageMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.34, metalness: 0.24 })
     const cageYard = createYard()
     // 左／右 A 柱主鋼管 + 補強角撐 + 副駕側斜向防撞桿與下橫桿 + 車頂縱桿與前橫桿
-    cageYard.rod([-0.56, 0.71, -0.72], [-0.49, 1.13, -0.30], 0.024, '#edf2f7', 0.024, 8)
+    cageYard.rod([-0.56, 0.71, -0.72], [-0.49, 1.115, -0.33], 0.024, '#edf2f7', 0.024, 8)
     cageYard.rod([-0.56, 0.71, -0.50], [-0.50, 1.07, -0.34], 0.017, '#edf2f7', 0.017, 6)
-    cageYard.rod([ 0.56, 0.71, -0.72], [ 0.49, 1.13, -0.30], 0.024, '#edf2f7', 0.024, 8)
+    cageYard.rod([ 0.56, 0.71, -0.72], [ 0.49, 1.115, -0.33], 0.024, '#edf2f7', 0.024, 8)
     cageYard.rod([ 0.56, 0.72, -0.70], [ 0.53, 1.02, -0.02], 0.019, '#edf2f7', 0.019, 6)
     cageYard.rod([ 0.56, 0.68, -0.70], [ 0.55, 0.74,  0.15], 0.018, '#edf2f7', 0.018, 6)
-    cageYard.rod([-0.49, 1.13, -0.30], [ 0.49, 1.13, -0.30], 0.022, '#edf2f7', 0.022, 8)
-    cageYard.rod([-0.49, 1.13, -0.30], [-0.49, 1.13,  0.35], 0.022, '#edf2f7', 0.022, 8)
-    cageYard.rod([ 0.49, 1.13, -0.30], [ 0.49, 1.13,  0.35], 0.022, '#edf2f7', 0.022, 8)
+    cageYard.rod([-0.49, 1.115, -0.33], [ 0.49, 1.115, -0.33], 0.022, '#edf2f7', 0.022, 8)
+    cageYard.rod([-0.49, 1.115, -0.33], [-0.49, 1.125,  0.35], 0.022, '#edf2f7', 0.022, 8)
+    cageYard.rod([ 0.49, 1.115, -0.33], [ 0.49, 1.125,  0.35], 0.022, '#edf2f7', 0.022, 8)
     group.add(new THREE.Mesh(cageYard.finish(), cageMat))
 
     const yard = createYard()
@@ -4006,7 +4015,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
     // 右上方廣角橢圓車內後視鏡＋吊桿
     const ovalMirrorPivot = new THREE.Group()
-    ovalMirrorPivot.position.set(0.14, 1.055, -0.45)
+    ovalMirrorPivot.position.set(0.14, 1.030, -0.44)
     ovalMirrorPivot.rotation.y = -0.18
     const ovalFrame = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.018, 20), carbonMat)
     ovalFrame.rotation.x = Math.PI * 0.5
@@ -4017,36 +4026,40 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     )
     ovalGlass.scale.set(1.32, 0.42, 1)
     ovalGlass.position.z = 0.010
-    const ovalStalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.08, 6), carbonMat)
-    ovalStalk.position.set(0, 0.045, -0.01)
+    const ovalStalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.095, 6), carbonMat)
+    ovalStalk.position.set(0, 0.052, -0.01)
     ovalMirrorPivot.add(ovalFrame, ovalGlass, ovalStalk)
     group.add(ovalMirrorPivot)
 
-    // 擋風玻璃頂部 APEX GT3 遮陽貼膜
+    // 擋風玻璃頂部 APEX GT3 遮陽貼膜（緊貼前擋頂樑與傾斜角）
     const sunStrip = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.96, 0.078),
-      new THREE.MeshBasicMaterial({ map: getSunStripTex(), transparent: true, opacity: 0.94 })
+      new THREE.PlaneGeometry(1.04, 0.095),
+      new THREE.MeshBasicMaterial({ map: getSunStripTex(), transparent: true, opacity: 0.96, depthWrite: true })
     )
-    sunStrip.position.set(0, 1.12, -0.27)
+    sunStrip.position.set(0, 1.072, -0.388)
+    sunStrip.rotation.x = 0.946
     group.add(sunStrip)
 
     // Button Box 上 4 顆橘色發光環形按鈕 + 4 支銀色撥桿開關 + 綠色換檔/狀態圓燈
+    const buttonBoxGroup = new THREE.Group()
+    buttonBoxGroup.position.set(0.055, 0.775, -0.47)
+    buttonBoxGroup.rotation.set(-0.08, -0.18, 0)
     for (let i = 0; i < 4; i++) {
-      const bx = 0.014 + i * 0.027
+      const bx = -0.042 + i * 0.028
       const halo = new THREE.Mesh(
         new THREE.TorusGeometry(0.0075, 0.0022, 8, 14),
         new THREE.MeshStandardMaterial({ color: '#fb923c', emissive: '#f97316', emissiveIntensity: 3.4 })
       )
-      halo.position.set(bx, 0.782, -0.453)
-      halo.rotation.y = -0.18
+      halo.position.set(bx, 0.010, 0.014)
       const tog = new THREE.Mesh(
         new THREE.CylinderGeometry(0.0024, 0.0024, 0.014, 6),
         new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.85, roughness: 0.2 })
       )
-      tog.position.set(bx, 0.752, -0.450)
-      tog.rotation.set(0.6, -0.18, 0)
-      group.add(halo, tog)
+      tog.position.set(bx, -0.022, 0.016)
+      tog.rotation.set(0.6, 0, 0)
+      buttonBoxGroup.add(halo, tog)
     }
+    group.add(buttonBoxGroup)
     const greenLampMat = new THREE.MeshStandardMaterial({ color: '#22c55e', emissive: '#22c55e', emissiveIntensity: 3.2, roughness: 0.2 })
     const greenLamp = new THREE.Mesh(new THREE.SphereGeometry(0.014, 12, 10), greenLampMat)
     greenLamp.position.set(0.215, 0.858, -0.49)
@@ -6803,7 +6816,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
     const spdRatio = Math.min(1, local.speed / MAX_SPEED)
     if (pTrans) {
-      const targetFov = camMode === 2 ? 68 : camMode === 3 ? 66 : (50 + spdRatio * 6 + (local.nitroActive ? 4 : 0))
+      const targetFov = camMode === 2 ? 56 : camMode === 3 ? 66 : (50 + spdRatio * 6 + (local.nitroActive ? 4 : 0))
       camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-dt * 8))
       camera.updateProjectionMatrix()
 
@@ -6815,8 +6828,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         local.headLatOff = (local.headLatOff || 0) + (Math.max(-0.032, Math.min(0.032, -(local.latG || 0) * 0.014)) - (local.headLatOff || 0)) * (1 - Math.exp(-dt * 9))
         local.headLongOff = (local.headLongOff || 0) + (Math.max(-0.026, Math.min(0.020, -(local.accelG || 0) * 0.014)) - (local.headLongOff || 0)) * (1 - Math.exp(-dt * 10))
         local.headApexYaw = (local.headApexYaw || 0) + (local.steer * 0.44 - (local.headApexYaw || 0)) * (1 - Math.exp(-dt * 7.5))
-        eyeLocal.set(-0.17 + local.headLatOff + shakeOff * 0.35, 0.945 + kerbBob + aquaShake - Math.max(0, -local.headLongOff * 0.35) + shakeOff * 0.25, 0.16 + local.headLongOff)
-        lookLocal.set(-0.17 + local.headApexYaw, 0.81, -16)
+        eyeLocal.set(-0.17 + local.headLatOff + shakeOff * 0.35, 0.920 + kerbBob + aquaShake - Math.max(0, -local.headLongOff * 0.35) + shakeOff * 0.25, 0.02 + local.headLongOff)
+        lookLocal.set(-0.17 + local.headApexYaw, 0.84, -16)
         playerCar.bodyTilt.localToWorld(eyeLocal)
         playerCar.bodyTilt.localToWorld(lookLocal)
         camera.position.copy(eyeLocal)

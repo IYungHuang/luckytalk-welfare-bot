@@ -1,0 +1,205 @@
+import { describe, expect, it } from 'vitest'
+import { METALSLUG_CLIENT_JS } from '../../src/cli/h5-metalslug-client.js'
+import {
+	configureMetalRoom,
+	formatMetalShare,
+	joinMetalRoom,
+	leaveMetalRoom,
+	METAL_MAX_PLAYERS,
+	METAL_STAGES,
+	newMetalRoom,
+	resetMetalToLobby,
+	startMetalMission,
+	syncMetalPlayer,
+} from '../../src/cloud/metalslug.js'
+
+describe('metalslug 2-player co-op room engine', () => {
+	it('enforces 2-player max cap and assigns P1/P2 slots cleanly', () => {
+		const room = newMetalRoom()
+		expect(METAL_MAX_PLAYERS).toBe(2)
+
+		expect(joinMetalRoom(room, { uid: 'u1', name: '馬可' }, 1000)).toBe(true)
+		expect(joinMetalRoom(room, { uid: 'u2', name: '塔瑪' }, 1001)).toBe(true)
+		expect(joinMetalRoom(room, { uid: 'u3', name: '第三人' }, 1002)).toBe(false)
+
+		expect(room.players.u1.slot).toBe(0)
+		expect(room.players.u2.slot).toBe(1)
+		expect(room.hostUid).toBe('u1')
+
+		leaveMetalRoom(room, 'u1')
+		expect(room.hostUid).toBe('u2')
+		expect(joinMetalRoom(room, { uid: 'u3', name: '菲歐' }, 1003)).toBe(true)
+		expect(room.players.u3.slot).toBe(0)
+	})
+
+	it('configures stages, scales boss HP for 2 players, and syncs co-op kills/POW/tank/boss victory', () => {
+		const room = newMetalRoom()
+		configureMetalRoom(room, { stageId: 'citadel' })
+		expect(room.stageId).toBe('citadel')
+
+		joinMetalRoom(room, { uid: 'u1', name: 'P1' }, 1000)
+		joinMetalRoom(room, { uid: 'u2', name: 'P2' }, 1001)
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
+
+		expect(room.status).toBe('playing')
+		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.citadel.bossMaxHp * 1.45))
+
+		// P1 擊殺敵人、解救戰俘並上戰車
+		const r1 = syncMetalPlayer(
+			room,
+			{ uid: 'u1', name: 'P1' },
+			{
+				x: 1600,
+				y: 304,
+				vx: 150,
+				vy: 0,
+				facing: 1,
+				aimY: 0,
+				crouch: false,
+				shooting: true,
+				knife: false,
+				inTank: true,
+				alive: true,
+				invuln: false,
+				lives: 3,
+				weapon: 'H',
+				ammo: 140,
+				grenades: 9,
+				score: 2500,
+				kills: 5,
+				pows: 1,
+				cameraX: 1400,
+				killedIds: ['en_0', 'en_1'],
+				rescuedPowIds: ['pow_0'],
+				brokenCrateIds: ['crate_0'],
+				tank: { x: 1600, y: 304, hp: 3, facing: 1, destroyed: false, action: 'board' },
+			},
+			2500,
+		)
+		expect(r1.justFinished).toBe(false)
+		expect(room.tank.driverUid).toBe('u1')
+		expect(room.players.u1.inTank).toBe(true)
+		expect(room.killedIds).toEqual(['en_0', 'en_1'])
+		expect(room.rescuedPowIds).toEqual(['pow_0'])
+
+		// P2 嘗試同時搶戰車不會覆寫 driverUid，並同步 Boss 傷害
+		syncMetalPlayer(
+			room,
+			{ uid: 'u2', name: 'P2' },
+			{
+				x: 1620,
+				y: 304,
+				vx: 0,
+				vy: 0,
+				facing: 1,
+				aimY: 0,
+				crouch: false,
+				shooting: true,
+				knife: false,
+				inTank: false,
+				alive: true,
+				invuln: false,
+				lives: 3,
+				weapon: 'R',
+				ammo: 20,
+				grenades: 10,
+				score: 1800,
+				kills: 3,
+				pows: 0,
+				cameraX: 1200, // 不會倒退
+				bossActive: true,
+				bossDamage: 30,
+				killedIds: ['en_1', 'en_2'],
+				tank: { x: 999, y: 304, hp: 3, facing: 1, destroyed: false, action: 'board' },
+			},
+			2600,
+		)
+		expect(room.cameraX).toBe(1400)
+		expect(room.tank.driverUid).toBe('u1')
+		expect(room.killedIds).toEqual(['en_0', 'en_1', 'en_2'])
+		expect(room.bossActive).toBe(true)
+		expect(room.bossHp).toBe(room.bossMaxHp - 30)
+
+		// 持續輸出直到擊敗 Boss
+		let finished = false
+		for (let i = 0; i < 15 && room.status === 'playing'; i++) {
+			const res = syncMetalPlayer(
+				room,
+				{ uid: 'u1', name: 'P1' },
+				{
+					x: 3400,
+					y: 304,
+					vx: 0,
+					vy: 0,
+					facing: 1,
+					aimY: 0,
+					crouch: false,
+					shooting: true,
+					knife: false,
+					inTank: true,
+					alive: true,
+					invuln: false,
+					lives: 3,
+					weapon: 'H',
+					ammo: 90,
+					grenades: 8,
+					score: 9000,
+					kills: 12,
+					pows: 2,
+					bossDamage: 40,
+				},
+				3000 + i * 100,
+			)
+			if (res.justFinished) finished = true
+		}
+		expect(finished).toBe(true)
+		expect(room.status).toBe('victory')
+		const report = formatMetalShare(room)
+		expect(report).toContain('MISSION COMPLETE')
+		expect(report).toContain('P1')
+		expect(report).toContain('P2')
+	})
+
+	it('transitions to gameover when all players are out of lives and resets cleanly', () => {
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'Solo' }, 1000)
+		startMetalMission(room, { uid: 'u1', name: 'Solo' }, 2000)
+
+		const res = syncMetalPlayer(
+			room,
+			{ uid: 'u1', name: 'Solo' },
+			{
+				x: 500,
+				y: 304,
+				vx: 0,
+				vy: 0,
+				facing: 1,
+				aimY: 0,
+				crouch: false,
+				shooting: false,
+				knife: false,
+				inTank: false,
+				alive: false,
+				invuln: false,
+				lives: 0,
+				weapon: 'P',
+				ammo: 999,
+				grenades: 0,
+				score: 400,
+				kills: 2,
+				pows: 0,
+			},
+			4000,
+		)
+		expect(res.justFinished).toBe(true)
+		expect(room.status).toBe('gameover')
+
+		resetMetalToLobby(room)
+		expect(room.status).toBe('lobby')
+		expect(room.killedIds).toEqual([])
+	})
+
+	it('client JS payload parses cleanly without syntax errors', () => {
+		expect(() => new Function(METALSLUG_CLIENT_JS)).not.toThrow()
+	})
+})

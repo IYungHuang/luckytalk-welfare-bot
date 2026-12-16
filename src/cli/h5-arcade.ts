@@ -14,6 +14,17 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { KvBackend } from '../cloud/kvBackend.js'
 import { LeaderboardStore } from '../cloud/leaderboard.js'
 import {
+	configureMetalRoom,
+	formatMetalShare,
+	joinMetalRoom,
+	leaveMetalRoom,
+	newMetalRoom,
+	resetMetalToLobby,
+	startMetalMission,
+	syncMetalPlayer,
+	type MetalRoomState,
+} from '../cloud/metalslug.js'
+import {
 	advanceRaceClock,
 	configureRaceRoom,
 	formatRaceShare,
@@ -44,6 +55,7 @@ import {
 	type TeamState,
 } from '../cloud/welfare.js'
 import { verifyInitData } from './h5-demo.js'
+import { METALSLUG_CLIENT_JS } from './h5-metalslug-client.js'
 import { RACING_CLIENT_JS } from './h5-racing-client.js'
 
 interface Player {
@@ -329,6 +341,7 @@ interface ArcadeHub {
 	order: OrderState
 	team: TeamState
 	race: RaceRoomState
+	metal: MetalRoomState
 }
 
 const hubs = new Map<string, ArcadeHub>()
@@ -383,6 +396,7 @@ export async function initArcadePersistence(backend: KvBackend): Promise<number>
 			order: (data.order as OrderState) ?? newOrderState(),
 			team: (data.team as TeamState) ?? newTeamState(),
 			race: newRaceRoom(),
+			metal: newMetalRoom(),
 		})
 	}
 	return docs.length
@@ -431,6 +445,7 @@ function getHub(id: string): ArcadeHub {
 			order: newOrderState(),
 			team: newTeamState(),
 			race: newRaceRoom(),
+			metal: newMetalRoom(),
 		}
 		hubs.set(id, h)
 	}
@@ -502,6 +517,7 @@ function publicHub(h: ArcadeHub) {
 		},
 		team: h.team,
 		race: h.race,
+		metal: h.metal,
 	}
 }
 
@@ -708,6 +724,25 @@ const ARCADE_HTML = `<!doctype html>
   .race-btn{padding:15px 6px;border-radius:12px;border:2px solid var(--bd);background:var(--cell);color:var(--fg);font-size:16px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
   .race-btn.nitro{border-color:#0284c7;background:rgba(14,165,233,.15);color:#38bdf8}
   .race-btn.brake{border-color:#dc2626;color:#f87171}
+  /* ── 鋼鐵突擊 IRON SLUG 樣式（桌機寬版＋手機多點觸控） ── */
+  #p-metal.card{background:#0b0f17;color:#e2e8f0;border-color:#1e293b}
+  #p-metal .btn{background:#151c28;color:#e2e8f0;border-color:#263142}
+  #p-metal .btn.pri{background:#d97706;color:#fff;border-color:#f59e0b}
+  #p-metal .hist{background:#111722;border-color:#1e293b;color:#cbd5e1}
+  #p-metal .muted{color:#94a3b8}
+  .metal-stage{position:relative;width:100%;aspect-ratio:16/9;background:#090d16;border:2px solid #334155;border-radius:10px;overflow:hidden;user-select:none;-webkit-user-select:none}
+  .metal-stage:fullscreen{border:none;border-radius:0;width:100vw;height:100vh;aspect-ratio:auto}
+  #metal-cv{width:100%;height:100%;display:block;image-rendering:pixelated;touch-action:none}
+  .metal-pad{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;user-select:none;-webkit-user-select:none}
+  .mp-dpad{display:grid;grid-template-columns:repeat(3,54px);grid-template-rows:repeat(2,48px);gap:6px}
+  .mp-acts{display:grid;grid-template-columns:repeat(2,68px);grid-template-rows:repeat(2,48px);gap:6px}
+  .mp-btn{border-radius:12px;border:2px solid #334155;background:#1e293b;color:#f8fafc;font-size:14px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;display:flex;align-items:center;justify-content:center}
+  .mp-btn.held,.mp-btn:active{background:#f59e0b;border-color:#fde047;color:#0f172a;transform:scale(.96)}
+  .mp-btn.fire{border-color:#ef4444;background:rgba(239,68,68,.22);color:#fca5a5}
+  .mp-btn.jump{border-color:#38bdf8;background:rgba(56,189,248,.18);color:#7dd3fc}
+  .mp-btn.bomb{border-color:#22c55e;background:rgba(34,197,94,.18);color:#86efac}
+  .mp-btn.tank{border-color:#facc15;background:rgba(250,204,21,.16);color:#fde047}
+  @media (min-width:900px){.metal-pad{display:none}}
 </style>
 </head><body>
 <div class="shell">
@@ -734,6 +769,7 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-t="rps">✊ 猜拳</button>
       <button class="btn sm" data-t="tetris">🧱 方塊</button>
       <button class="btn sm" data-t="race">🏎️ 賽車</button>
+      <button class="btn sm" data-t="metal">🪖 鋼鐵突擊</button>
       <button class="btn sm" data-t="rank">🏆 排行</button>
     </div>
   </div>
@@ -924,6 +960,46 @@ const ARCADE_HTML = `<!doctype html>
     </div>
     <div id="race-roster" class="hist muted">目前尚無車手，直接點「🏁 3-2-1 開跑！」即可開戰！</div>
     <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：←/→ 或 A/D 轉向・↑/W 油門・↓/S 煞車・空白鍵/Shift 氮氣・C 換視角（過彎＆跟車尾流可集氮氣！）</div>
+  </section>
+
+  <!-- 11. 🪖 鋼鐵突擊 IRON SLUG（合金彈頭風 2 人線上合作） -->
+  <section class="panel card" id="p-metal">
+    <div id="metal-st" class="status">🪖 鋼鐵突擊 IRON SLUG・2 人線上合作街機射擊</div>
+    <div id="metal-stage" class="metal-stage">
+      <canvas id="metal-cv"></canvas>
+    </div>
+    <div class="metal-pad">
+      <div class="mp-dpad">
+        <div></div>
+        <button class="mp-btn" id="mp-up">▲</button>
+        <div></div>
+        <button class="mp-btn" id="mp-left">◀</button>
+        <button class="mp-btn" id="mp-down">▼</button>
+        <button class="mp-btn" id="mp-right">▶</button>
+      </div>
+      <div class="mp-acts">
+        <button class="mp-btn fire" id="mp-fire">🔥 射擊</button>
+        <button class="mp-btn jump" id="mp-jump">⬆ 跳躍</button>
+        <button class="mp-btn bomb" id="mp-bomb">💣 手雷</button>
+        <button class="mp-btn tank" id="mp-tank">🚜 戰車</button>
+      </div>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn pri" id="metal-start">🚀 開始任務！</button>
+      <button class="btn" id="metal-join">🙋 加入小隊</button>
+      <button class="btn sm" id="metal-fs">⛶ 全螢幕</button>
+      <button class="btn sm" id="metal-reset">回大廳</button>
+      <button class="btn sm" id="metal-share">📣 公佈戰報</button>
+    </div>
+    <div class="row" style="margin-top:4px">
+      <span class="muted">關卡：</span>
+      <button class="btn sm pri" data-mstage="jungle">🌴 M1 叢林瀑布</button>
+      <button class="btn sm" data-mstage="beach">🏖️ M2 搶灘殘骸</button>
+      <button class="btn sm" data-mstage="desert">🏜️ M3 沙漠峽谷</button>
+      <button class="btn sm" data-mstage="citadel">🏚️ M4 廢墟要塞</button>
+    </div>
+    <div id="metal-roster" class="hist muted">目前尚無隊員，點「🙋 加入小隊」或直接「🚀 開始任務！」即可出擊（最多 2 人線上合作）！</div>
+    <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：WASD／方向鍵移動與瞄準・J/Z/空白鍵 射擊（近身自動刀砍）・K/X 跳躍・L/C 手榴彈・E/Shift 上下戰車（按住↓+E 戰車自爆衝鋒！）</div>
   </section>
 
   <!-- 5. 群組投票與活動報名（福委會完整版） -->
@@ -1216,10 +1292,8 @@ async function post(path, body = {}, retried = false) {
 }
 
 // ── Nav ──
-let raceScriptLoaded = false
-function ensureRaceScript() {
-  if (raceScriptLoaded) return
-  raceScriptLoaded = true
+function ensureArcadeBridge() {
+  if (window.__ARCADE_BRIDGE__) return
   window.__ARCADE_BRIDGE__ = {
     post,
     getMe: () => me,
@@ -1230,16 +1304,32 @@ function ensureRaceScript() {
     },
     toast: showToast,
   }
+}
+let raceScriptLoaded = false
+function ensureRaceScript() {
+  if (raceScriptLoaded) return
+  raceScriptLoaded = true
+  ensureArcadeBridge()
   const sc = document.createElement('script')
   sc.src = '/api/arcade/assets/racing.js'
+  document.body.appendChild(sc)
+}
+let metalScriptLoaded = false
+function ensureMetalScript() {
+  if (metalScriptLoaded) return
+  metalScriptLoaded = true
+  ensureArcadeBridge()
+  const sc = document.createElement('script')
+  sc.src = '/api/arcade/assets/metalslug.js'
   document.body.appendChild(sc)
 }
 function switchTab(t) {
   document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
-  document.body.classList.toggle('race-wide', t === 'race')
+  document.body.classList.toggle('race-wide', t === 'race' || t === 'metal')
   if (t === 'rank') loadLeaderboard()
   if (t === 'race') ensureRaceScript()
+  if (t === 'metal') ensureMetalScript()
 }
 let lastLeaderboard = null
 async function loadLeaderboard() {
@@ -1670,6 +1760,11 @@ function renderAll(s) {
   if (s.race && window.__RACE_ON_STATE__) {
     window.__RACE_ON_STATE__(s)
   }
+
+  // 11. Iron Slug (鋼鐵突擊)
+  if (s.metal && window.__METAL_ON_STATE__) {
+    window.__METAL_ON_STATE__(s.metal)
+  }
 }
 
 // ── Wheel Canvas ──
@@ -1940,6 +2035,33 @@ function getThreeAsset(file: 'three.module.js' | 'three.core.js'): string {
 	return content
 }
 
+// Metal Slug sprite sheet / backdrop assets live in the repo's assets/metal folder.
+// Only whitelisted file names are ever read from disk.
+const METAL_ASSET_FILES = new Set([
+	'p1_sheet.png',
+	'p2_sheet.png',
+	'enemies_sheet.png',
+	'vehicles_sheet.png',
+	'bosses_sheet.png',
+	'bg_jungle.png',
+	'bg_beach.png',
+	'bg_desert.png',
+	'bg_citadel.png',
+])
+const metalAssetCache = new Map<string, Buffer>()
+function getMetalAsset(file: string): Buffer | null {
+	if (!METAL_ASSET_FILES.has(file)) return null
+	const cached = metalAssetCache.get(file)
+	if (cached) return cached
+	try {
+		const buf = readFileSync(new URL(`../../assets/metal/${file}`, import.meta.url))
+		metalAssetCache.set(file, buf)
+		return buf
+	} catch {
+		return null
+	}
+}
+
 export async function handleArcadeRequest(
 	req: IncomingMessage,
 	res: ServerResponse,
@@ -1964,6 +2086,32 @@ export async function handleArcadeRequest(
 			'Cache-Control': 'no-store',
 		})
 		res.end(RACING_CLIENT_JS)
+		return true
+	}
+
+	if (req.method === 'GET' && u.pathname === '/api/arcade/assets/metalslug.js') {
+		res.writeHead(200, {
+			'Content-Type': 'application/javascript; charset=utf-8',
+			'Cache-Control': 'no-store',
+		})
+		res.end(METALSLUG_CLIENT_JS)
+		return true
+	}
+
+	const metalMatch = u.pathname.match(/^\/api\/arcade\/assets\/metal\/([a-z0-9_]+\.png)$/)
+	if (req.method === 'GET' && metalMatch) {
+		const buf = getMetalAsset(metalMatch[1])
+		if (!buf) {
+			res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+			res.end('asset not found')
+			return true
+		}
+		res.writeHead(200, {
+			'Content-Type': 'image/png',
+			'Content-Length': buf.length,
+			'Cache-Control': 'public, max-age=3600',
+		})
+		res.end(buf)
 		return true
 	}
 
@@ -2913,6 +3061,92 @@ export async function handleArcadeRequest(
 	}
 	if (action === 'race/share') {
 		const r = await sendToRooms(h, formatRaceShare(h.race), ctx)
+		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
+	}
+
+	// ── 11. Iron Slug (鋼鐵突擊 2 人線上合作) ──
+	if (action === 'metal/join') {
+		const ok = joinMetalRoom(h.metal, player)
+		broadcastHub(h, false)
+		return ctx.json(res, ok ? 200 : 400, { ok, error: ok ? undefined : '小隊已滿（上限 2 人）', state: publicHub(h) }), true
+	}
+	if (action === 'metal/leave') {
+		leaveMetalRoom(h.metal, player.uid)
+		broadcastHub(h, false)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'metal/config') {
+		configureMetalRoom(h.metal, {
+			stageId: typeof body.stageId === 'string' ? body.stageId : undefined,
+		})
+		broadcastHub(h, false)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'metal/start') {
+		startMetalMission(h.metal, player)
+		broadcastHub(h, false)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'metal/reset') {
+		resetMetalToLobby(h.metal)
+		broadcastHub(h, false)
+		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+	}
+	if (action === 'metal/sync') {
+		const now = Date.now()
+		const tankBody = body.tank && typeof body.tank === 'object' ? (body.tank as Record<string, unknown>) : undefined
+		const { justFinished } = syncMetalPlayer(
+			h.metal,
+			player,
+			{
+				x: Number(body.x) || 0,
+				y: Number(body.y) || 0,
+				vx: Number(body.vx) || 0,
+				vy: Number(body.vy) || 0,
+				facing: Number(body.facing) || 1,
+				aimY: Number(body.aimY) || 0,
+				crouch: Boolean(body.crouch),
+				shooting: Boolean(body.shooting),
+				knife: Boolean(body.knife),
+				inTank: Boolean(body.inTank),
+				alive: body.alive !== false,
+				invuln: Boolean(body.invuln),
+				lives: Number(body.lives) || 0,
+				weapon: typeof body.weapon === 'string' ? body.weapon : 'P',
+				ammo: Number(body.ammo) || 0,
+				grenades: Number(body.grenades) || 0,
+				score: Number(body.score) || 0,
+				kills: Number(body.kills) || 0,
+				pows: Number(body.pows) || 0,
+				cameraX: body.cameraX !== undefined ? Number(body.cameraX) : undefined,
+				bossDamage: body.bossDamage !== undefined ? Number(body.bossDamage) : undefined,
+				bossActive: Boolean(body.bossActive),
+				killedIds: Array.isArray(body.killedIds) ? (body.killedIds as string[]) : undefined,
+				rescuedPowIds: Array.isArray(body.rescuedPowIds) ? (body.rescuedPowIds as string[]) : undefined,
+				brokenCrateIds: Array.isArray(body.brokenCrateIds) ? (body.brokenCrateIds as string[]) : undefined,
+				tank: tankBody
+					? {
+							x: Number(tankBody.x) || 0,
+							y: Number(tankBody.y) || 0,
+							hp: Number(tankBody.hp) || 0,
+							facing: Number(tankBody.facing) || 1,
+							destroyed: Boolean(tankBody.destroyed),
+							action:
+								tankBody.action === 'board' || tankBody.action === 'exit'
+									? tankBody.action
+									: 'none',
+						}
+					: undefined,
+			},
+			now,
+		)
+		if (justFinished) {
+			broadcastHub(h, false)
+		}
+		return ctx.json(res, 200, { ok: true, serverNow: now, metal: h.metal }), true
+	}
+	if (action === 'metal/share') {
+		const r = await sendToRooms(h, formatMetalShare(h.metal), ctx)
 		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
 	}
 
