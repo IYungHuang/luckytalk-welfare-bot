@@ -664,6 +664,8 @@ const ARCADE_HTML = `<!doctype html>
   .rh-ico-btn svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
   .rh-ico-btn:hover{background:rgba(30,41,59,.92);border-color:rgba(255,255,255,.35)}
   .rh-ico-btn.on{border-color:#38bdf8;color:#38bdf8}
+  @keyframes rhRecPulse{0%,100%{box-shadow:0 0 0 0 rgba(239,68,68,.7)}50%{box-shadow:0 0 0 6px rgba(239,68,68,0)}}
+  .rh-ico-btn.rec{background:rgba(220,38,38,.92)!important;border-color:#fecaca!important;color:#fff!important;animation:rhRecPulse 1s infinite}
   .rh-bl{position:absolute;bottom:12px;left:12px;width:128px;height:98px;background:transparent;padding:2px}
   #race-minimap{width:100%;height:100%;display:block;overflow:visible;filter:drop-shadow(0 2px 5px rgba(0,0,0,.75))}
   .rh-br{position:absolute;bottom:12px;right:12px;background:rgba(14,18,26,.84);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.12);clip-path:polygon(14px 0,100% 0,100% 100%,0 100%,0 14px);padding:8px 12px 7px 14px;min-width:176px}
@@ -868,9 +870,11 @@ const ARCADE_HTML = `<!doctype html>
           </div>
         </div>
         <div class="rh-tr">
-          <button id="rh-cam-btn" class="rh-ico-btn" title="切換視角 (C)"><svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
+          <button id="rh-cam-btn" class="rh-ico-btn" title="切換視角 (C)：追焦 / 廣角 / GT3 駕駛艙 / 引擎蓋"><svg viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></button>
           <button id="rh-line-btn" class="rh-ico-btn on" title="動態賽車線"><svg viewBox="0 0 24 24"><path d="M4 20L9 4M20 20L15 4M12 6v3M12 13v3M12 20v1"/></svg></button>
           <button id="rh-fs-btn" class="rh-ico-btn" title="全螢幕"><svg viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg></button>
+          <button id="rh-rec-btn" class="rh-ico-btn" title="實況錄影 (R)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="currentColor"/></svg></button>
+          <a id="rh-dl-rec" class="rh-ico-btn" download="luckytalk-gt3-playtest.webm" title="下載實況錄影" style="display:none;text-decoration:none;color:#4ade80;border-color:rgba(74,222,128,.65)"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 19h16"/></svg></a>
         </div>
         <div class="rh-bl">
           <svg id="race-minimap" viewBox="-110 -110 220 220"></svg>
