@@ -120,6 +120,9 @@ export interface MetalRoomState {
 	killedIds: string[]
 	rescuedPowIds: string[]
 	brokenCrateIds: string[]
+	explodedBarrelIds: string[]
+	destroyedTowerIds: string[]
+	detonatedMineIds: string[]
 	oilWellHp: Record<string, number>
 	foundSecretIds: string[]
 	clearedAmbushIds: string[]
@@ -164,6 +167,9 @@ export function newMetalRoom(round = 1): MetalRoomState {
 		killedIds: [],
 		rescuedPowIds: [],
 		brokenCrateIds: [],
+		explodedBarrelIds: [],
+		destroyedTowerIds: [],
+		detonatedMineIds: [],
 		oilWellHp: {},
 		foundSecretIds: [],
 		clearedAmbushIds: [],
@@ -298,6 +304,9 @@ export function startMetalMission(
 	room.killedIds = []
 	room.rescuedPowIds = []
 	room.brokenCrateIds = []
+	room.explodedBarrelIds = []
+	room.destroyedTowerIds = []
+	room.detonatedMineIds = []
 	room.oilWellHp = {}
 	room.foundSecretIds = []
 	room.clearedAmbushIds = []
@@ -317,6 +326,9 @@ export function resetMetalToLobby(room: MetalRoomState): void {
 	room.killedIds = []
 	room.rescuedPowIds = []
 	room.brokenCrateIds = []
+	room.explodedBarrelIds = []
+	room.destroyedTowerIds = []
+	room.detonatedMineIds = []
 	room.oilWellHp = {}
 	room.foundSecretIds = []
 	room.clearedAmbushIds = []
@@ -358,6 +370,9 @@ export interface SyncMetalInput {
 	killedIds?: string[]
 	rescuedPowIds?: string[]
 	brokenCrateIds?: string[]
+	explodedBarrelIds?: string[]
+	destroyedTowerIds?: string[]
+	detonatedMineIds?: string[]
 	oilWellDamage?: Record<string, number>
 	foundSecretIds?: string[]
 	clearedAmbushIds?: string[]
@@ -440,15 +455,21 @@ export function syncMetalPlayer(
 	}
 
 	// 相容舊版房間結構
+	if (!room.explodedBarrelIds) room.explodedBarrelIds = []
+	if (!room.destroyedTowerIds) room.destroyedTowerIds = []
+	if (!room.detonatedMineIds) room.detonatedMineIds = []
 	if (!room.oilWellHp) room.oilWellHp = {}
 	if (!room.foundSecretIds) room.foundSecretIds = []
 	if (!room.clearedAmbushIds) room.clearedAmbushIds = []
 	if (!room.recentShots) room.recentShots = []
 
-	// 合併已擊殺敵人 / 已救戰俘 / 已破壞箱子 / 隱藏點 / 伏擊戰
+	// 合併已擊殺敵人 / 已救戰俘 / 已破壞箱子 / 油桶 / 瞭望塔 / 地雷 / 隱藏點 / 伏擊戰
 	appendUniqueIds(room.killedIds, input.killedIds)
 	appendUniqueIds(room.rescuedPowIds, input.rescuedPowIds)
 	appendUniqueIds(room.brokenCrateIds, input.brokenCrateIds)
+	appendUniqueIds(room.explodedBarrelIds, input.explodedBarrelIds)
+	appendUniqueIds(room.destroyedTowerIds, input.destroyedTowerIds)
+	appendUniqueIds(room.detonatedMineIds, input.detonatedMineIds)
 	appendUniqueIds(room.foundSecretIds, input.foundSecretIds)
 	appendUniqueIds(room.clearedAmbushIds, input.clearedAmbushIds)
 

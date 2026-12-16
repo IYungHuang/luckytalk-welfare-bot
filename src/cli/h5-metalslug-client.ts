@@ -760,6 +760,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   let pendingKilled = new Set()
   let pendingRescued = new Set()
   let pendingBroken = new Set()
+  let pendingExplodedBarrels = new Set()
+  let pendingDestroyedTowers = new Set()
+  let pendingDetonatedMines = new Set()
   let pendingOilWellDamage = {}
   let pendingFoundSecrets = new Set()
   let pendingClearedAmbushes = new Set()
@@ -767,6 +770,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   const seenShotIds = new Set()
   let shotSeq = 0
   let pendingTankAction = 'none'
+  let lastLobbyKey = ''
+  let lastLobbyDomMs = 0
 
   function queueShot(kind, weapon, x, y, vx, vy) {
     if (localMode) return
@@ -953,7 +958,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       for (let mx = 620; mx < st.bossX - 360; mx += 340) {
         const candX = mx + Math.floor(rng() * 60)
         if (oilWells.some((ow) => Math.abs(candX - ow.x) < 90)) continue
-        mines.push({ x: candX, y: GROUND_Y, armed: true, flash: 0 })
+        mines.push({ id: 'mine_' + mines.length, x: candX, y: GROUND_Y, armed: true, flash: 0 })
       }
     }
     const searchlights = []
@@ -1418,6 +1423,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   function detonateBarrel(br) {
     if (!world || br.exploded) return
     br.exploded = true
+    if (!localMode) pendingExplodedBarrels.add(br.id)
     const rad = 112
     spawnExplosion(br.x, br.y - 18, 68, true)
     addFloatText(br.x, br.y - 44, 'BOOM!', '#fb923c')
@@ -1493,6 +1499,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     if (pl.hp <= 0) {
       pl.destroyed = true
       pl.collapseT = 0.55
+      if (!localMode) pendingDestroyedTowers.add('tw_' + pl.x)
       world.shake = Math.max(world.shake, 7)
       world.player.score += 800
       addFloatText(cx, pl.y - 16, '+800 TOWER DOWN!', '#fde047')
@@ -2206,7 +2213,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         maxCamX = Math.min(maxCamX, Math.max(world.cameraX, minAliveTeamX - 14))
       }
     }
-    const targetCam = Math.min(maxCamX, Math.max(world.cameraX, p.x - W * 0.36))
+    const targetCam = Math.min(maxCamX, Math.max(world.cameraX, p.x - W * 0.36, world.serverCamX || 0))
     world.cameraX += (targetCam - world.cameraX) * Math.min(1, dt * 8)
     if (!world.boss.active && world.cameraX >= world.stage.bossX - 280) {
       world.boss.active = true
@@ -2372,6 +2379,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           if (mn.armed && Math.abs(b.x - mn.x) < 16 && b.y >= mn.y - 16) {
             if (b.fromMe) {
               mn.armed = false
+              if (!localMode && mn.id) pendingDetonatedMines.add(mn.id)
               spawnExplosion(mn.x, mn.y - 8, 56, true)
               for (const en of world.enemies) {
                 if (en.alive && Math.hypot(en.x - mn.x, en.y - mn.y) < 76) damageEnemy(en, 14)
@@ -3178,6 +3186,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         if (!mn.armed) continue
         if (p.alive && p.y >= GROUND_Y - 6 && Math.abs(p.x - mn.x) < (p.inTank ? 24 : 15)) {
           mn.armed = false
+          if (!localMode && mn.id) pendingDetonatedMines.add(mn.id)
           spawnExplosion(mn.x, mn.y - 8, 56, true)
           hurtPlayer()
           for (const en of world.enemies) {
@@ -3289,10 +3298,14 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (pk.life <= 0) world.pickups.splice(i, 1)
     }
 
-    // 遠端隊友位置平滑插值與動作計時衰減
+    // 遠端隊友位置平滑插值＋短時速度外推（降低網路同步頓挫感）
     for (const r of Object.values(world.remotes)) {
-      r.x += (r.tx - r.x) * Math.min(1, dt * 12)
-      r.y += (r.ty - r.y) * Math.min(1, dt * 12)
+      if ((r.extrapT || 0) < 0.18 && Math.abs(r.vx || 0) > 4) {
+        r.tx = Math.max(0, Math.min(world.stage.length + 200, r.tx + r.vx * dt * 0.65))
+        r.extrapT = (r.extrapT || 0) + dt
+      }
+      r.x += (r.tx - r.x) * Math.min(1, dt * 14)
+      r.y += (r.ty - r.y) * Math.min(1, dt * 14)
       r.anim += dt * (Math.abs(r.vx) > 5 ? 10 : 2)
       if (r.recoil > 0) r.recoil = Math.max(0, r.recoil - dt * 3.5)
       if (r.grenadeTimer > 0) r.grenadeTimer = Math.max(0, r.grenadeTimer - dt)
@@ -5918,6 +5931,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         pendingKilled.clear()
         pendingRescued.clear()
         pendingBroken.clear()
+        pendingExplodedBarrels.clear()
+        pendingDestroyedTowers.clear()
+        pendingDetonatedMines.clear()
         pendingOilWellDamage = {}
         pendingFoundSecrets.clear()
         pendingClearedAmbushes.clear()
@@ -5974,7 +5990,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           if (amb.active) localCamCap = Math.min(localCamCap, amb.lockCamX)
         }
       }
-      world.cameraX = Math.max(world.cameraX, Math.min(ms.cameraX || 0, localCamCap))
+      world.serverCamX = Math.max(world.serverCamX || 0, Math.min(ms.cameraX || 0, localCamCap))
       if (ms.bossActive) world.boss.active = true
       if (typeof ms.bossHp === 'number') {
         world.boss.hp = Math.min(world.boss.hp, ms.bossHp)
@@ -5987,6 +6003,31 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
       const bSet = new Set(ms.brokenCrateIds || [])
       for (const cr of world.crates) if (!cr.broken && bSet.has(cr.id)) cr.broken = true
+      const ebSet = new Set(ms.explodedBarrelIds || [])
+      for (const br of world.barrels) {
+        if (!br.exploded && ebSet.has(br.id)) {
+          br.exploded = true
+          spawnExplosion(br.x, br.y - 18, 68, true)
+        }
+      }
+      const dtSet = new Set(ms.destroyedTowerIds || [])
+      for (const pl of world.platforms) {
+        if (pl.destructible && !pl.destroyed && dtSet.has('tw_' + pl.x)) {
+          pl.destroyed = true
+          pl.hp = 0
+          pl.collapseT = 0.55
+          spawnExplosion(pl.x + pl.w * 0.5, pl.y + 24, 44, true)
+        }
+      }
+      const dmSet = new Set(ms.detonatedMineIds || [])
+      if (world.mines) {
+        for (const mn of world.mines) {
+          if (mn.armed && mn.id && dmSet.has(mn.id)) {
+            mn.armed = false
+            spawnExplosion(mn.x, mn.y - 8, 56, true)
+          }
+        }
+      }
 
       // 戰車狀態同步（非本人駕駛時跟隨伺服器）
       if (ms.tank && ms.tank.driverUid !== me.uid) {
@@ -6009,12 +6050,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         }
         activeRemoteUids.add(pl.uid)
         if (!world.remotes[pl.uid]) {
-          world.remotes[pl.uid] = { ...pl, tx: pl.x, ty: pl.y || GROUND_Y, y: pl.y || GROUND_Y, anim: 0, invulnTimer: pl.invuln ? 1 : 0, knifeTimer: 0, recoil: 0, grenadeTimer: 0, lastSeenMs: nowMs }
+          world.remotes[pl.uid] = { ...pl, tx: pl.x, ty: pl.y || GROUND_Y, y: pl.y || GROUND_Y, anim: 0, invulnTimer: pl.invuln ? 1 : 0, knifeTimer: 0, recoil: 0, grenadeTimer: 0, extrapT: 0, lastSeenMs: nowMs }
         } else {
           const rm = world.remotes[pl.uid]
           rm.tx = pl.x
           rm.ty = pl.y || GROUND_Y
           rm.vx = pl.vx
+          rm.extrapT = 0
           rm.facing = pl.facing
           rm.aimY = pl.aimY
           rm.crouch = pl.crouch
@@ -6117,6 +6159,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const killed = Array.from(pendingKilled)
     const rescued = Array.from(pendingRescued)
     const broken = Array.from(pendingBroken)
+    const explodedBarrels = Array.from(pendingExplodedBarrels)
+    const destroyedTowers = Array.from(pendingDestroyedTowers)
+    const detonatedMines = Array.from(pendingDetonatedMines)
     const oilDmg = pendingOilWellDamage
     const foundSec = Array.from(pendingFoundSecrets)
     const clearedAmb = Array.from(pendingClearedAmbushes)
@@ -6126,6 +6171,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     pendingKilled.clear()
     pendingRescued.clear()
     pendingBroken.clear()
+    pendingExplodedBarrels.clear()
+    pendingDestroyedTowers.clear()
+    pendingDetonatedMines.clear()
     pendingOilWellDamage = {}
     pendingFoundSecrets.clear()
     pendingClearedAmbushes.clear()
@@ -6159,6 +6207,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         killedIds: killed,
         rescuedPowIds: rescued,
         brokenCrateIds: broken,
+        explodedBarrelIds: explodedBarrels,
+        destroyedTowerIds: destroyedTowers,
+        detonatedMineIds: detonatedMines,
         oilWellDamage: oilDmg,
         foundSecretIds: foundSec,
         clearedAmbushIds: clearedAmb,
@@ -6179,6 +6230,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       killed.forEach((id) => pendingKilled.add(id))
       rescued.forEach((id) => pendingRescued.add(id))
       broken.forEach((id) => pendingBroken.add(id))
+      explodedBarrels.forEach((id) => pendingExplodedBarrels.add(id))
+      destroyedTowers.forEach((id) => pendingDestroyedTowers.add(id))
+      detonatedMines.forEach((id) => pendingDetonatedMines.add(id))
       for (const [id, d] of Object.entries(oilDmg)) {
         pendingOilWellDamage[id] = (pendingOilWellDamage[id] || 0) + d
       }
@@ -6190,9 +6244,17 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   }
 
   function updateLobbyUi(ms) {
+    const players = Object.values(ms.players || {}).sort((a, b) => a.slot - b.slot)
+    const key = ms.status + '|' + ms.stageId + '|' + players.map((p) => p.uid + ':' + p.slot + ':' + (p.score || 0) + ':' + (p.kills || 0) + ':' + (p.pows || 0)).join(',')
+    const nowMs = Date.now()
+    if (key === lastLobbyKey) return
+    if (ms.status === 'playing' && lastLobbyKey.startsWith('playing|' + ms.stageId + '|') && nowMs - lastLobbyDomMs < 1000 && players.length === lastLobbyKey.split('|')[2].split(',').filter(Boolean).length) {
+      return
+    }
+    lastLobbyKey = key
+    lastLobbyDomMs = nowMs
     const stEl = $('metal-st')
     const rosterEl = $('metal-roster')
-    const players = Object.values(ms.players || {}).sort((a, b) => a.slot - b.slot)
     const st = STAGES[ms.stageId] || STAGES.jungle
     if (stEl) {
       const tag = ms.status === 'playing' ? '🔥 激戰中' : ms.status === 'victory' ? '🏆 任務完成' : ms.status === 'gameover' ? '💀 任務失敗' : '🪖 大廳待機'
@@ -6352,7 +6414,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (world) {
         updateWorld(dt)
         syncTimer += dt
-        if (syncTimer >= 0.12) {
+        if (syncTimer >= 0.08) {
           syncTimer = 0
           syncToServer()
         }

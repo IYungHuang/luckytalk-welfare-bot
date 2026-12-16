@@ -240,6 +240,9 @@ describe('metalslug 2-4 player co-op room engine', () => {
 				kills: 6,
 				pows: 1,
 				cameraX: 5200,
+				explodedBarrelIds: ['barrel_0'],
+				destroyedTowerIds: ['tw_900'],
+				detonatedMineIds: ['mine_0'],
 				oilWellDamage: { oil_0: 15 },
 				foundSecretIds: ['sec_0'],
 				clearedAmbushIds: ['amb_0'],
@@ -253,6 +256,9 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		expect(room.players.u1.x).toBe(5400)
 		expect(room.players.u1.y).toBe(320)
 		expect(room.cameraX).toBe(5200)
+		expect(room.explodedBarrelIds).toEqual(['barrel_0'])
+		expect(room.destroyedTowerIds).toEqual(['tw_900'])
+		expect(room.detonatedMineIds).toEqual(['mine_0'])
 		expect(room.oilWellHp.oil_0).toBe(9)
 		expect(room.foundSecretIds).toEqual(['sec_0'])
 		expect(room.clearedAmbushIds).toEqual(['amb_0'])
