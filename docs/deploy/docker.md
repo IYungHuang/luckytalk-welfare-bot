@@ -97,20 +97,24 @@ server {
 ## 步驟四：線上驗收與日常維護
 
 ### 驗收
+
 依照 [docs/deploy/README.md §5](./README.md#5-自動化驗收標準verification) 驗證 `https://bot.your-domain.com/api/health` 與 `/arcade`。
 
 ### 更新程式碼
+
 ```bash
 git pull
 docker compose up -d --build
 ```
 
 ### 檢視日誌
+
 ```bash
 docker compose logs -f --tail=100
 ```
 
 ### 備份 SQLite 資料庫
+
 ```bash
 docker compose exec luckytalk-bot cp /data/vote.db /data/vote.db.bak
 docker cp luckytalk-bot:/data/vote.db.bak ./vote-backup-$(date +%Y%m%d).db

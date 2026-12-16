@@ -54,7 +54,16 @@ describe('racing room engine', () => {
 		const r1 = syncRacerTelemetry(
 			room,
 			{ uid: 'u1', name: '小明' },
-			{ totalZ: goal, x: 0.1, speed: 12000, steer: 0, nitro: true, lap: 2, finished: true, finishMs: 42_350 },
+			{
+				totalZ: goal,
+				x: 0.1,
+				speed: 12000,
+				steer: 0,
+				nitro: true,
+				lap: 2,
+				finished: true,
+				finishMs: 42_350,
+			},
 			raceStart + 42_500,
 		)
 		expect(r1.justFinishedRace).toBe(false)
@@ -65,7 +74,16 @@ describe('racing room engine', () => {
 		const r2 = syncRacerTelemetry(
 			room,
 			{ uid: 'u2', name: '小華' },
-			{ totalZ: goal, x: -0.2, speed: 11500, steer: 0, nitro: false, lap: 2, finished: true, finishMs: 45_120 },
+			{
+				totalZ: goal,
+				x: -0.2,
+				speed: 11500,
+				steer: 0,
+				nitro: false,
+				lap: 2,
+				finished: true,
+				finishMs: 45_120,
+			},
 			raceStart + 45_200,
 		)
 		expect(r2.justFinishedRace).toBe(true)
@@ -90,7 +108,16 @@ describe('racing room engine', () => {
 		syncRacerTelemetry(
 			room,
 			{ uid: 'u1', name: '快手' },
-			{ totalZ: goal, x: 0, speed: 12000, steer: 0, nitro: false, lap: 2, finished: true, finishMs: 40_000 },
+			{
+				totalZ: goal,
+				x: 0,
+				speed: 12000,
+				steer: 0,
+				nitro: false,
+				lap: 2,
+				finished: true,
+				finishMs: 40_000,
+			},
 			t0 + 40_000,
 		)
 		expect(room.status).toBe('racing')

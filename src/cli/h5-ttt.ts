@@ -201,10 +201,7 @@ function extractPlayer(fields: Record<string, string>): Player {
 	return { uid, name: name || uid.slice(0, 8) }
 }
 
-async function notifyRooms(
-	g: GameState,
-	ctx: { token: string; botApiBase: string },
-) {
+async function notifyRooms(g: GameState, ctx: { token: string; botApiBase: string }) {
 	if (!ctx.botApiBase || !g.winner) return
 	const xName = g.players.X?.name ?? 'X'
 	const oName = g.players.O?.name ?? 'O'
@@ -468,7 +465,8 @@ export async function handleTttRequest(
 			'X-Accel-Buffering': 'no',
 		})
 		res.write(': ok\n\n')
-		const sseUid = (u.searchParams.get('uid') || '').trim().slice(0, 64) || `anon-${randomUUID().slice(0, 8)}`
+		const sseUid =
+			(u.searchParams.get('uid') || '').trim().slice(0, 64) || `anon-${randomUUID().slice(0, 8)}`
 		activeTttSse += 1
 		g.subscribers.set(res, sseUid)
 		broadcast(g, false)
@@ -517,8 +515,7 @@ export async function handleTttRequest(
 		const player = extractPlayer(v.fields)
 		const roomId = Number(v.fields.roomId)
 		const gameId =
-			(body.game || '').trim() ||
-			`${v.fields.roomId || 'r'}:${v.fields.messageId || 'm'}`
+			(body.game || '').trim() || `${v.fields.roomId || 'r'}:${v.fields.messageId || 'm'}`
 		const g = getOrCreateGame(gameId)
 		g.lastSeen.set(player.uid, Date.now())
 		if (Number.isInteger(roomId) && roomId > 0) g.rooms.add(roomId)
@@ -533,7 +530,9 @@ export async function handleTttRequest(
 			g.players.O = player
 			mark = 'O'
 		}
-		console.log(`[h5-ttt][join] game=${gameId} uid=${player.uid} name=${player.name} mark=${mark ?? 'spectator'}`)
+		console.log(
+			`[h5-ttt][join] game=${gameId} uid=${player.uid} name=${player.name} mark=${mark ?? 'spectator'}`,
+		)
 		broadcast(g)
 		ctx.json(res, 200, { ok: true, uid: player.uid, mark, state: publicView(g) })
 		return true
@@ -556,8 +555,7 @@ export async function handleTttRequest(
 			return true
 		}
 		const uid = v.fields.uid
-		const mark: Mark | null =
-			g.players.X?.uid === uid ? 'X' : g.players.O?.uid === uid ? 'O' : null
+		const mark: Mark | null = g.players.X?.uid === uid ? 'X' : g.players.O?.uid === uid ? 'O' : null
 		const idx = Number(body.index)
 		if (
 			!mark ||

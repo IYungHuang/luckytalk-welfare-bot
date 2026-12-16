@@ -26,9 +26,42 @@ describe('Welfare toolkit (團購 / 抽獎 / 分組 / 賽季結算)', () => {
 		const order = newOrderState('五十嵐')
 		order.menu = menu
 		order.entries = [
-			{ id: 'e1', uid: 'u1', name: 'Alice', itemId: 'm1', itemName: '珍珠奶茶', price: 60, note: '微糖去冰', qty: 1, paid: true, at: 1 },
-			{ id: 'e2', uid: 'u2', name: 'Bob', itemId: 'm1', itemName: '珍珠奶茶', price: 60, note: '微糖去冰', qty: 2, paid: false, at: 2 },
-			{ id: 'e3', uid: 'u1', name: 'Alice', itemId: 'm2', itemName: '四季春', price: 35, note: '無糖', qty: 1, paid: true, at: 3 },
+			{
+				id: 'e1',
+				uid: 'u1',
+				name: 'Alice',
+				itemId: 'm1',
+				itemName: '珍珠奶茶',
+				price: 60,
+				note: '微糖去冰',
+				qty: 1,
+				paid: true,
+				at: 1,
+			},
+			{
+				id: 'e2',
+				uid: 'u2',
+				name: 'Bob',
+				itemId: 'm1',
+				itemName: '珍珠奶茶',
+				price: 60,
+				note: '微糖去冰',
+				qty: 2,
+				paid: false,
+				at: 2,
+			},
+			{
+				id: 'e3',
+				uid: 'u1',
+				name: 'Alice',
+				itemId: 'm2',
+				itemName: '四季春',
+				price: 35,
+				note: '無糖',
+				qty: 1,
+				paid: true,
+				at: 3,
+			},
 		]
 
 		const shop = summarizeForShop(order.entries)
@@ -72,7 +105,19 @@ describe('Welfare toolkit (團購 / 抽獎 / 分組 / 賽季結算)', () => {
 		const order = newOrderState('五十嵐')
 		order.payInfo = 'Line Pay'
 		order.entries = [
-			{ id: 'e1', uid: 'u1', name: 'Alice', itemId: 'm1', itemName: '珍珠奶茶', price: 60, extraPrice: 10, note: '微糖去冰 加珍珠', qty: 2, paid: false, at: 1 },
+			{
+				id: 'e1',
+				uid: 'u1',
+				name: 'Alice',
+				itemId: 'm1',
+				itemName: '珍珠奶茶',
+				price: 60,
+				extraPrice: 10,
+				note: '微糖去冰 加珍珠',
+				qty: 2,
+				paid: false,
+				at: 1,
+			},
 		]
 		const shop = summarizeForShop(order.entries)
 		expect(shop.totalAmount).toBe(140)

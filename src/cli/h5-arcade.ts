@@ -97,9 +97,13 @@ function newTtt(round = 1): TttState {
 		note: '',
 	}
 }
-function checkTtt(b: ('' | TttMark)[]): { winner: null | TttMark | 'draw'; winLine: number[] | null } {
+function checkTtt(b: ('' | TttMark)[]): {
+	winner: null | TttMark | 'draw'
+	winLine: number[] | null
+} {
 	for (const l of TTT_LINES) {
-		if (b[l[0]] && b[l[0]] === b[l[1]] && b[l[0]] === b[l[2]]) return { winner: b[l[0]] as TttMark, winLine: l }
+		if (b[l[0]] && b[l[0]] === b[l[1]] && b[l[0]] === b[l[2]])
+			return { winner: b[l[0]] as TttMark, winLine: l }
 	}
 	return b.every(Boolean) ? { winner: 'draw', winLine: null } : { winner: null, winLine: null }
 }
@@ -215,7 +219,11 @@ function newRps(bestOf: 1 | 3 | 5 = 3): RpsState {
 }
 function judgeRps(a: RpsPick, b: RpsPick): 'A' | 'B' | 'draw' {
 	if (a === b) return 'draw'
-	if ((a === 'rock' && b === 'scissors') || (a === 'scissors' && b === 'paper') || (a === 'paper' && b === 'rock'))
+	if (
+		(a === 'rock' && b === 'scissors') ||
+		(a === 'scissors' && b === 'paper') ||
+		(a === 'paper' && b === 'rock')
+	)
 		return 'A'
 	return 'B'
 }
@@ -550,7 +558,11 @@ function extractPlayer(fields: Record<string, string>): Player {
 	return { uid, name: name || uid.slice(0, 8) }
 }
 
-async function sendToRooms(h: ArcadeHub, content: string, ctx: { token: string; botApiBase: string }) {
+async function sendToRooms(
+	h: ArcadeHub,
+	content: string,
+	ctx: { token: string; botApiBase: string },
+) {
 	if (!ctx.botApiBase) return { ok: false, error: 'NO_BOT_API_BASE' }
 	const results: number[] = []
 	for (const roomId of h.rooms) {
@@ -1001,8 +1013,13 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-mstage="desert">🏜️ M3 沙漠峽谷</button>
       <button class="btn sm" data-mstage="citadel">🏚️ M4 廢墟要塞</button>
     </div>
+    <div class="row" style="margin-top:4px">
+      <span class="muted">角色：</span>
+      <button class="btn sm pri" data-mchar="0">🪖 馬可（紅頭巾）</button>
+      <button class="btn sm" data-mchar="1">🕶️ 菲奧（護目鏡）</button>
+    </div>
     <div id="metal-roster" class="hist muted">目前尚無隊員，點「🙋 加入小隊」或直接「🚀 開始任務！」即可出擊（最多 2 人線上合作）！</div>
-    <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：WASD／方向鍵移動與瞄準・J/Z/空白鍵 射擊（近身自動刀砍）・K/X 跳躍・L/C 手榴彈・E/Shift 上下戰車（按住↓+E 戰車自爆衝鋒！）</div>
+    <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：WASD／方向鍵移動與瞄準・J/Z/空白鍵 射擊・F/V 揮刀（近身解救戰俘）・K/X 跳躍・L/C 手榴彈・E/Shift 上下戰車（按住↓+E 戰車自爆衝鋒！）</div>
   </section>
 
   <!-- 5. 群組投票與活動報名（福委會完整版） -->
@@ -2043,9 +2060,21 @@ function getThreeAsset(file: 'three.module.js' | 'three.core.js'): string {
 const METAL_ASSET_FILES = new Set([
 	'p1_sheet.png',
 	'p2_sheet.png',
+	'throw_sheet.png',
 	'enemies_sheet.png',
+	'enemy_soldier_sheet.png',
+	'enemy_special_sheet.png',
 	'vehicles_sheet.png',
+	'tank_anim_sheet.png',
+	'tank_vulcan_sheet.png',
 	'bosses_sheet.png',
+	'items_sheet.png',
+	'terrain_ground_sheet.png',
+	'props_terrain_sheet.png',
+	'tower_sheet.png',
+	'gimmick_oilwell_sheet.png',
+	'gimmick_props_sheet.png',
+	'parachute_canopy_sheet.png',
 	'bg_jungle.png',
 	'bg_beach.png',
 	'bg_desert.png',
@@ -2124,9 +2153,7 @@ export async function handleArcadeRequest(
 			u.pathname === '/api/arcade/assets/three.core.js')
 	) {
 		const file =
-			u.pathname === '/api/arcade/assets/three.module.js'
-				? 'three.module.js'
-				: 'three.core.js'
+			u.pathname === '/api/arcade/assets/three.module.js' ? 'three.module.js' : 'three.core.js'
 		const code = getThreeAsset(file)
 		res.writeHead(200, {
 			'Content-Type': 'application/javascript; charset=utf-8',
@@ -2138,9 +2165,9 @@ export async function handleArcadeRequest(
 
 	if (req.method === 'GET' && u.pathname === '/api/arcade/state') {
 		const id = u.searchParams.get('hub') || ''
-		if (!id) return ctx.json(res, 400, { ok: false }), true
+		if (!id) return (ctx.json(res, 400, { ok: false }), true)
 		const h = hubs.get(id)
-		if (!h) return ctx.json(res, 404, { ok: false, error: 'HUB_NOT_FOUND' }), true
+		if (!h) return (ctx.json(res, 404, { ok: false, error: 'HUB_NOT_FOUND' }), true)
 		const pollUid = (u.searchParams.get('uid') || '').trim().slice(0, 64)
 		if (pollUid) h.lastSeen.set(pollUid, Date.now())
 		ctx.json(res, 200, { ok: true, state: publicHub(h) })
@@ -2166,11 +2193,11 @@ export async function handleArcadeRequest(
 
 	if (req.method === 'GET' && u.pathname === '/api/arcade/events') {
 		const id = u.searchParams.get('hub') || ''
-		if (!id) return ctx.json(res, 400, { ok: false }), true
+		if (!id) return (ctx.json(res, 400, { ok: false }), true)
 		const h = hubs.get(id)
-		if (!h) return ctx.json(res, 404, { ok: false, error: 'HUB_NOT_FOUND' }), true
+		if (!h) return (ctx.json(res, 404, { ok: false, error: 'HUB_NOT_FOUND' }), true)
 		if (activeArcadeSse >= MAX_ARCADE_SSE) {
-			return ctx.json(res, 503, { ok: false, error: 'TOO_MANY_SSE_CLIENTS' }), true
+			return (ctx.json(res, 503, { ok: false, error: 'TOO_MANY_SSE_CLIENTS' }), true)
 		}
 		res.writeHead(200, {
 			'Content-Type': 'text/event-stream; charset=utf-8',
@@ -2179,7 +2206,8 @@ export async function handleArcadeRequest(
 			'X-Accel-Buffering': 'no',
 		})
 		res.write(': ok\n\n')
-		const sseUid = (u.searchParams.get('uid') || '').trim().slice(0, 64) || `anon-${randomUUID().slice(0, 8)}`
+		const sseUid =
+			(u.searchParams.get('uid') || '').trim().slice(0, 64) || `anon-${randomUUID().slice(0, 8)}`
 		activeArcadeSse += 1
 		h.subscribers.set(res, sseUid)
 		broadcastHub(h, false)
@@ -2244,7 +2272,9 @@ export async function handleArcadeRequest(
 			if (!h.ttt.players.X) h.ttt.players.X = player
 			else if (!h.ttt.players.O) h.ttt.players.O = player
 		}
-		const initTitle = String(body.title || '').trim().slice(0, 50)
+		const initTitle = String(body.title || '')
+			.trim()
+			.slice(0, 50)
 		const hasVotes = h.poll.options.some((o) => o.voters.length > 0)
 		if (initTitle && !hasVotes) h.poll.title = initTitle
 		const mc = Number(v.fields.memberCount)
@@ -2261,25 +2291,25 @@ export async function handleArcadeRequest(
 			else if (!h.ttt.players.O) h.ttt.players.O = player
 		}
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/leave') {
 		if (h.ttt.players.X?.uid === player.uid) h.ttt.players.X = null
 		if (h.ttt.players.O?.uid === player.uid) h.ttt.players.O = null
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/swap') {
 		const tmp = h.ttt.players.X
 		h.ttt.players.X = h.ttt.players.O
 		h.ttt.players.O = tmp
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/clear') {
 		h.ttt = newTtt(1)
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/resign') {
 		const mk: TttMark | null =
@@ -2299,7 +2329,7 @@ export async function handleArcadeRequest(
 			void sendToRooms(h, `❌⭕ 井字棋：${h.ttt.note}`, ctx)
 			broadcastHub(h)
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/move') {
 		const idx = Number(body.index)
@@ -2314,7 +2344,9 @@ export async function handleArcadeRequest(
 			else {
 				h.ttt.wins[r.winner] += 1
 				const sym = (c: '' | TttMark) => (c === 'X' ? '❌' : c === 'O' ? '⭕' : '⬜')
-				const grid = [0, 3, 6].map((i) => sym(h.ttt.board[i]) + sym(h.ttt.board[i + 1]) + sym(h.ttt.board[i + 2])).join('\n')
+				const grid = [0, 3, 6]
+					.map((i) => sym(h.ttt.board[i]) + sym(h.ttt.board[i + 1]) + sym(h.ttt.board[i + 2]))
+					.join('\n')
 				const msg =
 					r.winner === 'draw'
 						? `🤝 井字棋平手！\n${grid}`
@@ -2341,7 +2373,7 @@ export async function handleArcadeRequest(
 			}
 			broadcastHub(h)
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/reset') {
 		const { players, wins, round } = h.ttt
@@ -2349,7 +2381,7 @@ export async function handleArcadeRequest(
 		h.ttt.players = players
 		h.ttt.wins = wins
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 
 	// ── 2. Othello ──
@@ -2359,25 +2391,25 @@ export async function handleArcadeRequest(
 			else if (!h.oth.players.W) h.oth.players.W = player
 		}
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/leave') {
 		if (h.oth.players.B?.uid === player.uid) h.oth.players.B = null
 		if (h.oth.players.W?.uid === player.uid) h.oth.players.W = null
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/swap') {
 		const tmp = h.oth.players.B
 		h.oth.players.B = h.oth.players.W
 		h.oth.players.W = tmp
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/clear') {
 		h.oth = newOth(1)
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/resign') {
 		const col: OthColor | null =
@@ -2393,10 +2425,14 @@ export async function handleArcadeRequest(
 				draw: false,
 				summary: `⚫⚪ 黑白棋：${h.oth.players[w]?.name ?? w} 勝 ${player.name}（認輸）`,
 			})
-			void sendToRooms(h, `⚫⚪ 黑白棋：${player.name} 認輸，${h.oth.players[w]?.name ?? w} 獲勝！`, ctx)
+			void sendToRooms(
+				h,
+				`⚫⚪ 黑白棋：${player.name} 認輸，${h.oth.players[w]?.name ?? w} 獲勝！`,
+				ctx,
+			)
 			broadcastHub(h)
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/move') {
 		const idx = Number(body.index)
@@ -2451,14 +2487,14 @@ export async function handleArcadeRequest(
 				broadcastHub(h)
 			}
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/reset') {
 		const prev = h.oth.players
 		h.oth = newOth(h.oth.round + 1)
 		h.oth.players = prev
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 
 	// ── 3. RPS ──
@@ -2468,7 +2504,7 @@ export async function handleArcadeRequest(
 			else if (!h.rps.players.B) h.rps.players.B = player
 		}
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'rps/leave') {
 		if (h.rps.players.A?.uid === player.uid) {
@@ -2480,12 +2516,12 @@ export async function handleArcadeRequest(
 			h.rps.picks.B = null
 		}
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'rps/clear') {
 		h.rps = newRps(h.rps.bestOf)
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'rps/bestof') {
 		const bo = Number(body.bestOf)
@@ -2495,16 +2531,18 @@ export async function handleArcadeRequest(
 			h.rps.players = prev
 			broadcastHub(h)
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'rps/pick') {
 		const pick = body.pick as RpsPick
-		if (!['rock', 'paper', 'scissors'].includes(pick)) return ctx.json(res, 400, { ok: false }), true
+		if (!['rock', 'paper', 'scissors'].includes(pick))
+			return (ctx.json(res, 400, { ok: false }), true)
 		if (h.rps.players.A?.uid !== player.uid && h.rps.players.B?.uid !== player.uid) {
 			if (!h.rps.players.A) h.rps.players.A = player
 			else if (!h.rps.players.B) h.rps.players.B = player
 		}
-		const side = h.rps.players.A?.uid === player.uid ? 'A' : h.rps.players.B?.uid === player.uid ? 'B' : null
+		const side =
+			h.rps.players.A?.uid === player.uid ? 'A' : h.rps.players.B?.uid === player.uid ? 'B' : null
 		if (side && !h.rps.matchWinner) {
 			h.rps.revealed = null
 			h.rps.picks[side] = pick
@@ -2538,14 +2576,14 @@ export async function handleArcadeRequest(
 			}
 			broadcastHub(h)
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'rps/reset') {
 		const prev = h.rps.players
 		h.rps = newRps(h.rps.bestOf)
 		h.rps.players = prev
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 
 	// ── 4. Tetris ──
@@ -2554,13 +2592,13 @@ export async function handleArcadeRequest(
 			h.tetris.mode = body.mode
 			broadcastHub(h)
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'tetris/goal') {
 		h.tetris.coopGoal = h.tetris.coopGoal >= 30 ? 10 : h.tetris.coopGoal + 10
 		h.tetris.cleared = h.tetris.totalLines >= h.tetris.coopGoal
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'tetris/score') {
 		const score = Math.max(0, Math.floor(Number(body.score) || 0))
@@ -2588,8 +2626,14 @@ export async function handleArcadeRequest(
 			h.tetris.totalLines += linesDelta
 			if (h.tetris.mode === 'coop' && !wasCleared && h.tetris.totalLines >= h.tetris.coopGoal) {
 				h.tetris.cleared = true
-				const names = Object.values(h.tetris.board).map((x) => `${x.name}(${x.lines}行)`).join('、')
-				void sendToRooms(h, `🧱 俄羅斯方塊合作通關！全場累計消滿 ${h.tetris.coopGoal} 行：${names}`, ctx)
+				const names = Object.values(h.tetris.board)
+					.map((x) => `${x.name}(${x.lines}行)`)
+					.join('、')
+				void sendToRooms(
+					h,
+					`🧱 俄羅斯方塊合作通關！全場累計消滿 ${h.tetris.coopGoal} 行：${names}`,
+					ctx,
+				)
 			}
 			if (h.tetris.mode === 'versus' && linesDelta >= 2) {
 				h.tetris.garbageSeq += 1
@@ -2603,7 +2647,7 @@ export async function handleArcadeRequest(
 			}
 		}
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 
 	// ── 7. Leaderboard Share ──
@@ -2615,25 +2659,29 @@ export async function handleArcadeRequest(
 		if (lb.overall.length) {
 			lines.push('**🏅 對戰總勝場**')
 			lb.overall.slice(0, 5).forEach((p, i) => {
-				lines.push(`${medals[i] ?? `${i + 1}.`} ${p.name}：${p.totalWins} 勝（❌${p.tttWins} / ⚫${p.othWins} / ✊${p.rpsWins}）`)
+				lines.push(
+					`${medals[i] ?? `${i + 1}.`} ${p.name}：${p.totalWins} 勝（❌${p.tttWins} / ⚫${p.othWins} / ✊${p.rpsWins}）`,
+				)
 			})
 		}
 		if (lb.tetris.length) {
 			lines.push('**🧱 俄羅斯方塊最高分**')
 			lb.tetris.slice(0, 5).forEach((p, i) => {
-				lines.push(`${medals[i] ?? `${i + 1}.`} ${p.name}：${p.tetrisBestScore} 分（累計 ${p.tetrisTotalLines} 行）`)
+				lines.push(
+					`${medals[i] ?? `${i + 1}.`} ${p.name}：${p.tetrisBestScore} 分（累計 ${p.tetrisTotalLines} 行）`,
+				)
 			})
 		}
 		if (!lb.overall.length && !lb.tetris.length) {
 			lines.push('目前尚無戰績紀錄，快來開局搶佔榜首！')
 		}
 		const r = await sendToRooms(h, lines.join('\n'), ctx)
-		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 	if (action === 'leaderboard/reset-season') {
 		const role = v.fields.role || ''
 		if (role && role !== 'owner') {
-			return ctx.json(res, 403, { ok: false, error: '只有群主可以結算本季並開啟新賽季' }), true
+			return (ctx.json(res, 403, { ok: false, error: '只有群主可以結算本季並開啟新賽季' }), true)
 		}
 		const roomKey = Number.isInteger(roomId) && roomId > 0 ? String(roomId) : 'global'
 		const archived = leaderboard.resetSeason(roomKey, player.name)
@@ -2654,23 +2702,26 @@ export async function handleArcadeRequest(
 			)
 		}
 		void sendToRooms(h, lines.join('\n'), ctx)
-		return ctx.json(res, 200, { ok: true, season: lbNow.season, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, season: lbNow.season, state: publicHub(h) }), true)
 	}
 
 	// ── 5. Poll ──
 	if (action === 'poll/toggle-multi') {
 		h.poll.multi = !h.poll.multi
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'poll/toggle-anon') {
 		const hasVotes = h.poll.options.some((o) => o.voters.length > 0)
 		if (hasVotes && h.poll.anonymous) {
-			return ctx.json(res, 400, { ok: false, error: '已有人參與匿名投票，為保護隱私不可切回實名' }), true
+			return (
+				ctx.json(res, 400, { ok: false, error: '已有人參與匿名投票，為保護隱私不可切回實名' }),
+				true
+			)
 		}
 		h.poll.anonymous = !h.poll.anonymous
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'poll/template') {
 		const tpl = POLL_TEMPLATES[String(body.template || '')]
@@ -2687,12 +2738,12 @@ export async function handleArcadeRequest(
 			}))
 			broadcastHub(h)
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'poll/toggle-close') {
 		h.poll.closed = !h.poll.closed
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'poll/vote') {
 		if (!h.poll.closed) {
@@ -2708,15 +2759,17 @@ export async function handleArcadeRequest(
 				broadcastHub(h)
 			}
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'poll/add') {
-		const label = String(body.label || '').trim().slice(0, 30)
+		const label = String(body.label || '')
+			.trim()
+			.slice(0, 30)
 		if (label && h.poll.options.length < 12) {
 			h.poll.options.push({ id: 'o' + Date.now().toString(36), label, voters: [] })
 			broadcastHub(h)
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'poll/del') {
 		const oid = String(body.optionId || '')
@@ -2724,12 +2777,17 @@ export async function handleArcadeRequest(
 			h.poll.options = h.poll.options.filter((o) => o.id !== oid)
 			broadcastHub(h)
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'poll/create') {
-		const title = String(body.title || '').trim().slice(0, 50)
+		const title = String(body.title || '')
+			.trim()
+			.slice(0, 50)
 		const opts = Array.isArray(body.options)
-			? body.options.map((x) => String(x).trim().slice(0, 30)).filter(Boolean).slice(0, 12)
+			? body.options
+					.map((x) => String(x).trim().slice(0, 30))
+					.filter(Boolean)
+					.slice(0, 12)
 			: []
 		if (title) h.poll.title = title
 		if (body.capacity !== undefined) {
@@ -2737,11 +2795,15 @@ export async function handleArcadeRequest(
 			h.poll.capacity = Number.isInteger(c) && c > 0 && c <= 500 ? c : null
 		}
 		if (opts.length >= 2) {
-			h.poll.options = opts.map((label, i) => ({ id: 'o' + i + '-' + Date.now().toString(36), label, voters: [] }))
+			h.poll.options = opts.map((label, i) => ({
+				id: 'o' + i + '-' + Date.now().toString(36),
+				label,
+				voters: [],
+			}))
 			h.poll.closed = false
 		}
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'poll/share') {
 		const cap = h.poll.capacity
@@ -2752,37 +2814,41 @@ export async function handleArcadeRequest(
 				.join('、')
 			return `• ${o.label}：${o.voters.length} 票${names ? '（' + names + '）' : ''}`
 		})
-		const r = await sendToRooms(h, `📊 投票結果《${h.poll.title}》${h.poll.closed ? '（已結束）' : ''}\n${lines.join('\n')}`, ctx)
-		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
+		const r = await sendToRooms(
+			h,
+			`📊 投票結果《${h.poll.title}》${h.poll.closed ? '（已結束）' : ''}\n${lines.join('\n')}`,
+			ctx,
+		)
+		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 
 	// ── 6. Wheel / 尾牙抽獎機 ──
 	if (action === 'wheel/toggle-norepeat') {
 		h.wheel.noRepeat = !h.wheel.noRepeat
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'wheel/pool-toggle') {
 		const idx = h.wheel.pool.findIndex((p) => p.uid === player.uid)
 		if (idx >= 0) h.wheel.pool.splice(idx, 1)
 		else h.wheel.pool.push(player)
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'wheel/pool-use') {
 		const names = h.wheel.pool.map((p) => p.name).filter(Boolean)
 		if (names.length < 2) {
-			return ctx.json(res, 400, { ok: false, error: '自助獎池至少需要 2 人才能載入轉盤' }), true
+			return (ctx.json(res, 400, { ok: false, error: '自助獎池至少需要 2 人才能載入轉盤' }), true)
 		}
 		h.wheel.items = [...names]
 		h.wheel.backupItems = [...names]
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'wheel/pool-clear') {
 		h.wheel.pool = []
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'wheel/clear-winners') {
 		h.wheel.winners = []
@@ -2790,10 +2856,13 @@ export async function handleArcadeRequest(
 		h.wheel.result = null
 		h.wheel.items = [...h.wheel.backupItems]
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'wheel/draw') {
-		const prize = String(body.prize || '').trim().slice(0, 30) || '幸運獎'
+		const prize =
+			String(body.prize || '')
+				.trim()
+				.slice(0, 30) || '幸運獎'
 		const count = Math.max(1, Math.min(20, Number(body.count) || 1))
 		const { picked, remaining } = drawMultipleItems(h.wheel.items, count, h.wheel.noRepeat)
 		if (picked.length > 0) {
@@ -2807,26 +2876,34 @@ export async function handleArcadeRequest(
 			h.wheel.spunAt = Date.now()
 			h.wheel.winners.push({ prize, names: picked, at: h.wheel.spunAt, by: player.name })
 			h.wheel.spinId += 1
-			h.wheel.history.push({ spinId: h.wheel.spinId, result: `${prize}: ${picked.join('、')}`, by: player.name, at: h.wheel.spunAt })
+			h.wheel.history.push({
+				spinId: h.wheel.spinId,
+				result: `${prize}: ${picked.join('、')}`,
+				by: player.name,
+				at: h.wheel.spunAt,
+			})
 			broadcastHub(h)
 		}
-		return ctx.json(res, 200, { ok: true, picked, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, picked, state: publicHub(h) }), true)
 	}
 	if (action === 'wheel/restore') {
 		h.wheel.items = [...h.wheel.backupItems]
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'wheel/items') {
 		const items = Array.isArray(body.items)
-			? body.items.map((x) => String(x).trim().slice(0, 20)).filter(Boolean).slice(0, 60)
+			? body.items
+					.map((x) => String(x).trim().slice(0, 20))
+					.filter(Boolean)
+					.slice(0, 60)
 			: []
 		if (items.length >= 2) {
 			h.wheel.items = [...items]
 			h.wheel.backupItems = [...items]
 			broadcastHub(h)
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'wheel/spin') {
 		if (h.wheel.noRepeat && h.wheel.result && h.wheel.items.length > 2) {
@@ -2835,19 +2912,26 @@ export async function handleArcadeRequest(
 		}
 		const n = h.wheel.items.length
 		const idx = Math.floor(Math.random() * n)
-		const prize = String(body.prize || '').trim().slice(0, 30)
+		const prize = String(body.prize || '')
+			.trim()
+			.slice(0, 30)
 		h.wheel.spinId += 1
 		h.wheel.targetIndex = idx
 		h.wheel.result = h.wheel.items[idx]
 		h.wheel.spunBy = player.name
 		h.wheel.spunAt = Date.now()
-		h.wheel.history.push({ spinId: h.wheel.spinId, result: h.wheel.result, by: player.name, at: h.wheel.spunAt })
+		h.wheel.history.push({
+			spinId: h.wheel.spinId,
+			result: h.wheel.result,
+			by: player.name,
+			at: h.wheel.spunAt,
+		})
 		if (prize) {
 			h.wheel.prizeName = prize
 			h.wheel.winners.push({ prize, names: [h.wheel.result], at: h.wheel.spunAt, by: player.name })
 		}
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'wheel/share') {
 		let msg: string
@@ -2860,14 +2944,14 @@ export async function handleArcadeRequest(
 			msg = `🎡 幸運輪盤尚未開獎`
 		}
 		const r = await sendToRooms(h, msg, ctx)
-		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 
 	// ── 8. Order (團購點餐) ──
 	if (action === 'order/toggle-close') {
 		h.order.closed = !h.order.closed
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'order/template') {
 		const tpl = ORDER_TEMPLATES[String(body.template || '')]
@@ -2878,12 +2962,18 @@ export async function handleArcadeRequest(
 			h.order.closed = false
 			broadcastHub(h)
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'order/create') {
-		const shopName = String(body.shopName || '').trim().slice(0, 40)
-		const deadline = String(body.deadline || '').trim().slice(0, 30)
-		const payInfo = String(body.payInfo || '').trim().slice(0, 60)
+		const shopName = String(body.shopName || '')
+			.trim()
+			.slice(0, 40)
+		const deadline = String(body.deadline || '')
+			.trim()
+			.slice(0, 30)
+		const payInfo = String(body.payInfo || '')
+			.trim()
+			.slice(0, 60)
 		const menuText = String(body.menuText || '')
 		if (shopName) h.order.shopName = shopName
 		if (deadline) h.order.deadline = deadline
@@ -2897,14 +2987,16 @@ export async function handleArcadeRequest(
 			}
 		}
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'order/add') {
 		if (!h.order.closed) {
 			const item = h.order.menu.find((m) => m.id === String(body.itemId || ''))
 			const qty = Math.max(1, Math.min(20, Math.floor(Number(body.qty) || 1)))
 			const extraPrice = Math.max(0, Math.min(9999, Math.floor(Number(body.extraPrice) || 0)))
-			const note = String(body.note || '').trim().slice(0, 40)
+			const note = String(body.note || '')
+				.trim()
+				.slice(0, 40)
 			if (item && h.order.entries.length < 300) {
 				h.order.entries.push({
 					id: randomUUID().slice(0, 10),
@@ -2922,7 +3014,7 @@ export async function handleArcadeRequest(
 				broadcastHub(h)
 			}
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'order/remove') {
 		if (!h.order.closed) {
@@ -2930,7 +3022,7 @@ export async function handleArcadeRequest(
 			h.order.entries = h.order.entries.filter((e) => !(e.id === eid && e.uid === player.uid))
 			broadcastHub(h)
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'order/toggle-paid') {
 		const targetUid = String(body.targetUid || '')
@@ -2940,18 +3032,18 @@ export async function handleArcadeRequest(
 			for (const e of mine) e.paid = nextPaid
 			broadcastHub(h)
 		}
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'order/clear') {
 		h.order.entries = []
 		h.order.closed = false
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'order/share') {
 		const mode = body.mode === 'billing' ? 'billing' : 'shop'
 		const r = await sendToRooms(h, formatOrderShare(h.order, mode), ctx)
-		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 
 	// ── 9. Team (隨機分組) ──
@@ -2960,53 +3052,65 @@ export async function handleArcadeRequest(
 		if (idx >= 0) h.team.members.splice(idx, 1)
 		else h.team.members.push(player)
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'team/config') {
-		const title = String(body.title || '').trim().slice(0, 40)
+		const title = String(body.title || '')
+			.trim()
+			.slice(0, 40)
 		if (title) h.team.title = title
 		if (Array.isArray(body.extraNames)) {
-			h.team.extraNames = body.extraNames.map((x) => String(x).trim().slice(0, 20)).filter(Boolean).slice(0, 100)
+			h.team.extraNames = body.extraNames
+				.map((x) => String(x).trim().slice(0, 20))
+				.filter(Boolean)
+				.slice(0, 100)
 		}
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'team/shuffle') {
 		const mode = body.mode === 'bySize' ? 'bySize' : 'byGroups'
 		const groupCount = Math.max(2, Math.min(20, Math.floor(Number(body.groupCount) || 2)))
 		const allNames = [...h.team.members.map((m) => m.name), ...h.team.extraNames]
 		if (allNames.length < 2) {
-			return ctx.json(res, 400, { ok: false, error: '至少需要 2 人才能分組' }), true
+			return (ctx.json(res, 400, { ok: false, error: '至少需要 2 人才能分組' }), true)
 		}
 		h.team.groupCount = groupCount
 		h.team.groups = shuffleIntoGroups(allNames, groupCount, mode)
 		h.team.lastShuffledBy = player.name
 		h.team.lastShuffledAt = Date.now()
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'team/clear') {
 		h.team.members = []
 		h.team.extraNames = []
 		h.team.groups = []
 		broadcastHub(h)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'team/share') {
 		const r = await sendToRooms(h, formatTeamsShare(h.team), ctx)
-		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 
 	// ── 10. Racing (偽 3D 房車公路衝刺) ──
 	if (action === 'race/join') {
 		const ok = joinRaceRoom(h.race, player)
 		broadcastHub(h, false)
-		return ctx.json(res, ok ? 200 : 400, { ok, error: ok ? undefined : '車隊已滿（上限 6 人）', state: publicHub(h) }), true
+		return (
+			ctx.json(res, ok ? 200 : 400, {
+				ok,
+				error: ok ? undefined : '車隊已滿（上限 6 人）',
+				state: publicHub(h),
+			}),
+			true
+		)
 	}
 	if (action === 'race/leave') {
 		leaveRaceRoom(h.race, player.uid)
 		broadcastHub(h, false)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'race/config') {
 		configureRaceRoom(h.race, {
@@ -3014,17 +3118,17 @@ export async function handleArcadeRequest(
 			laps: body.laps !== undefined ? Number(body.laps) : undefined,
 		})
 		broadcastHub(h, false)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'race/start') {
 		startRace(h.race, player)
 		broadcastHub(h, false)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'race/reset') {
 		resetRaceToLobby(h.race)
 		broadcastHub(h, false)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'race/sync') {
 		const now = Date.now()
@@ -3060,44 +3164,54 @@ export async function handleArcadeRequest(
 			})
 			broadcastHub(h, false)
 		}
-		return ctx.json(res, 200, { ok: true, serverNow: now, race: h.race }), true
+		return (ctx.json(res, 200, { ok: true, serverNow: now, race: h.race }), true)
 	}
 	if (action === 'race/share') {
 		const r = await sendToRooms(h, formatRaceShare(h.race), ctx)
-		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 
 	// ── 11. Iron Slug (鋼鐵突擊 2 人線上合作) ──
 	if (action === 'metal/join') {
 		const ok = joinMetalRoom(h.metal, player)
 		broadcastHub(h, false)
-		return ctx.json(res, ok ? 200 : 400, { ok, error: ok ? undefined : '小隊已滿（上限 2 人）', state: publicHub(h) }), true
+		return (
+			ctx.json(res, ok ? 200 : 400, {
+				ok,
+				error: ok ? undefined : '小隊已滿（上限 2 人）',
+				state: publicHub(h),
+			}),
+			true
+		)
 	}
 	if (action === 'metal/leave') {
 		leaveMetalRoom(h.metal, player.uid)
 		broadcastHub(h, false)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'metal/config') {
 		configureMetalRoom(h.metal, {
 			stageId: typeof body.stageId === 'string' ? body.stageId : undefined,
 		})
 		broadcastHub(h, false)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'metal/start') {
 		startMetalMission(h.metal, player)
 		broadcastHub(h, false)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'metal/reset') {
 		resetMetalToLobby(h.metal)
 		broadcastHub(h, false)
-		return ctx.json(res, 200, { ok: true, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'metal/sync') {
 		const now = Date.now()
-		const tankBody = body.tank && typeof body.tank === 'object' ? (body.tank as Record<string, unknown>) : undefined
+		const tankBody =
+			body.tank && typeof body.tank === 'object'
+				? (body.tank as Record<string, unknown>)
+				: undefined
 		const { justFinished } = syncMetalPlayer(
 			h.metal,
 			player,
@@ -3125,8 +3239,12 @@ export async function handleArcadeRequest(
 				bossDamage: body.bossDamage !== undefined ? Number(body.bossDamage) : undefined,
 				bossActive: Boolean(body.bossActive),
 				killedIds: Array.isArray(body.killedIds) ? (body.killedIds as string[]) : undefined,
-				rescuedPowIds: Array.isArray(body.rescuedPowIds) ? (body.rescuedPowIds as string[]) : undefined,
-				brokenCrateIds: Array.isArray(body.brokenCrateIds) ? (body.brokenCrateIds as string[]) : undefined,
+				rescuedPowIds: Array.isArray(body.rescuedPowIds)
+					? (body.rescuedPowIds as string[])
+					: undefined,
+				brokenCrateIds: Array.isArray(body.brokenCrateIds)
+					? (body.brokenCrateIds as string[])
+					: undefined,
 				tank: tankBody
 					? {
 							x: Number(tankBody.x) || 0,
@@ -3146,11 +3264,11 @@ export async function handleArcadeRequest(
 		if (justFinished) {
 			broadcastHub(h, false)
 		}
-		return ctx.json(res, 200, { ok: true, serverNow: now, metal: h.metal }), true
+		return (ctx.json(res, 200, { ok: true, serverNow: now, metal: h.metal }), true)
 	}
 	if (action === 'metal/share') {
 		const r = await sendToRooms(h, formatMetalShare(h.metal), ctx)
-		return ctx.json(res, 200, { ...r, state: publicHub(h) }), true
+		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 
 	ctx.json(res, 404, { ok: false, error: 'UNKNOWN_ACTION' })

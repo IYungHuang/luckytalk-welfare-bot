@@ -4,7 +4,9 @@ import { Firestore } from '@google-cloud/firestore'
 
 export interface KvBackend {
 	readonly kind: 'firestore' | 'memory'
-	list<T extends Record<string, unknown>>(collection: string): Promise<Array<{ id: string; data: T }>>
+	list<T extends Record<string, unknown>>(
+		collection: string,
+	): Promise<Array<{ id: string; data: T }>>
 	get<T extends Record<string, unknown>>(collection: string, id: string): Promise<T | undefined>
 	set(collection: string, id: string, data: Record<string, unknown>): Promise<void>
 	close(): Promise<void>
@@ -32,12 +34,17 @@ export class FirestoreKvBackend implements KvBackend {
 		return this.db.collection(`${this.prefix}${name}`)
 	}
 
-	async list<T extends Record<string, unknown>>(collection: string): Promise<Array<{ id: string; data: T }>> {
+	async list<T extends Record<string, unknown>>(
+		collection: string,
+	): Promise<Array<{ id: string; data: T }>> {
 		const snap = await this.col(collection).get()
 		return snap.docs.map((d) => ({ id: d.id, data: d.data() as T }))
 	}
 
-	async get<T extends Record<string, unknown>>(collection: string, id: string): Promise<T | undefined> {
+	async get<T extends Record<string, unknown>>(
+		collection: string,
+		id: string,
+	): Promise<T | undefined> {
 		const doc = await this.col(collection).doc(sanitizeDocId(id)).get()
 		return doc.exists ? (doc.data() as T) : undefined
 	}
@@ -64,14 +71,19 @@ export class MemoryKvBackend implements KvBackend {
 		return m
 	}
 
-	async list<T extends Record<string, unknown>>(collection: string): Promise<Array<{ id: string; data: T }>> {
+	async list<T extends Record<string, unknown>>(
+		collection: string,
+	): Promise<Array<{ id: string; data: T }>> {
 		return [...this.col(collection).entries()].map(([id, data]) => ({
 			id,
 			data: structuredClone(data) as T,
 		}))
 	}
 
-	async get<T extends Record<string, unknown>>(collection: string, id: string): Promise<T | undefined> {
+	async get<T extends Record<string, unknown>>(
+		collection: string,
+		id: string,
+	): Promise<T | undefined> {
 		const data = this.col(collection).get(sanitizeDocId(id))
 		return data ? (structuredClone(data) as T) : undefined
 	}

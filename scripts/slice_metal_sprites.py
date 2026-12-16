@@ -139,6 +139,8 @@ def slice_grid_sheet(
     cell_h: int,
     inset_pct: float = 0.02,
     bottom_align: bool = True,
+    uniform_scale: bool = False,
+    flip_cells: set[tuple[int, int]] | None = None,
 ) -> Image.Image | None:
     src_path = find_raw(stem)
     if not src_path:
@@ -149,7 +151,9 @@ def slice_grid_sheet(
     gw = sw / cols
     gh = sh / rows
 
-    out = Image.new("RGBA", (cols * cell_w, rows * cell_h), (0, 0, 0, 0))
+    cells: list[tuple[int, int, Image.Image]] = []
+    max_cw = 1
+    max_ch = 1
     for r in range(rows):
         for c in range(cols):
             x0 = int(c * gw + gw * inset_pct)
@@ -162,24 +166,39 @@ def slice_grid_sheet(
             if not bbox:
                 continue
             cropped = clean.crop(bbox)
+            if flip_cells and (r, c) in flip_cells:
+                cropped = cropped.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
             cw, ch = cropped.size
-            pad = 2
-            scale = min((cell_w - pad * 2) / max(1, cw), (cell_h - pad * 2) / max(1, ch))
-            nw = max(1, int(round(cw * scale)))
-            nh = max(1, int(round(ch * scale)))
-            resized = cropped.resize((nw, nh), Image.Resampling.LANCZOS)
-            # Crisp alpha threshold so pixel art edges stay sharp
-            rpx = resized.load()
-            for yy in range(nh):
-                for xx in range(nw):
-                    rr, gg, bb, aa = rpx[xx, yy]
-                    if aa < 90:
-                        rpx[xx, yy] = (0, 0, 0, 0)
-                    else:
-                        rpx[xx, yy] = (rr, gg, bb, 255)
-            dx = c * cell_w + (cell_w - nw) // 2
-            dy = r * cell_h + (cell_h - nh - 1 if bottom_align else (cell_h - nh) // 2)
-            out.paste(resized, (dx, dy), resized)
+            max_cw = max(max_cw, cw)
+            max_ch = max(max_ch, ch)
+            cells.append((r, c, cropped))
+
+    pad = 2
+    shared_scale = min((cell_w - pad * 2) / max_cw, (cell_h - pad * 2) / max_ch)
+
+    out = Image.new("RGBA", (cols * cell_w, rows * cell_h), (0, 0, 0, 0))
+    for r, c, cropped in cells:
+        cw, ch = cropped.size
+        scale = (
+            shared_scale
+            if uniform_scale
+            else min((cell_w - pad * 2) / max(1, cw), (cell_h - pad * 2) / max(1, ch))
+        )
+        nw = max(1, int(round(cw * scale)))
+        nh = max(1, int(round(ch * scale)))
+        resized = cropped.resize((nw, nh), Image.Resampling.LANCZOS)
+        # Crisp alpha threshold so pixel art edges stay sharp
+        rpx = resized.load()
+        for yy in range(nh):
+            for xx in range(nw):
+                rr, gg, bb, aa = rpx[xx, yy]
+                if aa < 90:
+                    rpx[xx, yy] = (0, 0, 0, 0)
+                else:
+                    rpx[xx, yy] = (rr, gg, bb, 255)
+        dx = c * cell_w + (cell_w - nw) // 2
+        dy = r * cell_h + (cell_h - nh - 1 if bottom_align else (cell_h - nh) // 2)
+        out.paste(resized, (dx, dy), resized)
 
     out_path = os.path.join(OUT_DIR, out_name)
     out.save(out_path, "PNG", optimize=True)
@@ -208,6 +227,76 @@ def make_p2_variant(p1_img: Image.Image, out_name: str):
     print(f"[ok] {out_path} (P2 palette variant)")
 
 
+def slice_opaque_grid(
+    stem: str,
+    cols: int,
+    rows: int,
+    out_name: str,
+    cell_w: int,
+    cell_h: int,
+    inset_pct: float = 0.01,
+) -> Image.Image | None:
+    src_path = find_raw(stem)
+    if not src_path:
+        print(f"[skip] missing {stem}")
+        return None
+    src = Image.open(src_path).convert("RGBA")
+    sw, sh = src.size
+    gw = sw / cols
+    gh = sh / rows
+    out = Image.new("RGBA", (cols * cell_w, rows * cell_h), (0, 0, 0, 0))
+    for r in range(rows):
+        for c in range(cols):
+            x0 = int(c * gw + gw * inset_pct)
+            y0 = int(r * gh + gh * inset_pct)
+            x1 = int((c + 1) * gw - gw * inset_pct)
+            y1 = int((r + 1) * gh - gh * inset_pct)
+            cell = src.crop((x0, y0, x1, y1)).resize((cell_w, cell_h), Image.Resampling.LANCZOS)
+            out.paste(cell, (c * cell_w, r * cell_h))
+    out_path = os.path.join(OUT_DIR, out_name)
+    out.save(out_path, "PNG", optimize=True)
+    print(f"[ok] {out_path} ({out.size[0]}x{out.size[1]}, {cols}x{rows} opaque cells of {cell_w}x{cell_h})")
+    return out
+
+
+def slice_props_terrain():
+    src_path = find_raw("props_terrain_sheet")
+    if not src_path:
+        print("[skip] missing props_terrain_sheet")
+        return
+    src = Image.open(src_path).convert("RGBA")
+    sw, sh = src.size
+    gw, gh = sw / 2, sh / 2
+    cw, ch = 128, 64
+    out = Image.new("RGBA", (cw * 2, ch * 2), (0, 0, 0, 0))
+    # Row 0: seamless opaque water (0,0) & mossy stone cliff (0,1)
+    for c in range(2):
+        x0 = int(c * gw + gw * 0.015)
+        y0 = int(0 + gh * 0.015)
+        x1 = int((c + 1) * gw - gw * 0.015)
+        y1 = int(gh - gh * 0.015)
+        tile = src.crop((x0, y0, x1, y1)).resize((cw, ch), Image.Resampling.LANCZOS)
+        out.paste(tile, (c * cw, 0))
+    # Row 1: chroma-keyed wooden bridge (1,0) & sandbag steel deck (1,1)
+    for c in range(2):
+        x0 = int(c * gw + gw * 0.015)
+        y0 = int(gh + gh * 0.015)
+        x1 = int((c + 1) * gw - gw * 0.015)
+        y1 = int(sh - gh * 0.015)
+        clean = remove_bg_floodfill(src.crop((x0, y0, x1, y1)))
+        bbox = clean.getbbox()
+        if not bbox:
+            continue
+        cropped = clean.crop(bbox)
+        scale = cw / max(1, cropped.size[0])
+        nh = max(1, min(ch, int(round(cropped.size[1] * scale))))
+        resized = cropped.resize((cw, nh), Image.Resampling.LANCZOS)
+        out.paste(resized, (c * cw, ch + (ch - nh) // 2), resized)
+    out_path = os.path.join(OUT_DIR, "props_terrain_sheet.png")
+    out.save(out_path, "PNG", optimize=True)
+    print(f"[ok] {out_path} ({out.size[0]}x{out.size[1]})")
+
+
 def process_bg(stem: str, out_name: str):
     src_path = find_raw(stem)
     if not src_path:
@@ -223,12 +312,91 @@ def process_bg(stem: str, out_name: str):
 
 def main():
     os.makedirs(OUT_DIR, exist_ok=True)
-    p1 = slice_grid_sheet("p1_commando_sheet", 4, 2, "p1_sheet.png", 64, 64, inset_pct=0.025, bottom_align=True)
-    if p1:
+    p1 = slice_grid_sheet(
+        "p1_v2_sheet",
+        4,
+        3,
+        "p1_sheet.png",
+        64,
+        64,
+        inset_pct=0.025,
+        bottom_align=True,
+        uniform_scale=True,
+    )
+    p2 = slice_grid_sheet(
+        "p2_v2_sheet",
+        4,
+        3,
+        "p2_sheet.png",
+        64,
+        64,
+        inset_pct=0.025,
+        bottom_align=True,
+        uniform_scale=True,
+    )
+    if p1 and not p2:
         make_p2_variant(p1, "p2_sheet.png")
-    slice_grid_sheet("enemies_sheet", 4, 2, "enemies_sheet.png", 64, 64, inset_pct=0.025, bottom_align=True)
-    slice_grid_sheet("vehicles_props_sheet", 3, 2, "vehicles_sheet.png", 112, 84, inset_pct=0.025, bottom_align=True)
+    slice_grid_sheet(
+        "enemies_sheet",
+        4,
+        2,
+        "enemies_sheet.png",
+        64,
+        64,
+        inset_pct=0.025,
+        bottom_align=True,
+        flip_cells={(0, 0), (0, 1), (0, 2), (0, 3)},
+    )
+    slice_grid_sheet(
+        "enemy_soldier_sheet",
+        4,
+        2,
+        "enemy_soldier_sheet.png",
+        64,
+        64,
+        inset_pct=0.025,
+        bottom_align=True,
+        uniform_scale=True,
+    )
+    slice_grid_sheet(
+        "enemy_special_sheet",
+        4,
+        2,
+        "enemy_special_sheet.png",
+        64,
+        64,
+        inset_pct=0.025,
+        bottom_align=True,
+        uniform_scale=True,
+    )
+    slice_grid_sheet(
+        "vehicles_props_sheet",
+        3,
+        2,
+        "vehicles_sheet.png",
+        112,
+        84,
+        inset_pct=0.025,
+        bottom_align=True,
+        flip_cells={(0, 1), (0, 2)},
+    )
+    slice_grid_sheet(
+        "tank_vulcan_sheet",
+        5,
+        1,
+        "tank_vulcan_sheet.png",
+        48,
+        48,
+        inset_pct=0.03,
+        bottom_align=False,
+        uniform_scale=True,
+    )
     slice_grid_sheet("bosses_sheet", 2, 2, "bosses_sheet.png", 184, 136, inset_pct=0.025, bottom_align=True)
+    slice_grid_sheet("throw_sheet", 2, 2, "throw_sheet.png", 64, 64, inset_pct=0.025, bottom_align=True, uniform_scale=True)
+    slice_grid_sheet("tank_anim_sheet", 4, 1, "tank_anim_sheet.png", 112, 84, inset_pct=0.025, bottom_align=True, uniform_scale=True)
+    slice_opaque_grid("terrain_ground_sheet", 2, 2, "terrain_ground_sheet.png", 256, 68, inset_pct=0.01)
+    slice_props_terrain()
+    slice_grid_sheet("items_fx_sheet", 4, 2, "items_sheet.png", 32, 32, inset_pct=0.04, bottom_align=False)
     for sid in ("jungle", "beach", "desert", "citadel"):
         process_bg(f"bg_{sid}", f"bg_{sid}.png")
 

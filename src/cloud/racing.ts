@@ -120,7 +120,11 @@ export function getTrackTotalLength(trackId: RaceTrackId, laps: number): number 
 	return t.segments * t.segmentLength * Math.max(1, Math.min(5, laps))
 }
 
-export function joinRaceRoom(room: RaceRoomState, player: { uid: string; name: string }, now = Date.now()): boolean {
+export function joinRaceRoom(
+	room: RaceRoomState,
+	player: { uid: string; name: string },
+	now = Date.now(),
+): boolean {
 	const existing = room.players[player.uid]
 	if (existing) {
 		existing.name = player.name
@@ -182,7 +186,11 @@ export function configureRaceRoom(
 	}
 }
 
-export function startRace(room: RaceRoomState, starter: { uid: string; name: string }, now = Date.now()): void {
+export function startRace(
+	room: RaceRoomState,
+	starter: { uid: string; name: string },
+	now = Date.now(),
+): void {
 	if (!room.players[starter.uid]) {
 		joinRaceRoom(room, starter, now)
 	}
@@ -221,10 +229,7 @@ export function advanceRaceClock(room: RaceRoomState, now = Date.now()): void {
 		const finishedRacers = racers.filter((r) => r.finished)
 		const allFinished = finishedRacers.length === racers.length
 		// 若已有人衝線且超過 15 秒，自動結束剩餘未完賽玩家
-		const firstFinishAt = finishedRacers.reduce(
-			(min, r) => Math.min(min, r.updatedAt),
-			Infinity,
-		)
+		const firstFinishAt = finishedRacers.reduce((min, r) => Math.min(min, r.updatedAt), Infinity)
 		const graceExpired = finishedRacers.length > 0 && now - firstFinishAt >= 15_000
 		// 單場最長 4 分鐘自動結束避免卡死
 		const hardTimeout = now - room.startedAt >= 240_000
@@ -359,12 +364,12 @@ export function formatRaceShare(room: RaceRoomState): string {
 		return `🏎️ **房車公路衝刺（${track.emoji} ${track.name}）**\n尚無完賽紀錄`
 	}
 	const medals = ['🥇', '🥈', '🥉']
-	const lines = [
-		`🏎️ **房車公路衝刺戰報**（${track.emoji} ${track.name}・${room.laps} 圈）`,
-	]
+	const lines = [`🏎️ **房車公路衝刺戰報**（${track.emoji} ${track.name}・${room.laps} 圈）`]
 	for (const s of standings) {
 		const m = medals[s.rank - 1] ?? `${s.rank}.`
-		const timeStr = s.finished ? formatRaceTime(s.finishMs) : `進行中 ${Math.round(s.progress * 100)}%`
+		const timeStr = s.finished
+			? formatRaceTime(s.finishMs)
+			: `進行中 ${Math.round(s.progress * 100)}%`
 		lines.push(`${m} **${s.name}** — ${timeStr}`)
 	}
 	return lines.join('\n')

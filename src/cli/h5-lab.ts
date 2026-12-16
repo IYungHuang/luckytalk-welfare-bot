@@ -12,7 +12,11 @@
 
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { createServer as createHttpServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import {
+	createServer as createHttpServer,
+	type IncomingMessage,
+	type ServerResponse,
+} from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { pathToFileURL } from 'node:url'
 import { verifyInitData } from './h5-demo.js'
@@ -502,7 +506,9 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse) {
 		let tick = 0
 		const push = () => {
 			tick += 1
-			res.write(`data: ${JSON.stringify({ tick, activeClients: activeSseClients, ts: Date.now() })}\n\n`)
+			res.write(
+				`data: ${JSON.stringify({ tick, activeClients: activeSseClients, ts: Date.now() })}\n\n`,
+			)
 		}
 		push()
 		const timer = setInterval(push, 1000)
@@ -536,7 +542,10 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse) {
 		res.end(PNG_1X1)
 		return
 	}
-	if (req.method === 'GET' && (u.pathname === '/download/blocked.exe' || u.pathname === '/download/blocked.sh')) {
+	if (
+		req.method === 'GET' &&
+		(u.pathname === '/download/blocked.exe' || u.pathname === '/download/blocked.sh')
+	) {
 		const fname = u.pathname.split('/').pop()!
 		res.writeHead(200, {
 			'Content-Type': 'application/octet-stream',
@@ -570,7 +579,9 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
 		const cert = readFileSync(certPath!)
 		const key = readFileSync(keyPath!)
 		createHttpsServer({ cert, key }, handler).listen(port, host, () => {
-			console.log(`h5-lab (HTTPS) listening on https://${host === '0.0.0.0' ? 'h5.localtest.me' : host}:${port}/`)
+			console.log(
+				`h5-lab (HTTPS) listening on https://${host === '0.0.0.0' ? 'h5.localtest.me' : host}:${port}/`,
+			)
 		})
 	} else {
 		createHttpServer(handler).listen(port, host, () => {

@@ -11,15 +11,21 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: 8080
-      FIRESTORE_ENABLED: "false"
+      FIRESTORE_ENABLED: 'false'
       DB_PATH: /data/vote.db
     ports:
       # 僅綁定本機，對外透過 Nginx / Caddy / Cloudflare Tunnel 提供 443 HTTPS
-      - "127.0.0.1:8080:8080"
+      - '127.0.0.1:8080:8080'
     volumes:
       - bot-data:/data
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
       interval: 30s
       timeout: 5s
       retries: 3

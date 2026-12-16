@@ -42,7 +42,12 @@ export function verifyInitData(initData: string, apiToken: string, nowMs = Date.
 		hash.length === want.length &&
 		timingSafeEqual(Buffer.from(want, 'utf8'), Buffer.from(hash, 'utf8'))
 	const ageSec = Math.floor(nowMs / 1000) - Number(rest.authDate)
-	return { hashOk, fresh: Number.isFinite(ageSec) && ageSec >= 0 && ageSec <= 300, ageSec, fields: rest }
+	return {
+		hashOk,
+		fresh: Number.isFinite(ageSec) && ageSec >= 0 && ageSec <= 300,
+		ageSec,
+		fields: rest,
+	}
 }
 
 const page = `<!doctype html><html><head><meta charset="utf-8">

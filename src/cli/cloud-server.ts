@@ -11,11 +11,7 @@ import { verifyWebhookSignature } from '../bot/webhookServer.js'
 import { FirestoreBackedStore } from '../cloud/firestoreStore.js'
 import { FirestoreKvBackend, type KvBackend } from '../cloud/kvBackend.js'
 import type { Update } from '../contract/types.js'
-import {
-	closeAllArcadeSse,
-	flushArcadePersistence,
-	initArcadePersistence,
-} from './h5-arcade.js'
+import { closeAllArcadeSse, flushArcadePersistence, initArcadePersistence } from './h5-arcade.js'
 import { handleRequest as handleH5Request } from './h5-lab.js'
 import { closeAllTttSse, flushTttPersistence, initTttPersistence } from './h5-ttt.js'
 
