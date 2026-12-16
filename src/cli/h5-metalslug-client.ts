@@ -16,7 +16,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   // ── 內部復古寬螢幕解析度（640x360，16:9 清晰像素風）──
   const W = 640
   const H = 360
-  const GROUND_Y = 304
+  const GROUND_Y = 320
+  const GROUND_TOP_Y = 292
   cv.width = W
   cv.height = H
 
@@ -24,13 +25,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     jungle: {
       id: 'jungle',
       name: '🌴 M1 叢林瀑布',
-      length: 3400,
-      bossX: 3120,
+      length: 5600,
+      bossX: 5260,
       bossName: 'IRON FORTRESS 鐵壁巨獸',
       bossType: 'fortress',
       bossMaxHp: 160,
       diff: 1.0,
-      tankX: 1380,
+      tankX: 2560,
       skyTop: '#1d4d6b',
       skyMid: '#4c93a8',
       skyBot: '#f3d7a8',
@@ -46,13 +47,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     beach: {
       id: 'beach',
       name: '🏖️ M2 搶灘殘骸',
-      length: 3600,
-      bossX: 3320,
+      length: 5900,
+      bossX: 5560,
       bossName: 'GIANT HERMIT 巨螯裝甲蟹',
       bossType: 'hermit',
       bossMaxHp: 190,
       diff: 1.1,
-      tankX: 1460,
+      tankX: 2700,
       skyTop: '#1e6091',
       skyMid: '#4ea8de',
       skyBot: '#d9f0ff',
@@ -68,13 +69,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     desert: {
       id: 'desert',
       name: '🏜️ M3 沙漠峽谷',
-      length: 3700,
-      bossX: 3420,
+      length: 6100,
+      bossX: 5760,
       bossName: 'SAND SCORPION 沙暴重砲車',
       bossType: 'scorpion',
       bossMaxHp: 210,
       diff: 1.2,
-      tankX: 1520,
+      tankX: 2820,
       skyTop: '#5c1d2e',
       skyMid: '#b84a39',
       skyBot: '#f7b267',
@@ -90,13 +91,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     citadel: {
       id: 'citadel',
       name: '🏚️ M4 廢墟要塞',
-      length: 3800,
-      bossX: 3500,
+      length: 6400,
+      bossX: 6060,
       bossName: 'SKY DREADNOUGHT 赤紅女武神',
       bossType: 'gunship',
       bossMaxHp: 240,
       diff: 1.3,
-      tankX: 1580,
+      tankX: 2960,
       skyTop: '#120e21',
       skyMid: '#3d1e38',
       skyBot: '#a84e39',
@@ -112,11 +113,11 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   }
 
   const WEAPONS = {
-    P: { name: 'PISTOL', label: 'P', fireRate: 0.14, dmg: 2, speed: 560, ammoAdd: 999, color: '#fde047' },
-    H: { name: 'HEAVY MACHINE GUN', label: 'H', fireRate: 0.065, dmg: 2, speed: 640, ammoAdd: 180, color: '#fb923c' },
-    S: { name: 'SHOTGUN', label: 'S', fireRate: 0.34, dmg: 12, speed: 460, ammoAdd: 30, color: '#f87171' },
-    R: { name: 'ROCKET LAUNCHER', label: 'R', fireRate: 0.3, dmg: 10, speed: 410, ammoAdd: 32, color: '#38bdf8' },
-    F: { name: 'FLAME SHOT', label: 'F', fireRate: 0.08, dmg: 3, speed: 340, ammoAdd: 70, color: '#facc15' },
+    P: { name: 'PISTOL', label: 'P', fireRate: 0.19, dmg: 1, speed: 560, ammoAdd: 999, color: '#fde047' },
+    H: { name: 'HEAVY MACHINE GUN', label: 'H', fireRate: 0.085, dmg: 1, speed: 640, ammoAdd: 140, color: '#fb923c' },
+    S: { name: 'SHOTGUN', label: 'S', fireRate: 0.45, dmg: 4, speed: 460, ammoAdd: 20, color: '#f87171' },
+    R: { name: 'ROCKET LAUNCHER', label: 'R', fireRate: 0.42, dmg: 6, speed: 410, ammoAdd: 22, color: '#38bdf8' },
+    F: { name: 'FLAME SHOT', label: 'F', fireRate: 0.12, dmg: 2, speed: 340, ammoAdd: 55, color: '#facc15' },
   }
 
   // ── 離屏像素精靈烘焙引擎（手繪像素矩陣，零外部依賴、真街機像素美術）──
@@ -582,11 +583,23 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   // vehicles: 3x2（戰車／直升機／裝甲車；木箱／油桶／爆炸）
   // bosses: 2x2（鐵壁巨獸／巨螯裝甲蟹／沙暴重砲車／赤紅女武神）
   const ART_SRC = {
-    p1: ['p1_sheet.png', 4, 2, 64, 64],
-    p2: ['p2_sheet.png', 4, 2, 64, 64],
+    p1: ['p1_sheet.png', 4, 3, 64, 64],
+    p2: ['p2_sheet.png', 4, 3, 64, 64],
+    throwArt: ['throw_sheet.png', 2, 2, 64, 64],
     enemies: ['enemies_sheet.png', 4, 2, 64, 64],
+    soldier: ['enemy_soldier_sheet.png', 4, 2, 64, 64],
+    special: ['enemy_special_sheet.png', 4, 2, 64, 64],
     vehicles: ['vehicles_sheet.png', 3, 2, 112, 84],
+    tankAnim: ['tank_anim_sheet.png', 4, 1, 112, 84],
+    vulcan: ['tank_vulcan_sheet.png', 5, 1, 48, 48],
     bosses: ['bosses_sheet.png', 2, 2, 184, 136],
+    items: ['items_sheet.png', 4, 2, 32, 32],
+    ground: ['terrain_ground_sheet.png', 2, 2, 256, 68],
+    props: ['props_terrain_sheet.png', 2, 2, 128, 64],
+    tower: ['tower_sheet.png', 3, 1, 256, 256],
+    gimmickOilWell: ['gimmick_oilwell_sheet.png', 4, 2, 128, 128],
+    gimmickProps: ['gimmick_props_sheet.png', 4, 3, 64, 64],
+    parachuteCanopy: ['parachute_canopy_sheet.png', 2, 1, 64, 64],
     bg_jungle: ['bg_jungle.png', 1, 1, 640, 360],
     bg_beach: ['bg_beach.png', 1, 1, 640, 360],
     bg_desert: ['bg_desert.png', 1, 1, 640, 360],
@@ -597,7 +610,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const def = ART_SRC[key]
     const rec = { img: new Image(), ready: false, cols: def[1], rows: def[2], cw: def[3], ch: def[4] }
     rec.img.onload = () => { rec.ready = rec.img.naturalWidth > 0 }
-    rec.img.src = '/api/arcade/assets/metal/' + def[0]
+    rec.img.src = '/api/arcade/assets/metal/' + def[0] + '?v=9'
     ART[key] = rec
   }
   const ART_FLASH = new Map()
@@ -631,6 +644,14 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     } else {
       ctx.drawImage(src, col * a.cw, row * a.ch, a.cw, a.ch, dx, dy, dw, dh)
     }
+    return true
+  }
+  function drawArtRegion(key, col, row, syFrac, shFrac, dx, dy, dw, dh) {
+    const a = ART[key]
+    if (!a || !a.ready) return false
+    const sy = row * a.ch + a.ch * syFrac
+    const sh = a.ch * shFrac
+    ctx.drawImage(a.img, col * a.cw, sy, a.cw, sh, dx, dy + dh * syFrac, dw, dh * shFrac)
     return true
   }
 
@@ -688,6 +709,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       mkNoise(0.11, 520, 0.1, 0.5)
     } else if (type === 'knife') {
       mkTone('triangle', 900, 260, 0.07, 0.12)
+    } else if (type === 'throw') {
+      mkNoise(0.09, 980, 0.09, 0.7)
+      mkTone('triangle', 320, 170, 0.09, 0.09)
     } else if (type === 'jump') {
       mkTone('square', 180, 420, 0.1, 0.08)
     } else if (type === 'boom') {
@@ -719,6 +743,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   // ── 房間與連線狀態 ──
   let roomState = null
   let selectedStageId = 'jungle'
+  let selectedSlot = 0
   let localMode = false // 單機即時試玩 fallback
   let activeRound = 0
   let syncTimer = 0
@@ -736,11 +761,12 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     up: false,
     down: false,
     fire: false,
+    knife: false,
     jump: false,
     grenade: false,
     tank: false,
   }
-  const prevKeys = { jump: false, grenade: false, tank: false }
+  const prevKeys = { jump: false, grenade: false, tank: false, knife: false }
 
   // ── 遊戲世界狀態 ──
   let world = null
@@ -761,23 +787,62 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const crates = []
     const barrels = []
     const platforms = []
+    const waterZones = []
+    const elevatedSpawns = []
 
-    // 高台與橋樑平台（高度 68px / 126px，輕鬆一跳即可上台、連跳上二樓）
-    for (let px = 420; px < st.bossX - 420; px += 460) {
-      platforms.push({ x: px, y: GROUND_Y - 68, w: 132, h: 14 })
-      if (rng() > 0.35) {
-        platforms.push({ x: px + 128, y: GROUND_Y - 126, w: 104, h: 14 })
+    // 分段地形結構：階梯高台（terrace）／高架長橋（bridge）／狙擊平台（platform）輪替出現
+    let segIdx = 0
+    for (let px = 380; px < st.bossX - 440; px += 480) {
+      const mode = segIdx % 3
+      if (mode === 0) {
+        // 階梯式實心高台（可逐層跳上，高處配置守軍）
+        platforms.push({ x: px, y: GROUND_Y - 40, w: 120, h: 14, kind: 'terrace' })
+        platforms.push({ x: px + 108, y: GROUND_Y - 82, w: 148, h: 14, kind: 'terrace' })
+        elevatedSpawns.push({ type: segIdx % 2 === 0 ? 'soldier' : 'grenadier', x: px + 185, y: GROUND_Y - 82, minX: px + 128, maxX: px + 236 })
+        if (rng() > 0.45) {
+          platforms.push({ x: px + 244, y: GROUND_Y - 122, w: 112, h: 14, kind: 'platform' })
+        }
+      } else if (mode === 1) {
+        // 上下雙路線長橋（走上層木橋或下層地面突破）
+        platforms.push({ x: px - 30, y: GROUND_Y - 62, w: 96, h: 14, kind: 'platform' })
+        platforms.push({ x: px + 60, y: GROUND_Y - 94, w: 230, h: 14, kind: 'bridge' })
+        elevatedSpawns.push({ type: 'soldier', x: px + 175, y: GROUND_Y - 94, minX: px + 80, maxX: px + 270 })
+      } else {
+        // 雙層高低狙擊台（上層為可破壞木鋼瞭望高塔）
+        platforms.push({ x: px, y: GROUND_Y - 68, w: 136, h: 14, kind: 'platform' })
+        const tower = { x: px + 146, y: GROUND_Y - 118, w: 124, h: 14, kind: 'tower', hp: 8, maxHp: 8, destructible: true, destroyed: false, shake: 0, flash: 0, collapseT: 0 }
+        platforms.push(tower)
+        elevatedSpawns.push({ type: 'grenadier', x: px + 208, y: GROUND_Y - 118, minX: px + 166, maxX: px + 250, towerRef: tower })
       }
+      segIdx++
     }
 
-    // 沿路生成戰俘 POW（第一位在 x=320 送重機槍 H，讓開局就爽快！）
+    // 淺水灘區域（僅 M1 叢林瀑布溪流；M2 搶灘改用沙灘原生浪花貼圖）
+    if (st.id === 'jungle') {
+      waterZones.push({ x: 580, w: 280 })
+      waterZones.push({ x: 2140, w: 300 })
+      waterZones.push({ x: st.tankX + 680, w: 280 })
+    }
+
+    // Boss 戰場戰術低台（躲避低空掃射與打空中 Boss）
+    platforms.push({ x: st.bossX - 180, y: GROUND_Y - 72, w: 120, h: 14, kind: 'platform' })
+
+    const findNearestPlat = (wx) => {
+      for (const pl of platforms) {
+        if (!pl.destructible && wx >= pl.x + 20 && wx <= pl.x + pl.w - 20) return pl
+      }
+      return null
+    }
+
+    // 沿路生成戰俘 POW（第一位在 x=320 送重機槍 H；部分高價值 POW 配置於高台）
     const weaponDrops = ['H', 'S', 'R', 'F', 'H', 'S']
     let powIdx = 0
     for (let x = 320; x < st.bossX - 280; x += 500) {
+      const elevPl = powIdx >= 1 && powIdx % 2 === 1 ? findNearestPlat(x) : null
       pows.push({
         id: 'pow_' + powIdx,
-        x,
-        y: GROUND_Y,
+        x: elevPl ? Math.round(elevPl.x + elevPl.w * 0.5) : x,
+        y: elevPl ? elevPl.y : GROUND_Y,
         tied: true,
         rescued: false,
         saluteTimer: 0,
@@ -789,20 +854,102 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       powIdx++
     }
 
-    // 可破壞彈藥木箱 / 沙包
+    // 可破壞彈藥木箱 / 沙包（部分置於高台＋加入載具維修箱 REPAIR）
     let crateIdx = 0
     for (let x = 280; x < st.bossX - 240; x += 360) {
+      const cx = x + Math.floor(rng() * 50)
+      const elevPl = crateIdx % 3 === 2 ? findNearestPlat(cx) : null
+      const dropKind = crateIdx % 4 === 3 ? 'REPAIR' : crateIdx % 3 === 0 ? 'GRENADE' : crateIdx % 3 === 1 ? 'SCORE' : weaponDrops[crateIdx % weaponDrops.length]
       crates.push({
         id: 'crate_' + crateIdx,
-        x: x + Math.floor(rng() * 50),
-        y: GROUND_Y,
+        x: elevPl ? Math.round(elevPl.x + elevPl.w * 0.35) : cx,
+        y: elevPl ? elevPl.y : GROUND_Y,
         hp: 4,
         maxHp: 4,
         flash: 0,
         broken: false,
-        drop: crateIdx % 3 === 0 ? 'GRENADE' : crateIdx % 3 === 1 ? 'SCORE' : weaponDrops[crateIdx % weaponDrops.length],
+        drop: dropKind,
       })
       crateIdx++
+    }
+
+    // 隱藏射擊互動點（每關 3 處：依隨機種子分布在不同水平區段與高/中/低高度，連續射擊 4 次掉高分寶石與隨機重武）
+    const secrets = []
+    const secZoneW = (st.bossX - 900) / 3
+    const secHeights = [
+      () => GROUND_Y - (46 + Math.floor(rng() * 24)),
+      () => GROUND_Y - (98 + Math.floor(rng() * 44)),
+      () => GROUND_Y - (156 + Math.floor(rng() * 38)),
+    ]
+    const secWeapons = ['H', 'S', 'R', 'F']
+    for (let si = 0; si < 3; si++) {
+      const hFn = secHeights[Math.floor(rng() * secHeights.length)]
+      secrets.push({
+        id: 'sec_' + si,
+        x: Math.round(480 + si * secZoneW + (0.15 + rng() * 0.7) * secZoneW),
+        y: hFn(),
+        hp: 4,
+        found: false,
+        flash: 0,
+        dropWeapon: secWeapons[Math.floor(rng() * secWeapons.length)],
+      })
+    }
+
+    // 關卡專屬機關（M1 天降蛋與蛇／M2 海上艦砲轟炸／M3 噴油井＋反戰車地雷／M4 夜空探照燈＋天降要塞大砲彈）
+    const oilWells = []
+    if (st.id === 'desert') {
+      oilWells.push({
+        id: 'oil_0',
+        x: Math.round(1225 + rng() * 35),
+        y: GROUND_Y,
+        hp: 24,
+        maxHp: 24,
+        destroyed: false,
+        flash: 0,
+        cycle: rng() * 1.5,
+      })
+      oilWells.push({
+        id: 'oil_1',
+        x: Math.round(3625 + rng() * 35),
+        y: GROUND_Y,
+        hp: 24,
+        maxHp: 24,
+        destroyed: false,
+        flash: 0,
+        cycle: 1.2 + rng() * 1.5,
+      })
+    }
+    const mines = []
+    if (st.id === 'desert') {
+      for (let mx = 620; mx < st.bossX - 360; mx += 340) {
+        const candX = mx + Math.floor(rng() * 60)
+        if (oilWells.some((ow) => Math.abs(candX - ow.x) < 90)) continue
+        mines.push({ x: candX, y: GROUND_Y, armed: true, flash: 0 })
+      }
+    }
+    const searchlights = []
+    const citadelShellTriggers = []
+    if (st.id === 'citadel') {
+      for (let sx = 720; sx < st.bossX - 420; sx += 760) {
+        searchlights.push({ x: sx, phase: sx * 0.01, lockT: 0, cooldown: 0 })
+      }
+      const cZoneW = (st.bossX - 1300) / 3
+      for (let ci = 0; ci < 3; ci++) {
+        citadelShellTriggers.push({
+          triggerX: Math.round(820 + ci * cZoneW + (0.15 + rng() * 0.7) * cZoneW),
+          triggered: false,
+        })
+      }
+    }
+    const jungleDropTriggers = []
+    if (st.id === 'jungle') {
+      const jZoneW = (st.bossX - 1100) / 4
+      for (let ji = 0; ji < 4; ji++) {
+        jungleDropTriggers.push({
+          triggerX: Math.round(650 + ji * jZoneW + (0.15 + rng() * 0.7) * jZoneW),
+          triggered: false,
+        })
+      }
     }
 
     // DANGER 爆裂油桶（打爆引發連環大爆炸）
@@ -836,6 +983,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         aimGlint: 0,
         flash: 0,
         anim: rng() * 10,
+        phase: rng() * Math.PI * 2,
         alive: true,
         score,
         baseY: y,
@@ -876,6 +1024,43 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
     }
 
+    // 確保每關都有兩架武裝直升機登場（供戰車對空火神砲展現威力）
+    addEnemy('heli', (st.tankX || 1440) + 260, 122, 10, 700)
+    addEnemy('heli', st.bossX - 580, 118, 10, 700)
+
+    // 高台／長橋駐守敵兵（活動範圍鎖定在所屬平台內）
+    for (const sp of elevatedSpawns) {
+      addEnemy(sp.type, sp.x, sp.y, sp.type === 'grenadier' ? 4 : 3, sp.type === 'grenadier' ? 300 : 200)
+      const last = enemies[enemies.length - 1]
+      last.platMinX = sp.minX
+      last.platMaxX = sp.maxX
+      if (sp.towerRef) last.towerRef = sp.towerRef
+    }
+
+    // 鎖鏡頭伏擊戰區（Ambush Gates：進場鎖鏡頭、清光敵波解鎖 GO!）
+    const ambushes = [
+      {
+        id: 'amb_1',
+        triggerX: 1680,
+        lockCamX: 1460,
+        title: 'AMBUSH!',
+        sub: '殲滅伏擊小隊！',
+        triggered: false,
+        active: false,
+        cleared: false,
+      },
+      {
+        id: 'amb_2',
+        triggerX: Math.round((st.tankX || 2560) + 1250),
+        lockCamX: Math.round((st.tankX || 2560) + 1030),
+        title: 'HEAVY ASSAULT!',
+        sub: '突破裝甲防線！',
+        triggered: false,
+        active: false,
+        cleared: false,
+      },
+    ]
+
     // 關底 BOSS
     const boss = {
       type: st.bossType,
@@ -899,7 +1084,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
     const tankX = st.tankX || 1440
     const me = api.getMe ? api.getMe() : { uid: 'local', name: 'P1' }
-    const mySlot = roomState && roomState.players && roomState.players[me.uid] ? roomState.players[me.uid].slot : 0
+    const mySlot = !localMode && roomState && roomState.players && roomState.players[me.uid] ? roomState.players[me.uid].slot : selectedSlot
 
     return {
       stageId,
@@ -913,6 +1098,21 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       bannerTimer: 2.0,
       goArrowTimer: 0,
       platforms,
+      waterZones,
+      secrets,
+      oilWells,
+      mines,
+      searchlights,
+      citadelShellTriggers,
+      skyShells: [],
+      jungleDropTriggers,
+      jungleEggs: [],
+      jungleSnakes: [],
+      shellings: [],
+      shellingTimer: 4.5,
+      supplyDrops: [],
+      supplyTimer: 14,
+      ambushes,
       enemies,
       pows,
       crates,
@@ -922,6 +1122,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       eBullets: [],
       grenades: [],
       particles: [],
+      ripples: [],
       blasts: [],
       muzzleFlashes: [],
       shockwaves: [],
@@ -965,6 +1166,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         recoil: 0,
         landSquash: 0,
         knifeTimer: 0,
+        grenadeTimer: 0,
         inTank: false,
         alive: true,
         respawnTimer: 0,
@@ -976,8 +1178,10 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         score: 0,
         kills: 0,
         pows: 0,
+        stagePows: 0,
         anim: 0,
         hmgSweep: 0,
+        lastAimY: 0,
       },
       remotes: {}, // uid -> interpolated remote player
       status: 'playing', // 'playing' | 'victory' | 'gameover'
@@ -1067,6 +1271,52 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
   }
 
+  function spawnWaterSplash(x, big, dir) {
+    if (!world || !world.particles) return
+    const plumeCount = big ? 7 : 4
+    const dropCount = big ? 10 : 5
+    const f = dir || 1
+    for (let i = 0; i < plumeCount; i++) {
+      const spread = (i / Math.max(1, plumeCount - 1) - 0.5) * 1.4
+      world.particles.push({
+        x: x + spread * (big ? 16 : 9),
+        y: GROUND_Y - 1,
+        vx: spread * (big ? 58 : 34) - f * (big ? 14 : 18),
+        vy: -(big ? 95 : 58) - Math.random() * (big ? 55 : 32),
+        w: big ? 4 : 3,
+        h: big ? 6 : 4,
+        life: big ? 0.28 : 0.21,
+        maxLife: big ? 0.28 : 0.21,
+        color: i % 2 === 0 ? '#e0f2fe' : '#7dd3fc',
+        kind: 'splash',
+      })
+    }
+    for (let i = 0; i < dropCount; i++) {
+      world.particles.push({
+        x: x + (Math.random() - 0.5) * (big ? 24 : 12),
+        y: GROUND_Y - 2,
+        vx: (Math.random() - 0.5) * (big ? 115 : 68) - f * 12,
+        vy: -(big ? 85 : 52) - Math.random() * (big ? 75 : 40),
+        w: 2,
+        h: 2,
+        life: big ? 0.36 : 0.26,
+        maxLife: big ? 0.36 : 0.26,
+        color: Math.random() < 0.55 ? '#ffffff' : '#38bdf8',
+        kind: 'splash',
+      })
+    }
+    if (world.ripples) {
+      world.ripples.push({
+        x,
+        y: GROUND_Y + 1,
+        rx: big ? 10 : 5,
+        maxRx: big ? 28 : 16,
+        life: big ? 0.55 : 0.38,
+        maxLife: big ? 0.55 : 0.38,
+      })
+    }
+  }
+
   function spawnMuzzleFlash(x, y, angle, size = 14, color = '#fef08a') {
     if (!world) return
     world.muzzleFlashes.push({
@@ -1101,7 +1351,15 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
   function addFloatText(x, y, text, color = '#fde047') {
     if (!world) return
-    world.floatTexts.push({ x, y, text, color, life: 1.0 })
+    let ty = y
+    for (let k = 0; k < 5; k++) {
+      if (world.floatTexts.some((ft) => Math.abs(ft.x - x) < 58 && Math.abs(ft.y - ty) < 15)) {
+        ty -= 15
+      } else {
+        break
+      }
+    }
+    world.floatTexts.push({ x, y: ty, text, color, life: 1.0 })
   }
 
   function spawnPickup(x, y, kind) {
@@ -1147,7 +1405,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   function damageEnemy(en, dmg, isMelee = false) {
     if (!en.alive) return
     en.hp -= dmg
-    en.flash = 0.12
+    en.flash = 0.04
+    en.hitTimer = 0.14
     spawnSpark(en.x, en.y - 20, isMelee ? '#ffffff' : '#fde047')
     if (en.hp <= 0) {
       en.alive = false
@@ -1156,6 +1415,10 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       pendingKilled.add(en.id)
       addFloatText(en.x, en.y - 38, '+' + en.score, '#fde047')
       if (isMelee) world.hitStop = Math.max(world.hitStop, 0.028)
+      if (en.isMidBoss) {
+        addFloatText(en.x, en.y - 68, 'MID-BOSS DESTROYED!', '#facc15')
+        spawnPickup(en.x, en.y, 'S')
+      }
       const isVehicle = en.type === 'truck' || en.type === 'heli'
       spawnExplosion(en.x, en.y - 20, isVehicle ? 44 : 18, isVehicle)
       if (!isVehicle) {
@@ -1169,10 +1432,85 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           rot: 0,
           vrot: knockDir * (9 + Math.random() * 5),
           color: en.type === 'grenadier' ? '#b91c1c' : '#6b7c3a',
+          enType: en.type,
+          facing: -knockDir,
           life: 0.72,
           maxLife: 0.72,
         })
       }
+    }
+  }
+
+  function damageTower(pl, dmg) {
+    if (!pl || !pl.destructible || pl.destroyed) return
+    pl.hp -= dmg
+    pl.flash = 0.08
+    pl.shake = 0.18
+    const cx = pl.x + pl.w * 0.5
+    spawnSpark(cx + (Math.random() - 0.5) * 40, pl.y + 24, '#f59e0b')
+    if (pl.hp <= 0) {
+      pl.destroyed = true
+      pl.collapseT = 0.55
+      world.shake = Math.max(world.shake, 7)
+      world.player.score += 800
+      addFloatText(cx, pl.y - 16, '+800 TOWER DOWN!', '#fde047')
+      spawnExplosion(cx - 24, pl.y + 24, 48, true)
+      spawnExplosion(cx + 22, GROUND_Y - 34, 44, true)
+      if (world.shockwaves) {
+        world.shockwaves.push({ x: cx, y: GROUND_Y - 24, r: 8, maxR: 72, life: 0.34, maxLife: 0.34, color: '#fbbf24' })
+      }
+      spawnPickup(cx, GROUND_Y, 'H')
+      for (const en of world.enemies) {
+        if (en.alive && en.towerRef === pl) damageEnemy(en, 99, true)
+      }
+    }
+  }
+
+  function damageOilWell(ow, dmg) {
+    if (!ow || ow.destroyed) return
+    ow.hp -= dmg
+    ow.flash = 0.1
+    spawnSpark(ow.x, ow.y - 42, '#fb923c')
+    if (ow.hp <= 0) {
+      ow.destroyed = true
+      ow.hp = 0
+      ow.collapseT = 0.22
+      world.player.score += 1200
+      world.shake = Math.max(world.shake, 8)
+      spawnExplosion(ow.x, ow.y - 34, 64, true)
+      spawnExplosion(ow.x - 16, ow.y - 68, 42, false)
+      addFloatText(ow.x, ow.y - 84, 'OIL WELL DESTROYED! +1200', '#fb923c')
+      spawnPickup(ow.x, ow.y - 12, 'GRENADE')
+      world.goArrowTimer = Math.max(world.goArrowTimer || 0, 2.0)
+      playSfx('explosion')
+    }
+  }
+
+  function damageJungleEgg(eg, dmg) {
+    if (!eg || !eg.alive) return
+    eg.hp -= dmg
+    eg.flash = 0.1
+    spawnSpark(eg.x, eg.y - 10, '#fde047')
+    if (eg.hp <= 0) {
+      eg.alive = false
+      world.player.score += 300
+      spawnExplosion(eg.x, eg.y - 10, 18, false)
+      addFloatText(eg.x, eg.y - 26, '+300', '#a3e635')
+      if (Math.random() < 0.5) spawnPickup(eg.x, eg.y, 'SCORE')
+    }
+  }
+
+  function damageJungleSnake(sn, dmg) {
+    if (!sn || !sn.alive) return
+    sn.hp -= dmg
+    sn.flash = 0.1
+    spawnSpark(sn.x, sn.y - 6, '#4ade80')
+    if (sn.hp <= 0) {
+      sn.alive = false
+      world.player.score += 250
+      world.player.kills += 1
+      spawnExplosion(sn.x, sn.y - 6, 16, false)
+      addFloatText(sn.x, sn.y - 22, '+250', '#4ade80')
     }
   }
 
@@ -1221,6 +1559,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
     p.alive = false
     p.lives -= 1
+    p.stagePows = 0
     p.weapon = 'P'
     p.ammo = 999
     playSfx('hurt')
@@ -1235,24 +1574,96 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
   }
 
+  function swingKnife(onlyIfTarget = false) {
+    const p = world.player
+    if (!p.alive || p.inTank) return false
+    const meleeRange = onlyIfTarget ? 48 : 56
+    let hitEnemy = null
+    for (const en of world.enemies) {
+      if (!en.alive || en.type === 'heli' || en.type === 'truck') continue
+      const dx = en.x - p.x
+      const dy = Math.abs(en.y - p.y)
+      if (Math.abs(dx) < meleeRange && dy < 38 && Math.sign(dx || p.facing) === p.facing) {
+        hitEnemy = en
+        break
+      }
+    }
+    let hitSnake = null
+    if (!hitEnemy) {
+      for (const sn of world.jungleSnakes || []) {
+        if (!sn.alive) continue
+        if (Math.abs(sn.x - p.x) < meleeRange && Math.abs(sn.y - p.y) < 38) {
+          hitSnake = sn
+          break
+        }
+      }
+    }
+    let hitPow = null
+    if (!hitEnemy && !hitSnake) {
+      for (const pow of world.pows) {
+        if (!pow.tied) continue
+        if (Math.abs(pow.x - p.x) < meleeRange && Math.abs(pow.y - p.y) < 40) {
+          hitPow = pow
+          break
+        }
+      }
+    }
+    let hitCrate = null
+    if (!onlyIfTarget && !hitEnemy && !hitSnake && !hitPow) {
+      for (const cr of world.crates) {
+        if (cr.broken) continue
+        const dx = cr.x - p.x
+        if (Math.abs(dx) < meleeRange && Math.abs(cr.y - p.y) < 38 && Math.sign(dx || p.facing) === p.facing) {
+          hitCrate = cr
+          break
+        }
+      }
+    }
+    if (onlyIfTarget && !hitEnemy && !hitSnake && !hitPow) return false
+    p.knifeTimer = 0.22
+    p.fireCd = 0.22
+    playSfx('knife')
+    if (hitEnemy) {
+      damageEnemy(hitEnemy, 6, true)
+    } else if (hitSnake) {
+      damageJungleSnake(hitSnake, 6)
+    } else if (hitPow) {
+      rescuePow(hitPow)
+    } else if (hitCrate) {
+      hitCrate.hp -= 4
+      hitCrate.flash = 0.1
+      spawnSpark(hitCrate.x, hitCrate.y - 16, '#d97706')
+      if (hitCrate.hp <= 0) {
+        hitCrate.broken = true
+        pendingBroken.add(hitCrate.id)
+        spawnExplosion(hitCrate.x, hitCrate.y - 16, 20, false)
+        spawnPickup(hitCrate.x, hitCrate.y, hitCrate.drop)
+      }
+    }
+    return true
+  }
+
   // ── 射擊、近戰小刀、手榴彈、戰車 ──
   function fireWeapon() {
     const p = world.player
     if (!p.alive) return
 
-    // 駕駛戰車時：重型火神砲連射
+    // 駕駛戰車時：重型火神砲連射（支援水平／斜上／正上方瞄準）
     if (p.inTank && !world.tank.destroyed) {
-      p.fireCd = 0.085
-      const ang = p.aimY === -1 ? -Math.PI / 2 : (p.facing > 0 ? 0 : Math.PI)
+      p.fireCd = 0.105
+      const localAng = world.tank.gunAngle || 0
+      const ang = p.facing > 0 ? localAng : Math.PI - localAng
       const vx = Math.cos(ang) * 660
       const vy = Math.sin(ang) * 660 + (Math.random() - 0.5) * 45
-      const mx = world.tank.x + Math.cos(ang) * 36
-      const my = world.tank.y - 34 + Math.sin(ang) * 18
+      const pivotX = world.tank.x + p.facing * 6
+      const pivotY = world.tank.y - 46
+      const mx = pivotX + Math.cos(ang) * 26
+      const my = pivotY + Math.sin(ang) * 26
       world.bullets.push({
         x: mx,
         y: my,
         vx, vy,
-        dmg: 3,
+        dmg: 2,
         type: 'H',
         life: 0.9,
         fromMe: true,
@@ -1265,39 +1676,21 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
 
     // 近身自動切換小刀（合金彈頭靈魂！）
-    const meleeRange = 46
-    for (const en of world.enemies) {
-      if (!en.alive || en.type === 'heli' || en.type === 'truck') continue
-      const dx = en.x - p.x
-      const dy = Math.abs(en.y - p.y)
-      if (Math.abs(dx) < meleeRange && dy < 36 && Math.sign(dx || p.facing) === p.facing) {
-        p.knifeTimer = 0.16
-        p.fireCd = 0.18
-        playSfx('knife')
-        damageEnemy(en, 6, true)
-        return
-      }
-    }
-    for (const pow of world.pows) {
-      if (!pow.tied) continue
-      if (Math.abs(pow.x - p.x) < meleeRange && Math.abs(pow.y - p.y) < 38) {
-        p.knifeTimer = 0.16
-        p.fireCd = 0.18
-        playSfx('knife')
-        rescuePow(pow)
-        return
-      }
-    }
+    if (swingKnife(true)) return
 
     const wDef = WEAPONS[p.weapon] || WEAPONS.P
     p.fireCd = wDef.fireRate
 
-    // 射擊方向（支援 8 方向＋空中往下射）
+    // 射擊方向（經典合金彈頭：站立按↑垂直 90° 向上，跑動／跳躍移動中按↑斜上 45° 射擊，空中按↓垂直向下）
     let dx = p.facing
     let dy = 0
-    if (p.aimY === -1) {
-      dx = (keys.left || keys.right) ? p.facing * 0.7 : 0
-      dy = (keys.left || keys.right) ? -0.7 : -1
+    const diagUp = p.aimY === -1 && (keys.left || keys.right)
+    if (diagUp) {
+      dx = p.facing * 0.7071
+      dy = -0.7071
+    } else if (p.aimY === -1) {
+      dx = 0
+      dy = -1
     } else if (p.aimY === 1 && !p.onGround) {
       dx = 0
       dy = 1
@@ -1306,24 +1699,31 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     dx /= len
     dy /= len
 
-    const muzzleX = p.x + dx * 20
-    const muzzleY = p.y - (p.crouch ? 16 : 26) + dy * 12
+    const muzzleX = diagUp ? p.x + p.facing * 18 : p.aimY === -1 ? p.x + p.facing * 4 : p.x + dx * 20
+    const muzzleY = diagUp ? p.y - 44 : p.aimY === -1 ? p.y - 54 : p.y - (p.crouch ? 16 : 26) + dy * 12
     const aimAngle = Math.atan2(dy, dx)
 
     if (p.weapon === 'S') {
-      // 散彈槍大範圍衝擊波
-      world.bullets.push({
-        x: muzzleX, y: muzzleY,
-        vx: dx * wDef.speed, vy: dy * wDef.speed,
-        dmg: wDef.dmg, type: 'S', life: 0.22, fromMe: true, radius: 28,
-      })
+      // 散彈槍三向扇形毀滅爆風
+      for (const sOff of [-0.14, 0, 0.14]) {
+        const a = aimAngle + sOff
+        world.bullets.push({
+          x: muzzleX, y: muzzleY,
+          vx: Math.cos(a) * wDef.speed, vy: Math.sin(a) * wDef.speed,
+          dmg: wDef.dmg, type: 'S', life: 0.22, fromMe: true, radius: 24,
+          hitSet: new Set(),
+        })
+      }
       p.recoil = 1.0
       world.shake = Math.max(world.shake, 4.5)
       spawnMuzzleFlash(muzzleX, muzzleY, aimAngle, 26, '#fb923c')
       playSfx('shotgun')
     } else if (p.weapon === 'H') {
+      if (p.aimY !== p.lastAimY) p.hmgSweep = 0.18
+      p.lastAimY = p.aimY
+      const sweepOff = p.hmgSweep > 0 ? (p.aimY === -1 ? 1 : -1) * (p.hmgSweep / 0.18) * 0.45 * p.facing : 0
       const spread = (Math.random() - 0.5) * 0.14
-      const a = aimAngle + spread
+      const a = aimAngle + sweepOff + spread
       world.bullets.push({
         x: muzzleX, y: muzzleY,
         vx: Math.cos(a) * wDef.speed, vy: Math.sin(a) * wDef.speed,
@@ -1348,6 +1748,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         x: muzzleX, y: muzzleY,
         vx: dx * wDef.speed, vy: dy * wDef.speed + (Math.random() - 0.5) * 40,
         dmg: wDef.dmg, type: 'F', life: 0.42, fromMe: true, radius: 15,
+        hitSet: new Set(),
       })
       p.recoil = 0.35
       spawnMuzzleFlash(muzzleX, muzzleY, aimAngle, 16, '#facc15')
@@ -1376,16 +1777,18 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const p = world.player
     if (!p.alive) return
     if (p.inTank && !world.tank.destroyed) {
-      // 戰車主砲！
+      // 戰車主砲！（向上瞄準時高拋射擊，可轟炸直升機）
       if (p.grenades <= 0) return
       p.grenades -= 1
-      const cx = world.tank.x + world.tank.facing * 38
-      const cy = world.tank.y - 34
+      const aimUp = p.aimY === -1
+      const cx = world.tank.x + world.tank.facing * (aimUp ? 20 : 38)
+      const cy = world.tank.y - (aimUp ? 48 : 34)
+      const flashAng = aimUp ? (world.tank.facing > 0 ? -Math.PI / 4 : -Math.PI * 0.75) : (world.tank.facing > 0 ? 0 : Math.PI)
       world.grenades.push({
         x: cx,
         y: cy,
-        vx: world.tank.facing * 430,
-        vy: -130,
+        vx: world.tank.facing * (aimUp ? 260 : 430),
+        vy: aimUp ? -330 : -130,
         bounces: 0,
         isShell: true,
         life: 1.6,
@@ -1393,23 +1796,24 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       world.tank.recoil = 1.0
       world.tank.scaleX = 0.88
       world.tank.scaleY = 1.12
-      spawnMuzzleFlash(cx, cy, world.tank.facing > 0 ? 0 : Math.PI, 28, '#fb923c')
+      spawnMuzzleFlash(cx, cy, flashAng, 28, '#fb923c')
       world.shake = Math.max(world.shake, 7)
       playSfx('shotgun')
       return
     }
     if (p.grenades <= 0) return
     p.grenades -= 1
+    p.grenadeTimer = 0.26
     world.grenades.push({
       x: p.x + p.facing * 12,
-      y: p.y - 26,
+      y: p.y - 30,
       vx: p.facing * 230 + p.vx * 0.35,
       vy: -260,
       bounces: 1,
       isShell: false,
       life: 1.4,
     })
-    playSfx('jump')
+    playSfx('throw')
   }
 
   function toggleTank() {
@@ -1455,6 +1859,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     pow.saluteTimer = 1.05
     pow.dropPending = true
     world.player.pows += 1
+    world.player.stagePows = (world.player.stagePows || 0) + 1
     world.player.score += 1000
     pendingRescued.add(pow.id)
     addFloatText(pow.x, pow.y - 46, 'THANK YOU! +1000', '#4ade80')
@@ -1491,7 +1896,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt)
     if (p.fireCd > 0) p.fireCd = Math.max(0, p.fireCd - dt)
     if (p.knifeTimer > 0) p.knifeTimer = Math.max(0, p.knifeTimer - dt)
+    if (p.grenadeTimer > 0) p.grenadeTimer = Math.max(0, p.grenadeTimer - dt)
     if (p.recoil > 0) p.recoil = Math.max(0, p.recoil - dt * 6.5)
+    if (p.hmgSweep > 0) p.hmgSweep = Math.max(0, p.hmgSweep - dt)
     if (p.landSquash > 0) p.landSquash = Math.max(0, p.landSquash - dt * 5.5)
 
     // 玩家輸入與物理
@@ -1502,7 +1909,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       p.aimY = keys.up ? -1 : keys.down ? 1 : 0
       p.crouch = keys.down && p.onGround && !p.inTank
 
-      const speed = p.inTank ? 155 : (p.crouch ? 78 : 175)
+      const speed = p.inTank ? 155 : (p.crouch ? 0 : 175)
       p.vx = move * speed
 
       if (keys.jump && !prevKeys.jump && p.onGround) {
@@ -1516,18 +1923,20 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
       if (keys.grenade && !prevKeys.grenade) throwGrenade()
       if (keys.tank && !prevKeys.tank) toggleTank()
+      if (keys.knife && !prevKeys.knife && p.fireCd <= 0 && !p.inTank) swingKnife(false)
       if (keys.fire && p.fireCd <= 0) fireWeapon()
 
       p.vy += 960 * dt
       const prevY = p.y
-      p.x += p.vx * dt
+      const inWaterDrag = world.stage.id === 'jungle' && p.y >= GROUND_Y - 2 && world.waterZones && world.waterZones.some((wz) => p.x >= wz.x && p.x <= wz.x + wz.w)
+      p.x += p.vx * (inWaterDrag ? 0.78 : 1) * dt
       p.y += p.vy * dt
 
-      // 落地與平台判定
+      // 落地與平台判定（戰車亦能躍上高台與木橋）
       p.onGround = false
-      if (!p.inTank && p.vy >= 0 && !keys.down) {
+      if (p.vy >= 0 && !keys.down) {
         for (const pl of world.platforms) {
-          if (p.x >= pl.x - 10 && p.x <= pl.x + pl.w + 10 && prevY <= pl.y + 4 && p.y >= pl.y) {
+          if (!pl.destroyed && p.x >= pl.x - 2 && p.x <= pl.x + pl.w + 2 && prevY <= pl.y + 4 && p.y >= pl.y) {
             p.y = pl.y
             p.vy = 0
             p.onGround = true
@@ -1541,9 +1950,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         p.onGround = true
       }
 
-      // 落地壓縮彈性（Squash & Stretch）
+      // 落地壓縮彈性（Squash & Stretch）＋淺水區水花
+      const inWater = world.waterZones && world.waterZones.some((wz) => p.x >= wz.x && p.x <= wz.x + wz.w)
       if (p.onGround && !p.prevOnGround) {
         p.landSquash = 1.0
+        if (inWater && p.y >= GROUND_Y - 2) {
+          spawnWaterSplash(p.x, true, p.facing)
+        }
         if (p.inTank && !tk.destroyed) {
           tk.scaleX = 1.18
           tk.scaleY = 0.82
@@ -1551,20 +1964,37 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           spawnSpark(tk.x - 16, tk.y - 2, '#cbd5e1')
           spawnSpark(tk.x + 16, tk.y - 2, '#cbd5e1')
         }
+      } else if (p.onGround && inWater && p.y >= GROUND_Y - 2 && Math.abs(p.vx) > 20) {
+        const stepIdx = Math.floor((p.anim || 0) * 0.85) % 4
+        if (p.inTank) {
+          if (Math.floor(world.time * 10) !== p.lastTankSplashTick) {
+            p.lastTankSplashTick = Math.floor(world.time * 10)
+            spawnWaterSplash(p.x - p.facing * 20, false, p.facing)
+          }
+        } else if ((stepIdx === 1 || stepIdx === 3) && p.lastSplashStep !== stepIdx) {
+          p.lastSplashStep = stepIdx
+          spawnWaterSplash(p.x - p.facing * 4, false, p.facing)
+        }
       }
 
-      // 邊界限制
+      // 邊界限制（受鎖鏡頭伏擊戰、M3 未破壞噴油井與 Boss 戰邊界約束）
+      const activeAmbush = world.ambushes && world.ambushes.find((a) => a.active)
+      const blockingWell = world.oilWells && world.oilWells.find((ow) => !ow.destroyed)
       const minX = world.cameraX + 20
-      const maxX = world.boss.active ? world.stage.bossX + 240 : world.stage.length
+      let maxX = activeAmbush ? activeAmbush.lockCamX + W - 24 : world.boss.active ? world.stage.bossX + 240 : world.stage.length
+      if (blockingWell) maxX = Math.min(maxX, blockingWell.x - 36)
       p.x = Math.max(minX, Math.min(maxX, p.x))
       if (Math.abs(p.vx) > 5) p.anim += dt * 11
 
-      // 若在戰車內，同步戰車位置並碾壓敵兵
+      // 若在戰車內，同步戰車位置、旋轉副砲管並碾壓敵兵
       if (p.inTank && !tk.destroyed) {
         tk.x = p.x
         tk.y = p.y
+        tk.vx = p.vx
         tk.facing = p.facing
         tk.wheelRot += p.vx * dt * 0.08
+        const targetGun = p.aimY === -1 ? ((keys.left || keys.right) ? -Math.PI / 4 : -Math.PI / 2) : 0
+        tk.gunAngle = (tk.gunAngle || 0) + (targetGun - (tk.gunAngle || 0)) * Math.min(1, dt * 11)
         for (const en of world.enemies) {
           if (en.alive && (en.type === 'soldier' || en.type === 'grenadier' || en.type === 'shield')) {
             if (Math.abs(en.x - tk.x) < 34 && Math.abs(en.y - tk.y) < 32) {
@@ -1572,7 +2002,30 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
             }
           }
         }
+        for (const sn of world.jungleSnakes || []) {
+          if (sn.alive && sn.onGround && Math.abs(sn.x - tk.x) < 34 && Math.abs(sn.y - tk.y) < 28) {
+            damageJungleSnake(sn, 99)
+          }
+        }
+      } else {
+        tk.vx = 0
       }
+    }
+
+    // 戰車發動中排氣管煙塵
+    if (tk.driverUid && !tk.destroyed && Math.random() < (Math.abs(tk.vx || 0) > 5 ? 0.35 : 0.14)) {
+      world.particles.push({
+        x: tk.x - tk.facing * 32,
+        y: tk.y - 46,
+        vx: -tk.facing * (18 + Math.random() * 22),
+        vy: -32 - Math.random() * 24,
+        r: 2.5 + Math.random() * 2.5,
+        life: 0.42,
+        maxLife: 0.42,
+        color: '#94a3b8',
+        smoke: true,
+        kind: 'smoke',
+      })
     }
 
     // 戰車彈性回彈與後座力衰減
@@ -1583,6 +2036,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     prevKeys.jump = keys.jump
     prevKeys.grenade = keys.grenade
     prevKeys.tank = keys.tank
+    prevKeys.knife = keys.knife
 
     // 戰車自爆衝鋒（SLUG ATTACK）
     if (tk.selfDestruct && !tk.destroyed) {
@@ -1596,12 +2050,18 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (world.boss.active && !world.boss.dead && Math.abs(world.boss.x - tk.x) < 95) {
         tk.sdTimer = 0
       }
+      for (const ow of world.oilWells || []) {
+        if (!ow.destroyed && Math.abs(ow.x - tk.x) < 44) tk.sdTimer = 0
+      }
       if (tk.sdTimer <= 0) {
         tk.destroyed = true
         tk.hp = 0
         spawnExplosion(tk.x, tk.y - 24, 90, true)
         for (const en of world.enemies) {
           if (en.alive && Math.hypot(en.x - tk.x, en.y - tk.y) < 120) damageEnemy(en, 40)
+        }
+        for (const ow of world.oilWells || []) {
+          if (!ow.destroyed && Math.abs(ow.x - tk.x) < 120) damageOilWell(ow, 40)
         }
         if (world.boss.active && !world.boss.dead && Math.abs(world.boss.x - tk.x) < 160) {
           damageBoss(40)
@@ -1610,8 +2070,59 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
     if (tk.flash > 0) tk.flash = Math.max(0, tk.flash - dt)
 
-    // 橫向捲軸鏡頭（只往前推，進入 Boss 區後鎖定）
-    const targetCam = Math.min(world.stage.bossX - 240, Math.max(world.cameraX, p.x - W * 0.36))
+    // 鎖鏡頭伏擊戰（Ambush Gate）狀態機
+    let maxCamX = world.stage.bossX - 240
+    const blockingWellCam = world.oilWells && world.oilWells.find((ow) => !ow.destroyed)
+    if (blockingWellCam) maxCamX = Math.min(maxCamX, blockingWellCam.x - W + 115)
+    if (world.ambushes) {
+      for (const amb of world.ambushes) {
+        if (!amb.triggered && p.x >= amb.triggerX) {
+          amb.triggered = true
+          amb.active = true
+          world.bannerText = amb.title
+          world.bannerSub = amb.sub
+          world.bannerTimer = 1.6
+          playSfx('start')
+          const spawnAmb = (type, x, y, hp, score, targetX) => {
+            world.enemies.push({
+              id: 'amb_' + amb.id + '_' + world.enemies.length,
+              type, x, y, vx: 0, vy: 0, hp, maxHp: hp, facing: x > p.x ? -1 : 1,
+              fireCd: 0.9 + Math.random() * 0.8, aimGlint: 0, flash: 0,
+              anim: Math.random() * 10, phase: Math.random() * 6.28, alive: true,
+              score, baseY: y, ambushId: amb.id, targetX,
+            })
+          }
+          if (amb.id === 'amb_1') {
+            spawnAmb('truck', amb.lockCamX + W + 24, GROUND_Y, 36, 2500, amb.lockCamX + W - 82)
+            world.enemies[world.enemies.length - 1].isMidBoss = true
+            spawnAmb('soldier', amb.lockCamX + W + 8, GROUND_Y, 3, 250)
+            spawnAmb('grenadier', amb.lockCamX + W + 48, GROUND_Y, 4, 350)
+            spawnAmb('shield', amb.lockCamX + W + 64, GROUND_Y, 6, 450)
+            spawnAmb('soldier', amb.lockCamX - 16, GROUND_Y, 3, 250)
+          } else {
+            spawnAmb('truck', amb.lockCamX + W + 20, GROUND_Y, 14, 1000, amb.lockCamX + W - 78)
+            spawnAmb('heli', amb.lockCamX + W + 10, 114, 10, 700)
+            spawnAmb('grenadier', amb.lockCamX + W + 44, GROUND_Y, 4, 350)
+            spawnAmb('soldier', amb.lockCamX - 16, GROUND_Y, 3, 250)
+          }
+        }
+        if (amb.active) {
+          maxCamX = Math.min(maxCamX, amb.lockCamX)
+          const stillAlive = world.enemies.some((e) => e.alive && (e.ambushId === amb.id || (e.x >= amb.lockCamX + 8 && e.x <= amb.lockCamX + W - 8)))
+          if (!stillAlive) {
+            amb.active = false
+            amb.cleared = true
+            world.player.score += 1500
+            addFloatText(p.x, p.y - 54, 'AREA CLEAR! +1500', '#4ade80')
+            world.goArrowTimer = 2.0
+            playSfx('pickup')
+          }
+        }
+      }
+    }
+
+    // 橫向捲軸鏡頭（只往前推，受伏擊戰區與 Boss 區鎖定）
+    const targetCam = Math.min(maxCamX, Math.max(world.cameraX, p.x - W * 0.36))
     world.cameraX += (targetCam - world.cameraX) * Math.min(1, dt * 8)
     if (!world.boss.active && world.cameraX >= world.stage.bossX - 280) {
       world.boss.active = true
@@ -1639,25 +2150,26 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
       let hit = false
       const hitR = b.radius || 10
-
-      // 打斷戰俘繩索
-      for (const pow of world.pows) {
-        if (pow.tied && Math.abs(b.x - pow.x) < 18 + hitR * 0.4 && Math.abs(b.y - (pow.y - 18)) < 24) {
-          rescuePow(pow)
-          if (b.type !== 'S') hit = true
-        }
+      const canHit = (b, key) => {
+        if (!b.hitSet) return true
+        if (b.hitSet.has(key)) return false
+        b.hitSet.add(key)
+        return true
       }
+
       // 打破木箱
       for (const cr of world.crates) {
         if (!cr.broken && Math.abs(b.x - cr.x) < 20 + hitR * 0.4 && Math.abs(b.y - (cr.y - 16)) < 22) {
-          cr.hp -= b.dmg
-          cr.flash = 0.1
-          spawnSpark(b.x, b.y, '#d97706')
-          if (cr.hp <= 0) {
-            cr.broken = true
-            pendingBroken.add(cr.id)
-            spawnExplosion(cr.x, cr.y - 16, 20, false)
-            spawnPickup(cr.x, cr.y, cr.drop)
+          if (canHit(b, cr.id)) {
+            cr.hp -= b.dmg
+            cr.flash = 0.1
+            spawnSpark(b.x, b.y, '#d97706')
+            if (cr.hp <= 0) {
+              cr.broken = true
+              pendingBroken.add(cr.id)
+              spawnExplosion(cr.x, cr.y - 16, 20, false)
+              spawnPickup(cr.x, cr.y, cr.drop)
+            }
           }
           if (b.type !== 'S' && b.type !== 'F') hit = true
         }
@@ -1666,10 +2178,12 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (!hit) {
         for (const br of world.barrels) {
           if (!br.exploded && Math.abs(b.x - br.x) < 16 + hitR * 0.4 && Math.abs(b.y - (br.y - 17)) < 22) {
-            br.hp -= b.dmg
-            br.flash = 0.1
-            spawnSpark(b.x, b.y, '#fb923c')
-            if (br.hp <= 0) detonateBarrel(br)
+            if (canHit(b, br.id)) {
+              br.hp -= b.dmg
+              br.flash = 0.1
+              spawnSpark(b.x, b.y, '#fb923c')
+              if (br.hp <= 0) detonateBarrel(br)
+            }
             if (b.type !== 'S' && b.type !== 'F') { hit = true; break }
           }
         }
@@ -1681,12 +2195,87 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           const ew = en.type === 'truck' ? 36 : en.type === 'heli' ? 32 : 16
           const eh = en.type === 'truck' ? 38 : en.type === 'heli' ? 28 : 34
           if (Math.abs(b.x - en.x) < ew + hitR * 0.5 && b.y >= en.y - eh - hitR * 0.4 && b.y <= en.y + 8) {
-            damageEnemy(en, b.dmg)
-            if (b.type === 'R') {
-              spawnExplosion(b.x, b.y, 44, false)
-              for (const e2 of world.enemies) {
-                if (e2.alive && e2 !== en && Math.hypot(e2.x - b.x, e2.y - 18 - b.y) < 62) damageEnemy(e2, 6)
+            if (en.type === 'shield' && (b.type === 'P' || b.type === 'H') && Math.sign(b.vx) !== en.facing) {
+              spawnSpark(b.x, b.y, '#38bdf8')
+              hit = true
+              break
+            }
+            if (canHit(b, en.id)) {
+              damageEnemy(en, b.dmg)
+              if (b.type === 'R') {
+                spawnExplosion(b.x, b.y, 44, false)
+                for (const e2 of world.enemies) {
+                  if (e2.alive && e2 !== en && Math.hypot(e2.x - b.x, e2.y - 18 - b.y) < 62) damageEnemy(e2, 3)
+                }
               }
+            }
+            if (b.type !== 'S' && b.type !== 'F') { hit = true; break }
+          }
+        }
+      }
+      // 命中可破壞瞭望高塔
+      if (!hit) {
+        for (const pl of world.platforms) {
+          if (pl.destructible && !pl.destroyed && b.x >= pl.x && b.x <= pl.x + pl.w && b.y >= pl.y && b.y <= GROUND_Y) {
+            if (canHit(b, 'tw_' + pl.x)) damageTower(pl, b.dmg)
+            if (b.type !== 'S' && b.type !== 'F') { hit = true; break }
+          }
+        }
+      }
+      // 命中 M3 沙漠噴油井
+      if (!hit && world.oilWells) {
+        for (const ow of world.oilWells) {
+          if (!ow.destroyed && Math.abs(b.x - ow.x) < 26 + hitR * 0.4 && b.y >= ow.y - 84 && b.y <= ow.y) {
+            if (canHit(b, ow.id)) damageOilWell(ow, b.dmg)
+            if (b.type !== 'S' && b.type !== 'F') { hit = true; break }
+          }
+        }
+      }
+      // 命中 M1 叢林天降蛋與蛇
+      if (!hit && world.jungleEggs) {
+        for (const eg of world.jungleEggs) {
+          if (eg.alive && Math.abs(b.x - eg.x) < 14 + hitR * 0.4 && Math.abs(b.y - (eg.y - 10)) < 16) {
+            if (canHit(b, eg.id)) damageJungleEgg(eg, b.dmg)
+            if (b.type !== 'S' && b.type !== 'F') { hit = true; break }
+          }
+        }
+      }
+      if (!hit && world.jungleSnakes) {
+        for (const sn of world.jungleSnakes) {
+          if (sn.alive && Math.abs(b.x - sn.x) < 16 + hitR * 0.4 && Math.abs(b.y - (sn.y - 8)) < 16) {
+            if (canHit(b, sn.id)) damageJungleSnake(sn, b.dmg)
+            if (b.type !== 'S' && b.type !== 'F') { hit = true; break }
+          }
+        }
+      }
+      // 命中隱藏射擊互動點
+      if (!hit && world.secrets) {
+        for (const sc of world.secrets) {
+          if (!sc.found && Math.abs(b.x - sc.x) < 18 && Math.abs(b.y - sc.y) < 22) {
+            if (canHit(b, sc.id)) {
+              sc.hp -= 1
+              sc.flash = 0.1
+              spawnSpark(b.x, b.y, '#fde047')
+              if (sc.hp <= 0) {
+                sc.found = true
+                world.player.score += 3000
+                addFloatText(sc.x, sc.y - 16, 'SECRET +3000!', '#fde047')
+                spawnPickup(sc.x, sc.y, 'SCORE')
+                spawnPickup(sc.x + 18, sc.y, sc.dropWeapon || 'H')
+              }
+            }
+            if (b.type !== 'S' && b.type !== 'F') { hit = true; break }
+          }
+        }
+      }
+      // 命中 M3 沙漠地雷
+      if (!hit && world.mines) {
+        for (const mn of world.mines) {
+          if (mn.armed && Math.abs(b.x - mn.x) < 16 && b.y >= mn.y - 16) {
+            mn.armed = false
+            spawnExplosion(mn.x, mn.y - 8, 56, true)
+            for (const en of world.enemies) {
+              if (en.alive && Math.hypot(en.x - mn.x, en.y - mn.y) < 76) damageEnemy(en, 14)
             }
             if (b.type !== 'S' && b.type !== 'F') { hit = true; break }
           }
@@ -1700,10 +2289,12 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         const byTop = bs.type === 'gunship' ? bs.y - 36 : bs.y - bh
         const byBot = bs.type === 'gunship' ? bs.y + 36 : bs.y
         if (Math.abs(b.x - bs.x) < bw && b.y >= byTop && b.y <= byBot) {
-          damageBoss(b.dmg)
-          spawnSpark(b.x, b.y, '#fb923c')
-          if (b.type === 'R') spawnExplosion(b.x, b.y, 42, false)
-          if (b.type !== 'S') hit = true
+          if (canHit(b, 'boss')) {
+            damageBoss(b.dmg)
+            spawnSpark(b.x, b.y, '#fb923c')
+            if (b.type === 'R') spawnExplosion(b.x, b.y, 42, false)
+          }
+          if (b.type !== 'S' && b.type !== 'F') hit = true
         }
       }
 
@@ -1738,11 +2329,39 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (world.boss.active && !world.boss.dead && Math.abs(g.x - world.boss.x) < 84 && Math.abs(g.y - (world.boss.y - 44)) < 68) {
         explode = true
       }
+      for (const pl of world.platforms) {
+        if (pl.destructible && !pl.destroyed && g.x >= pl.x && g.x <= pl.x + pl.w && g.y >= pl.y && g.y <= GROUND_Y) {
+          explode = true
+          break
+        }
+      }
+      for (const ow of world.oilWells || []) {
+        if (!ow.destroyed && Math.abs(g.x - ow.x) < 28 && g.y >= ow.y - 86) {
+          explode = true
+          break
+        }
+      }
 
       if (explode) {
         const rad = g.isShell ? 84 : 68
-        const dmg = g.isShell ? 18 : 14
+        const dmg = g.isShell ? 13 : 9
         spawnExplosion(g.x, g.y - 6, rad, g.isShell)
+        for (const pl of world.platforms) {
+          if (pl.destructible && !pl.destroyed && g.x >= pl.x - rad * 0.5 && g.x <= pl.x + pl.w + rad * 0.5 && g.y >= pl.y - 24) {
+            damageTower(pl, dmg)
+          }
+        }
+        for (const ow of world.oilWells || []) {
+          if (!ow.destroyed && Math.abs(g.x - ow.x) < rad + 20 && g.y >= ow.y - 100) {
+            damageOilWell(ow, dmg)
+          }
+        }
+        for (const eg of world.jungleEggs || []) {
+          if (eg.alive && Math.hypot(eg.x - g.x, eg.y - 10 - g.y) < rad) damageJungleEgg(eg, dmg)
+        }
+        for (const sn of world.jungleSnakes || []) {
+          if (sn.alive && Math.hypot(sn.x - g.x, sn.y - 8 - g.y) < rad) damageJungleSnake(sn, dmg)
+        }
         for (const en of world.enemies) {
           if (en.alive && Math.hypot(en.x - g.x, en.y - 18 - g.y) < rad) damageEnemy(en, dmg)
         }
@@ -1767,64 +2386,191 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
     // 敵人 AI 與射擊（友善街機彈速＋開火前閃光預警，依關卡難度微幅遞增）
     const diff = world.stage.diff || 1.0
+    const introGrace = world.bannerTimer > 0.6
     for (const en of world.enemies) {
       if (!en.alive) continue
       if (en.flash > 0) en.flash = Math.max(0, en.flash - dt)
+      if ((en.hitTimer || 0) > 0) en.hitTimer = Math.max(0, en.hitTimer - dt)
+      if ((en.fireAnimTimer || 0) > 0) en.fireAnimTimer = Math.max(0, en.fireAnimTimer - dt)
+      if ((en.recoil || 0) > 0) en.recoil = Math.max(0, en.recoil - dt * 5.5)
+      en.moving = false
       const dist = en.x - p.x
-      if (en.x > world.cameraX + W + 40 || en.x < world.cameraX - 120) continue
+      if (!en.ambushId && (en.x > world.cameraX + W + 40 || en.x < world.cameraX - 120)) continue
       en.facing = dist >= 0 ? -1 : 1
       en.anim += dt * 7
-      en.fireCd -= dt
-      en.aimGlint = en.fireCd <= 0.38 && en.fireCd > 0 ? (0.38 - en.fireCd) / 0.38 : 0
+      if (introGrace) {
+        en.aimGlint = 0
+      } else {
+        en.fireCd -= dt
+        en.aimGlint = en.fireCd <= 0.38 && en.fireCd > 0 ? (0.38 - en.fireCd) / 0.38 : 0
+      }
 
       if (en.type === 'soldier') {
-        if (Math.abs(dist) > 170) en.x += en.facing * 42 * dt
-        if (en.fireCd <= 0) {
+        if (Math.abs(dist) > 150) {
+          en.x += en.facing * 48 * dt
+          en.moving = true
+        } else if (Math.abs(dist) >= 80 && en.aimGlint <= 0 && (en.fireAnimTimer || 0) <= 0) {
+          en.x += Math.sin(world.time * 1.8 + (en.phase || 0)) * 24 * dt
+          en.moving = true
+        }
+        if (!introGrace && en.fireCd <= 0) {
           en.fireCd = (2.5 + Math.random() * 1.0) / Math.sqrt(diff)
-          world.eBullets.push({ x: en.x + en.facing * 12, y: en.y - 22, vx: en.facing * 115 * diff, vy: 0, r: 4, life: 4, color: '#fbbf24' })
+          en.fireAnimTimer = 0.24
+          if (!artReady('soldier')) spawnMuzzleFlash(en.x + en.facing * 20, en.y - 26, en.facing > 0 ? 0 : Math.PI, 10, '#fde047')
+          world.eBullets.push({ x: en.x + en.facing * 18, y: en.y - 26, vx: en.facing * 115 * diff, vy: 0, r: 4, life: 4, color: '#fbbf24' })
         }
       } else if (en.type === 'grenadier') {
-        if (Math.abs(dist) > 205) en.x += en.facing * 32 * dt
-        if (en.fireCd <= 0) {
+        if (Math.abs(dist) > 195) {
+          en.x += en.facing * 36 * dt
+          en.moving = true
+        } else if (Math.abs(dist) < 105) {
+          en.x -= en.facing * 30 * dt
+          en.moving = true
+        }
+        if (!introGrace && en.fireCd <= 0) {
           en.fireCd = (2.9 + Math.random() * 1.0) / Math.sqrt(diff)
-          world.eBullets.push({ x: en.x, y: en.y - 26, vx: en.facing * 105 * diff, vy: -220, gravity: 460, r: 5, life: 4, color: '#ef4444' })
+          en.fireAnimTimer = 0.24
+          world.eBullets.push({ x: en.x + en.facing * 8, y: en.y - 28, vx: en.facing * 105 * diff, vy: -220, gravity: 460, r: 5, life: 4, color: '#ef4444' })
         }
       } else if (en.type === 'shield') {
-        if (Math.abs(dist) > 130) en.x += en.facing * 34 * dt
-        if (en.fireCd <= 0) {
+        if (Math.abs(dist) > 85) {
+          en.x += en.facing * 36 * dt
+          en.moving = true
+        }
+        if (!introGrace && en.fireCd <= 0) {
           en.fireCd = 2.75 / Math.sqrt(diff)
-          world.eBullets.push({ x: en.x + en.facing * 14, y: en.y - 20, vx: en.facing * 110 * diff, vy: 0, r: 4.5, life: 4, color: '#f97316' })
+          en.fireAnimTimer = 0.24
+          if (!artReady('special')) spawnMuzzleFlash(en.x + en.facing * 20, en.y - 24, en.facing > 0 ? 0 : Math.PI, 10, '#fb923c')
+          world.eBullets.push({ x: en.x + en.facing * 18, y: en.y - 24, vx: en.facing * 110 * diff, vy: 0, r: 4.5, life: 4, color: '#f97316' })
         }
       } else if (en.type === 'heli') {
-        en.y = en.baseY + Math.sin(world.time * 2.6 + en.anim) * 14
-        en.x += Math.sin(world.time * 1.0 + en.anim) * 30 * dt
-        if (en.fireCd <= 0) {
+        en.y = en.baseY + Math.sin(world.time * 2.4 + (en.phase || 0)) * 14
+        if (Math.abs(dist) > 210) {
+          en.x += en.facing * 44 * dt
+          en.moving = true
+        } else {
+          en.x += Math.sin(world.time * 1.2 + (en.phase || 0)) * 28 * dt
+        }
+        if (en.hp <= en.maxHp * 0.5 && Math.random() < 0.18) {
+          world.particles.push({ x: en.x - en.facing * 12, y: en.y - 24, vx: -en.facing * 18, vy: -28, r: 4, life: 0.45, maxLife: 0.45, color: '#475569', smoke: true, kind: 'smoke' })
+        }
+        if (!introGrace && en.fireCd <= 0) {
           en.fireCd = 2.65 / Math.sqrt(diff)
+          en.fireAnimTimer = 0.24
+          en.recoil = 1.0
           const dx = p.x - en.x
           const dy = (p.y - 20) - en.y
           const l = Math.hypot(dx, dy) || 1
-          world.eBullets.push({ x: en.x, y: en.y + 14, vx: (dx / l) * 120 * diff, vy: (dy / l) * 120 * diff, r: 5, life: 4.5, color: '#facc15' })
+          world.eBullets.push({ x: en.x + en.facing * 22, y: en.y - 10, vx: (dx / l) * 120 * diff, vy: (dy / l) * 120 * diff, r: 5, life: 4.5, color: '#facc15' })
         }
       } else if (en.type === 'truck') {
-        if (en.fireCd <= 0) {
+        if (en.targetX !== undefined && en.x > en.targetX) {
+          en.x = Math.max(en.targetX, en.x - 65 * dt)
+          en.moving = true
+          en.wheelRot = (en.wheelRot || 0) + dt * 10
+          if (Math.random() < 0.22) {
+            world.particles.push({ x: en.x + 26, y: en.y - 4, vx: 20 + Math.random() * 18, vy: -18 - Math.random() * 14, r: 3, life: 0.36, maxLife: 0.36, color: '#94a3b8', smoke: true, kind: 'smoke' })
+          }
+        } else {
+          en.spawnCd = (en.spawnCd === undefined ? 2.5 : en.spawnCd) - dt
+          if (en.spawnCd <= 0) {
+            en.spawnCd = en.isMidBoss ? 3.8 : 4.6
+            const activeFromTruck = world.enemies.filter((e) => e.alive && e.fromTruckId === en.id).length
+            if (activeFromTruck < 2) {
+              world.enemies.push({
+                id: 'tr_add_' + Math.floor(world.time * 1000) + '_' + world.enemies.length,
+                type: 'soldier',
+                x: en.x - 26,
+                y: GROUND_Y,
+                hp: 2,
+                maxHp: 2,
+                facing: -1,
+                alive: true,
+                fireCd: 0.9,
+                aimGlint: 0,
+                flash: 0,
+                anim: 0,
+                score: 200,
+                phase: Math.random() * 6,
+                fromTruckId: en.id,
+              })
+            }
+          }
+        }
+        if (en.hp <= en.maxHp * 0.5 && Math.random() < 0.2) {
+          world.particles.push({ x: en.x + 8, y: en.y - 44, vx: 10, vy: -32, r: 4.5, life: 0.48, maxLife: 0.48, color: '#334155', smoke: true, kind: 'smoke' })
+        }
+        if (!introGrace && en.fireCd <= 0) {
           en.fireCd = 2.85 / Math.sqrt(diff)
-          world.eBullets.push({ x: en.x - 28, y: en.y - 32, vx: -125 * diff, vy: -110, gravity: 360, r: 6, life: 4, color: '#f97316' })
+          en.fireAnimTimer = 0.24
+          en.recoil = 1.0
+          spawnMuzzleFlash(en.x + en.facing * 26, en.y - 44, en.facing > 0 ? 0 : Math.PI, 13, '#fb923c')
+          world.eBullets.push({ x: en.x + en.facing * 26, y: en.y - 44, vx: en.facing * 125 * diff, vy: -110, gravity: 360, r: 6, life: 4, color: '#f97316' })
+        }
+      }
+      if (en.parachute) {
+        en.y += 68 * dt
+        if (en.y >= GROUND_Y) {
+          en.y = GROUND_Y
+          en.parachute = false
+        }
+      }
+      if (en.platMinX !== undefined && en.platMaxX !== undefined) {
+        en.x = Math.max(en.platMinX, Math.min(en.platMaxX, en.x))
+      }
+      if (en.ambushId && world.ambushes) {
+        const amb = world.ambushes.find((a) => a.id === en.ambushId && a.active)
+        if (amb) {
+          const leftBound = amb.lockCamX + 20
+          const rightBound = amb.lockCamX + W - 20
+          if (!en.enteredAmbush) {
+            if (en.x < leftBound + 8) {
+              en.x += 68 * dt
+              en.moving = true
+            } else if (en.x > rightBound - 8 && en.type !== 'truck') {
+              en.x -= 68 * dt
+              en.moving = true
+            } else {
+              en.enteredAmbush = true
+            }
+          } else {
+            en.x = Math.max(leftBound, Math.min(rightBound, en.x))
+          }
+        }
+      }
+      if (en.moving && en.type !== 'heli' && en.y >= GROUND_Y - 2 && world.waterZones && world.waterZones.some((wz) => en.x >= wz.x && en.x <= wz.x + wz.w)) {
+        const eStep = Math.floor((en.anim || 0) * 1.1) % 4
+        if ((eStep === 1 || eStep === 3) && en.lastSplashStep !== eStep) {
+          en.lastSplashStep = eStep
+          spawnWaterSplash(en.x - en.facing * 4, false, en.facing)
         }
       }
     }
 
-    // BOSS AI 與多階段攻擊（含 0.72 秒高對比攻擊預警與合理彈速）
+    // BOSS AI 與關卡專屬多階段攻擊（每隻 BOSS 各自擁有獨特移動與 3 種彈幕）
     const bs = world.boss
     if (bs.active && !bs.dead) {
       if (bs.flash > 0) bs.flash = Math.max(0, bs.flash - dt)
       if (bs.recoil > 0) bs.recoil = Math.max(0, bs.recoil - dt * 5)
+      if ((bs.lungeT || 0) > 0) bs.lungeT = Math.max(0, bs.lungeT - dt)
       bs.phase = bs.hp < bs.maxHp * 0.5 ? 2 : 1
       bs.hoverT += dt
       if (bs.type === 'gunship') {
-        bs.y = 108 + Math.sin(bs.hoverT * 1.8) * 22
-        bs.x = world.stage.bossX + 165 + Math.cos(bs.hoverT * 1.0) * 50
+        bs.y = 104 + Math.sin(bs.hoverT * 2.1) * 24
+        bs.x = world.stage.bossX + 145 + Math.cos(bs.hoverT * 1.35) * 95
+      } else if (bs.type === 'hermit') {
+        const lungeOff = (bs.lungeT || 0) > 0 ? -Math.sin((bs.lungeT / 0.55) * Math.PI) * 92 : 0
+        bs.x = world.stage.bossX + 175 + Math.sin(bs.hoverT * 1.45) * 42 + lungeOff
+      } else if (bs.type === 'scorpion') {
+        bs.x = world.stage.bossX + 170 + Math.sin(bs.hoverT * 1.25) * 48
+        if (Math.random() < 0.22) {
+          world.particles.push({ x: bs.x + 48, y: bs.y - 6, vx: 26, vy: -14, r: 3.5, life: 0.34, maxLife: 0.34, color: '#d97706', smoke: true, kind: 'smoke' })
+        }
       } else {
-        bs.x = world.stage.bossX + 175 + Math.sin(bs.hoverT * 0.8) * 30
+        bs.x = world.stage.bossX + 180 + Math.sin(bs.hoverT * 0.72) * 26
+        if (Math.random() < 0.16) {
+          world.particles.push({ x: bs.x + 54, y: bs.y - 4, vx: 18, vy: -12, r: 3, life: 0.32, maxLife: 0.32, color: '#64748b', smoke: true, kind: 'smoke' })
+        }
       }
       // 第二階段冒濃煙與火星
       if (bs.phase === 2 && Math.random() < 0.25) {
@@ -1850,40 +2596,146 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         bs.nextAttack = (bs.nextAttack + 1) % 3
         bs.telegraph = 0
         bs.recoil = 1.0
-        if (bs.attackIdx === 0) {
-          // 扇形機砲彈幕（緩速好閃）
-          for (let k = -1; k <= 1; k++) {
+        if (bs.type === 'hermit') {
+          if (bs.attackIdx === 0) {
+            // M2 巨蟹：彈跳電漿球（落地彈跳 2 次）
+            for (let k = 0; k < (bs.phase === 2 ? 3 : 2); k++) {
+              world.eBullets.push({ x: bs.x - 46, y: bs.y - 36, vx: (-115 - k * 35) * diff, vy: -165 - k * 30, gravity: 480, bounces: 2, r: 7, life: 5.5, color: '#38bdf8' })
+            }
+            spawnMuzzleFlash(bs.x - 52, bs.y - 36, Math.PI, 24, '#38bdf8')
+            playSfx('shotgun')
+          } else if (bs.attackIdx === 1) {
+            // M2 巨蟹：4 發錯落海灘迫砲彈
+            const count = bs.phase === 2 ? 4 : 3
+            for (let k = 0; k < count; k++) {
+              world.eBullets.push({ x: bs.x - 16 + k * 14, y: bs.y - 76, vx: -80 - k * 48, vy: -245 - k * 18, gravity: 410, r: 7, life: 5, color: '#fb923c' })
+            }
+            spawnMuzzleFlash(bs.x - 12, bs.y - 80, -Math.PI * 0.65, 22, '#f97316')
+            playSfx('rocket')
+          } else {
+            // M2 巨蟹：巨螯前衝＋雙低空光束
+            bs.lungeT = 0.55
+            world.eBullets.push({ x: bs.x - 58, y: GROUND_Y - 26, vx: -185 * diff, vy: 0, r: 8, life: 4.5, color: '#f43f5e', isBeam: true })
+            world.eBullets.push({ x: bs.x - 58, y: GROUND_Y - 46, vx: -165 * diff, vy: 0, r: 6, life: 4.5, color: '#fb7185' })
+            spawnMuzzleFlash(bs.x - 62, GROUND_Y - 28, Math.PI, 30, '#fda4af')
+            world.shake = Math.max(world.shake, 5)
+            playSfx('shotgun')
+          }
+        } else if (bs.type === 'scorpion') {
+          if (bs.attackIdx === 0) {
+            // M3 沙漠蠍王：5 向扇形破片彈幕
+            for (let k = -2; k <= 2; k++) {
+              const dx = p.x - bs.x
+              const dy = (p.y - 22) - (bs.y - 38)
+              const a = Math.atan2(dy, dx) + k * 0.19
+              world.eBullets.push({ x: bs.x - 44, y: bs.y - 38, vx: Math.cos(a) * 145 * diff, vy: Math.sin(a) * 145 * diff, r: 5.5, life: 5, color: '#facc15' })
+            }
+            spawnMuzzleFlash(bs.x - 54, bs.y - 38, Math.PI, 26, '#fde047')
+            playSfx('hmg')
+          } else if (bs.attackIdx === 1) {
+            // M3 沙漠蠍王：溫和追蹤刺針飛彈
+            const count = bs.phase === 2 ? 3 : 2
+            for (let k = 0; k < count; k++) {
+              world.eBullets.push({ x: bs.x - 16, y: bs.y - 82, vx: -105 - k * 25, vy: -95 + k * 30, homing: true, homingT: 1.8, r: 6.5, life: 5, color: '#f97316' })
+            }
+            spawnMuzzleFlash(bs.x - 16, bs.y - 82, -Math.PI * 0.75, 24, '#f97316')
+            playSfx('rocket')
+          } else {
+            // M3 沙漠蠍王：高速連發電磁砲
+            world.eBullets.push({ x: bs.x - 56, y: GROUND_Y - 26, vx: -205 * diff, vy: 0, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
+            world.eBullets.push({ x: bs.x - 28, y: GROUND_Y - 26, vx: -195 * diff, vy: 0, r: 7, life: 4.5, color: '#7dd3fc', isBeam: true })
+            spawnMuzzleFlash(bs.x - 62, GROUND_Y - 26, Math.PI, 34, '#7dd3fc')
+            world.shake = Math.max(world.shake, 5)
+            playSfx('shotgun')
+          }
+        } else if (bs.type === 'gunship') {
+          if (bs.attackIdx === 0) {
+            // M4 赤紅女武神：地毯式空投炸彈
+            const count = bs.phase === 2 ? 5 : 4
+            for (let k = 0; k < count; k++) {
+              world.eBullets.push({ x: bs.x - 60 + k * 32, y: bs.y + 18, vx: -40 + (k - 1.5) * 28, vy: 35, gravity: 380, r: 7, life: 4.5, color: '#ef4444' })
+            }
+            spawnMuzzleFlash(bs.x - 10, bs.y + 18, Math.PI * 0.5, 24, '#f97316')
+            playSfx('rocket')
+          } else if (bs.attackIdx === 1) {
+            // M4 赤紅女武神：4 發斜下火神機砲連射
+            const dx = p.x - bs.x
+            const dy = (p.y - 20) - (bs.y + 10)
+            const baseA = Math.atan2(dy, dx)
+            for (let k = -1.5; k <= 1.5; k += 1) {
+              const a = baseA + k * 0.16
+              world.eBullets.push({ x: bs.x - 36, y: bs.y + 10, vx: Math.cos(a) * 155 * diff, vy: Math.sin(a) * 155 * diff, r: 5.5, life: 5, color: '#fb7185' })
+            }
+            spawnMuzzleFlash(bs.x - 42, bs.y + 10, baseA, 24, '#fb7185')
+            playSfx('hmg')
+          } else {
+            // M4 赤紅女武神：雙聯裝追蹤等離子光彈
+            const dx = p.x - (bs.x - 48)
+            const dy = (p.y - 20) - (bs.y + 18)
+            const l = Math.hypot(dx, dy) || 1
+            world.eBullets.push({ x: bs.x - 48, y: bs.y + 18, vx: (dx / l) * 185 * diff, vy: (dy / l) * 185 * diff, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
+            world.eBullets.push({ x: bs.x - 24, y: bs.y + 18, vx: (dx / l) * 175 * diff, vy: (dy / l) * 175 * diff, r: 7, life: 4.5, color: '#7dd3fc', isBeam: true })
+            spawnMuzzleFlash(bs.x - 48, bs.y + 18, Math.atan2(dy, dx), 32, '#7dd3fc')
+            world.shake = Math.max(world.shake, 5)
+            playSfx('shotgun')
+          }
+        } else {
+          // M1 鐵壁巨獸（5 發扇形雙機砲／迫擊砲＋二階段增援小兵／重砲光束）
+          if (bs.attackIdx === 0) {
             const dx = p.x - bs.x
             const dy = (p.y - 22) - (bs.y - 34)
-            const a = Math.atan2(dy, dx) + k * 0.24
-            world.eBullets.push({ x: bs.x - 42, y: bs.y - 34, vx: Math.cos(a) * 135 * diff, vy: Math.sin(a) * 135 * diff, r: 6, life: 5, color: '#fb7185' })
+            const baseA = Math.atan2(dy, dx)
+            for (let k = -2; k <= 2; k++) {
+              const a = baseA + k * 0.18
+              world.eBullets.push({ x: bs.x - 42, y: bs.y - 34, vx: Math.cos(a) * 135 * diff, vy: Math.sin(a) * 135 * diff, r: 6, life: 5, color: '#fb7185' })
+            }
+            spawnMuzzleFlash(bs.x - 52, bs.y - 34, Math.PI, 24, '#fb7185')
+            playSfx('hmg')
+          } else if (bs.attackIdx === 1) {
+            const count = bs.phase === 2 ? 3 : 2
+            for (let k = 0; k < count; k++) {
+              world.eBullets.push({
+                x: bs.x - 10 + k * 20,
+                y: bs.y - 72,
+                vx: -90 - k * 55,
+                vy: -260,
+                gravity: 400,
+                r: 7,
+                life: 5,
+                color: '#f97316',
+              })
+            }
+            if (bs.phase === 2 && world.enemies.filter((e) => e.alive && e.bossAdd).length < 2) {
+              world.enemies.push({
+                id: 'boss_add_' + Math.floor(world.time * 1000),
+                type: 'soldier',
+                x: bs.x - 48,
+                y: GROUND_Y,
+                hp: 2,
+                maxHp: 2,
+                facing: -1,
+                alive: true,
+                fireCd: 1.1,
+                aimGlint: 0,
+                flash: 0,
+                anim: 0,
+                score: 150,
+                phase: Math.random() * 6,
+                bossAdd: true,
+              })
+            }
+            spawnMuzzleFlash(bs.x - 10, bs.y - 78, -Math.PI * 0.65, 22, '#f97316')
+            playSfx('rocket')
+          } else {
+            const shotY = GROUND_Y - 26
+            world.eBullets.push({ x: bs.x - 56, y: shotY, vx: -175 * diff, vy: 0, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
+            spawnMuzzleFlash(bs.x - 62, shotY, Math.PI, 32, '#7dd3fc')
+            if (world.shockwaves) {
+              world.shockwaves.push({ x: bs.x - 56, y: shotY, r: 6, maxR: 42, life: 0.25, maxLife: 0.25, color: '#7dd3fc' })
+            }
+            world.shake = Math.max(world.shake, 5)
+            playSfx('shotgun')
           }
-          spawnMuzzleFlash(bs.x - 52, bs.y - 34, Math.PI, 24, '#fb7185')
-          playSfx('hmg')
-        } else if (bs.attackIdx === 1) {
-          // 高拋迫擊砲彈
-          const count = bs.phase === 2 ? 3 : 2
-          for (let k = 0; k < count; k++) {
-            world.eBullets.push({
-              x: bs.x - 10 + k * 20,
-              y: bs.y - (bs.type === 'gunship' ? 0 : 72),
-              vx: -90 - k * 55,
-              vy: bs.type === 'gunship' ? 35 : -260,
-              gravity: 400,
-              r: 7,
-              life: 5,
-              color: '#f97316',
-            })
-          }
-          spawnMuzzleFlash(bs.x - 10, bs.y - (bs.type === 'gunship' ? 0 : 78), -Math.PI * 0.65, 22, '#f97316')
-          playSfx('rocket')
-        } else {
-          // 低空高能主砲光彈（發射前有青白色雷射預警線）
-          const shotY = bs.type === 'gunship' ? bs.y + 18 : GROUND_Y - 26
-          world.eBullets.push({ x: bs.x - 56, y: shotY, vx: -175 * diff, vy: 0, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
-          spawnMuzzleFlash(bs.x - 62, shotY, Math.PI, 32, '#7dd3fc')
-          world.shake = Math.max(world.shake, 5)
-          playSfx('shotgun')
         }
       }
     } else if (bs.dead && bs.deathTimer > 0) {
@@ -1893,8 +2745,11 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
       if (bs.deathTimer <= 0 && world.status === 'playing') {
         world.status = 'victory'
+        const powBonus = (p.stagePows || 0) * 3000
+        const tankBonus = !tk.destroyed ? 5000 : 0
+        p.score += powBonus + tankBonus
         world.bannerText = 'MISSION COMPLETE!'
-        world.bannerSub = 'TOTAL SCORE ' + world.player.score.toLocaleString()
+        world.bannerSub = 'POW x' + (p.stagePows || 0) + ' (+' + powBonus + ')・TANK (+' + tankBonus + ')・按 [N] 下一關'
         world.bannerTimer = 99
       }
     }
@@ -1902,9 +2757,29 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     // 敵人子彈更新與玩家受擊判定
     for (let i = world.eBullets.length - 1; i >= 0; i--) {
       const eb = world.eBullets[i]
+      if (eb.homing && (eb.homingT || 0) > 0 && p.alive) {
+        eb.homingT -= dt
+        const tx = p.x - eb.x
+        const ty = (p.y - 18) - eb.y
+        const spd = Math.hypot(eb.vx, eb.vy) || 130
+        const curA = Math.atan2(eb.vy, eb.vx)
+        const tgtA = Math.atan2(ty, tx)
+        let dA = tgtA - curA
+        while (dA > Math.PI) dA -= Math.PI * 2
+        while (dA < -Math.PI) dA += Math.PI * 2
+        const nextA = curA + Math.max(-dt * 2.2, Math.min(dt * 2.2, dA))
+        eb.vx = Math.cos(nextA) * spd
+        eb.vy = Math.sin(nextA) * spd
+      }
       eb.x += eb.vx * dt
       eb.y += eb.vy * dt
       if (eb.gravity) eb.vy += eb.gravity * dt
+      if ((eb.bounces || 0) > 0 && eb.y >= GROUND_Y - 4) {
+        eb.y = GROUND_Y - 4
+        eb.vy = -Math.max(150, Math.abs(eb.vy) * 0.72)
+        eb.bounces -= 1
+        spawnSpark(eb.x, GROUND_Y - 2, eb.color || '#38bdf8')
+      }
       eb.life -= dt
       if (p.alive && p.invulnTimer <= 0) {
         const hitH = p.inTank ? 34 : (p.crouch ? 18 : 28)
@@ -1938,16 +2813,337 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
     }
 
-    // 木箱與油桶受擊閃光衰減
+    // 木箱、油桶與可破壞高塔狀態衰減
     for (const cr of world.crates) if (cr.flash > 0) cr.flash = Math.max(0, cr.flash - dt)
+    for (const pl of world.platforms) {
+      if (pl.flash > 0) pl.flash = Math.max(0, pl.flash - dt)
+      if (pl.shake > 0) pl.shake = Math.max(0, pl.shake - dt)
+      if (pl.destroyed && pl.collapseT > 0) pl.collapseT = Math.max(0, pl.collapseT - dt)
+    }
     for (const br of world.barrels) if (br.flash > 0) br.flash = Math.max(0, br.flash - dt)
 
-    // 掉落道具物理與拾取
+    // 關卡專屬機關更新（M1 天降蛋與蛇／M2 海上艦砲轟炸／M3 噴油井＋地雷／M4 夜空探照燈＋天降要塞大砲彈／Boss 空投）
+    if (world.stage.id === 'jungle' && world.status === 'playing' && !world.boss.dead) {
+      for (const tr of world.jungleDropTriggers || []) {
+        if (!tr.triggered && p.x >= tr.triggerX) {
+          tr.triggered = true
+          addFloatText(p.x, p.y - 66, 'JUNGLE AMBUSH!', '#a3e635')
+          const eggCount = 1 + (Math.random() < 0.55 ? 1 : 0)
+          const snakeCount = 1 + (Math.random() < 0.55 ? 1 : 0)
+          for (let ei = 0; ei < eggCount; ei++) {
+            const ex = Math.min(world.stage.bossX - 100, Math.max(world.cameraX + 70, p.x + 70 + Math.random() * 190))
+            world.jungleEggs.push({
+              id: 'egg_' + Math.floor(world.time * 1000) + '_' + world.jungleEggs.length,
+              x: ex,
+              y: 8 - ei * 20,
+              vy: 45 + Math.random() * 35,
+              hp: 2,
+              alive: true,
+              flash: 0,
+              phase: Math.random() * 6.28,
+              hatchTimer: 0,
+            })
+            spawnSpark(ex, 12, '#4ade80')
+          }
+          for (let si = 0; si < snakeCount; si++) {
+            const sx = Math.min(world.stage.bossX - 100, Math.max(world.cameraX + 70, p.x + 90 + Math.random() * 210))
+            world.jungleSnakes.push({
+              id: 'snk_' + Math.floor(world.time * 1000) + '_' + world.jungleSnakes.length,
+              x: sx,
+              y: -26 - si * 28,
+              vy: 50 + Math.random() * 30,
+              vx: 0,
+              hp: 2,
+              alive: true,
+              onGround: false,
+              facing: sx >= p.x ? -1 : 1,
+              flash: 0,
+              phase: Math.random() * 6.28,
+              life: 14,
+            })
+          }
+        }
+      }
+      for (let i = world.jungleEggs.length - 1; i >= 0; i--) {
+        const eg = world.jungleEggs[i]
+        if (!eg.alive) { world.jungleEggs.splice(i, 1); continue }
+        if (eg.flash > 0) eg.flash = Math.max(0, eg.flash - dt)
+        if (eg.hatchTimer > 0) {
+          eg.hatchTimer -= dt
+          if (eg.hatchTimer <= 0) {
+            eg.alive = false
+            world.jungleSnakes.push({
+              id: 'snk_hatch_' + Math.floor(world.time * 1000) + '_' + world.jungleSnakes.length,
+              x: eg.x,
+              y: GROUND_Y,
+              vy: 0,
+              vx: (eg.x >= p.x ? -1 : 1) * 78,
+              hp: 2,
+              alive: true,
+              onGround: true,
+              facing: eg.x >= p.x ? -1 : 1,
+              flash: 0,
+              phase: Math.random() * 6.28,
+              landT: 0.1,
+              life: 14,
+            })
+            world.jungleEggs.splice(i, 1)
+          }
+          continue
+        }
+        eg.vy += 260 * dt
+        eg.y += eg.vy * dt
+        if (p.alive && Math.abs(p.x - eg.x) < 18 && Math.abs((p.y - 20) - (eg.y - 10)) < 20) {
+          eg.alive = false
+          spawnExplosion(eg.x, eg.y - 8, 22, false)
+          hurtPlayer()
+          world.jungleEggs.splice(i, 1)
+          continue
+        }
+        if (eg.y >= GROUND_Y) {
+          eg.y = GROUND_Y
+          eg.hatchTimer = 0.14
+          for (let sp = 0; sp < 5; sp++) {
+            world.particles.push({
+              x: eg.x + (Math.random() - 0.5) * 10,
+              y: GROUND_Y - 6,
+              vx: (Math.random() - 0.5) * 95,
+              vy: -55 - Math.random() * 75,
+              r: 2 + Math.random() * 1.5,
+              life: 0.28,
+              maxLife: 0.28,
+              color: sp % 2 === 0 ? '#fef3c7' : '#a3e635',
+            })
+          }
+        }
+      }
+      for (let i = world.jungleSnakes.length - 1; i >= 0; i--) {
+        const sn = world.jungleSnakes[i]
+        if (!sn.alive) { world.jungleSnakes.splice(i, 1); continue }
+        if (sn.flash > 0) sn.flash = Math.max(0, sn.flash - dt)
+        if (sn.landT > 0) sn.landT = Math.max(0, sn.landT - dt)
+        sn.life -= dt
+        if (!sn.onGround) {
+          sn.vy += 230 * dt
+          sn.y += sn.vy * dt
+          sn.x += Math.sin(world.time * 9 + sn.phase) * 32 * dt
+          if (sn.y >= GROUND_Y) {
+            sn.y = GROUND_Y
+            sn.vy = 0
+            sn.onGround = true
+            sn.landT = 0.1
+            spawnSpark(sn.x, GROUND_Y - 2, '#65a30d')
+          }
+        } else {
+          const dir = p.x >= sn.x ? 1 : -1
+          sn.facing = dir
+          sn.x += dir * 78 * dt
+        }
+        if (p.alive && Math.abs(p.x - sn.x) < 18 && Math.abs(p.y - sn.y) < 20) {
+          hurtPlayer()
+          sn.alive = false
+          spawnSpark(sn.x, sn.y - 6, '#4ade80')
+          world.jungleSnakes.splice(i, 1)
+          continue
+        }
+        if (sn.life <= 0 || sn.x < world.cameraX - 80) {
+          world.jungleSnakes.splice(i, 1)
+        }
+      }
+    }
+    if (world.stage.id === 'beach' && world.status === 'playing' && !world.boss.dead) {
+      world.shellingTimer -= dt
+      if (world.shellingTimer <= 0) {
+        world.shellingTimer = 6.2
+        const targetX = Math.min(world.stage.bossX - 120, p.x + 40 + Math.random() * 140)
+        const dur = 1.35
+        world.shellings.push({
+          x: targetX,
+          startX: targetX + 190 + Math.random() * 90,
+          startY: 166,
+          dur,
+          timer: dur,
+          flashT: 0.28,
+        })
+        playSfx('shotgun')
+      }
+      for (let i = world.shellings.length - 1; i >= 0; i--) {
+        const sh = world.shellings[i]
+        sh.timer -= dt
+        if (sh.flashT > 0) sh.flashT = Math.max(0, sh.flashT - dt)
+        const prog = 1 - Math.max(0, sh.timer / (sh.dur || 1.35))
+        if (Math.random() < 0.55) {
+          const sx = sh.startX + (sh.x - sh.startX) * prog
+          const sy = sh.startY + (GROUND_Y - sh.startY) * prog - Math.sin(prog * Math.PI) * 145
+          world.particles.push({ x: sx, y: sy, vx: 12, vy: -18, r: 3, life: 0.25, maxLife: 0.25, color: '#94a3b8', smoke: true })
+        }
+        if (sh.timer <= 0) {
+          spawnExplosion(sh.x, GROUND_Y - 12, 48, true)
+          for (let sp = 0; sp < 6; sp++) {
+            world.particles.push({
+              x: sh.x + (Math.random() - 0.5) * 18,
+              y: GROUND_Y - 4,
+              vx: (Math.random() - 0.5) * 110,
+              vy: -90 - Math.random() * 95,
+              r: 2 + Math.random() * 2,
+              life: 0.35,
+              maxLife: 0.35,
+              color: sp % 2 === 0 ? '#e2c792' : '#d97706',
+            })
+          }
+          if (p.alive && Math.abs(p.x - sh.x) < 28 && p.y >= GROUND_Y - 26) hurtPlayer()
+          for (const en of world.enemies) {
+            if (en.alive && Math.abs(en.x - sh.x) < 56 && en.y >= GROUND_Y - 36) damageEnemy(en, 12)
+          }
+          world.shellings.splice(i, 1)
+        }
+      }
+    }
+    if (world.oilWells) {
+      for (const ow of world.oilWells) {
+        if (ow.flash > 0) ow.flash = Math.max(0, ow.flash - dt)
+        if (ow.collapseT > 0) ow.collapseT = Math.max(0, ow.collapseT - dt)
+        if (ow.destroyed) continue
+        const phase = (world.time + ow.cycle) % 3.2
+        ow.erupting = phase >= 1.7
+        if (ow.erupting && Math.random() < 0.45) {
+          world.particles.push({
+            x: ow.x + (Math.random() - 0.5) * 18,
+            y: ow.y - 78 - Math.random() * 140,
+            vx: (Math.random() - 0.5) * 28,
+            vy: -140 - Math.random() * 60,
+            r: 4 + Math.random() * 3,
+            life: 0.35,
+            maxLife: 0.35,
+            color: Math.random() < 0.45 ? '#f97316' : '#1e293b',
+            smoke: true,
+          })
+        }
+        if (ow.erupting && p.alive && Math.abs(p.x - ow.x) < 26) {
+          hurtPlayer()
+        }
+      }
+    }
+    if (world.stage.id === 'citadel' && world.status === 'playing' && !world.boss.dead) {
+      for (const tr of world.citadelShellTriggers || []) {
+        if (!tr.triggered && p.x >= tr.triggerX) {
+          tr.triggered = true
+          const targetX = Math.min(world.stage.bossX - 110, Math.max(world.cameraX + 90, p.x + 55 + Math.random() * 135))
+          world.skyShells.push({
+            x: targetX,
+            startX: targetX + 130,
+            startY: -44,
+            dur: 1.25,
+            timer: 1.25,
+          })
+          addFloatText(targetX, p.y - 78, 'INCOMING SHELL!', '#f87171')
+          playSfx('rocket')
+        }
+      }
+      for (let i = world.skyShells.length - 1; i >= 0; i--) {
+        const sh = world.skyShells[i]
+        sh.timer -= dt
+        const prog = 1 - Math.max(0, sh.timer / sh.dur)
+        const fallT = prog * prog
+        const sx = sh.startX + (sh.x - sh.startX) * prog
+        const sy = sh.startY + (GROUND_Y - sh.startY) * fallT
+        if (Math.random() < 0.7) {
+          world.particles.push({ x: sx, y: sy, vx: 18, vy: -26, r: 4, life: 0.28, maxLife: 0.28, color: Math.random() < 0.4 ? '#fb923c' : '#64748b', smoke: true })
+        }
+        if (sh.timer <= 0) {
+          spawnExplosion(sh.x, GROUND_Y - 14, 66, true)
+          world.shake = Math.max(world.shake, 9)
+          if (p.alive && Math.abs(p.x - sh.x) < 38 && p.y >= GROUND_Y - 32) hurtPlayer()
+          for (const en of world.enemies) {
+            if (en.alive && Math.abs(en.x - sh.x) < 76 && en.y >= GROUND_Y - 40) damageEnemy(en, 15)
+          }
+          world.skyShells.splice(i, 1)
+        }
+      }
+    }
+    if (world.mines) {
+      for (const mn of world.mines) {
+        if (!mn.armed) continue
+        if (p.alive && p.y >= GROUND_Y - 6 && Math.abs(p.x - mn.x) < (p.inTank ? 24 : 15)) {
+          mn.armed = false
+          spawnExplosion(mn.x, mn.y - 8, 56, true)
+          hurtPlayer()
+          for (const en of world.enemies) {
+            if (en.alive && Math.hypot(en.x - mn.x, en.y - mn.y) < 76) damageEnemy(en, 14)
+          }
+        }
+      }
+    }
+    if (world.searchlights && world.status === 'playing') {
+      for (const sl of world.searchlights) {
+        if (sl.cooldown > 0) sl.cooldown = Math.max(0, sl.cooldown - dt)
+        const beamX = sl.x + Math.sin(world.time * 1.4 + sl.phase) * 140
+        if (sl.cooldown <= 0 && p.alive && Math.abs(p.x - beamX) < 34) {
+          sl.lockT += dt
+          if (sl.lockT >= 0.85) {
+            sl.lockT = 0
+            sl.cooldown = 7.5
+            addFloatText(p.x, p.y - 60, 'ALERT! PARATROOPERS!', '#f87171')
+            for (const off of [-48, 48]) {
+              world.enemies.push({
+                id: 'para_' + Math.floor(world.time * 1000) + '_' + world.enemies.length,
+                type: 'soldier',
+                x: Math.max(world.cameraX + 40, Math.min(world.cameraX + W - 40, p.x + off)),
+                y: 20,
+                hp: 2,
+                maxHp: 2,
+                facing: off > 0 ? -1 : 1,
+                alive: true,
+                fireCd: 1.4,
+                aimGlint: 0,
+                flash: 0,
+                anim: 0,
+                score: 250,
+                phase: Math.random() * 6,
+                parachute: true,
+              })
+            }
+          }
+        } else {
+          sl.lockT = Math.max(0, sl.lockT - dt * 0.5)
+        }
+      }
+    }
+    if (world.boss.active && !world.boss.dead && world.status === 'playing') {
+      world.supplyTimer -= dt
+      if (world.supplyTimer <= 0) {
+        world.supplyTimer = 16
+        const kinds = ['H', 'S', 'R', 'GRENADE']
+        const dropKind = kinds[Math.floor(Math.random() * kinds.length)]
+        world.supplyDrops.push({
+          x: world.cameraX + 120 + Math.random() * 260,
+          y: 20,
+          kind: dropKind,
+        })
+      }
+    }
+    if (world.supplyDrops) {
+      for (let i = world.supplyDrops.length - 1; i >= 0; i--) {
+        const sd = world.supplyDrops[i]
+        sd.y += 58 * dt
+        const floor = findFloorInfo(sd.x, sd.y)
+        if (sd.y >= floor.y) {
+          spawnPickup(sd.x, floor.y - 4, sd.kind)
+          world.supplyDrops.splice(i, 1)
+        }
+      }
+    }
+    if (world.secrets) {
+      for (const sc of world.secrets) if (sc.flash > 0) sc.flash = Math.max(0, sc.flash - dt)
+    }
+
+    // 掉落道具物理與拾取（支援停在平台上、同武器彈藥疊加、載具維修箱 REPAIR）
     for (let i = world.pickups.length - 1; i >= 0; i--) {
       const pk = world.pickups[i]
       pk.vy += 680 * dt
       pk.y += pk.vy * dt
-      if (pk.y >= GROUND_Y) { pk.y = GROUND_Y; pk.vy = 0 }
+      const pFloor = findFloorInfo(pk.x, pk.y)
+      if (pk.y >= pFloor.y) { pk.y = pFloor.y; pk.vy = 0 }
       pk.life -= dt
       if (p.alive && Math.abs(pk.x - p.x) < 28 && Math.abs(pk.y - p.y) < 34) {
         playSfx('pickup')
@@ -1957,12 +3153,21 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         } else if (pk.kind === 'SCORE') {
           p.score += 1500
           addFloatText(p.x, p.y - 44, 'MEDAL +1500', '#fde047')
+        } else if (pk.kind === 'REPAIR') {
+          if (!tk.destroyed && tk.hp < tk.maxHp) {
+            tk.hp = Math.min(tk.maxHp, tk.hp + 2)
+            addFloatText(p.x, p.y - 44, 'SLUG REPAIR +2!', '#4ade80')
+          } else {
+            p.lives = Math.min(9, p.lives + 1)
+            addFloatText(p.x, p.y - 44, '1UP!', '#4ade80')
+          }
         } else if (WEAPONS[pk.kind]) {
           const w = WEAPONS[pk.kind]
+          const sameW = p.weapon === pk.kind
           p.weapon = pk.kind
-          p.ammo = w.ammoAdd
+          p.ammo = sameW ? Math.min(999, p.ammo + w.ammoAdd) : w.ammoAdd
           world.bannerText = w.name + '!'
-          world.bannerSub = 'AMMO +' + w.ammoAdd
+          world.bannerSub = (sameW ? 'TOTAL AMMO ' : 'AMMO +') + (sameW ? p.ammo : w.ammoAdd)
           world.bannerTimer = 1.4
           addFloatText(p.x, p.y - 44, w.label + '!', w.color)
         }
@@ -1992,6 +3197,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           pt.vy *= -0.42
           pt.vx *= 0.72
         }
+      } else if (pt.kind === 'splash') {
+        pt.vy += 420 * dt
+        if (pt.y >= GROUND_Y + 2) pt.life = 0
       } else if (pt.kind === 'smoke' || pt.smoke) {
         pt.vy += -36 * dt
         pt.r += dt * 10
@@ -2000,6 +3208,15 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
       pt.life -= dt
       if (pt.life <= 0) world.particles.splice(i, 1)
+    }
+    if (world.ripples) {
+      for (let i = world.ripples.length - 1; i >= 0; i--) {
+        const rp = world.ripples[i]
+        rp.life -= dt
+        const prog = 1 - Math.max(0, rp.life / rp.maxLife)
+        rp.rx = rp.maxRx * (0.35 + prog * 0.65)
+        if (rp.life <= 0) world.ripples.splice(i, 1)
+      }
     }
     for (let i = world.blasts.length - 1; i >= 0; i--) {
       const bl = world.blasts[i]
@@ -2050,46 +3267,126 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
   // ── 復古像素風繪製層（4 大專屬場景＋手繪像素精靈圖集）──
   function drawGroundStrip(st, camX) {
-    // 前景地面（4 關各有專屬質感：草地石磚 / 沙灘礁岩 / 紅砂鐵軌 / 鋼板警戒線）
-    ctx.fillStyle = st.groundTop
-    ctx.fillRect(0, GROUND_Y, W, 11)
-    ctx.fillStyle = st.groundTopLight
-    ctx.fillRect(0, GROUND_Y, W, 3)
-    ctx.fillStyle = '#0f172a'
-    ctx.fillRect(0, GROUND_Y - 1, W, 1)
-
-    ctx.fillStyle = st.groundBody
-    ctx.fillRect(0, GROUND_Y + 11, W, H - GROUND_Y - 11)
-    const tileOff = -(camX % 32)
-    for (let x = tileOff - 32; x < W + 32; x += 32) {
-      const tx = Math.round(x)
-      if (st.id === 'jungle') {
-        ctx.fillStyle = '#4d7c0f'
-        ctx.fillRect(tx + 3, GROUND_Y - 4, 3, 4)
-        ctx.fillRect(tx + 8, GROUND_Y - 5, 2, 5)
-        ctx.fillRect(tx + 19, GROUND_Y - 3, 3, 3)
-      } else if (st.id === 'beach') {
-        ctx.fillStyle = '#f5d491'
-        ctx.fillRect(tx + 5, GROUND_Y + 4, 10, 2)
-        ctx.fillStyle = '#875b2c'
-        ctx.fillRect(tx + 20, GROUND_Y + 6, 4, 3)
-      } else if (st.id === 'desert') {
-        ctx.fillStyle = '#78350f'
-        ctx.fillRect(tx + 2, GROUND_Y + 3, 12, 3)
-        ctx.fillStyle = '#cbd5e1'
-        ctx.fillRect(tx, GROUND_Y + 1, 32, 2)
-      } else {
-        ctx.fillStyle = '#facc15'
-        ctx.fillRect(tx + 4, GROUND_Y + 4, 10, 3)
-        ctx.fillStyle = '#1e293b'
-        ctx.fillRect(tx + 18, GROUND_Y + 4, 10, 3)
+    // 經典《越南大戰》微俯角（~30°）寬闊可走地面（優先使用手繪 Neo Geo 無縫地面貼圖）
+    const topY = GROUND_TOP_Y
+    const t = world ? world.time : 0
+    if (artReady('ground')) {
+      const a = ART.ground
+      const col = st.id === 'beach' || st.id === 'citadel' ? 1 : 0
+      const row = st.id === 'desert' || st.id === 'citadel' ? 1 : 0
+      const tileW = 256
+      const tileH = H - topY
+      const off = ((camX % tileW) + tileW) % tileW
+      for (let gx = -off; gx < W + tileW; gx += tileW) {
+        ctx.drawImage(a.img, col * a.cw, row * a.ch, a.cw, a.ch, Math.round(gx), topY, tileW, tileH)
       }
-      ctx.fillStyle = st.groundDark
-      ctx.fillRect(tx, GROUND_Y + 15, 27, 13)
-      ctx.fillRect(tx + 12, GROUND_Y + 33, 26, 15)
-      ctx.fillStyle = 'rgba(255,255,255,0.09)'
-      ctx.fillRect(tx + 1, GROUND_Y + 15, 25, 2)
-      ctx.fillRect(tx + 13, GROUND_Y + 33, 24, 2)
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.35)'
+      ctx.fillRect(0, topY, W, 1.5)
+      if (st.id === 'beach') {
+        const waveShift = Math.sin(t * 2.5) * 2
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.45)'
+        for (let wx = -((camX * 1.04) % 48); wx < W + 48; wx += 48) {
+          ctx.fillRect(Math.round(wx + 6), Math.round(H - 18 + waveShift), 22, 2)
+        }
+      }
+      return
+    }
+    const g = ctx.createLinearGradient(0, topY, 0, H)
+    if (st.id === 'jungle') {
+      g.addColorStop(0, '#5a8230')
+      g.addColorStop(0.16, '#705136')
+      g.addColorStop(0.65, '#593d27')
+      g.addColorStop(1, '#362619')
+    } else if (st.id === 'beach') {
+      g.addColorStop(0, '#f3d18e')
+      g.addColorStop(0.38, '#d9ab62')
+      g.addColorStop(0.66, '#a98047')
+      g.addColorStop(1, '#1d7a94')
+    } else if (st.id === 'desert') {
+      g.addColorStop(0, '#e39e56')
+      g.addColorStop(0.32, '#c4793c')
+      g.addColorStop(0.72, '#915129')
+      g.addColorStop(1, '#5d3117')
+    } else {
+      g.addColorStop(0, '#6e7685')
+      g.addColorStop(0.28, '#4a505d')
+      g.addColorStop(0.75, '#343842')
+      g.addColorStop(1, '#1e2129')
+    }
+    ctx.fillStyle = g
+    ctx.fillRect(0, topY, W, H - topY)
+
+    // 遠側岸線／路緣陰影線
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.45)'
+    ctx.fillRect(0, topY, W, 1.5)
+
+    // 微俯角透視地面細節（草叢、車轍、沙紋、路磚縫與前景視差帶）
+    const tileOff = -(camX % 48)
+    const fgOff = -((camX * 1.07) % 64)
+    if (st.id === 'jungle') {
+      ctx.fillStyle = '#4d7c0f'
+      for (let x = tileOff - 48; x < W + 48; x += 48) {
+        const tx = Math.round(x)
+        ctx.fillRect(tx + 4, topY - 3, 3, 4)
+        ctx.fillRect(tx + 9, topY - 4, 2, 5)
+        ctx.fillRect(tx + 28, topY - 2, 4, 3)
+        // 泥土路車轍與碎石
+        ctx.fillStyle = 'rgba(35, 22, 12, 0.28)'
+        ctx.fillRect(tx + 6, GROUND_Y + 8, 22, 3)
+        ctx.fillRect(tx + 18, GROUND_Y + 22, 18, 3)
+        ctx.fillStyle = 'rgba(163, 148, 122, 0.35)'
+        ctx.fillRect(tx + 14, GROUND_Y + 14, 4, 2)
+        ctx.fillRect(tx + 36, GROUND_Y + 28, 5, 2)
+        ctx.fillStyle = '#4d7c0f'
+      }
+      // 前景較深苔蘚草緣
+      ctx.fillStyle = 'rgba(20, 48, 24, 0.42)'
+      for (let x = fgOff - 64; x < W + 64; x += 64) {
+        ctx.fillRect(Math.round(x) + 8, H - 10, 36, 10)
+      }
+    } else if (st.id === 'beach') {
+      // 乾沙與濕沙紋理
+      for (let x = tileOff - 48; x < W + 48; x += 48) {
+        const tx = Math.round(x)
+        ctx.fillStyle = 'rgba(255, 248, 220, 0.32)'
+        ctx.fillRect(tx + 6, topY + 6, 16, 2)
+        ctx.fillRect(tx + 28, topY + 14, 12, 2)
+        ctx.fillStyle = 'rgba(120, 74, 28, 0.25)'
+        ctx.fillRect(tx + 12, GROUND_Y + 14, 14, 2)
+      }
+      // 搶灘前景海浪拍岸（動態白沫＋藍綠浪線）
+      const surfY = H - 22 + Math.sin(t * 2.4) * 3
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.55)'
+      ctx.fillRect(0, surfY, W, H - surfY)
+      ctx.fillStyle = 'rgba(224, 242, 254, 0.85)'
+      for (let x = fgOff - 64; x < W + 64; x += 64) {
+        const wx = Math.round(x)
+        const waveOff = Math.sin(t * 3 + wx * 0.04) * 2
+        ctx.fillRect(wx + 2, Math.round(surfY + waveOff), 42, 3)
+        ctx.fillRect(wx + 46, Math.round(surfY + 2 - waveOff), 16, 2)
+      }
+    } else if (st.id === 'desert') {
+      for (let x = tileOff - 48; x < W + 48; x += 48) {
+        const tx = Math.round(x)
+        ctx.fillStyle = 'rgba(254, 215, 170, 0.25)'
+        ctx.fillRect(tx + 4, topY + 8, 22, 2)
+        ctx.fillStyle = 'rgba(92, 42, 18, 0.3)'
+        ctx.fillRect(tx + 10, GROUND_Y + 10, 28, 3)
+        ctx.fillRect(tx + 2, GROUND_Y + 26, 24, 3)
+      }
+    } else {
+      // 要塞柏油裂縫路面＋黃色道路中線
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.55)'
+      for (let x = tileOff - 48; x < W + 48; x += 48) {
+        const tx = Math.round(x)
+        ctx.fillRect(tx + 8, GROUND_Y + 12, 22, 3)
+        ctx.strokeStyle = 'rgba(15, 23, 42, 0.35)'
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(tx + 16, topY + 2)
+        ctx.lineTo(tx + 6, H)
+        ctx.stroke()
+      }
     }
   }
 
@@ -2368,19 +3665,24 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
     } else {
       // ── M4 廢墟要塞：防空探照燈＋燃燒摩天樓殘骸＋鋼骨要塞＋飄散火星 ──
-      // 掃描探照燈光束
+      // 遠景掃描探照燈光束（漸層淡出）
       for (let i = 0; i < 2; i++) {
         const sx = 160 + i * 310
         const ang = Math.sin(t * (0.9 + i * 0.3) + i * 2) * 0.42
         ctx.save()
+        ctx.globalCompositeOperation = 'lighter'
         ctx.translate(sx, GROUND_Y)
         ctx.rotate(ang)
-        ctx.fillStyle = 'rgba(254, 240, 138, 0.09)'
+        const bgGrad = ctx.createLinearGradient(0, 0, 0, -320)
+        bgGrad.addColorStop(0, 'rgba(254, 240, 138, 0.16)')
+        bgGrad.addColorStop(0.55, 'rgba(254, 240, 138, 0.06)')
+        bgGrad.addColorStop(1, 'rgba(254, 240, 138, 0)')
+        ctx.fillStyle = bgGrad
         ctx.beginPath()
-        ctx.moveTo(-8, 0)
-        ctx.lineTo(-42, -320)
-        ctx.lineTo(42, -320)
-        ctx.lineTo(8, 0)
+        ctx.moveTo(-7, 0)
+        ctx.lineTo(-48, -320)
+        ctx.lineTo(48, -320)
+        ctx.lineTo(7, 0)
         ctx.closePath()
         ctx.fill()
         ctx.restore()
@@ -2427,9 +3729,49 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     drawGroundStrip(st, camX)
   }
 
+  function findFloorInfo(wx, wy) {
+    let best = GROUND_Y
+    let minX = -Infinity
+    let maxX = Infinity
+    for (const pl of world.platforms) {
+      if (!pl.destroyed && wx >= pl.x - 2 && wx <= pl.x + pl.w + 2 && pl.y >= wy - 2 && pl.y < best) {
+        best = pl.y
+        minX = pl.x
+        maxX = pl.x + pl.w
+      }
+    }
+    return { y: best, minX, maxX }
+  }
+
+  function drawClippedShadow(sx, floor, rx, ry, alpha) {
+    ctx.save()
+    if (floor.y < GROUND_Y) {
+      const cMin = Math.round(floor.minX - world.cameraX)
+      const cMax = Math.round(floor.maxX - world.cameraX)
+      ctx.beginPath()
+      ctx.rect(cMin, floor.y - 8, Math.max(0, cMax - cMin), 16)
+      ctx.clip()
+      ctx.fillStyle = 'rgba(15, 23, 42, ' + (alpha * 0.65).toFixed(2) + ')'
+      ctx.beginPath()
+      ctx.ellipse(sx, Math.round(floor.y), rx * 1.15, ry * 1.15, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.fillStyle = 'rgba(15, 23, 42, ' + alpha.toFixed(2) + ')'
+    ctx.beginPath()
+    ctx.ellipse(sx, Math.round(floor.y), rx, ry, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+  }
+
   function drawCommando(pl, isRemote) {
     if (!pl.alive || pl.inTank) return
     if (pl.invulnTimer > 0 && Math.floor(world.time * 18) % 2 === 0) return
+
+    // 地面影子固定貼在腳下最近的平台或地面上，並裁切於平台邊界內避免懸空
+    const floor = findFloorInfo(pl.x, pl.y)
+    const airH = Math.max(0, floor.y - pl.y)
+    const shScale = Math.max(0.45, 1 - airH / 220)
+    drawClippedShadow(Math.round(pl.x - world.cameraX), floor, 13 * shScale, 3.5 * shScale, 0.38 * shScale)
 
     ctx.save()
     ctx.translate(Math.round(pl.x - world.cameraX), Math.round(pl.y))
@@ -2444,31 +3786,103 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const crouch = Boolean(pl.crouch)
     const recoilShift = (pl.recoil || 0) * 3.5
 
-    // 地面陰影
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.38)'
-    ctx.beginPath()
-    ctx.ellipse(0, 0, 13, 3.5, 0, 0, Math.PI * 2)
-    ctx.fill()
-
     // 選擇對應動作幀精靈（AI 雪碧圖優先，未載入時用程序化像素圖）
     const artKey = isP1 ? 'p1' : 'p2'
     const useArt = artReady(artKey)
+    const gunY = crouch ? -14 : -22
     if (useArt) {
-      let col = 0
-      let row = 0
-      if (pl.knifeTimer > 0) {
-        row = 1
-        col = 3
+      // 經典合金彈頭上下半身分離合成（對齊每格腰帶 X 中心點，支援 90° 仰射／45° 斜射／揮刀）
+      const P1_WAIST_CX = [
+        [28.5, 24.5, 30.0, 24.5], // row 0: run 0..3
+        [26.0, 31.5, 25.5, 33.5], // row 1: idle, aim90, aim45, crouch
+        [27.0, 35.0, 25.5, 32.5], // row 2: jump, knife1, knife2, airDown (measured at hips)
+      ]
+      const P2_WAIST_CX = [
+        [29.5, 25.0, 29.0, 25.5], // row 0: run 0..3
+        [26.0, 30.0, 25.5, 34.0], // row 1: idle, aim90, aim45, crouch
+        [27.0, 34.5, 25.0, 30.5], // row 2: jump, knife1, knife2, airDown (measured at hips)
+      ]
+      const THROW_WAIST_CX = [
+        [36.0, 25.5], // P1 windup, follow-through
+        [38.0, 26.5], // P2 windup, follow-through
+      ]
+      const WAIST_CX = isP1 ? P1_WAIST_CX : P2_WAIST_CX
+      let lowRow = 1
+      let lowCol = 0
+      let runBob = 0
+      let runLean = 0
+      if (!pl.onGround) {
+        lowRow = 2
+        lowCol = 0
       } else if (crouch) {
-        row = 1
-        col = 1
-      } else if (pl.aimY === -1) {
-        row = 1
-        col = 2
-      } else if (moving || !pl.onGround) {
-        col = 1 + (Math.floor((pl.anim || 0) * 0.55) % 3)
+        lowRow = 1
+        lowCol = 3
+      } else if (moving) {
+        lowRow = 0
+        lowCol = Math.floor((pl.anim || 0) * 0.85) % 4
+        runBob = 0
+        runLean = 0.03
       }
-      drawArt(artKey, col, row, -30 - recoilShift * 0.45, -60, 60, 60, false)
+
+      const throwing = (pl.grenadeTimer || 0) > 0 && pl.knifeTimer <= 0
+      const useThrowSheet = throwing && artReady('throwArt')
+      let upRow = lowRow
+      let upCol = lowCol
+      if (pl.knifeTimer > 0) {
+        upRow = 2
+        upCol = pl.knifeTimer > 0.14 ? 1 : 2
+      } else if (throwing && !useThrowSheet) {
+        upRow = 2
+        upCol = pl.grenadeTimer > 0.14 ? 1 : 2
+      } else if (crouch) {
+        upRow = 1
+        upCol = 3
+      } else if (pl.aimY === -1) {
+        upRow = 1
+        upCol = moving ? 2 : 1
+      } else if (pl.aimY === 1 && !pl.onGround) {
+        upRow = 2
+        upCol = 3
+      }
+
+      // 靜止站立，或地面揮刀弓步時，直接畫完整單張避免腰部錯位
+      if ((!moving && pl.onGround && !throwing) || (pl.knifeTimer > 0 && pl.onGround)) {
+        lowRow = upRow
+        lowCol = upCol
+      }
+
+      const heroSz = isP1 ? 68 : 64
+      const throwSz = isP1 ? 57 : 54
+      const scaleH = heroSz / 64
+      const scaleThrow = throwSz / 64
+      const baseShiftX = (26.0 - WAIST_CX[lowRow][lowCol]) * scaleH
+      const dx = -heroSz / 2 - recoilShift * 0.45 + baseShiftX
+      const dy = -heroSz - runBob
+      ctx.save()
+      if (useThrowSheet) {
+        const tRow = isP1 ? 0 : 1
+        const tCol = pl.grenadeTimer > 0.14 ? 0 : 1
+        const tCx = THROW_WAIST_CX[tRow][tCol]
+        const tdy = -throwSz - runBob
+        if (!moving && pl.onGround) {
+          const tdx = -throwSz / 2 - recoilShift * 0.45 + (26.0 - tCx) * scaleThrow
+          drawArt('throwArt', tCol, tRow, tdx, tdy, throwSz, throwSz, false)
+        } else {
+          const throwDx = -heroSz / 2 - recoilShift * 0.45 + 26.0 * scaleH - tCx * scaleThrow
+          drawArtRegion(artKey, lowCol, lowRow, 0.62, 0.38, dx, dy, heroSz, heroSz)
+          drawArtRegion('throwArt', tCol, tRow, 0, 0.64, throwDx, tdy - 4, throwSz, throwSz)
+        }
+      } else {
+        if (runLean && upRow === lowRow) ctx.rotate(runLean)
+        if (upRow === lowRow && upCol === lowCol) {
+          drawArt(artKey, lowCol, lowRow, dx, dy, heroSz, heroSz, false)
+        } else {
+          const upShiftX = (WAIST_CX[lowRow][lowCol] - WAIST_CX[upRow][upCol]) * scaleH
+          drawArtRegion(artKey, lowCol, lowRow, 0.62, 0.38, dx, dy, heroSz, heroSz)
+          drawArtRegion(artKey, upCol, upRow, 0, 0.64, dx + upShiftX, dy, heroSz, heroSz)
+        }
+      }
+      ctx.restore()
     } else {
       let spr = set.idle
       if (crouch) spr = set.crouch
@@ -2486,7 +3900,6 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.fillRect(-18, tailY + wave, 7, 3)
 
       // 武器與槍口方向（依武器顯示不同輪廓＋後座力）
-      const gunY = crouch ? -14 : -22
       ctx.save()
       ctx.translate(2 - recoilShift, gunY)
       if (pl.aimY === -1) ctx.rotate(-Math.PI / 2)
@@ -2530,20 +3943,26 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.fillRect(10, -2, 4, 2)
       }
       ctx.restore()
+    }
 
-      // 近身刀光
-      if (pl.knifeTimer > 0) {
-        ctx.strokeStyle = '#38bdf8'
-        ctx.lineWidth = 6
-        ctx.beginPath()
-        ctx.arc(10, gunY - 2, 20, -1.0, 1.0)
-        ctx.stroke()
-        ctx.strokeStyle = '#ffffff'
-        ctx.lineWidth = 3
-        ctx.beginPath()
-        ctx.arc(10, gunY - 2, 18, -0.95, 0.95)
-        ctx.stroke()
-      }
+    // 近身刀光（雪碧圖與程序化模式共用）
+    if (pl.knifeTimer > 0) {
+      const kx = useArt ? 22 : 10
+      const ky = useArt ? (crouch ? -22 : -32) : gunY - 2
+      const kr = useArt ? 22 : 20
+      ctx.save()
+      ctx.globalAlpha = Math.min(1, pl.knifeTimer / 0.14)
+      ctx.strokeStyle = '#38bdf8'
+      ctx.lineWidth = 6
+      ctx.beginPath()
+      ctx.arc(kx, ky, kr, -1.0, 1.0)
+      ctx.stroke()
+      ctx.strokeStyle = '#ffffff'
+      ctx.lineWidth = 3
+      ctx.beginPath()
+      ctx.arc(kx, ky, kr - 2, -0.95, 0.95)
+      ctx.stroke()
+      ctx.restore()
     }
 
     ctx.restore()
@@ -2552,7 +3971,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     ctx.fillStyle = '#0f172a'
     ctx.font = 'bold 10px monospace'
     ctx.textAlign = 'center'
-    const label = (isP1 ? 'P1 ' : 'P2 ') + (pl.name || '').slice(0, 6)
+    const label = (isP1 ? 'P1 ' : 'P2 ') + (pl.name || '').slice(0, 10)
     const labelY = useArt ? (crouch ? -50 : -64) : (crouch ? -36 : -47)
     ctx.fillText(label, pl.x - world.cameraX + 1, pl.y + labelY + 1)
     ctx.fillStyle = isP1 ? '#f87171' : '#38bdf8'
@@ -2566,18 +3985,35 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const engineBob = tk.driverUid ? Math.sin(world.time * 28) * 1.2 : 0
     const recoilX = (tk.recoil || 0) * 6
 
+    const tkAirH = Math.max(0, GROUND_Y - tk.y)
+    const tkShScale = Math.max(0.5, 1 - tkAirH / 220)
+    ctx.fillStyle = 'rgba(15, 23, 42, ' + (0.42 * tkShScale).toFixed(2) + ')'
+    ctx.beginPath()
+    ctx.ellipse(x, GROUND_Y, 35 * tkShScale, 5 * tkShScale, 0, 0, Math.PI * 2)
+    ctx.fill()
+
     ctx.save()
     ctx.translate(x, y)
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.42)'
-    ctx.beginPath()
-    ctx.ellipse(0, 0, 35, 5, 0, 0, Math.PI * 2)
-    ctx.fill()
 
     ctx.scale(tk.facing * (tk.scaleX || 1), tk.scaleY || 1)
     if (tk.recoil > 0.05) ctx.rotate(-tk.recoil * 0.08)
 
-    const useArt = artReady('vehicles')
-    if (useArt) {
+    const useTankAnim = artReady('tankAnim')
+    const useArt = useTankAnim || artReady('vehicles')
+    if (useTankAnim) {
+      const driving = Math.abs(tk.vx || 0) > 5
+      let tCol = 0
+      let pitch = 0
+      if (driving) {
+        tCol = 2 + (Math.floor(Math.abs(tk.wheelRot || 0) * 0.85) % 2)
+        pitch = (tk.vx || 0) * tk.facing > 0 ? -0.025 : 0.025
+      } else if (tk.driverUid) {
+        tCol = Math.floor(world.time * 6) % 2
+      }
+      if (pitch) ctx.rotate(pitch)
+      ctx.translate(0, engineBob)
+      drawArt('tankAnim', tCol, 0, -48 - recoilX * 0.35, -72, 96, 72, tk.flash > 0)
+    } else if (useArt) {
       // SV-01 IRON SLUG 手繪雪碧圖（履帶、砲塔與主砲一體成形）
       ctx.translate(0, engineBob)
       drawArt('vehicles', 0, 0, -48 - recoilX * 0.35, -72, 96, 72, tk.flash > 0)
@@ -2608,11 +4044,33 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     if (tk.driverUid) {
       ctx.fillStyle = 'rgba(254, 240, 138, 0.22)'
       ctx.beginPath()
-      ctx.moveTo(26, -24)
-      ctx.lineTo(70, -34)
-      ctx.lineTo(70, -12)
+      ctx.moveTo(36, -34)
+      ctx.lineTo(80, -44)
+      ctx.lineTo(80, -22)
       ctx.closePath()
       ctx.fill()
+    }
+
+    // SV-01 五段離散角度手繪火神砲塔（0° / 22.5° / 45° / 67.5° / 90°）
+    if (artReady('vulcan')) {
+      const ang = tk.gunAngle || 0
+      const vIdx = Math.max(0, Math.min(4, Math.round((-ang / (Math.PI / 2)) * 4)))
+      const rx = -Math.cos(ang) * recoilX * 0.45
+      const ry = -Math.sin(ang) * recoilX * 0.45
+      drawArt('vulcan', vIdx, 0, -14 + rx, -68 + ry, 46, 46, tk.flash > 0)
+    } else {
+      ctx.save()
+      ctx.translate(6, -46)
+      ctx.rotate(tk.gunAngle || 0)
+      ctx.fillStyle = '#0f172a'
+      ctx.fillRect(-3, -4, 24 - recoilX * 0.5, 8)
+      ctx.fillStyle = '#64748b'
+      ctx.fillRect(-2, -3, 21 - recoilX * 0.5, 6)
+      ctx.fillStyle = '#cbd5e1'
+      ctx.fillRect(-1, -2, 18 - recoilX * 0.5, 2)
+      ctx.fillStyle = '#1e293b'
+      ctx.fillRect(17 - recoilX * 0.5, -4, 5, 8)
+      ctx.restore()
     }
 
     // 主砲管（帶後座力回縮；使用雪碧圖時砲管已內含）
@@ -2654,6 +4112,11 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const y = Math.round(en.y)
     if (x < -80 || x > W + 80) return
 
+    if (en.type !== 'heli' && en.type !== 'truck') {
+      const floor = findFloorInfo(en.x, en.y)
+      drawClippedShadow(x, floor, 10, 3, 0.34)
+    }
+
     ctx.save()
     ctx.translate(x, y)
     ctx.scale(en.facing, 1)
@@ -2662,24 +4125,50 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const artVehicles = artReady('vehicles')
     const artEnemies = artReady('enemies')
     if (en.type === 'heli') {
+      const heliRecoil = (en.recoil || 0) * 4
+      const heliPitch = en.moving ? -0.08 : Math.sin(world.time * 3 + (en.phase || 0)) * 0.03
       ctx.fillStyle = 'rgba(15, 23, 42, 0.25)'
       ctx.fillRect(-18, GROUND_Y - y - 2, 36, 4)
+      ctx.save()
+      ctx.translate(-heliRecoil * 0.4, 0)
+      ctx.rotate(heliPitch - (en.recoil || 0) * 0.05)
       if (artVehicles) {
         drawArt('vehicles', 1, 0, -46, -64, 92, 69, flash)
-        const rw = 30 + Math.abs(Math.sin(world.time * 38)) * 20
-        ctx.fillStyle = 'rgba(241, 245, 249, 0.55)'
+        const rw = 26 + Math.abs(Math.sin(world.time * 44)) * 24
+        ctx.fillStyle = 'rgba(241, 245, 249, 0.62)'
         ctx.fillRect(-rw, -59, rw * 2, 2)
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.45)'
+        ctx.fillRect(-rw * 0.65, -61, rw * 1.3, 1.5)
+        if (Math.floor(world.time * 32) % 2 === 0) {
+          ctx.fillStyle = 'rgba(241, 245, 249, 0.6)'
+          ctx.fillRect(-44, -42, 2, 12)
+        }
       } else {
         ctx.drawImage(flash ? SPR.heli.flash : SPR.heli.body, -30, -24)
         const rw = 24 + Math.abs(Math.sin(world.time * 38)) * 22
         ctx.fillStyle = 'rgba(241, 245, 249, 0.88)'
         ctx.fillRect(-rw - 4, -27, rw * 2, 3)
       }
+      ctx.restore()
     } else if (en.type === 'truck') {
+      const engBob = Math.sin(world.time * 26 + (en.phase || 0)) * 1.1
+      const driveBob = en.moving ? Math.abs(Math.sin((en.wheelRot || 0) * 1.4)) * 1.6 : 0
+      const trRec = (en.recoil || 0) * 5
       ctx.fillStyle = 'rgba(15, 23, 42, 0.4)'
       ctx.fillRect(-36, -2, 72, 4)
+      ctx.save()
+      ctx.translate(-trRec * 0.45, engBob - driveBob)
+      if (en.moving) ctx.rotate(-0.024)
+      if (trRec > 0.2) ctx.rotate(-trRec * 0.012)
       if (artVehicles) {
         drawArt('vehicles', 2, 0, -48, -69, 96, 72, flash)
+        if (en.moving) {
+          const spin = Math.floor((en.wheelRot || 0) * 1.2) % 2
+          ctx.fillStyle = 'rgba(203, 213, 225, 0.72)'
+          for (const wx of [-24, -6, 12, 28]) {
+            ctx.fillRect(wx + (spin ? 1 : -1), -5, 4, 2)
+          }
+        }
       } else {
         ctx.drawImage(flash ? SPR.truck.flash : SPR.truck.body, -36, -38)
         ctx.fillStyle = '#0f172a'
@@ -2691,17 +4180,51 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           ctx.fill()
         }
       }
+      ctx.restore()
     } else {
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.34)'
-      ctx.beginPath()
-      ctx.ellipse(0, 0, 10, 3, 0, 0, Math.PI * 2)
-      ctx.fill()
-      if (artEnemies) {
+      if (en.type === 'soldier' && artReady('soldier')) {
+        let row = 1
         let col = 0
+        if (flash || (en.hitTimer || 0) > 0) {
+          row = 1
+          col = 2
+        } else if ((en.fireAnimTimer || 0) > 0) {
+          row = 1
+          col = 1
+        } else if (en.aimGlint > 0) {
+          row = 1
+          col = 0
+        } else if (en.moving) {
+          row = 0
+          col = Math.floor(en.anim * 1.1) % 4
+        }
+        drawArt('soldier', col, row, -27, -54, 54, 54, flash)
+      } else if ((en.type === 'grenadier' || en.type === 'shield') && artReady('special')) {
+        let row = en.type === 'shield' ? 1 : 0
+        let col = 0
+        if (en.type === 'grenadier') {
+          if ((en.fireAnimTimer || 0) > 0) col = 3
+          else if (en.aimGlint > 0) col = 2
+          else if (en.moving) col = Math.floor(en.anim * 1.0) % 2
+        } else {
+          if ((en.fireAnimTimer || 0) > 0 || en.aimGlint > 0) col = 2
+          else if (en.moving) col = Math.floor(en.anim * 0.9) % 2
+        }
+        drawArt('special', col, row, -27, -54, 54, 54, flash)
+      } else if (artEnemies) {
+        let col = 0
+        const firing = (en.fireAnimTimer || 0) > 0
         if (en.type === 'grenadier') col = 2
         else if (en.type === 'shield') col = 3
-        else if (en.aimGlint > 0) col = 1
+        else if (firing) col = 1
+        const walkBob = en.moving ? Math.abs(Math.sin(en.anim * 1.4)) * 3.5 : 0
+        const walkTilt = en.moving ? Math.sin(en.anim * 1.4) * 0.06 : 0
+        const fireTilt = firing ? -0.07 : 0
+        ctx.save()
+        ctx.translate(0, -walkBob)
+        ctx.rotate(walkTilt + fireTilt)
         drawArt('enemies', col, 0, -28, -56, 56, 56, flash)
+        ctx.restore()
       } else {
         const set = en.type === 'grenadier' ? SPR.grenadier : SPR.soldier
         const frame = flash ? set.f1 : (Math.floor(en.anim * 0.8) % 2 === 0 ? set.w1 : set.w2)
@@ -2726,12 +4249,46 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
     // 敵人開火前 0.38 秒亮起瞄準閃光（讓玩家提前反應！）
     if (en.aimGlint > 0) {
-      const gx = en.type === 'heli' ? -8 : en.type === 'truck' ? -26 : artEnemies ? 22 : 16
-      const gy = en.type === 'heli' ? -22 : en.type === 'truck' ? -46 : artEnemies ? -30 : -18
+      const gx = en.type === 'heli' ? (artVehicles ? 26 : -8) : en.type === 'truck' ? (artVehicles ? 16 : -26) : en.type === 'grenadier' ? -16 : en.type === 'shield' ? 22 : (artReady('soldier') || artEnemies) ? 24 : 16
+      const gy = en.type === 'heli' ? -18 : en.type === 'truck' ? (artVehicles ? -56 : -46) : en.type === 'grenadier' ? -36 : en.type === 'shield' ? -22 : (artReady('soldier') || artEnemies) ? -28 : -18
       ctx.fillStyle = 'rgba(254, 240, 138, ' + (0.45 + en.aimGlint * 0.55).toFixed(2) + ')'
       ctx.beginPath()
       ctx.arc(gx, gy, 3 + en.aimGlint * 4, 0, Math.PI * 2)
       ctx.fill()
+    }
+    // 降落傘空降傘兵傘衣＋中 Boss 血條
+    if (en.parachute && en.y < GROUND_Y - 4) {
+      ctx.save()
+      ctx.scale(en.facing, 1)
+      ctx.translate(0, -34)
+      ctx.rotate(Math.sin(world.time * 4 + (en.phase || 0)) * 0.1)
+      if (artReady('parachuteCanopy')) {
+        const pCol = Math.floor(world.time * 5 + (en.phase || 0)) % 2
+        drawArt('parachuteCanopy', pCol, 0, -27, -48, 54, 48, false)
+      } else {
+        ctx.strokeStyle = '#cbd5e1'
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(-12, -28); ctx.lineTo(-4, -4)
+        ctx.moveTo(12, -28); ctx.lineTo(4, -4)
+        ctx.stroke()
+        ctx.fillStyle = '#e2e8f0'
+        ctx.beginPath()
+        ctx.arc(0, -28, 14, Math.PI, 0)
+        ctx.closePath()
+        ctx.fill()
+      }
+      ctx.restore()
+    }
+    if (en.isMidBoss && en.maxHp > 0) {
+      const bw = 56
+      const ratio = Math.max(0, en.hp / en.maxHp)
+      ctx.scale(en.facing, 1)
+      ctx.fillStyle = '#0f172a'
+      ctx.fillRect(-bw / 2 - 1, -76, bw + 2, 7)
+      ctx.fillStyle = '#facc15'
+      ctx.fillRect(-bw / 2, -75, Math.round(bw * ratio), 5)
+      ctx.scale(en.facing, 1)
     }
     ctx.restore()
   }
@@ -2748,11 +4305,25 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
     const artBosses = artReady('bosses')
     if (artBosses) {
-      // 2x2 Boss 手繪雪碧圖：鐵壁巨獸／巨螯裝甲蟹／沙暴重砲車／赤紅女武神
+      // 2x2 Boss 手繪雪碧圖：鐵壁巨獸／巨螯裝甲蟹／沙暴重砲車／赤紅女武神（附加引擎微震、後座傾斜與噴射火焰）
       const col = bs.type === 'hermit' || bs.type === 'gunship' ? 1 : 0
       const row = bs.type === 'scorpion' || bs.type === 'gunship' ? 1 : 0
-      const bob = bs.type === 'gunship' ? Math.sin(world.time * 2.6) * 4 : Math.sin(world.time * 5) * 1.4
-      drawArt('bosses', col, row, -92, -136 + bob, 184, 136, flash)
+      const bob = bs.type === 'gunship' ? Math.sin(world.time * 2.6) * 4 : Math.sin(world.time * 24) * 1.1
+      const pitch = bs.type === 'gunship' ? Math.cos(bs.hoverT * 1.35) * -0.06 : 0
+      ctx.save()
+      ctx.translate(0, bob)
+      ctx.rotate(pitch + (bs.recoil || 0) * 0.045)
+      if (bs.type === 'gunship') {
+        const fl = 14 + Math.abs(Math.sin(world.time * 32)) * 12
+        ctx.fillStyle = '#f97316'
+        ctx.fillRect(-52, -4, 18, fl)
+        ctx.fillRect(34, -4, 18, fl)
+        ctx.fillStyle = '#fef08a'
+        ctx.fillRect(-48, -4, 10, fl * 0.6)
+        ctx.fillRect(38, -4, 10, fl * 0.6)
+      }
+      drawArt('bosses', col, row, -92, -136, 184, 136, flash)
+      ctx.restore()
     } else if (bs.type === 'gunship') {
       // M4 赤紅女武神空中堡壘
       ctx.fillStyle = '#0f172a'
@@ -2915,7 +4486,6 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.fill()
       }
     }
-
     ctx.restore()
   }
 
@@ -2949,26 +4519,260 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
     drawBackground(world.stage, world.cameraX)
 
-    // 工業鋼架平台（桁架與警戒條紋）
+    // 關卡主題化平台與階梯實心高台（優先使用手繪 Neo Geo 地形質感表）
+    const sid = world.stage.id
+    const artProps = artReady('props')
     for (const pl of world.platforms) {
       const px = Math.round(pl.x - world.cameraX)
       if (px + pl.w < -20 || px > W + 20) continue
-      // 鋼架本體與外框
-      ctx.fillStyle = '#0f172a'
-      ctx.fillRect(px - 1, pl.y - 1, pl.w + 2, pl.h + 2)
-      ctx.fillStyle = '#57534e'
-      ctx.fillRect(px, pl.y, pl.w, pl.h)
-      // 頂部金屬反光邊
-      ctx.fillStyle = '#a8a29e'
-      ctx.fillRect(px, pl.y, pl.w, 3)
-      // 警戒斜紋與桁架鉚釘
-      ctx.fillStyle = '#eab308'
-      for (let gx = px + 4; gx < px + pl.w - 8; gx += 16) {
-        ctx.fillRect(gx, pl.y + 5, 8, 3)
+      if (pl.kind === 'tower') {
+        if (pl.destroyed && (pl.collapseT || 0) <= 0) continue
+        const dropOff = pl.destroyed ? Math.pow(1 - (pl.collapseT / 0.55), 2) * 90 : 0
+        const sx = pl.shake > 0 ? Math.round((Math.random() - 0.5) * 5) : 0
+        const ty = Math.round(pl.y + dropOff)
+        const legH = Math.max(0, GROUND_Y - ty)
+        ctx.save()
+        if (pl.destroyed) ctx.globalAlpha = Math.max(0, pl.collapseT / 0.55)
+        ctx.translate(sx, 0)
+        if (artReady('tower')) {
+          const tCol = pl.destroyed ? 2 : pl.hp <= pl.maxHp * 0.5 ? 1 : 0
+          const drawW = 196
+          const drawH = 182
+          const drawX = Math.round(px + (pl.w - drawW) * 0.5)
+          const drawY = pl.destroyed ? GROUND_Y - drawH : pl.y - 64
+          ctx.beginPath()
+          ctx.rect(drawX, 0, drawW, GROUND_Y + 4)
+          ctx.clip()
+          drawArt('tower', tCol, 0, drawX, drawY, drawW, drawH, pl.flash > 0)
+        } else {
+          // 金屬／木桁架支撐柱與交叉斜撐（未載入貼圖時退回程序化）
+          ctx.fillStyle = pl.flash > 0 ? '#fef08a' : '#334155'
+          ctx.fillRect(px + 10, ty + 10, 10, legH)
+          ctx.fillRect(px + pl.w - 20, ty + 10, 10, legH)
+          ctx.fillStyle = '#1e293b'
+          ctx.fillRect(px + 12, ty + 10, 4, legH)
+          ctx.fillRect(px + pl.w - 18, ty + 10, 4, legH)
+          ctx.strokeStyle = pl.flash > 0 ? '#fde047' : '#475569'
+          ctx.lineWidth = 4
+          ctx.beginPath()
+          ctx.moveTo(px + 16, ty + 16); ctx.lineTo(px + pl.w - 16, GROUND_Y - 6)
+          ctx.moveTo(px + pl.w - 16, ty + 16); ctx.lineTo(px + 16, GROUND_Y - 6)
+          ctx.stroke()
+          ctx.fillStyle = pl.flash > 0 ? '#fff7ed' : '#78350f'
+          ctx.fillRect(px, ty, pl.w, 12)
+          ctx.fillStyle = pl.flash > 0 ? '#fde047' : '#b45309'
+          ctx.fillRect(px, ty, pl.w, 4)
+          ctx.fillStyle = '#0f172a'
+          for (let bx = px + 14; bx < px + pl.w - 8; bx += 22) ctx.fillRect(bx, ty, 2, 12)
+          if (pl.hp <= pl.maxHp * 0.5 && !pl.destroyed) {
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.55)'
+            ctx.fillRect(px + 28, ty + 2, 16, 4)
+            ctx.fillRect(px + 68, ty + 5, 18, 3)
+          }
+        }
+        ctx.restore()
+      } else if (pl.kind === 'terrace') {
+        const wallH = Math.max(0, GROUND_Y - pl.y)
+        if (artProps) {
+          const ap = ART.props
+          ctx.save()
+          ctx.beginPath()
+          ctx.rect(px, pl.y, pl.w, wallH)
+          ctx.clip()
+          for (let tx = px; tx < px + pl.w; tx += 128) {
+            ctx.drawImage(ap.img, 1 * ap.cw, 0, ap.cw, ap.ch, tx, pl.y, 128, Math.max(64, wallH))
+          }
+          if (sid === 'beach') {
+            ctx.fillStyle = 'rgba(224, 179, 107, 0.28)'
+            ctx.fillRect(px, pl.y, pl.w, wallH)
+          } else if (sid === 'desert') {
+            ctx.fillStyle = 'rgba(194, 65, 12, 0.26)'
+            ctx.fillRect(px, pl.y, pl.w, wallH)
+          } else if (sid === 'citadel') {
+            ctx.fillStyle = 'rgba(30, 41, 59, 0.36)'
+            ctx.fillRect(px, pl.y, pl.w, wallH)
+          }
+          ctx.restore()
+        } else {
+          ctx.fillStyle = world.stage.groundDark
+          ctx.fillRect(px, pl.y + 4, pl.w, wallH - 4)
+          ctx.fillStyle = world.stage.groundBody
+          ctx.fillRect(px + 2, pl.y + 6, pl.w - 4, Math.max(0, wallH - 8))
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.2)'
+          for (let bx = px + 8; bx < px + pl.w - 14; bx += 26) {
+            for (let by = pl.y + 14; by < GROUND_Y - 8; by += 18) {
+              ctx.fillRect(bx, by, 16, 8)
+            }
+          }
+          ctx.fillStyle = '#0f172a'
+          ctx.fillRect(px - 1, pl.y - 1, pl.w + 2, 8)
+          ctx.fillStyle = world.stage.groundTop
+          ctx.fillRect(px, pl.y, pl.w, 7)
+          ctx.fillStyle = world.stage.groundTopLight
+          ctx.fillRect(px, pl.y, pl.w, 2)
+        }
+      } else if (artProps) {
+        const ap = ART.props
+        const pCol = sid === 'beach' || sid === 'citadel' ? 1 : 0
+        const dy = pCol === 1 ? pl.y - 21 : pl.y - 18
+        const clipTop = pCol === 1 ? pl.y - 21 : pl.y - 18
+        const clipH = pCol === 1 ? 48 : 38
+        ctx.save()
+        ctx.beginPath()
+        ctx.rect(px, clipTop, pl.w, clipH)
+        ctx.clip()
+        for (let tx = px; tx < px + pl.w; tx += 128) {
+          ctx.drawImage(ap.img, pCol * ap.cw, 1 * ap.ch, ap.cw, ap.ch, tx, dy, 128, 46)
+        }
+        ctx.restore()
+      } else if (sid === 'jungle') {
+        // 叢林原木吊橋＋垂掛藤蔓
+        ctx.fillStyle = '#0f172a'
+        ctx.fillRect(px - 1, pl.y - 1, pl.w + 2, pl.h + 2)
+        ctx.fillStyle = '#78350f'
+        ctx.fillRect(px, pl.y, pl.w, pl.h)
+        ctx.fillStyle = '#b45309'
+        ctx.fillRect(px, pl.y, pl.w, 4)
+        ctx.fillStyle = '#451a03'
+        for (let bx = px + 14; bx < px + pl.w - 4; bx += 18) ctx.fillRect(bx, pl.y, 2, pl.h)
+        ctx.fillStyle = '#4d7c0f'
+        for (let vx = px + 10; vx < px + pl.w - 10; vx += 34) {
+          ctx.fillRect(vx, pl.y + pl.h, 3, 7 + (vx % 5))
+        }
+      } else if (sid === 'beach') {
+        // 搶灘沙包棧橋＋漂流木板
+        ctx.fillStyle = '#0f172a'
+        ctx.fillRect(px - 1, pl.y - 1, pl.w + 2, pl.h + 2)
+        ctx.fillStyle = '#92400e'
+        ctx.fillRect(px, pl.y, pl.w, 5)
+        ctx.fillStyle = '#65a30d'
+        for (let sx = px + 2; sx < px + pl.w - 16; sx += 20) {
+          ctx.fillRect(sx, pl.y + 5, 18, 8)
+          ctx.fillStyle = '#84cc16'
+          ctx.fillRect(sx + 2, pl.y + 6, 12, 2)
+          ctx.fillStyle = '#65a30d'
+        }
+      } else if (sid === 'desert') {
+        // 沙漠礦坑木桁架
+        ctx.fillStyle = '#0f172a'
+        ctx.fillRect(px - 1, pl.y - 1, pl.w + 2, pl.h + 2)
+        ctx.fillStyle = '#9a3412'
+        ctx.fillRect(px, pl.y, pl.w, pl.h)
+        ctx.fillStyle = '#d97706'
+        ctx.fillRect(px, pl.y, pl.w, 3)
+        ctx.fillStyle = '#431407'
+        for (let bx = px + 8; bx < px + pl.w - 8; bx += 22) ctx.fillRect(bx, pl.y + 5, 4, 8)
+      } else {
+        // 要塞鉚釘鐵橋
+        ctx.fillStyle = '#0f172a'
+        ctx.fillRect(px - 1, pl.y - 1, pl.w + 2, pl.h + 2)
+        ctx.fillStyle = '#475569'
+        ctx.fillRect(px, pl.y, pl.w, pl.h)
+        ctx.fillStyle = '#94a3b8'
+        ctx.fillRect(px, pl.y, pl.w, 3)
+        ctx.fillStyle = '#f59e0b'
+        for (let gx = px + 6; gx < px + pl.w - 8; gx += 18) ctx.fillRect(gx, pl.y + 6, 4, 3)
       }
-      ctx.fillStyle = '#292524'
-      for (let gx = px + 10; gx < px + pl.w - 6; gx += 20) {
-        ctx.fillRect(gx, pl.y + 9, 6, 4)
+    }
+
+    function getWaterShorePoints(wx, w, topY, expandX, expandY, seed) {
+      const steps = 24
+      const leftX = wx - expandX
+      const rightX = wx + w + expandX
+      const span = Math.max(20, rightX - leftX)
+      const peakH = H - (topY - expandY)
+      const pts = []
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps
+        const env = Math.pow(Math.sin(t * Math.PI), 0.52)
+        const undul = (Math.sin(t * Math.PI * 3 + seed) * 5 + Math.sin(t * Math.PI * 7 + seed * 1.7) * 2.5) * Math.sin(t * Math.PI)
+        const px = Math.round((leftX + t * span) / 2) * 2
+        const py = Math.round((H - env * peakH + undul) / 2) * 2
+        pts.push({ x: px, y: Math.min(H + 2, py) })
+      }
+      return { pts, leftX: pts[0].x, rightX: pts[pts.length - 1].x }
+    }
+
+    function traceWaterPath(shore) {
+      ctx.beginPath()
+      ctx.moveTo(shore.leftX, H + 2)
+      for (let i = 0; i < shore.pts.length; i++) {
+        ctx.lineTo(shore.pts[i].x, shore.pts[i].y)
+      }
+      ctx.lineTo(shore.rightX, H + 2)
+      ctx.closePath()
+    }
+
+    // 微俯角有機淺水灣底層（無銳角、四層像素漸層岸線＋動態拍岸白沫）
+    if (world.waterZones) {
+      for (const wz of world.waterZones) {
+        const wx = Math.round(wz.x - world.cameraX)
+        if (wx + wz.w < -40 || wx > W + 40) continue
+        const topY = GROUND_Y - 7
+        const seed = wz.x * 0.013
+
+        // 第 1 層：岸邊濕潤泥沙暈染
+        const haloShore = getWaterShorePoints(wx, wz.w, topY, 18, 7, seed)
+        ctx.save()
+        traceWaterPath(haloShore)
+        ctx.fillStyle = sid === 'beach' ? 'rgba(138, 98, 52, 0.42)' : 'rgba(24, 20, 16, 0.44)'
+        ctx.fill()
+        ctx.restore()
+
+        // 第 2 層：淺灘半透明水緣（讓底下泥沙隱約透出）
+        const rimShore = getWaterShorePoints(wx, wz.w, topY, 8, 2, seed)
+        ctx.save()
+        traceWaterPath(rimShore)
+        ctx.fillStyle = sid === 'beach' ? 'rgba(56, 189, 248, 0.34)' : 'rgba(20, 148, 166, 0.38)'
+        ctx.fill()
+        ctx.restore()
+
+        // 第 3 層：內側深水核心＋貼圖（無生硬邊框）
+        const coreShore = getWaterShorePoints(wx, wz.w, topY, -8, -6, seed)
+        const wg = ctx.createLinearGradient(0, topY, 0, H)
+        wg.addColorStop(0, 'rgba(56, 189, 248, 0.56)')
+        wg.addColorStop(0.35, 'rgba(14, 116, 144, 0.78)')
+        wg.addColorStop(1, 'rgba(12, 74, 110, 0.90)')
+
+        ctx.save()
+        traceWaterPath(coreShore)
+        ctx.fillStyle = wg
+        ctx.fill()
+        ctx.clip()
+        if (artProps) {
+          const ap = ART.props
+          const wShift = (world.time * 24) % 128
+          ctx.globalAlpha = 0.78
+          for (let tx = coreShore.leftX - wShift; tx < coreShore.rightX + 128; tx += 128) {
+            ctx.drawImage(ap.img, 0, 0, ap.cw, ap.ch, Math.round(tx), topY - 4, 128, H - topY + 6)
+          }
+          ctx.globalAlpha = 1
+          ctx.fillStyle = 'rgba(14, 116, 144, 0.14)'
+          ctx.fillRect(coreShore.leftX, topY - 4, coreShore.rightX - coreShore.leftX, H - topY + 6)
+        } else {
+          ctx.fillStyle = 'rgba(224, 242, 254, 0.36)'
+          const flow = (world.time * 28) % 36
+          for (let wy = topY + 6; wy < H; wy += 11) {
+            for (let rx = coreShore.leftX + flow; rx < coreShore.rightX; rx += 36) {
+              ctx.fillRect(Math.round(rx), wy, 16, 2)
+            }
+          }
+        }
+        ctx.restore()
+
+        // 第 4 層：自然苔石岸邊微粒與不規則水緣反光（移除生硬行進白條）
+        for (let i = 1; i < rimShore.pts.length - 1; i++) {
+          const pt = rimShore.pts[i]
+          if (i % 2 === 0) {
+            ctx.fillStyle = 'rgba(18, 32, 22, 0.36)'
+            ctx.fillRect(pt.x - 3, pt.y - 1, 5, 2)
+          }
+          if (i % 3 === 1) {
+            const glintShift = Math.round(Math.sin(world.time * 2.2 + seed + i * 1.1))
+            ctx.fillStyle = 'rgba(186, 230, 253, 0.22)'
+            ctx.fillRect(pt.x - 2 + glintShift, pt.y + 1, 4, 1)
+          }
+        }
       }
     }
 
@@ -3002,13 +4806,16 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.beginPath()
       ctx.ellipse(0, runBob, 10, 3, 0, 0, Math.PI * 2)
       ctx.fill()
+      const POW_SZ = [36, 45, 46, 45]
+      let powSz = POW_SZ[0]
       if (artReady('enemies')) {
         let col = 0
         if (!pow.tied) {
           if (pow.saluteTimer > 0) col = 1
           else col = 2 + (Math.floor(pow.anim * 0.9) % 2)
         }
-        drawArt('enemies', col, 1, -25, -50, 50, 50, false)
+        powSz = POW_SZ[col]
+        drawArt('enemies', col, 1, -powSz / 2, -powSz, powSz, powSz, false)
       } else {
         let pspr = SPR.pow.tied
         if (!pow.tied) {
@@ -3018,47 +4825,505 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.drawImage(pspr, -16, -30)
       }
       if (pow.tied) {
-        const powLabelY = artReady('enemies') ? -53 : -34
+        const powLabelY = artReady('enemies') ? -(powSz + 3) : -34
+        const nearPow = Math.abs(world.player.x - pow.x) < 110
+        const powTag = nearPow ? 'POW [F小刀]' : 'POW'
         ctx.fillStyle = '#0f172a'
         ctx.font = 'bold 9px monospace'
         ctx.textAlign = 'center'
-        ctx.fillText('POW', 1, powLabelY + 1)
-        ctx.fillStyle = '#4ade80'
-        ctx.fillText('POW', 0, powLabelY)
+        ctx.fillText(powTag, 1, powLabelY + 1)
+        ctx.fillStyle = nearPow ? '#fde047' : '#4ade80'
+        ctx.fillText(powTag, 0, powLabelY)
       }
       ctx.restore()
     }
 
-    // 掉落道具箱（高對比黑框黃字經典街機方塊）
+    // 隱藏射擊互動點（微閃石碑／晶簇）、M3 沙漠地雷、M2 艦砲預警圈、M4 探照燈與空投傘包
+    if (world.secrets) {
+      for (const sc of world.secrets) {
+        if (sc.found) continue
+        const sx = Math.round(sc.x - world.cameraX)
+        if (sx < -20 || sx > W + 20) continue
+        const pulse = 0.4 + Math.abs(Math.sin(world.time * 4 + sc.x)) * 0.6
+        ctx.fillStyle = sc.flash > 0 ? '#ffffff' : 'rgba(253, 224, 71, ' + (0.45 * pulse).toFixed(2) + ')'
+        ctx.fillRect(sx - 4, sc.y - 4, 8, 8)
+        ctx.fillStyle = 'rgba(255, 255, 255, ' + (0.75 * pulse).toFixed(2) + ')'
+        ctx.fillRect(sx - 1, sc.y - 7, 2, 14)
+        ctx.fillRect(sx - 7, sc.y - 1, 14, 2)
+      }
+    }
+    if (world.mines) {
+      for (const mn of world.mines) {
+        if (!mn.armed) continue
+        const mx = Math.round(mn.x - world.cameraX)
+        if (mx < -20 || mx > W + 20) continue
+        if (artReady('gimmickProps')) {
+          drawArt('gimmickProps', 2, 2, mx - 12, mn.y - 22, 24, 24, false)
+          if (Math.floor(world.time * 6 + mn.x) % 2 === 0) {
+            ctx.fillStyle = 'rgba(239, 68, 68, 0.7)'
+            ctx.fillRect(mx - 2, mn.y - 12, 4, 2)
+          }
+        } else {
+          ctx.fillStyle = '#0f172a'
+          ctx.fillRect(mx - 8, mn.y - 4, 16, 4)
+          ctx.fillStyle = '#475569'
+          ctx.fillRect(mx - 6, mn.y - 6, 12, 3)
+          if (Math.floor(world.time * 6 + mn.x) % 2 === 0) {
+            ctx.fillStyle = '#ef4444'
+            ctx.fillRect(mx - 2, mn.y - 8, 4, 3)
+          }
+        }
+      }
+    }
+    if (world.oilWells) {
+      for (const ow of world.oilWells) {
+        const ox = Math.round(ow.x - world.cameraX)
+        if (ox < -70 || ox > W + 70) continue
+        const artWell = artReady('gimmickOilWell')
+        const phase = (world.time + ow.cycle) % 3.2
+        const simmering = !ow.destroyed && phase >= 1.15 && phase < 1.7
+        const erupting = !ow.destroyed && phase >= 1.7
+        const igniting = !ow.destroyed && phase >= 1.7 && phase < 1.88
+        const joltX = ow.flash > 0 ? Math.sin(world.time * 60) * 2.5 : simmering ? Math.sin(world.time * 42) * ((phase - 1.15) / 0.55) * 2.2 : erupting ? Math.sin(world.time * 36) * 1.2 : 0
+
+        ctx.save()
+        if (artWell) {
+          // 1. 地面滲油池（R1C3）
+          drawArt('gimmickOilWell', 3, 1, ox - 44, ow.y - 44, 88, 44, false)
+
+          if (ow.destroyed) {
+            const cRatio = ow.collapseT > 0 ? Math.min(1, ow.collapseT / 0.22) : 0
+            ctx.save()
+            ctx.translate(ox, ow.y + 4)
+            ctx.scale(1 + cRatio * 0.14, 1 - cRatio * 0.45)
+            drawArt('gimmickOilWell', 2, 0, -52, -112, 104, 112, false)
+            ctx.restore()
+          } else {
+            // 2. 噴發油火柱（在井塔後方從井口一路向上平鋪捲動）
+            if (erupting) {
+              const gCol = Math.floor(world.time * 12) % 3
+              const colW = 58
+              const colH = 96
+              const nozzleY = ow.y - 84
+              const scrollY = (world.time * 320) % colH
+              ctx.save()
+              ctx.beginPath()
+              ctx.rect(ox - 40, 0, 80, nozzleY + 10)
+              ctx.clip()
+              for (let ty = nozzleY + scrollY - colH; ty > -colH; ty -= colH) {
+                const sway = Math.round(Math.sin(world.time * 18 + ty * 0.04) * 2)
+                drawArt('gimmickOilWell', gCol, 1, ox - colW / 2 + sway, ty, colW, colH, false)
+              }
+              ctx.restore()
+              if (igniting) {
+                drawArt('gimmickOilWell', 3, 0, ox - 40, ow.y - 118, 80, 80, false)
+              }
+            }
+
+            // 3. 井塔本體（完好 R0C0／蓄壓或半血以下 R0C1）
+            const dCol = (simmering || ow.hp <= ow.maxHp * 0.5) ? 1 : 0
+            const sy = igniting ? 0.94 : simmering ? 1 - 0.03 * Math.abs(Math.sin(world.time * 24)) : 1
+            ctx.save()
+            ctx.translate(Math.round(ox + joltX), ow.y + 4)
+            ctx.scale(2 - sy, sy)
+            drawArt('gimmickOilWell', dCol, 0, -52, -112, 104, 112, ow.flash > 0)
+            ctx.restore()
+
+            // 4. 血條與 DESTROY! 標籤（避開噴發火柱，顯示在井塔左側）
+            const ratio = Math.max(0, ow.hp / ow.maxHp)
+            const hudX = ox - 46
+            const hudY = ow.y - 78
+            ctx.fillStyle = 'rgba(15, 23, 42, 0.85)'
+            ctx.fillRect(hudX - 18, hudY, 36, 5)
+            ctx.fillStyle = '#f97316'
+            ctx.fillRect(hudX - 17, hudY + 1, Math.round(34 * ratio), 3)
+            if (Math.abs(world.player.x - ow.x) < 260) {
+              ctx.fillStyle = '#0f172a'
+              ctx.font = 'bold 9px monospace'
+              ctx.textAlign = 'center'
+              ctx.fillText('DESTROY!', hudX + 1, hudY - 4)
+              ctx.fillStyle = '#fde047'
+              ctx.fillText('DESTROY!', hudX, hudY - 5)
+            }
+          }
+        } else {
+          // 程序化降級備援
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.72)'
+          ctx.beginPath()
+          ctx.ellipse(ox, ow.y + 2, 28, 7, 0, 0, Math.PI * 2)
+          ctx.fill()
+          if (ow.destroyed) {
+            ctx.fillStyle = '#1e293b'
+            ctx.fillRect(ox - 18, ow.y - 16, 36, 16)
+          } else {
+            ctx.fillStyle = ow.flash > 0 ? '#ffffff' : '#475569'
+            ctx.fillRect(ox - 14 + joltX, ow.y - 78, 28, 78)
+            if (erupting) {
+              ctx.fillStyle = 'rgba(249, 115, 22, 0.85)'
+              ctx.fillRect(ox - 10, 0, 20, ow.y - 78)
+            }
+          }
+        }
+        ctx.restore()
+      }
+    }
+    if (world.shellings) {
+      for (const sh of world.shellings) {
+        const sx = Math.round(sh.x - world.cameraX)
+        const dur = sh.dur || 1.35
+        const prog = Math.min(1, 1 - Math.max(0, sh.timer / dur))
+        const startScreenX = Math.round((sh.startX || sh.x + 220) - world.cameraX)
+        const startY = sh.startY || 166
+        const artProps = artReady('gimmickProps')
+
+        // 海平線戰艦砲口閃光
+        if (sh.flashT > 0 && startScreenX > -40 && startScreenX < W + 40) {
+          const fRatio = sh.flashT / 0.28
+          if (artProps) {
+            const fSz = Math.round(48 * (0.65 + 0.55 * fRatio))
+            ctx.save()
+            ctx.globalAlpha = Math.min(1, fRatio * 1.2)
+            drawArt('gimmickProps', 1, 1, startScreenX - fSz / 2, startY - fSz / 2, fSz, fSz, false)
+            ctx.restore()
+          } else {
+            ctx.save()
+            ctx.fillStyle = 'rgba(253, 224, 71, ' + fRatio.toFixed(2) + ')'
+            ctx.beginPath()
+            ctx.arc(startScreenX, startY, 16 * fRatio, 0, Math.PI * 2)
+            ctx.fill()
+            ctx.restore()
+          }
+        }
+
+        // 地面著彈陰影＋像素準星環
+        if (sx >= -40 && sx <= W + 40) {
+          const r = 10 + (1 - prog) * 12
+          ctx.save()
+          ctx.fillStyle = 'rgba(15, 23, 42, ' + (0.22 + prog * 0.38).toFixed(2) + ')'
+          ctx.beginPath()
+          ctx.ellipse(sx, GROUND_Y + 2, r, r * 0.3, 0, 0, Math.PI * 2)
+          ctx.fill()
+          if (artProps) {
+            const retSz = Math.round(28 + (1 - prog) * 20)
+            ctx.translate(sx, GROUND_Y + 2)
+            ctx.scale(1, 0.36)
+            ctx.globalAlpha = 0.55 + prog * 0.45
+            drawArt('gimmickProps', 3, 1, -retSz / 2, -retSz / 2, retSz, retSz, false)
+          } else {
+            ctx.strokeStyle = 'rgba(251, 146, 60, ' + (0.45 + prog * 0.5).toFixed(2) + ')'
+            ctx.lineWidth = 1.5
+            ctx.beginPath()
+            ctx.ellipse(sx, GROUND_Y + 2, r + 3, (r + 3) * 0.3, 0, 0, Math.PI * 2)
+            ctx.stroke()
+          }
+          ctx.restore()
+        }
+
+        // 海上飛來的高拋物線艦砲彈（帶 2.5D 景深縮放）
+        const curX = startScreenX + (sx - startScreenX) * prog
+        const curY = startY + (GROUND_Y - startY) * prog - Math.sin(prog * Math.PI) * 145
+        if (curX >= -40 && curX <= W + 40) {
+          const dx = sx - startScreenX
+          const dy = (GROUND_Y - startY) - Math.cos(prog * Math.PI) * Math.PI * 145
+          const ang = Math.atan2(dy, dx)
+          const depthScale = 0.78 + prog * 0.34
+          ctx.save()
+          ctx.translate(curX, curY)
+          ctx.rotate(ang)
+          ctx.scale(depthScale, depthScale)
+          if (artProps) {
+            drawArt('gimmickProps', 0, 1, -18, -18, 36, 36, false)
+          } else {
+            ctx.fillStyle = '#334155'
+            ctx.fillRect(-7, -3.5, 13, 7)
+          }
+          ctx.restore()
+        }
+      }
+    }
+    if (world.skyShells) {
+      for (const sh of world.skyShells) {
+        const sx = Math.round(sh.x - world.cameraX)
+        const prog = Math.min(1, 1 - Math.max(0, sh.timer / sh.dur))
+        const fallT = prog * prog
+        const startScreenX = Math.round(sh.startX - world.cameraX)
+        const curX = startScreenX + (sx - startScreenX) * prog
+        const curY = sh.startY + (GROUND_Y - sh.startY) * fallT
+        const artProps = artReady('gimmickProps')
+
+        if (sx >= -50 && sx <= W + 50) {
+          const r = 12 + (1 - prog) * 16
+          ctx.save()
+          ctx.fillStyle = 'rgba(15, 23, 42, ' + (0.24 + prog * 0.42).toFixed(2) + ')'
+          ctx.beginPath()
+          ctx.ellipse(sx, GROUND_Y + 2, r, r * 0.3, 0, 0, Math.PI * 2)
+          ctx.fill()
+          if (artProps) {
+            const retSz = Math.round(34 + (1 - prog) * 24)
+            ctx.translate(sx, GROUND_Y + 2)
+            ctx.scale(1, 0.36)
+            ctx.globalAlpha = 0.6 + 0.4 * Math.abs(Math.sin(world.time * (prog > 0.7 ? 18 : 8)))
+            drawArt('gimmickProps', 3, 1, -retSz / 2, -retSz / 2, retSz, retSz, false)
+          } else {
+            ctx.strokeStyle = 'rgba(248, 113, 113, 0.8)'
+            ctx.lineWidth = 2
+            ctx.beginPath()
+            ctx.ellipse(sx, GROUND_Y + 2, r + 4, (r + 4) * 0.3, 0, 0, Math.PI * 2)
+            ctx.stroke()
+          }
+          ctx.restore()
+        }
+        if (curX >= -50 && curX <= W + 50 && curY > -50) {
+          const dy = 2 * Math.max(0.15, prog) * (GROUND_Y - sh.startY)
+          const ang = Math.atan2(dy, sx - startScreenX)
+          ctx.save()
+          ctx.translate(curX, curY)
+          ctx.rotate(ang)
+          ctx.scale(1 + 0.12 * prog, 1 - 0.06 * prog)
+          if (artProps) {
+            drawArt('gimmickProps', 2, 1, -22, -22, 44, 44, false)
+          } else {
+            ctx.fillStyle = '#1e293b'
+            ctx.fillRect(-10, -5, 18, 10)
+          }
+          ctx.restore()
+        }
+      }
+    }
+    if (world.jungleEggs) {
+      for (const eg of world.jungleEggs) {
+        if (!eg.alive) continue
+        const ex = Math.round(eg.x - world.cameraX)
+        if (ex < -30 || ex > W + 30) continue
+        const floorInfo = findFloorInfo(eg.x, eg.y)
+        const hRatio = Math.max(0.25, 1 - Math.max(0, floorInfo.y - eg.y) / 260)
+        drawClippedShadow(ex, floorInfo, 9 * hRatio, 2.8 * hRatio, 0.32 * hRatio)
+        ctx.save()
+        ctx.translate(ex, eg.y - 12)
+        if (eg.hatchTimer > 0) {
+          ctx.scale(1.25, 0.75)
+        } else {
+          ctx.rotate(Math.sin(world.time * 11 + (eg.phase || 0)) * 0.16)
+          const sy = 1 + Math.min(0.14, (eg.vy || 0) / 1600)
+          ctx.scale(1 / sy, sy)
+        }
+        if (artReady('gimmickProps')) {
+          const eCol = (eg.hatchTimer > 0 || eg.hp <= 1) ? 1 : 0
+          drawArt('gimmickProps', eCol, 0, -15, -15, 30, 30, eg.flash > 0)
+        } else {
+          ctx.fillStyle = eg.flash > 0 ? '#ffffff' : '#fef3c7'
+          ctx.beginPath()
+          ctx.ellipse(0, 0, 7, 10, 0, 0, Math.PI * 2)
+          ctx.fill()
+        }
+        ctx.restore()
+      }
+    }
+    if (world.jungleSnakes) {
+      for (const sn of world.jungleSnakes) {
+        if (!sn.alive) continue
+        const sx = Math.round(sn.x - world.cameraX)
+        if (sx < -30 || sx > W + 30) continue
+        const floorInfo = findFloorInfo(sn.x, sn.y)
+        const hRatio = Math.max(0.25, 1 - Math.max(0, floorInfo.y - sn.y) / 260)
+        drawClippedShadow(sx, floorInfo, 13 * hRatio, 3.2 * hRatio, 0.32 * hRatio)
+        ctx.save()
+        ctx.translate(sx, sn.y)
+        ctx.scale(sn.facing || -1, 1)
+        if (!sn.onGround) {
+          ctx.rotate(Math.sin(world.time * 9 + sn.phase) * 0.32)
+          ctx.scale(0.92, 1.08)
+        } else if (sn.landT > 0) {
+          ctx.scale(1.24, 0.76)
+        }
+        if (artReady('gimmickProps')) {
+          const sCol = sn.onGround
+            ? (Math.floor(world.time * 8 + sn.phase) % 2 === 0 ? 2 : 3)
+            : (Math.floor(world.time * 10 + sn.phase) % 2 === 0 ? 2 : 3)
+          if (sn.onGround && sCol === 3) ctx.scale(1.06, 0.95)
+          drawArt('gimmickProps', sCol, 0, -20, -36, 40, 38, sn.flash > 0)
+        } else {
+          ctx.fillStyle = sn.flash > 0 ? '#ffffff' : '#16a34a'
+          ctx.fillRect(-10, -8, 20, 8)
+        }
+        ctx.restore()
+      }
+    }
+    if (world.searchlights) {
+      for (const sl of world.searchlights) {
+        const beamX = sl.x + Math.sin(world.time * 1.4 + sl.phase) * 140
+        const bx = Math.round(beamX - world.cameraX)
+        const ox = Math.round(sl.x - world.cameraX)
+        if (bx < -160 || bx > W + 160) continue
+        const lockRatio = Math.min(1, (sl.lockT || 0) / 0.85)
+        const alerting = sl.lockT > 0.05
+        const flicker = 0.92 + 0.08 * Math.sin(world.time * 19 + sl.phase * 7)
+        const rgb = alerting ? '248, 95, 72' : '255, 206, 112'
+        const coreRgb = alerting ? '254, 215, 195' : '255, 246, 206'
+        const spotY = GROUND_Y + 4
+        const aimAng = Math.max(-0.75, Math.min(0.75, Math.atan2(spotY - 8, bx - ox) - Math.PI / 2))
+        const lensX = ox - Math.sin(aimAng) * 18
+        const lensY = 8 + Math.cos(aimAng) * 18
+
+        ctx.save()
+        // 1. 頂部鋼鐵懸吊軌道＋旋轉裝甲探照燈座
+        ctx.fillStyle = '#1e293b'
+        ctx.fillRect(ox - 24, 0, 48, 4)
+        ctx.save()
+        ctx.translate(ox, 8)
+        ctx.rotate(aimAng + (alerting ? Math.sin(world.time * 40) * 0.02 : 0))
+        if (artReady('gimmickProps')) {
+          drawArt('gimmickProps', alerting ? 1 : 0, 2, -23, -10, 46, 46, false)
+        } else {
+          ctx.fillStyle = '#0f172a'
+          ctx.fillRect(-9, -4, 18, 12)
+        }
+        ctx.restore()
+
+        // 2. 加法混色體積光錐（對齊旋轉後的燈頭透鏡口）
+        ctx.globalCompositeOperation = 'lighter'
+        const layers = [
+          { topW: 11, botW: 52, aTop: 0.11, aMid: 0.055, aBot: 0.02, c: rgb },
+          { topW: 8, botW: 32, aTop: 0.18, aMid: 0.09, aBot: 0.04, c: rgb },
+          { topW: 4, botW: 13, aTop: 0.25, aMid: 0.11, aBot: 0.045, c: coreRgb },
+        ]
+        for (const ly of layers) {
+          const grad = ctx.createLinearGradient(lensX, lensY, bx, spotY)
+          grad.addColorStop(0, 'rgba(' + ly.c + ', ' + (ly.aTop * flicker).toFixed(3) + ')')
+          grad.addColorStop(0.55, 'rgba(' + ly.c + ', ' + (ly.aMid * flicker).toFixed(3) + ')')
+          grad.addColorStop(1, 'rgba(' + ly.c + ', ' + (ly.aBot * flicker).toFixed(3) + ')')
+          ctx.fillStyle = grad
+          ctx.beginPath()
+          ctx.moveTo(lensX - ly.topW, lensY)
+          ctx.lineTo(lensX + ly.topW, lensY)
+          ctx.lineTo(bx + ly.botW, spotY)
+          ctx.lineTo(bx - ly.botW, spotY)
+          ctx.closePath()
+          ctx.fill()
+        }
+
+        // 透鏡高光光暈
+        const lensGrad = ctx.createRadialGradient(lensX, lensY, 1, lensX, lensY, 20)
+        lensGrad.addColorStop(0, 'rgba(' + coreRgb + ', ' + (0.72 * flicker).toFixed(2) + ')')
+        lensGrad.addColorStop(0.45, 'rgba(' + rgb + ', 0.22)')
+        lensGrad.addColorStop(1, 'rgba(' + rgb + ', 0)')
+        ctx.fillStyle = lensGrad
+        ctx.beginPath()
+        ctx.arc(lensX, lensY, 20, 0, Math.PI * 2)
+        ctx.fill()
+
+        // 3. 光束內部飄浮微塵／火星粒子
+        for (let di = 0; di < 7; di++) {
+          const tProg = ((world.time * (0.22 + (di % 3) * 0.07) + di * 0.143 + sl.phase) % 1)
+          const py = lensY + 8 + tProg * (spotY - lensY - 16)
+          const cx = lensX + (bx - lensX) * tProg
+          const halfW = (6 + 26 * tProg) * Math.sin(world.time * 2.1 + di * 1.7) * 0.72
+          const px = cx + halfW
+          const pAlpha = (1 - Math.abs(tProg - 0.5) * 1.4) * 0.6 * flicker
+          if (pAlpha > 0.05) {
+            ctx.fillStyle = 'rgba(' + coreRgb + ', ' + pAlpha.toFixed(2) + ')'
+            ctx.fillRect(Math.round(px), Math.round(py), 2, 2)
+          }
+        }
+
+        // 4. 地面橢圓反光光斑＋鎖定警示環
+        ctx.save()
+        ctx.translate(bx, spotY)
+        ctx.scale(1, 0.28)
+        const poolGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, 44)
+        poolGrad.addColorStop(0, 'rgba(' + coreRgb + ', ' + ((alerting ? 0.48 : 0.30) * flicker).toFixed(2) + ')')
+        poolGrad.addColorStop(0.55, 'rgba(' + rgb + ', ' + (0.14 * flicker).toFixed(2) + ')')
+        poolGrad.addColorStop(1, 'rgba(' + rgb + ', 0)')
+        ctx.fillStyle = poolGrad
+        ctx.beginPath()
+        ctx.arc(0, 0, 44, 0, Math.PI * 2)
+        ctx.fill()
+        if (alerting) {
+          ctx.strokeStyle = 'rgba(248, 113, 113, ' + (0.45 + 0.45 * Math.sin(world.time * 18)).toFixed(2) + ')'
+          ctx.lineWidth = 3
+          ctx.beginPath()
+          ctx.arc(0, 0, 38 * (1 - lockRatio * 0.25), 0, Math.PI * 2)
+          ctx.stroke()
+        }
+        ctx.restore()
+        ctx.restore()
+      }
+    }
+    if (world.supplyDrops) {
+      for (const sd of world.supplyDrops) {
+        const dx = Math.round(sd.x - world.cameraX)
+        const dy = Math.round(sd.y)
+        ctx.save()
+        ctx.translate(dx, dy - 18)
+        ctx.rotate(Math.sin(world.time * 3.5 + sd.x * 0.02) * 0.08)
+        if (artReady('gimmickProps')) {
+          drawArt('gimmickProps', 3, 2, -22, -26, 44, 44, false)
+        } else {
+          ctx.fillStyle = '#92400e'
+          ctx.fillRect(-9, 6, 18, 14)
+        }
+        ctx.restore()
+      }
+    }
+
+    const artItems = artReady('items')
+
+    // 掉落道具箱（手繪軍需箱／手雷包／勳章＋角標）
     for (const pk of world.pickups) {
       const px = Math.round(pk.x - world.cameraX)
       const hover = Math.sin(world.time * 8 + pk.x) * 2
       const py = Math.round(pk.y + hover)
-      ctx.fillStyle = '#0f172a'
-      ctx.fillRect(px - 12, py - 24, 24, 24)
-      ctx.fillStyle = '#1e293b'
-      ctx.fillRect(px - 10, py - 22, 20, 20)
-      ctx.strokeStyle = '#facc15'
-      ctx.lineWidth = 2
-      ctx.strokeRect(px - 10, py - 22, 20, 20)
-      ctx.fillStyle = pk.kind === 'GRENADE' ? '#38bdf8' : pk.kind === 'SCORE' ? '#fde047' : (WEAPONS[pk.kind]?.color || '#fff')
-      ctx.font = '900 13px monospace'
-      ctx.textAlign = 'center'
-      ctx.fillText(pk.kind === 'GRENADE' ? 'B' : pk.kind === 'SCORE' ? '$' : pk.kind, px, py - 8)
+      const tag = pk.kind === 'GRENADE' ? 'B' : pk.kind === 'SCORE' ? '$' : pk.kind === 'REPAIR' ? 'R+' : pk.kind
+      const tagColor = pk.kind === 'GRENADE' ? '#38bdf8' : pk.kind === 'SCORE' ? '#fde047' : pk.kind === 'REPAIR' ? '#4ade80' : (WEAPONS[pk.kind]?.color || '#fff')
+      if (artItems) {
+        const col = pk.kind === 'SCORE' ? 3 : pk.kind === 'GRENADE' ? 2 : 1
+        drawArt('items', col, 1, px - 13, py - 26, 26, 26, false)
+        if (pk.kind !== 'SCORE') {
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.88)'
+          ctx.fillRect(px + 2, py - 14, 12, 12)
+          ctx.strokeStyle = tagColor
+          ctx.lineWidth = 1
+          ctx.strokeRect(px + 2, py - 14, 12, 12)
+          ctx.fillStyle = tagColor
+          ctx.font = '900 9px monospace'
+          ctx.textAlign = 'center'
+          ctx.fillText(tag, px + 8, py - 5)
+        }
+      } else {
+        ctx.fillStyle = '#0f172a'
+        ctx.fillRect(px - 12, py - 24, 24, 24)
+        ctx.fillStyle = '#1e293b'
+        ctx.fillRect(px - 10, py - 22, 20, 20)
+        ctx.strokeStyle = '#facc15'
+        ctx.lineWidth = 2
+        ctx.strokeRect(px - 10, py - 22, 20, 20)
+        ctx.fillStyle = tagColor
+        ctx.font = '900 13px monospace'
+        ctx.textAlign = 'center'
+        ctx.fillText(tag, px, py - 8)
+      }
     }
 
-    // 飛散敵兵殘影（誇張中彈後仰）
+    // 飛散敵兵殘影（手繪擊飛死亡精靈，未載入時退回程序化方塊）
     for (const cp of world.corpses) {
       ctx.save()
       ctx.globalAlpha = Math.max(0, cp.life / cp.maxLife)
       ctx.translate(Math.round(cp.x - world.cameraX), Math.round(cp.y))
-      ctx.rotate(cp.rot)
-      ctx.fillStyle = '#0f172a'
-      ctx.fillRect(-7, -12, 14, 22)
-      ctx.fillStyle = cp.color
-      ctx.fillRect(-6, -10, 12, 14)
-      ctx.fillStyle = '#fde68a'
-      ctx.fillRect(-4, -17, 8, 7)
+      ctx.rotate(Math.max(-0.25, Math.min(0.25, cp.rot * 0.25)))
+      if (cp.enType === 'grenadier' && artReady('special')) {
+        ctx.scale(cp.facing || 1, 1)
+        drawArt('special', 3, 1, -28, -28, 56, 56, false)
+      } else if (artReady('soldier')) {
+        ctx.scale(cp.facing || 1, 1)
+        drawArt('soldier', 3, 1, -28, -28, 56, 56, false)
+      } else {
+        ctx.fillStyle = '#0f172a'
+        ctx.fillRect(-7, -12, 14, 22)
+        ctx.fillStyle = cp.color
+        ctx.fillRect(-6, -10, 12, 14)
+        ctx.fillStyle = '#fde68a'
+        ctx.fillRect(-4, -17, 8, 7)
+      }
       ctx.restore()
     }
 
@@ -3068,6 +5333,63 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     drawBoss(world.boss)
     for (const r of Object.values(world.remotes)) drawCommando(r, true)
     drawCommando(world.player, false)
+
+    // 前景涉水遮罩＋斷續像素接觸波紋（讓角色靴子與戰車履帶真的浸在水裡）
+    if (world.waterZones) {
+      const drawContactFoam = (ex, ew) => {
+        const rx = Math.round(ex - world.cameraX)
+        const jitter = Math.round(Math.sin(world.time * 8 + ex * 0.1) * 1.5)
+        ctx.fillStyle = 'rgba(224, 242, 254, 0.72)'
+        ctx.fillRect(rx - ew, GROUND_Y, 5, 2)
+        ctx.fillRect(rx - Math.round(ew * 0.35), GROUND_Y + 1 + (jitter > 0 ? 1 : 0), 6, 1)
+        ctx.fillRect(rx + Math.round(ew * 0.45), GROUND_Y, 5, 2)
+      }
+      for (const wz of world.waterZones) {
+        const wx = Math.round(wz.x - world.cameraX)
+        if (wx + wz.w < -40 || wx > W + 40) continue
+        const topY = GROUND_Y - 7
+        const maskShore = getWaterShorePoints(wx, wz.w, topY, 6, 0, wz.x * 0.013)
+        ctx.save()
+        traceWaterPath(maskShore)
+        ctx.fillStyle = 'rgba(14, 165, 233, 0.22)'
+        ctx.fill()
+        ctx.clip()
+        if (world.player.alive && !world.player.inTank && world.player.y >= GROUND_Y - 2 && world.player.x >= wz.x && world.player.x <= wz.x + wz.w) {
+          drawContactFoam(world.player.x, 11)
+        }
+        if (!world.tank.destroyed && world.tank.y >= GROUND_Y - 2 && world.tank.x >= wz.x - 20 && world.tank.x <= wz.x + wz.w + 20) {
+          drawContactFoam(world.tank.x, 28)
+        }
+        for (const en of world.enemies) {
+          if (en.alive && en.type !== 'heli' && en.y >= GROUND_Y - 2 && en.x >= wz.x && en.x <= wz.x + wz.w) {
+            drawContactFoam(en.x, en.type === 'truck' ? 26 : 10)
+          }
+        }
+        for (const pow of world.pows) {
+          if (pow.y >= GROUND_Y - 2 && pow.x >= wz.x && pow.x <= wz.x + wz.w) {
+            drawContactFoam(pow.x, 9)
+          }
+        }
+        if (world.ripples) {
+          for (const rp of world.ripples) {
+            if (rp.x < wz.x - 10 || rp.x > wz.x + wz.w + 10) continue
+            const rx = Math.round(rp.x - world.cameraX)
+            const ry = Math.round(rp.y)
+            const rad = Math.round(rp.rx)
+            const a = Math.max(0, rp.life / rp.maxLife) * 0.85
+            ctx.fillStyle = 'rgba(224, 242, 254, ' + a.toFixed(2) + ')'
+            const segs = 6
+            for (let s = 0; s < segs; s++) {
+              const ang = (s / segs) * Math.PI * 2 + 0.25
+              const px = rx + Math.round(Math.cos(ang) * rad)
+              const py = ry + Math.round(Math.sin(ang) * (rad * 0.26))
+              ctx.fillRect(px - 2, py, 4, 2)
+            }
+          }
+        }
+        ctx.restore()
+      }
+    }
 
     // 誇張槍口火焰（Muzzle Flash）
     for (const mf of world.muzzleFlashes) {
@@ -3126,23 +5448,33 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.arc(3, 0, fr * 0.3, 0, Math.PI * 2)
         ctx.fill()
       } else if (b.type === 'R') {
-        // 火箭彈＋噴射尾焰
-        ctx.fillStyle = '#f97316'
-        ctx.fillRect(-14, -2.5, 8, 5)
-        ctx.fillStyle = '#0f172a'
-        ctx.fillRect(-8, -4, 17, 8)
-        ctx.fillStyle = '#e2e8f0'
-        ctx.fillRect(-7, -3, 13, 6)
-        ctx.fillStyle = '#ef4444'
-        ctx.fillRect(5, -3, 4, 6)
+        if (artItems) {
+          drawArt('items', 1, 0, -13, -8, 26, 16, false)
+        } else {
+          // 火箭彈＋噴射尾焰
+          ctx.fillStyle = '#f97316'
+          ctx.fillRect(-14, -2.5, 8, 5)
+          ctx.fillStyle = '#0f172a'
+          ctx.fillRect(-8, -4, 17, 8)
+          ctx.fillStyle = '#e2e8f0'
+          ctx.fillRect(-7, -3, 13, 6)
+          ctx.fillStyle = '#ef4444'
+          ctx.fillRect(5, -3, 4, 6)
+        }
       } else if (b.type === 'H') {
-        // 重機槍長條曳光彈
-        ctx.fillStyle = 'rgba(251, 146, 60, 0.45)'
-        ctx.fillRect(-20, -2.5, 22, 5)
-        ctx.fillStyle = '#fde047'
-        ctx.fillRect(-10, -2, 16, 4)
-        ctx.fillStyle = '#ffffff'
-        ctx.fillRect(-2, -1, 8, 2)
+        if (artItems) {
+          drawArt('items', 0, 0, -11, -7, 22, 14, false)
+        } else {
+          // 重機槍長條曳光彈
+          ctx.fillStyle = 'rgba(251, 146, 60, 0.45)'
+          ctx.fillRect(-20, -2.5, 22, 5)
+          ctx.fillStyle = '#fde047'
+          ctx.fillRect(-10, -2, 16, 4)
+          ctx.fillStyle = '#ffffff'
+          ctx.fillRect(-2, -1, 8, 2)
+        }
+      } else if (artItems) {
+        drawArt('items', 0, 0, -8, -5, 16, 10, false)
       } else {
         ctx.fillStyle = '#facc15'
         ctx.fillRect(-7, -2, 13, 4)
@@ -3152,7 +5484,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.restore()
     }
 
-    // 敵人子彈（高對比外暈＋白芯）
+    // 敵人子彈（手繪鐵彈／曳光彈，未載入時用高對比圓點）
     for (const eb of world.eBullets) {
       const ex = eb.x - world.cameraX
       if (eb.isBeam) {
@@ -3167,6 +5499,17 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.beginPath()
         ctx.ellipse(ex, eb.y, eb.r * 1.1, eb.r * 0.5, 0, 0, Math.PI * 2)
         ctx.fill()
+      } else if (artItems) {
+        ctx.save()
+        ctx.translate(ex, eb.y)
+        if (eb.gravity) {
+          ctx.rotate(world.time * 11)
+          drawArt('items', 0, 1, -9, -9, 18, 18, false)
+        } else {
+          ctx.rotate(Math.atan2(eb.vy || 0, eb.vx || 1))
+          drawArt('items', 3, 0, -8, -6, 16, 12, false)
+        }
+        ctx.restore()
       } else {
         ctx.fillStyle = '#0f172a'
         ctx.beginPath()
@@ -3186,16 +5529,29 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     // 手榴彈與戰車砲彈
     for (const g of world.grenades) {
       const gx = g.x - world.cameraX
-      ctx.fillStyle = '#0f172a'
-      ctx.beginPath()
-      ctx.arc(gx, g.y, g.isShell ? 7.5 : 5.5, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.fillStyle = g.isShell ? '#facc15' : '#4ade80'
-      ctx.beginPath()
-      ctx.arc(gx, g.y, g.isShell ? 6 : 4.2, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.fillStyle = '#ffffff'
-      ctx.fillRect(gx - 2, g.y - 2, 2, 2)
+      if (artItems) {
+        ctx.save()
+        ctx.translate(gx, g.y)
+        if (g.isShell) {
+          ctx.rotate(Math.atan2(g.vy || 0, g.vx || 1))
+          drawArt('items', 3, 0, -11, -8, 22, 16, false)
+        } else {
+          ctx.rotate(world.time * 13 * Math.sign(g.vx || 1))
+          drawArt('items', 2, 0, -9, -9, 18, 18, false)
+        }
+        ctx.restore()
+      } else {
+        ctx.fillStyle = '#0f172a'
+        ctx.beginPath()
+        ctx.arc(gx, g.y, g.isShell ? 7.5 : 5.5, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = g.isShell ? '#facc15' : '#4ade80'
+        ctx.beginPath()
+        ctx.arc(gx, g.y, g.isShell ? 6 : 4.2, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(gx - 2, g.y - 2, 2, 2)
+      }
     }
 
     // 衝擊波光環
@@ -3230,7 +5586,11 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     for (const pt of world.particles) {
       const alpha = Math.max(0, pt.life / pt.maxLife)
       const px = pt.x - world.cameraX
-      if (pt.kind === 'debris') {
+      if (pt.kind === 'splash') {
+        ctx.globalAlpha = Math.min(1, alpha * 1.2)
+        ctx.fillStyle = pt.color
+        ctx.fillRect(Math.round(px - (pt.w || 2) * 0.5), Math.round(pt.y - (pt.h || 2)), pt.w || 2, pt.h || 2)
+      } else if (pt.kind === 'debris') {
         ctx.save()
         ctx.globalAlpha = alpha
         ctx.translate(px, pt.y)
@@ -3247,6 +5607,34 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
     }
     ctx.globalAlpha = 1
+
+    // 前景 1.22x 低矮底邊剪影（貼齊畫面最底緣 <= 10px，避開水窪不刺穿水面）
+    const fgSpan = 420
+    const fgOff = (((world.cameraX * 1.22) % fgSpan) + fgSpan) % fgSpan
+    ctx.save()
+    for (let fx = -fgOff; fx < W + fgSpan; fx += fgSpan) {
+      const worldFgX = world.cameraX + fx
+      const overWater = world.waterZones && world.waterZones.some((wz) => worldFgX + 48 >= wz.x && worldFgX <= wz.x + wz.w)
+      if (overWater) continue
+      if (sid === 'jungle') {
+        ctx.fillStyle = 'rgba(6, 28, 18, 0.34)'
+        ctx.fillRect(Math.round(fx), H - 8, 22, 8)
+        ctx.fillRect(Math.round(fx + 6), H - 10, 10, 2)
+        ctx.fillRect(Math.round(fx + 60), 0, 14, 18)
+      } else if (sid === 'beach') {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.28)'
+        ctx.fillRect(Math.round(fx + 8), H - 7, 26, 7)
+      } else if (sid === 'desert') {
+        ctx.fillStyle = 'rgba(45, 20, 12, 0.32)'
+        ctx.fillRect(Math.round(fx), H - 8, 32, 8)
+        ctx.fillRect(Math.round(fx + 10), H - 10, 12, 2)
+      } else {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.36)'
+        ctx.fillRect(Math.round(fx + 8), H - 10, 18, 10)
+        ctx.fillRect(Math.round(fx + 28), H - 6, 10, 6)
+      }
+    }
+    ctx.restore()
 
     // 飄浮文字（加陰影更清晰）
     ctx.font = 'bold 12px monospace'
@@ -3572,6 +5960,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     ArrowUp: 'up', KeyW: 'up',
     ArrowDown: 'down', KeyS: 'down',
     KeyJ: 'fire', KeyZ: 'fire', Space: 'fire',
+    KeyF: 'knife', KeyU: 'knife', KeyV: 'knife',
     KeyK: 'jump', KeyX: 'jump',
     KeyL: 'grenade', KeyC: 'grenade',
     KeyE: 'tank', ShiftLeft: 'tank', ShiftRight: 'tank',
@@ -3584,6 +5973,21 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
   window.addEventListener('keydown', (e) => {
     if (!isMetalActive()) return
+    if (e.code === 'KeyN' && world && world.status === 'victory' && localMode) {
+      e.preventDefault()
+      const order = ['jungle', 'beach', 'desert', 'citadel']
+      const nextIdx = (order.indexOf(world.stageId) + 1) % order.length
+      const nextStage = order[nextIdx]
+      const carryScore = world.player.score
+      const carryLives = Math.max(3, world.player.lives)
+      selectedStage = nextStage
+      document.querySelectorAll('[data-mstage]').forEach((b) => b.classList.toggle('pri', b.getAttribute('data-mstage') === nextStage))
+      world = createWorld(nextStage, ((Date.now() + Math.floor(Math.random() * 50000)) % 99991) || 1)
+      world.player.score = carryScore
+      world.player.lives = carryLives
+      playSfx('start')
+      return
+    }
     const k = keyMap[e.code]
     if (k) {
       e.preventDefault()
@@ -3633,7 +6037,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       localMode = true
       const sid = selectedStageId || (roomState && roomState.stageId) || 'jungle'
       const st = STAGES[sid] || STAGES.jungle
-      world = createWorld(st.id, Date.now() % 99991, st.bossMaxHp)
+      world = createWorld(st.id, ((Date.now() + Math.floor(Math.random() * 50000)) % 99991) || 1, st.bossMaxHp)
       playSfx('start')
       api.toast('已啟動單機演練：' + st.name)
     }
@@ -3660,6 +6064,17 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         b.classList.toggle('pri', b.getAttribute('data-mstage') === stageId)
       })
       api.post('metal/config', { stageId })
+    })
+  })
+  document.querySelectorAll('[data-mchar]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const slot = Number(btn.getAttribute('data-mchar'))
+      if (slot !== 0 && slot !== 1) return
+      selectedSlot = slot
+      document.querySelectorAll('[data-mchar]').forEach((b) => {
+        b.classList.toggle('pri', Number(b.getAttribute('data-mchar')) === slot)
+      })
+      if (world && world.player) world.player.slot = slot
     })
   })
 

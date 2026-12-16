@@ -123,8 +123,7 @@ export class FirestoreBackedStore extends Store {
 		const poll = this.getPoll(pollId)
 		if (!poll) return null
 		const raw = this.db.prepare('SELECT created_at FROM polls WHERE id = ?').get(pollId) as
-			| { created_at?: number }
-			| undefined
+			{ created_at?: number } | undefined
 		const options = this.options(pollId)
 		const voteRows = this.db
 			.prepare('SELECT uid, value FROM votes WHERE poll_id = ? ORDER BY uid, value')

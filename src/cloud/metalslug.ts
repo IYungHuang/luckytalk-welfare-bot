@@ -214,10 +214,7 @@ export function leaveMetalRoom(room: MetalRoomState, uid: string): void {
 	}
 }
 
-export function configureMetalRoom(
-	room: MetalRoomState,
-	opts: { stageId?: string },
-): void {
+export function configureMetalRoom(room: MetalRoomState, opts: { stageId?: string }): void {
 	if (room.status === 'playing') return
 	if (opts.stageId && opts.stageId in METAL_STAGES) {
 		room.stageId = opts.stageId as MetalStageId
@@ -383,7 +380,9 @@ export function syncMetalPlayer(
 	p.alive = Boolean(input.alive)
 	p.invuln = Boolean(input.invuln)
 	p.lives = Math.max(0, Math.min(9, Math.floor(Number(input.lives) || 0)))
-	p.weapon = VALID_WEAPONS.has(input.weapon as MetalWeaponId) ? (input.weapon as MetalWeaponId) : 'P'
+	p.weapon = VALID_WEAPONS.has(input.weapon as MetalWeaponId)
+		? (input.weapon as MetalWeaponId)
+		: 'P'
 	p.ammo = Math.max(0, Math.min(999, Math.floor(Number(input.ammo) || 0)))
 	p.grenades = Math.max(0, Math.min(99, Math.floor(Number(input.grenades) || 0)))
 	p.score = Math.max(p.score, Math.min(9_999_999, Math.floor(Number(input.score) || 0)))

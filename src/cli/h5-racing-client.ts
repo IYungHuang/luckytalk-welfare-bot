@@ -52,7 +52,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   const TRACK_THEMES = {
     macau: {
       name: '🏁 澳門東望洋',
-      cond: '晴天 · 路面濕度 0%',
+      cond: '晴天 · 微風落葉',
       roadWidth: 11.4,
       worldScale: 1.75,
       skyTop: '#1b5aa0',
@@ -62,10 +62,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       fogFar: 640,
       fogDensity: 0.0011,
       sunColor: '#fff5e0',
-      sunInt: 2.05,
+      sunInt: 2.42,
       hemiSky: '#c7e2fb',
       hemiGnd: '#2b323d',
-      hemiInt: 0.90,
+      hemiInt: 1.06,
       night: false,
       barrierType: 'macau',
       wallType: 'stone',
@@ -90,10 +90,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       fogFar: 640,
       fogDensity: 0.0011,
       sunColor: '#ffbe7b',
-      sunInt: 2.0,
+      sunInt: 2.32,
       hemiSky: '#f472b6',
       hemiGnd: '#1e293b',
-      hemiInt: 0.82,
+      hemiInt: 0.97,
       night: false,
       barrierType: 'redwhite',
       wallType: 'concrete',
@@ -136,7 +136,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     },
     alpine: {
       name: '🏔️ 阿爾卑斯山道',
-      cond: '晴朗 · 高山髮夾彎',
+      cond: '落雪 · 高山髮夾彎',
       roadWidth: 12.4,
       worldScale: 1.65,
       skyTop: '#0369a1',
@@ -146,10 +146,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       fogFar: 620,
       fogDensity: 0.0010,
       sunColor: '#fffbeb',
-      sunInt: 2.0,
+      sunInt: 2.36,
       hemiSky: '#bae6fd',
       hemiGnd: '#334155',
-      hemiInt: 0.88,
+      hemiInt: 1.03,
       night: false,
       barrierType: 'orangewhite',
       wallType: 'stone',
@@ -1962,6 +1962,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
   let trackGroup = null
   let rainSystem = null
+  let snowSystem = null
+  let leafSystem = null
+  let leafEmitters = []
   let skyUniforms = null
   let waterUniforms = null
   let foliageTimeUniforms = []
@@ -2014,7 +2017,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const skyFrag = [
       'varying vec3 vWorldPos;',
       'uniform vec3 uTop, uBot, uFog, uSunDir, uSunCol;',
-      'uniform float uNight, uSunset, uTime;',
+      'uniform float uNight, uSunset, uTime, uGlow;',
       'float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
       'float vn(vec2 p) {',
       '  vec2 i = floor(p), f = fract(p);',
@@ -2032,31 +2035,36 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  vec3 dir = normalize(vWorldPos);',
       '  float h = clamp(dir.y, 0.0, 1.0);',
       '  vec3 col = mix(uBot, uTop, pow(h, 0.52));',
-      '  float a = atan(dir.x, -dir.z);',
       '  float lift = min(0.95, 2.45 * h / (1.0 + 1.32 * h));',
-      '  vec2 cuv = vec2(a * 0.52 + 0.14 * sin(a) + uTime * 0.008, lift * 3.4 + uTime * 0.004);',
+      '  // 以 dir.xz（單位球天然週期）取樣，避免 atan 在 ±π 繞點斷裂',
+      '  vec2 cuv = vec2(dir.x * 1.55 + uTime * 0.012, lift * 3.4 + uTime * 0.006);',
       '  float d0 = fbmSky(cuv * 2.1 + fbmSky(cuv * 1.1) * 0.65);',
       '  float dSun = fbmSky((cuv + uSunDir.xz * 0.045) * 2.1 + fbmSky(cuv * 1.1) * 0.65);',
-      '  float cloudMask = smoothstep(0.45, 0.74, d0) * smoothstep(0.015, 0.14, h);',
+      '  // 雲量隨時間呼吸式變化（疏密輪替，非靜態）',
+      '  float clLo = 0.46 - 0.08 * uGlow;',
+      '  float clHi = 0.75 - 0.07 * uGlow;',
+      '  float cloudMask = smoothstep(clLo, clHi, d0) * smoothstep(0.015, 0.14, h);',
       '  float selfShade = clamp((d0 - dSun) * 4.5 + 0.58, 0.0, 1.0);',
       '  float mu = max(0.0, dot(dir, uSunDir));',
       '  vec3 cDark = uNight > 0.5 ? vec3(0.04, 0.07, 0.14) : (uSunset > 0.5 ? vec3(0.24, 0.12, 0.26) : vec3(0.32, 0.42, 0.56));',
       '  vec3 cLit  = uNight > 0.5 ? vec3(0.12, 0.18, 0.30) : (uSunset > 0.5 ? vec3(1.12, 0.66, 0.36) : vec3(1.14, 1.13, 1.08));',
-      '  vec3 cloudCol = mix(cDark, cLit, selfShade) + uSunCol * pow(mu, 14.0) * (1.0 - cloudMask * 0.35) * 0.45;',
+      '  vec3 cloudCol = mix(cDark, cLit, selfShade) + uSunCol * pow(mu, 14.0) * (1.0 - cloudMask * 0.35) * 0.45 * (0.80 + 0.5 * uGlow);',
       '  col = mix(col, cloudCol, cloudMask * (uNight > 0.5 ? 0.65 : 0.88));',
       '  // 雲縫耶穌光 (Crepuscular Sunbeams)',
       '  float beam = 0.0;',
       '  for (int i = 1; i <= 5; i++) {',
       '    vec3 sd = normalize(mix(dir, uSunDir, float(i) * 0.14));',
-      '    float sa = atan(sd.x, -sd.z);',
       '    float sl = min(0.95, 2.45 * max(0.0, sd.y) / (1.0 + 1.32 * max(0.0, sd.y)));',
-      '    float sc = fbmSky(vec2(sa * 0.52 + 0.14 * sin(sa) + uTime * 0.008, sl * 3.4) * 2.1);',
+      '    float sc = fbmSky(vec2(sd.x * 1.4 + uTime * 0.008, sl * 3.4) * 2.1);',
       '    beam += 1.0 - smoothstep(0.42, 0.68, sc);',
       '  }',
       '  beam = (beam * 0.2) * pow(mu, 6.0) * smoothstep(0.0, 0.35, h);',
-      '  col += uSunCol * (beam * (uNight > 0.5 ? 0.08 : 0.32) + pow(mu, 160.0) * 1.9);',
+      '  // 太陽光暈呼吸＋日輪亮度脈動（天空光彩動態化）',
+      '  float shimmer = 0.72 + 0.55 * uGlow;',
+      '  col += uSunCol * pow(mu, 6.0) * 0.10 * shimmer;',
+      '  col += uSunCol * (beam * (uNight > 0.5 ? 0.08 : 0.32) * shimmer + pow(mu, 160.0) * 1.9 * (0.78 + 0.55 * uGlow));',
       '  // 遠方地平線低山脈剪影',
-      '  float mtnH = 0.018 + 0.022 * fbmSky(vec2(a * 2.4, 3.1));',
+      '  float mtnH = 0.018 + 0.022 * fbmSky(vec2(dir.x * 2.6, dir.z * 2.6 + 7.31));',
       '  float mtnMask = 1.0 - smoothstep(mtnH - 0.006, mtnH + 0.006, dir.y);',
       '  vec3 mtnCol = mix(uFog, uTop * 0.45, 0.35);',
       '  col = mix(col, mtnCol, mtnMask * 0.65 * smoothstep(-0.04, 0.0, dir.y));',
@@ -2074,6 +2082,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       uNight: { value: theme.night ? 1.0 : 0.0 },
       uSunset: { value: trackId === 'sunset' ? 1.0 : 0.0 },
       uTime: { value: 0 },
+      uGlow: { value: 0.5 },
     }
     trackGroup.add(new THREE.Mesh(
       new THREE.SphereGeometry(1150, 36, 22),
@@ -2984,6 +2993,102 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
     trackGroup.add(straightGroup)
 
+    // 9b. 觀眾席攝影師（舉相機實物模特兒）＋貼在鏡頭上的短閃閃光燈
+    // 閃光點與鏡頭一一對應、更小更尖、獨立週期，避免整片光暈感
+    const PHOTO_PER_TIER = 30
+    const PHOTO_COUNT = PHOTO_PER_TIER * 4
+    const phYard = createYard()
+    phYard.box([0, 0.42, 0], [0.54, 0.84, 0.38], '#ffffff', 0.05)        // 身體（衣服色由 instanceColor 乘上）
+    phYard.box([0, 0.98, 0.02], [0.24, 0.26, 0.24], '#e8d5c0', 0.04)     // 頭
+    phYard.rod([-0.19, 0.70, 0.03], [-0.09, 1.00, 0.18], 0.05, '#ffffff', 0.04)  // 左臂舉起
+    phYard.rod([ 0.19, 0.70, 0.03], [ 0.09, 1.00, 0.18], 0.05, '#ffffff', 0.04)  // 右臂舉起
+    phYard.box([0, 1.04, 0.26], [0.30, 0.17, 0.18], '#0d0f14', 0.02)     // 相機機身
+    phYard.rod([0, 1.04, 0.32], [0, 1.04, 0.44], 0.05, '#171b22', 0.055) // 鏡頭
+    const phGeo = phYard.finish()
+    const phDummy = new THREE.Object3D()
+    const phInst = new THREE.InstancedMesh(
+      phGeo,
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.04 }),
+      PHOTO_COUNT
+    )
+    const flashArr = new Float32Array(PHOTO_COUNT * 3)
+    const flashSeed = new Float32Array(PHOTO_COUNT)
+    const phTint = new THREE.Color()
+    let phIdx = 0
+    for (let tier = 0; tier < 4; tier++) {
+      const deckY = 1.7 + tier * 1.4
+      for (let k = 0; k < PHOTO_PER_TIER; k++) {
+        let z = 18 + (Math.random() - 0.5) * 82
+        for (const sz of [-16, 6, 28, 50]) {
+          if (Math.abs(z - sz) < 2.4) z = sz + (Math.random() < 0.5 ? -2.9 : 2.9)
+        }
+        const x = halfW + 2.5 + tier * 2.1 + (Math.random() - 0.5) * 1.6
+        const ry = -Math.PI / 2 + (Math.random() - 0.5) * 0.30
+        const sc = 0.82 + Math.random() * 0.36
+        phDummy.position.set(x, deckY, z)
+        phDummy.rotation.set((Math.random() - 0.5) * 0.08, ry, (Math.random() - 0.5) * 0.10)
+        phDummy.scale.setScalar(sc)
+        phDummy.updateMatrix()
+        phInst.setMatrixAt(phIdx, phDummy.matrix)
+        const shade = 0.22 + Math.random() * 0.55
+        const team = Math.random()
+        phTint.setRGB(
+          0.35 + shade * (team < 0.25 ? 1.0 : 0.55),
+          0.35 + shade * (team < 0.25 ? 0.5 : 0.62),
+          0.35 + shade * (team < 0.25 ? 0.55 : 0.95)
+        )
+        phInst.setColorAt(phIdx, phTint)
+        // 閃光點貼在鏡頭位置（本地方向 +z 為對準賽道方向）
+        const fx = Math.sin(ry)
+        const fz = Math.cos(ry)
+        flashArr[phIdx * 3] = x + fx * 0.44 * sc
+        flashArr[phIdx * 3 + 1] = deckY + 1.04 * sc
+        flashArr[phIdx * 3 + 2] = z + fz * 0.44 * sc
+        flashSeed[phIdx] = Math.random()
+        phIdx++
+      }
+    }
+    if (phInst.instanceColor) phInst.instanceColor.needsUpdate = true
+    phInst.castShadow = false
+    straightGroup.add(phInst)
+
+    const flashGeo = new THREE.BufferGeometry()
+    flashGeo.setAttribute('position', new THREE.BufferAttribute(flashArr, 3))
+    flashGeo.setAttribute('aSeed', new THREE.BufferAttribute(flashSeed, 1))
+    const flashMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: [
+        'attribute float aSeed;',
+        'uniform float uTime;',
+        'varying float vFlash;',
+        'void main() {',
+        '  float period = 0.9 + aSeed * 3.2;',
+        '  float ph = fract((uTime + aSeed * 97.31) / period);',
+        '  float spike = pow(max(0.0, 1.0 - ph / 0.14), 2.2);',
+        '  vFlash = spike;',
+        '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+        '  gl_PointSize = (1.3 + 4.6 * spike) * (210.0 / max(1.0, -mv.z));',
+        '  gl_Position = projectionMatrix * mv;',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'varying float vFlash;',
+        'void main() {',
+        '  float d = length(gl_PointCoord - 0.5) * 2.0;',
+        '  float a = smoothstep(1.0, 0.3, d) * vFlash;',
+        '  if (a < 0.02) discard;',
+        '  gl_FragColor = vec4(vec3(0.9, 0.95, 1.0) * (0.85 + 1.15 * vFlash), a);',
+        '}',
+      ].join('\n'),
+    })
+    const flashPoints = new THREE.Points(flashGeo, flashMat)
+    flashPoints.frustumCulled = false
+    straightGroup.add(flashPoints)
+    foliageTimeUniforms.push(flashMat.uniforms.uTime)
+
     // 10. 自訂 GLSL 2.5D 室內視差＋三平面微水泥建築群（連續街區接地、退縮量體、一樓騎樓與文字招牌）
     const dummy = new THREE.Object3D()
     const totalBldgs = trackId === 'alpine' ? 0 : 84
@@ -2991,6 +3096,20 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const bldgShaderMat = createBuildingShaderMaterial(theme, skySunDir)
       const towerGeos = getBuildingTowerGeos()
       const bldgPlacements = []
+      // 建築碰撞保護：髮夾彎折返時「對岸半島」遠推建築可能落進另一段路面中央，
+      // 放置後量測到中心線最小距離，違反者沿徑向繼續外推，仍無法騰清則捨棄
+      const clearSamples = []
+      for (let k = 0; k < 1024; k++) clearSamples.push(curve.getPointAt(k / 1024))
+      const minCurveDist = (x, z) => {
+        let m = Infinity
+        for (let k = 0; k < clearSamples.length; k++) {
+          const dx = clearSamples[k].x - x
+          const dz = clearSamples[k].z - z
+          const d = Math.sqrt(dx * dx + dz * dz)
+          if (d < m) m = d
+        }
+        return m
+      }
       for (let i = 0; i < totalBldgs; i++) {
         const u = (i / totalBldgs + 0.03) % 1
         const p = curve.getPointAt(u)
@@ -3011,10 +3130,21 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         const floors = [11, 16, 22, 18][i % 4]
         const styleId = i % 3
         const width = 15 + (i % 4) * 3.2
-        const bx = p.x + r.x * dist * side
-        const bz = p.z + r.z * dist * side
+        let bx = p.x + r.x * dist * side
+        let bz = p.z + r.z * dist * side
+        {
+          let guard = 0
+          while (minCurveDist(bx, bz) - width / 2 < halfW + 5 && guard < 8) {
+            dist += 42
+            bx = p.x + r.x * dist * side
+            bz = p.z + r.z * dist * side
+            guard++
+          }
+          if (minCurveDist(bx, bz) - width / 2 < halfW + 5) continue
+        }
         const rotY = Math.atan2(tan.x, tan.z)
-        const baseDeckY = trackId === 'tokyo' ? 0.85 : (trackId === 'macau' && dist > 100 ? 0.2 : Math.max(0.2, p.y - 0.18))
+        // 對岸海側建築基座沉入海面以下（填海堤岸感），避免混凝土平台懸浮於海面
+        const baseDeckY = trackId === 'tokyo' ? 0.85 : (trackId === 'macau' && dist > 100 ? -3.2 : Math.max(0.2, p.y - 0.18))
         bldgPlacements.push({ bx, bz, rotY, width, floors, styleId, baseDeckY, seed: (i * 0.37) % 1 })
       }
 
@@ -3198,6 +3328,27 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         aveCrownInst.setMatrixAt(idx, dummy.matrix)
       })
       trackGroup.add(planterInst, trunkInst, aveCrownInst)
+
+      // 澳門榕樹落葉發射點：以中心線點為錨（榕冠橫跨路面），葉子以橫向帶覆蓋整條路面＋兩側路肩
+      if (trackId === 'macau') {
+        leafEmitters = []
+        avePositions.forEach((tp) => {
+          const p = curve.getPointAt(tp.u)
+          const r = new THREE.Vector3().crossVectors(curve.getTangentAt(tp.u).normalize(), UP).normalize()
+          leafEmitters.push({
+            cx: p.x,
+            cz: p.z,
+            rx: r.x,
+            rz: r.z,
+            span: (halfW + 2.2) * 2,
+            topY: p.y + 5.0 + Math.random() * 2.8,
+            gY: p.y + 0.1,
+            sd: Math.random(),
+          })
+        })
+      } else {
+        leafEmitters = []
+      }
 
       // 右側山坡森林（嚴格對齊 Section 4 山崖高度公式，且樹幹與樹冠同步種植於山坡）
       const ridgePts = []
@@ -3608,6 +3759,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     activeTrack = {
       id: trackId,
       theme,
+      sunDir: skySunDir.clone(),
       curve,
       trackLength,
       worldLength,
@@ -3625,6 +3777,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       mapCenter: { x: cx, z: cz, scale: mapScale },
     }
     if (rainSystem) rainSystem.visible = (trackId === 'tokyo')
+    if (snowSystem) snowSystem.visible = (trackId === 'alpine')
+    if (leafSystem) leafSystem.visible = (trackId === 'macau')
     buildMinimapSvg()
   }
 
@@ -5352,6 +5506,112 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   rainSystem.visible = false
   scene.add(rainSystem)
 
+  // 相機跟隨柔白雪花點（阿爾卑斯山道啟用）
+  const snowDotTex = makeCanvasTex('snow-dot', 32, 32, (g) => {
+    const grd = g.createRadialGradient(16, 16, 0, 16, 16, 16)
+    grd.addColorStop(0, 'rgba(255,255,255,1)')
+    grd.addColorStop(0.55, 'rgba(255,255,255,0.85)')
+    grd.addColorStop(1, 'rgba(255,255,255,0)')
+    g.fillStyle = grd
+    g.fillRect(0, 0, 32, 32)
+  })
+  const SNOW_COUNT = 190
+  const snowArr = new Float32Array(SNOW_COUNT * 3)
+  const snowOffsets = []
+  for (let i = 0; i < SNOW_COUNT; i++) {
+    // [x, 初相, z, 擺動相位, 速度係數]
+    snowOffsets.push([(Math.random() - 0.5) * 34, Math.random() * 14, (Math.random() - 0.5) * 40, Math.random() * 6.283, 0.4 + Math.random() * 0.9])
+  }
+  const snowGeo = new THREE.BufferGeometry()
+  snowGeo.setAttribute('position', new THREE.BufferAttribute(snowArr, 3))
+  snowSystem = new THREE.Points(
+    snowGeo,
+    new THREE.PointsMaterial({
+      map: snowDotTex,
+      color: '#ffffff',
+      size: 0.2,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false,
+    })
+  )
+  snowSystem.frustumCulled = false
+  snowSystem.visible = false
+  scene.add(snowSystem)
+
+  // 澳門榕樹落葉：世界座標葉池（發射點於 build 時對齊樹冠），緩慢翻滾飄落＋微向路面漂移
+  const leafTex = makeCanvasTex('leaf-spr', 64, 64, (g) => {
+    g.translate(32, 32)
+    g.rotate(-0.5)
+    const grd = g.createLinearGradient(-24, 0, 24, 0)
+    grd.addColorStop(0, 'rgba(86,114,44,0.98)')
+    grd.addColorStop(0.55, 'rgba(126,148,58,0.96)')
+    grd.addColorStop(1, 'rgba(190,172,72,0.92)')
+    g.fillStyle = grd
+    g.beginPath()
+    g.moveTo(-24, 0)
+    g.quadraticCurveTo(-8, -11, 20, -3)
+    g.quadraticCurveTo(24, 0, 20, 3)
+    g.quadraticCurveTo(-8, 11, -24, 0)
+    g.fill()
+    g.strokeStyle = 'rgba(66,88,34,0.7)'
+    g.lineWidth = 1.4
+    g.beginPath()
+    g.moveTo(-22, 0)
+    g.lineTo(21, 0)
+    g.stroke()
+    g.lineWidth = 1
+    for (let v = -15; v <= 12; v += 7) {
+      g.beginPath(); g.moveTo(v, 0); g.lineTo(v + 5, -5); g.stroke()
+      g.beginPath(); g.moveTo(v, 0); g.lineTo(v + 5, 5); g.stroke()
+    }
+  })
+  const LEAF_COUNT = 1280
+  const leafArr = new Float32Array(LEAF_COUNT * 3)
+  const leafSeeds = new Float32Array(LEAF_COUNT)
+  for (let i = 0; i < LEAF_COUNT; i++) leafSeeds[i] = Math.random()
+  const leafGeo = new THREE.BufferGeometry()
+  leafGeo.setAttribute('position', new THREE.BufferAttribute(leafArr, 3))
+  leafGeo.setAttribute('aSeed', new THREE.BufferAttribute(leafSeeds, 1))
+  const leafMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uTex: { value: leafTex } },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: [
+      'attribute float aSeed;',
+      'uniform float uTime;',
+      'varying float vRot;',
+      'varying float vSeed;',
+      'void main() {',
+      '  vRot = aSeed * 6.283 + uTime * (0.9 + aSeed * 1.4);',
+      '  vSeed = aSeed;',
+      '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+      '  gl_PointSize = (1.3 + aSeed * 1.0) * (205.0 / max(1.0, -mv.z));',
+      '  gl_Position = projectionMatrix * mv;',
+      '}',
+    ].join('\n'),
+    fragmentShader: [
+      'uniform sampler2D uTex;',
+      'varying float vRot;',
+      'varying float vSeed;',
+      'void main() {',
+      '  vec2 p = gl_PointCoord - 0.5;',
+      '  float c = cos(vRot), s = sin(vRot);',
+      '  p = mat2(c, -s, s, c) * p + 0.5;',
+      '  vec4 tex = texture2D(uTex, p);',
+      '  if (tex.a < 0.02) discard;',
+      '  vec3 dry = vec3(0.72, 0.62, 0.28);',
+      '  vec3 col = mix(tex.rgb, dry, vSeed * 0.35);',
+      '  gl_FragColor = vec4(col, tex.a * 0.9);',
+      '}',
+    ].join('\n'),
+  })
+  leafSystem = new THREE.Points(leafGeo, leafMat)
+  leafSystem.frustumCulled = false
+  leafSystem.visible = false
+  scene.add(leafSystem)
+
   function emitSparks(pos, dirSign, count = 14) {
     sparkFlash = 22
     sparkLight.position.set(pos.x, pos.y + 0.65, pos.z)
@@ -6876,7 +7136,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     )
 
     if (pTrans) {
-      sunLight.position.set(pTrans.pos.x + 36, pTrans.pos.y + 68, pTrans.pos.z + 28)
+      // 平行光方向與天空太陽方向一致，建築／山脈受光面對得上
+      sunLight.position.copy(pTrans.pos).addScaledVector(activeTrack.sunDir, 95)
       sunLight.target.position.copy(pTrans.pos)
       if (local.skidding && roomState && roomState.status === 'racing') {
         skidTick++
@@ -6914,6 +7175,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       if (isCockpit) {
         playerCar.cockpit.wheelHub.rotation.z = -local.steer * 0.82
         playerCar.cockpit.wiperPivot.rotation.z = -wiperAng
+        playerCar.cockpit.wiperPivot.visible = activeTrack.id === 'tokyo'
         local.paddleKickL = (local.paddleKickL || 0) * Math.exp(-dt * 14)
         local.paddleKickR = (local.paddleKickR || 0) * Math.exp(-dt * 14)
         local.seqKick = (local.seqKick || 0) * Math.exp(-dt * 14)
@@ -7070,7 +7332,52 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       posAttr.needsUpdate = true
     }
 
-    if (skyUniforms) skyUniforms.uTime.value = tNow
+    if (snowSystem && snowSystem.visible) {
+      const sArr = snowGeo.attributes.position.array
+      const tS = performance.now() * 0.001
+      const sx = camera.position.x, sy = camera.position.y, sz = camera.position.z
+      for (let i = 0; i < SNOW_COUNT; i++) {
+        const so = snowOffsets[i]
+        const y = sy + (((so[1] - tS * (1.5 + so[4] * 0.6)) % 14 + 14) % 14) - 4
+        sArr[i * 3] = sx + so[0] + Math.sin(tS * (0.7 + so[4] * 0.8) + so[3]) * 1.5
+        sArr[i * 3 + 1] = y
+        sArr[i * 3 + 2] = sz + so[2] + Math.cos(tS * (0.5 + so[4] * 0.6) + so[3]) * 1.1
+      }
+      snowGeo.attributes.position.needsUpdate = true
+    }
+
+    if (leafSystem && leafSystem.visible && leafEmitters.length > 0) {
+      const lArr = leafGeo.attributes.position.array
+      const tL = performance.now() * 0.001
+      leafMat.uniforms.uTime.value = tL
+      const em = leafEmitters
+      const nEm = em.length
+      for (let i = 0; i < LEAF_COUNT; i++) {
+        const e = em[i % nEm]
+        const sd = e.sd * 9.7 + i * 0.61803
+        const dur = 6.5 + (i % 7) * 0.9
+        const cyc = ((tL / dur + e.sd * 7.31) % 1 + 1) % 1
+        // 橫向帶：覆蓋整條路面＋兩側路肩；黃金比取樣避免整齊成排
+        const lateral = (((i * 0.61803) % 1) - 0.5) * e.span
+        const wob = 0.9 + cyc * 1.3
+        const drift = cyc * (1.1 + (i % 3) * 0.5) * ((i % 2) === 0 ? 1 : -1)
+        lArr[i * 3] = e.cx + e.rx * (lateral + drift) + Math.sin(tL * (0.5 + (i % 5) * 0.13) + sd * 3.1) * wob
+        lArr[i * 3 + 1] = e.topY - cyc * (e.topY - e.gY)
+        lArr[i * 3 + 2] = e.cz + e.rz * (lateral + drift) + Math.cos(tL * (0.4 + (i % 5) * 0.11) + sd * 4.7) * (wob * 0.85)
+      }
+      leafGeo.attributes.position.needsUpdate = true
+    }
+
+    // 天空光彩與雲朵呼吸：慢速雙正弦調變，驅動天空 shader、平行光與半球光
+    const skyGlow = 0.5 + 0.5 * Math.sin(tNow * 0.105) * Math.cos(tNow * 0.047 + 0.9)
+    if (skyUniforms) {
+      skyUniforms.uTime.value = tNow
+      skyUniforms.uGlow.value = skyGlow
+    }
+    if (activeTrack) {
+      sunLight.intensity = activeTrack.theme.sunInt * (0.93 + 0.14 * skyGlow)
+      hemiLight.intensity = activeTrack.theme.hemiInt * (0.95 + 0.10 * skyGlow)
+    }
     if (waterUniforms) waterUniforms.uTime.value = tNow
     for (const tu of foliageTimeUniforms) tu.value = tNow
     const wetAmt = activeTrack.id === 'tokyo' ? Math.min(1.0, 0.56 + (local.sprayWash || 0) * 0.36) : 0.0

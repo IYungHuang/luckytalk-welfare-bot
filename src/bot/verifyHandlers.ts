@@ -26,7 +26,11 @@ export const VERIFY_COMMANDS: BotCommand[] = [
 	{ name: 'card', description: '測 §16.1 通用結構化卡片（含表格與內嵌圖）' },
 	{ name: 'form', description: '測 §16.2 表單 Modal、Checklist 與 Select' },
 	{ name: 'h5', description: '測 §17 H5 按鈕（可帶網址）', argsHint: '[https://...]' },
-	{ name: 'arcade', description: '開啟福委會小工具＋互動拼盤', argsHint: '[order|poll|wheel|team|rank]' },
+	{
+		name: 'arcade',
+		description: '開啟福委會小工具＋互動拼盤',
+		argsHint: '[order|poll|wheel|team|rank]',
+	},
 	{ name: 'order', description: '發起福委會團購／下午茶點餐', argsHint: '[店名]' },
 	{ name: 'poll', description: '發起 H5 群組投票／活動報名', argsHint: '[投票題目]' },
 	{ name: 'wheel', description: '開啟尾牙抽獎機／幸運輪盤' },
@@ -491,11 +495,23 @@ export class VerifyHandlers {
 	): Promise<void> {
 		const base = (this.opts.h5Url || DEFAULT_H5_URL).replace(/\/+$/, '')
 		const arg = (u.args ?? '').trim()
-		const validTabs = new Set(['ttt', 'oth', 'rps', 'tetris', 'order', 'poll', 'wheel', 'team', 'race', 'rank'])
+		const validTabs = new Set([
+			'ttt',
+			'oth',
+			'rps',
+			'tetris',
+			'order',
+			'poll',
+			'wheel',
+			'team',
+			'race',
+			'rank',
+		])
 		const params = new URLSearchParams()
 		let label = '開啟互動拼盤'
 		let title = '互動拼盤'
-		let content = '🕹️ 福委會小工具＋互動拼盤（團購／投票／抽獎／分組／排行／小遊戲）：點擊 開啟互動拼盤 一起玩！'
+		let content =
+			'🕹️ 福委會小工具＋互動拼盤（團購／投票／抽獎／分組／排行／小遊戲）：點擊 開啟互動拼盤 一起玩！'
 		if (kind === 'order') {
 			params.set('tab', 'order')
 			if (arg) params.set('title', arg.slice(0, 40))
@@ -547,7 +563,8 @@ export class VerifyHandlers {
 			content,
 			buttons: [[{ id: `v_${kind}_open`, label, webApp: { url, title } }]],
 		})
-		if (r.code !== 1) return this.ack(u.interactionId, `${kind} 失敗 code=${r.code}（網域白名單？）`)
+		if (r.code !== 1)
+			return this.ack(u.interactionId, `${kind} 失敗 code=${r.code}（網域白名單？）`)
 		return this.ack(u.interactionId, `已發送${title}按鈕`)
 	}
 

@@ -41,6 +41,7 @@
 ```
 
 腳本會自動完成：
+
 1. 檢查 `gcloud` 與 `firebase` CLI 登入狀態。
 2. 啟用 Cloud Run、Cloud Build、Artifact Registry、Secret Manager 與 Firestore API。
 3. 若尚未建立 `(default)` Firestore Native 資料庫，自動建立於 `asia-east1` 並授權 Cloud Run 讀寫權限（`roles/datastore.user`）。
@@ -49,9 +50,11 @@
 6. 部署 Firebase Hosting 並自動驗證 `/api/health` 與 `/arcade` 回傳 `HTTP 200`。
 
 > 可用環境變數預先帶入非機密參數：
+>
 > ```bash
 > PROJECT_ID=your-firebase-project-id BOT_API_BASE=https://your-api.example.com ./scripts/deploy-firebase.sh
 > ```
+>
 > `.firebaserc` 已列入 `.gitignore`，範本見 `.firebaserc.example`。
 
 ### 後續更新程式碼（免重填參數快速重部署）
@@ -65,7 +68,7 @@ gcloud run deploy luckytalk-h5-arcade \
   --region asia-east1
 ```
 
-*(僅在修改 `firebase.json` 路由設定時才需另跑 `firebase deploy --only hosting --project <PROJECT_ID>`。)*
+_(僅在修改 `firebase.json` 路由設定時才需另跑 `firebase deploy --only hosting --project <PROJECT_ID>`。)_
 
 ---
 

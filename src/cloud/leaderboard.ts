@@ -332,7 +332,9 @@ export class LeaderboardStore {
 			.slice(0, 20)
 		const tetris = all
 			.filter((p) => p.tetrisBestScore > 0 || p.tetrisTotalLines > 0)
-			.sort((a, b) => b.tetrisBestScore - a.tetrisBestScore || b.tetrisTotalLines - a.tetrisTotalLines)
+			.sort(
+				(a, b) => b.tetrisBestScore - a.tetrisBestScore || b.tetrisTotalLines - a.tetrisTotalLines,
+			)
 			.slice(0, 20)
 		const racing = all
 			.filter((p) => (p.raceBestMs ?? 0) > 0)

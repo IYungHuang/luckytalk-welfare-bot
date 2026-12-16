@@ -9,6 +9,7 @@
 上一輪最後的任務是：**「請用大量的雪碧圖繪製，參考 pureanvil 的小人與史萊姆動畫」**。
 
 上次中斷時的狀態：
+
 1. 9 張 AI 原始圖已生成在 `assets/metal/raw/`（5 張雪碧圖＋4 張背景）。
 2. 切片腳本 `scripts/slice_metal_sprites.py` 已寫好。
 3. 執行腳本時因本機 `python3` 是 3.9，`str | None` 型別註解不支援而直接 Traceback，**尚未產出任何切片 PNG**。
@@ -39,20 +40,23 @@
 ## 2. 素材與切片管線
 
 ### 原始素材（`assets/metal/raw/`，AI 生成）
-| 檔案 | 內容 |
-|---|---|
-| `p1_commando_sheet.jpg` | P1 主角 4×2 |
-| `enemies_sheet.jpg` | 敵人＋POW 4×2 |
-| `vehicles_props_sheet.jpg` | 載具＋木箱／油桶／爆炸 3×2 |
-| `bosses_sheet.jpg` | 4 隻 Boss 2×2 |
-| `bg_jungle.jpg` / `bg_beach.jpg` / `bg_desert.jpg` / `bg_citadel.jpg` | 4 張關卡背景 |
+
+| 檔案                                                                  | 內容                       |
+| --------------------------------------------------------------------- | -------------------------- |
+| `p1_commando_sheet.jpg`                                               | P1 主角 4×2                |
+| `enemies_sheet.jpg`                                                   | 敵人＋POW 4×2              |
+| `vehicles_props_sheet.jpg`                                            | 載具＋木箱／油桶／爆炸 3×2 |
+| `bosses_sheet.jpg`                                                    | 4 隻 Boss 2×2              |
+| `bg_jungle.jpg` / `bg_beach.jpg` / `bg_desert.jpg` / `bg_citadel.jpg` | 4 張關卡背景               |
 
 ### 切片腳本
+
 ```bash
 python3 scripts/slice_metal_sprites.py
 ```
 
 `scripts/slice_metal_sprites.py` 做的事：
+
 1. 以四角取樣背景色，從邊界洪水填充去除洋紅 chroma key。
 2. 針對 JPEG 壓縮殘留的洋紅雜點做連通區清除：
    - 小區塊或接觸透明區 → 直接透明。
@@ -65,33 +69,40 @@ python3 scripts/slice_metal_sprites.py
 > 注意：腳本已加 `from __future__ import annotations`，可在 Python 3.9 執行。需要 Pillow。
 
 ### 切片輸出（`assets/metal/*.png`）
-| 檔案 | 尺寸／格數 | 幀對應 |
-|---|---|---|
-| `p1_sheet.png` | 256×128，4×2（64×64） | 上排：待機、跑步 1/2/3；下排：持槍待機、蹲射、向上射擊、小刀 |
-| `p2_sheet.png` | 同上 | P1 調色盤置換版 |
-| `enemies_sheet.png` | 256×128，4×2（64×64） | 上排：步槍兵走路、開火、擲彈兵、盾兵；下排：POW 綁縛、敬禮、狂奔 1/2 |
-| `vehicles_sheet.png` | 336×168，3×2（112×84） | 上排：戰車、直升機、裝甲車；下排：木箱、油桶、爆炸 |
-| `bosses_sheet.png` | 368×272，2×2（184×136） | 上排：鐵壁巨獸、巨螯裝甲蟹；下排：沙暴重砲車、赤紅女武神 |
-| `bg_jungle/beach/desert/citadel.png` | 640×360 | 4 張關卡背景 |
+
+| 檔案                                 | 尺寸／格數              | 幀對應                                                               |
+| ------------------------------------ | ----------------------- | -------------------------------------------------------------------- |
+| `p1_sheet.png`                       | 256×128，4×2（64×64）   | 上排：待機、跑步 1/2/3；下排：持槍待機、蹲射、向上射擊、小刀         |
+| `p2_sheet.png`                       | 同上                    | P1 調色盤置換版                                                      |
+| `enemies_sheet.png`                  | 256×128，4×2（64×64）   | 上排：步槍兵走路、開火、擲彈兵、盾兵；下排：POW 綁縛、敬禮、狂奔 1/2 |
+| `vehicles_sheet.png`                 | 336×168，3×2（112×84）  | 上排：戰車、直升機、裝甲車；下排：木箱、油桶、爆炸                   |
+| `bosses_sheet.png`                   | 368×272，2×2（184×136） | 上排：鐵壁巨獸、巨螯裝甲蟹；下排：沙暴重砲車、赤紅女武神             |
+| `bg_jungle/beach/desert/citadel.png` | 640×360                 | 4 張關卡背景                                                         |
 
 ---
 
 ## 3. 程式整合位置
 
 ### 靜態資源路由
+
 `src/cli/h5-arcade.ts`
+
 - `METAL_ASSET_FILES` 白名單＋`metalAssetCache`。
 - `GET /api/arcade/assets/metal/<file>.png`，只允許清單內檔名，回傳 `image/png` 並快取 1 小時。
 - 讀檔路徑：`new URL('../../assets/metal/${file}', import.meta.url)`，dev 與 `dist/` 皆可用。
 
 ### Docker
+
 `Dockerfile` runtime stage 增加：
+
 ```dockerfile
 COPY assets ./assets
 ```
+
 少了這行，Cloud Run 上所有雪碧圖會 404（但會降級成程序化圖，不一定看得出來）。
 
 ### 前端（`src/cli/h5-metalslug-client.ts`）
+
 - `ART_SRC` / `ART`：素材路徑、格數、單格尺寸與載入狀態。
 - `artReady(key)`：檢查圖片是否載入完成。
 - `drawArt(key, col, row, dx, dy, dw, dh, flash)`：依格號繪製；`flash=true` 時使用 `ART_FLASH` 快取的白橘受擊剪影。
@@ -110,6 +121,7 @@ COPY assets ./assets
 ## 4. 檔案異動清單
 
 ### 本次新增
+
 - `src/cloud/metalslug.ts` — 2 人合作房間狀態機與同步引擎
 - `src/cli/h5-metalslug-client.ts` — 前端 Canvas 遊戲引擎（`/api/arcade/assets/metalslug.js`）
 - `test/cloud/metalslug.spec.ts` — 房間邏輯與前端 JS 語法測試
@@ -119,25 +131,27 @@ COPY assets ./assets
 - `metal-HANDOFF.md` — 本交接文件
 
 ### 本次修改
+
 - `src/cli/h5-arcade.ts` — `metal` 狀態／UI／手機手把／`metal/*` 動作路由＋素材路由
 - `src/cli/h5-metalslug-client.ts` — 雪碧圖載入與繪製整合
 - `Dockerfile` — 複製 `assets/`
 
 ### 既有未提交變更（本次未動到）
+
 - `src/cli/h5-racing-client.ts`
 
 ---
 
 ## 5. 驗證結果
 
-| 項目 | 結果 |
-|---|---|
-| `pnpm typecheck` | 通過 |
-| `pnpm test` | 18/18 檔、214/214 測試通過 |
-| `pnpm build:cloud` | 通過 |
-| 瀏覽器實測 | 大廳、M1 叢林、M2 海灘、M4 廢墟開場與戰鬥正常 |
-| 素材路由 | `p1_sheet.png`、`bg_citadel.png` 皆回 200 |
-| 降級測試 | 程式碼保留程序化 fallback；未載入完成前不影響遊戲 |
+| 項目               | 結果                                              |
+| ------------------ | ------------------------------------------------- |
+| `pnpm typecheck`   | 通過                                              |
+| `pnpm test`        | 18/18 檔、214/214 測試通過                        |
+| `pnpm build:cloud` | 通過                                              |
+| 瀏覽器實測         | 大廳、M1 叢林、M2 海灘、M4 廢墟開場與戰鬥正常     |
+| 素材路由           | `p1_sheet.png`、`bg_citadel.png` 皆回 200         |
+| 降級測試           | 程式碼保留程序化 fallback；未載入完成前不影響遊戲 |
 
 > `pnpm format:check` 目前仍是 repo 既有問題（28 個檔案未符合 Prettier），不是本次造成的；沒有整批重排以免擴大 diff。
 
@@ -146,12 +160,15 @@ COPY assets ./assets
 ## 6. 本機試玩
 
 目前測試站已在 `port 8790` 啟動：
+
 ```bash
 PORT=8790 pnpm h5:lab
 ```
+
 開啟：`http://127.0.0.1:8790/arcade` → 切到 **「🪖 鋼鐵突擊」**。
 
 重要：
+
 - `h5:lab` 是 `tsx` 直接執行，**沒有 HMR**；改完前端字串或素材後要重啟伺服器。
 - 若 8790 被舊的 server 佔用，先 `lsof -nP -iTCP:8790 -sTCP:LISTEN` 找 PID 再 kill。
 
