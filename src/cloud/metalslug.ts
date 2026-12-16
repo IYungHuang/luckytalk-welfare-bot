@@ -1,4 +1,4 @@
-// 合金彈頭風格 2 人線上合作橫向捲軸射擊（IRON SLUG / 鋼鐵突擊）多人房間引擎
+// 合金彈頭風格 2–4 人線上合作橫向捲軸射擊（IRON SLUG / 鋼鐵突擊）多人房間引擎
 
 export type MetalStageId = 'jungle' | 'beach' | 'desert' | 'citadel'
 export type MetalStatus = 'lobby' | 'playing' | 'victory' | 'gameover'
@@ -20,7 +20,7 @@ export const METAL_STAGES: Record<MetalStageId, MetalStageMeta> = {
 		name: 'M1 叢林瀑布',
 		emoji: '🌴',
 		subtitle: '熱帶雨林瀑布橋樑・關底 BOSS：鐵壁巨獸裝甲車',
-		length: 3400,
+		length: 5600,
 		bossName: 'IRON FORTRESS 鐵壁巨獸',
 		bossMaxHp: 160,
 	},
@@ -29,7 +29,7 @@ export const METAL_STAGES: Record<MetalStageId, MetalStageMeta> = {
 		name: 'M2 搶灘殘骸',
 		emoji: '🏖️',
 		subtitle: '擱淺戰艦海岸防線・關底 BOSS：巨螯裝甲蟹',
-		length: 3600,
+		length: 5900,
 		bossName: 'GIANT HERMIT 巨螯裝甲蟹',
 		bossMaxHp: 190,
 	},
@@ -38,7 +38,7 @@ export const METAL_STAGES: Record<MetalStageId, MetalStageMeta> = {
 		name: 'M3 沙漠峽谷',
 		emoji: '🏜️',
 		subtitle: '夕陽紅岩運兵峽谷・關底 BOSS：沙暴重砲車',
-		length: 3700,
+		length: 6100,
 		bossName: 'SAND SCORPION 沙暴重砲車',
 		bossMaxHp: 210,
 	},
@@ -47,20 +47,20 @@ export const METAL_STAGES: Record<MetalStageId, MetalStageMeta> = {
 		name: 'M4 廢墟要塞',
 		emoji: '🏚️',
 		subtitle: '戰火都市探照燈夜空・關底 BOSS：赤紅女武神空艇',
-		length: 3800,
+		length: 6400,
 		bossName: 'SKY DREADNOUGHT 赤紅女武神',
 		bossMaxHp: 240,
 	},
 }
 
-export const METAL_MAX_PLAYERS = 2
+export const METAL_MAX_PLAYERS = 4
 export const METAL_START_LIVES = 5
 export const METAL_START_GRENADES = 12
 
 export interface MetalPlayerState {
 	uid: string
 	name: string
-	slot: 0 | 1 // 0 = P1 (紅頭巾), 1 = P2 (藍護目鏡)
+	slot: 0 | 1 | 2 | 3 // 0 = P1 (紅頭巾), 1 = P2 (藍護目鏡), 2 = P3 (翡翠突擊), 3 = P4 (黃金特攻)
 	x: number
 	y: number
 	vx: number
@@ -93,6 +93,18 @@ export interface MetalTankState {
 	destroyed: boolean
 }
 
+export interface MetalShotEvent {
+	id: string
+	uid: string
+	kind: 'bullet' | 'grenade' | 'shell'
+	weapon: MetalWeaponId
+	x: number
+	y: number
+	vx: number
+	vy: number
+	at: number
+}
+
 export interface MetalRoomState {
 	status: MetalStatus
 	stageId: MetalStageId
@@ -108,20 +120,24 @@ export interface MetalRoomState {
 	killedIds: string[]
 	rescuedPowIds: string[]
 	brokenCrateIds: string[]
+	oilWellHp: Record<string, number>
+	foundSecretIds: string[]
+	clearedAmbushIds: string[]
+	recentShots: MetalShotEvent[]
 	tank: MetalTankState
 	players: Record<string, MetalPlayerState>
 }
 
 export function newMetalTank(stageId: MetalStageId): MetalTankState {
 	const tankXMap: Record<MetalStageId, number> = {
-		jungle: 1380,
-		beach: 1460,
-		desert: 1520,
-		citadel: 1580,
+		jungle: 2560,
+		beach: 2700,
+		desert: 2820,
+		citadel: 2960,
 	}
 	return {
-		x: tankXMap[stageId] ?? 1440,
-		y: 0,
+		x: tankXMap[stageId] ?? 2560,
+		y: 320,
 		hp: 4,
 		maxHp: 4,
 		driverUid: null,
@@ -148,6 +164,10 @@ export function newMetalRoom(round = 1): MetalRoomState {
 		killedIds: [],
 		rescuedPowIds: [],
 		brokenCrateIds: [],
+		oilWellHp: {},
+		foundSecretIds: [],
+		clearedAmbushIds: [],
+		recentShots: [],
 		tank: newMetalTank(stageId),
 		players: {},
 	}
@@ -169,14 +189,18 @@ export function joinMetalRoom(
 	if (list.length >= METAL_MAX_PLAYERS) return false
 
 	const usedSlots = new Set(list.map((p) => p.slot))
-	const slot: 0 | 1 = usedSlots.has(0) ? 1 : 0
+	const slot = ([0, 1, 2, 3].find((s) => !usedSlots.has(s as 0 | 1 | 2 | 3)) ?? 0) as
+		| 0
+		| 1
+		| 2
+		| 3
 
 	room.players[player.uid] = {
 		uid: player.uid,
 		name: player.name,
 		slot,
-		x: slot === 0 ? 110 : 160,
-		y: 0,
+		x: 110 + slot * 42,
+		y: 320,
 		vx: 0,
 		vy: 0,
 		facing: 1,
@@ -235,13 +259,13 @@ export function startMetalMission(
 	}
 	const st = METAL_STAGES[room.stageId] ?? METAL_STAGES.jungle
 	const players = Object.values(room.players).sort((a, b) => a.slot - b.slot)
-	// 2 人合作時 Boss 血量微幅提升，單人保持標準血量
-	const scale = players.length >= 2 ? 1.45 : 1
+	// 多人合作時 Boss 血量隨人數比例提升（1P=1.0, 2P=1.45, 3P=1.90, 4P=2.35）
+	const scale = 1 + Math.max(0, players.length - 1) * 0.45
 	const bossMaxHp = Math.round(st.bossMaxHp * scale)
 
 	players.forEach((p, idx) => {
-		p.x = 110 + idx * 54
-		p.y = 0
+		p.x = 110 + idx * 42
+		p.y = 320
 		p.vx = 0
 		p.vy = 0
 		p.facing = 1
@@ -274,6 +298,10 @@ export function startMetalMission(
 	room.killedIds = []
 	room.rescuedPowIds = []
 	room.brokenCrateIds = []
+	room.oilWellHp = {}
+	room.foundSecretIds = []
+	room.clearedAmbushIds = []
+	room.recentShots = []
 	room.tank = newMetalTank(room.stageId)
 }
 
@@ -289,6 +317,10 @@ export function resetMetalToLobby(room: MetalRoomState): void {
 	room.killedIds = []
 	room.rescuedPowIds = []
 	room.brokenCrateIds = []
+	room.oilWellHp = {}
+	room.foundSecretIds = []
+	room.clearedAmbushIds = []
+	room.recentShots = []
 	room.tank = newMetalTank(room.stageId)
 	for (const p of Object.values(room.players)) {
 		p.inTank = false
@@ -326,6 +358,18 @@ export interface SyncMetalInput {
 	killedIds?: string[]
 	rescuedPowIds?: string[]
 	brokenCrateIds?: string[]
+	oilWellDamage?: Record<string, number>
+	foundSecretIds?: string[]
+	clearedAmbushIds?: string[]
+	shots?: Array<{
+		id: string
+		kind: 'bullet' | 'grenade' | 'shell'
+		weapon: string
+		x: number
+		y: number
+		vx: number
+		vy: number
+	}>
 	tank?: {
 		x: number
 		y: number
@@ -369,7 +413,7 @@ export function syncMetalPlayer(
 
 	p.name = player.name
 	p.x = Math.max(0, Math.min(st.length + 400, Number(input.x) || 0))
-	p.y = Math.max(-420, Math.min(200, Number(input.y) || 0))
+	p.y = Math.max(-100, Math.min(420, Number(input.y) || 320))
 	p.vx = Math.max(-600, Math.min(600, Number(input.vx) || 0))
 	p.vy = Math.max(-900, Math.min(900, Number(input.vy) || 0))
 	p.facing = input.facing < 0 ? -1 : 1
@@ -395,10 +439,68 @@ export function syncMetalPlayer(
 		room.cameraX = Math.max(room.cameraX, Math.min(st.length, input.cameraX))
 	}
 
-	// 合併已擊殺敵人 / 已救戰俘 / 已破壞箱子
+	// 相容舊版房間結構
+	if (!room.oilWellHp) room.oilWellHp = {}
+	if (!room.foundSecretIds) room.foundSecretIds = []
+	if (!room.clearedAmbushIds) room.clearedAmbushIds = []
+	if (!room.recentShots) room.recentShots = []
+
+	// 合併已擊殺敵人 / 已救戰俘 / 已破壞箱子 / 隱藏點 / 伏擊戰
 	appendUniqueIds(room.killedIds, input.killedIds)
 	appendUniqueIds(room.rescuedPowIds, input.rescuedPowIds)
 	appendUniqueIds(room.brokenCrateIds, input.brokenCrateIds)
+	appendUniqueIds(room.foundSecretIds, input.foundSecretIds)
+	appendUniqueIds(room.clearedAmbushIds, input.clearedAmbushIds)
+
+	// 同步 M3 噴油井血量（各隊員傷害累計扣血）
+	if (input.oilWellDamage && typeof input.oilWellDamage === 'object') {
+		let count = 0
+		for (const [id, rawDmg] of Object.entries(input.oilWellDamage)) {
+			if (count >= 8) break
+			count++
+			if (!id || id.length > 20) continue
+			const dmg = Math.min(40, Math.floor(Number(rawDmg) || 0))
+			if (dmg > 0) {
+				const cur = room.oilWellHp[id] ?? 24
+				room.oilWellHp[id] = Math.max(0, cur - dmg)
+			}
+		}
+	}
+
+	// 同步隊友射擊與投擲事件（保留最近 1.5 秒內最多 32 筆）
+	room.recentShots = room.recentShots.filter((s) => now - s.at <= 1500)
+	if (Array.isArray(input.shots) && input.shots.length > 0) {
+		const seen = new Set(room.recentShots.map((s) => s.id))
+		let added = 0
+		for (const raw of input.shots) {
+			if (added >= 8) break
+			if (!raw || typeof raw.id !== 'string' || raw.id.length === 0 || raw.id.length > 48) {
+				continue
+			}
+			if (seen.has(raw.id)) continue
+			seen.add(raw.id)
+			const kind =
+				raw.kind === 'grenade' || raw.kind === 'shell' ? raw.kind : 'bullet'
+			const weapon = VALID_WEAPONS.has(raw.weapon as MetalWeaponId)
+				? (raw.weapon as MetalWeaponId)
+				: 'P'
+			room.recentShots.push({
+				id: raw.id,
+				uid: player.uid,
+				kind,
+				weapon,
+				x: Math.max(0, Math.min(st.length + 400, Number(raw.x) || 0)),
+				y: Math.max(-100, Math.min(420, Number(raw.y) || 320)),
+				vx: Math.max(-1200, Math.min(1200, Number(raw.vx) || 0)),
+				vy: Math.max(-1200, Math.min(1200, Number(raw.vy) || 0)),
+				at: now,
+			})
+			added++
+		}
+		if (room.recentShots.length > 32) {
+			room.recentShots = room.recentShots.slice(-32)
+		}
+	}
 
 	// 戰車同步（單一駕駛權）
 	if (input.tank) {
@@ -409,7 +511,7 @@ export function syncMetalPlayer(
 		}
 		if (room.tank.driverUid === player.uid || input.tank.destroyed) {
 			room.tank.x = Math.max(0, Math.min(st.length + 300, Number(input.tank.x) || room.tank.x))
-			room.tank.y = Math.max(-240, Math.min(100, Number(input.tank.y) || 0))
+			room.tank.y = Math.max(-100, Math.min(420, Number(input.tank.y) || 320))
 			room.tank.hp = Math.max(0, Math.min(room.tank.maxHp, Math.floor(Number(input.tank.hp) || 0)))
 			room.tank.facing = input.tank.facing < 0 ? -1 : 1
 			if (input.tank.destroyed || room.tank.hp <= 0) {
@@ -474,7 +576,7 @@ export function formatMetalShare(room: MetalRoomState): string {
 		lines.push('尚無隊員參戰')
 	} else {
 		players.forEach((p, idx) => {
-			const tag = p.slot === 0 ? 'P1' : 'P2'
+			const tag = `P${p.slot + 1}`
 			lines.push(
 				`${idx + 1}. [${tag}] ${p.name} — ${p.score.toLocaleString()} 分｜擊殺 ${p.kills}｜戰俘 ${p.pows}`,
 			)

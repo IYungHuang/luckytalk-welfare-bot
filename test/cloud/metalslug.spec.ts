@@ -13,23 +13,27 @@ import {
 	syncMetalPlayer,
 } from '../../src/cloud/metalslug.js'
 
-describe('metalslug 2-player co-op room engine', () => {
-	it('enforces 2-player max cap and assigns P1/P2 slots cleanly', () => {
+describe('metalslug 2-4 player co-op room engine', () => {
+	it('enforces 4-player max cap and assigns P1-P4 slots cleanly', () => {
 		const room = newMetalRoom()
-		expect(METAL_MAX_PLAYERS).toBe(2)
+		expect(METAL_MAX_PLAYERS).toBe(4)
 
 		expect(joinMetalRoom(room, { uid: 'u1', name: '馬可' }, 1000)).toBe(true)
 		expect(joinMetalRoom(room, { uid: 'u2', name: '塔瑪' }, 1001)).toBe(true)
-		expect(joinMetalRoom(room, { uid: 'u3', name: '第三人' }, 1002)).toBe(false)
+		expect(joinMetalRoom(room, { uid: 'u3', name: '菲歐' }, 1002)).toBe(true)
+		expect(joinMetalRoom(room, { uid: 'u4', name: '英里' }, 1003)).toBe(true)
+		expect(joinMetalRoom(room, { uid: 'u5', name: '第五人' }, 1004)).toBe(false)
 
 		expect(room.players.u1.slot).toBe(0)
 		expect(room.players.u2.slot).toBe(1)
+		expect(room.players.u3.slot).toBe(2)
+		expect(room.players.u4.slot).toBe(3)
 		expect(room.hostUid).toBe('u1')
 
 		leaveMetalRoom(room, 'u1')
 		expect(room.hostUid).toBe('u2')
-		expect(joinMetalRoom(room, { uid: 'u3', name: '菲歐' }, 1003)).toBe(true)
-		expect(room.players.u3.slot).toBe(0)
+		expect(joinMetalRoom(room, { uid: 'u5', name: '候補' }, 1005)).toBe(true)
+		expect(room.players.u5.slot).toBe(0)
 	})
 
 	it('configures stages, scales boss HP for 2 players, and syncs co-op kills/POW/tank/boss victory', () => {
@@ -197,6 +201,94 @@ describe('metalslug 2-player co-op room engine', () => {
 		resetMetalToLobby(room)
 		expect(room.status).toBe('lobby')
 		expect(room.killedIds).toEqual([])
+	})
+
+	it('syncs oilWellDamage, foundSecretIds, clearedAmbushIds, shots, full-stage coords, and 3-4P boss HP scaling', () => {
+		const room = newMetalRoom()
+		configureMetalRoom(room, { stageId: 'desert' })
+		joinMetalRoom(room, { uid: 'u1', name: 'P1' }, 1000)
+		joinMetalRoom(room, { uid: 'u2', name: 'P2' }, 1001)
+		joinMetalRoom(room, { uid: 'u3', name: 'P3' }, 1002)
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
+		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.desert.bossMaxHp * 1.9))
+
+		joinMetalRoom(room, { uid: 'u4', name: 'P4' }, 2001)
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2100)
+		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.desert.bossMaxHp * 2.35))
+
+		syncMetalPlayer(
+			room,
+			{ uid: 'u1', name: 'P1' },
+			{
+				x: 5400,
+				y: 320,
+				vx: 150,
+				vy: 0,
+				facing: 1,
+				aimY: 0,
+				crouch: false,
+				shooting: true,
+				knife: false,
+				inTank: false,
+				alive: true,
+				invuln: false,
+				lives: 5,
+				weapon: 'R',
+				ammo: 20,
+				grenades: 10,
+				score: 3000,
+				kills: 6,
+				pows: 1,
+				cameraX: 5200,
+				oilWellDamage: { oil_0: 15 },
+				foundSecretIds: ['sec_0'],
+				clearedAmbushIds: ['amb_0'],
+				shots: [
+					{ id: 's1', kind: 'bullet', weapon: 'R', x: 5410, y: 294, vx: 430, vy: 0 },
+					{ id: 's1', kind: 'bullet', weapon: 'R', x: 5410, y: 294, vx: 430, vy: 0 },
+				],
+			},
+			3000,
+		)
+		expect(room.players.u1.x).toBe(5400)
+		expect(room.players.u1.y).toBe(320)
+		expect(room.cameraX).toBe(5200)
+		expect(room.oilWellHp.oil_0).toBe(9)
+		expect(room.foundSecretIds).toEqual(['sec_0'])
+		expect(room.clearedAmbushIds).toEqual(['amb_0'])
+		expect(room.recentShots).toHaveLength(1)
+
+		// Clamps oil well HP at 0 and prunes shots older than 1500ms
+		syncMetalPlayer(
+			room,
+			{ uid: 'u2', name: 'P2' },
+			{
+				x: 5420,
+				y: 320,
+				vx: 0,
+				vy: 0,
+				facing: 1,
+				aimY: 0,
+				crouch: false,
+				shooting: false,
+				knife: false,
+				inTank: false,
+				alive: true,
+				invuln: false,
+				lives: 5,
+				weapon: 'P',
+				ammo: 999,
+				grenades: 12,
+				score: 1200,
+				kills: 2,
+				pows: 0,
+				oilWellDamage: { oil_0: 30 },
+				shots: [{ id: 's2', kind: 'grenade', weapon: 'P', x: 5430, y: 290, vx: 230, vy: -260 }],
+			},
+			5000,
+		)
+		expect(room.oilWellHp.oil_0).toBe(0)
+		expect(room.recentShots.map((s) => s.id)).toEqual(['s2'])
 	})
 
 	it('client JS payload parses cleanly without syntax errors', () => {
