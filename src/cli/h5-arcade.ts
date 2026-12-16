@@ -749,6 +749,7 @@ const ARCADE_HTML = `<!doctype html>
   <div class="hdr">
     <h1>互動拼盤</h1>
     <div class="hdr-r">
+      <button class="btn sm" data-t="rank">🏆 排行</button>
       <button id="btn-sfx" class="icon-btn" title="音效">🔊</button>
       <span id="me-pill" class="pill">連線中…</span>
     </div>
@@ -763,14 +764,16 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-t="team">🎲 分組</button>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-      <span class="muted" style="font-size:11px;font-weight:700;min-width:56px">🎮 休閒</span>
+      <span class="muted" style="font-size:11px;font-weight:700;min-width:56px">🧩 休閒</span>
       <button class="btn sm" data-t="ttt">❌ 井字棋</button>
       <button class="btn sm" data-t="oth">⚫ 黑白棋</button>
       <button class="btn sm" data-t="rps">✊ 猜拳</button>
       <button class="btn sm" data-t="tetris">🧱 方塊</button>
-      <button class="btn sm" data-t="race">🏎️ 賽車</button>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+      <span class="muted" style="font-size:11px;font-weight:700;min-width:56px">🎮 遊戲</span>
+      <button class="btn sm" data-t="race">🏎️ 城市競速</button>
       <button class="btn sm" data-t="metal">🪖 鋼鐵突擊</button>
-      <button class="btn sm" data-t="rank">🏆 排行</button>
     </div>
   </div>
 
@@ -1187,7 +1190,7 @@ const ARCADE_HTML = `<!doctype html>
     <div id="rank-overall" class="hist muted">尚無對戰勝場紀錄</div>
     <div class="muted" style="margin:10px 0 4px;font-weight:700">🧱 本季俄羅斯方塊最高分</div>
     <div id="rank-tetris" class="hist muted">尚無方塊紀錄</div>
-    <div class="muted" style="margin:10px 0 4px;font-weight:700">🏎️ 本季房車賽車最速榜</div>
+    <div class="muted" style="margin:10px 0 4px;font-weight:700">🏎️ 本季城市競速最速榜</div>
     <div id="rank-racing" class="hist muted">尚無完賽紀錄</div>
     <div class="muted" style="margin:10px 0 4px;font-weight:700">📜 近期對戰紀錄</div>
     <div id="rank-recent" class="hist muted">尚無對戰紀錄</div>
@@ -1324,7 +1327,7 @@ function ensureMetalScript() {
   document.body.appendChild(sc)
 }
 function switchTab(t) {
-  document.querySelectorAll('#nav button').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
+  document.querySelectorAll('button[data-t]').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
   document.body.classList.toggle('race-wide', t === 'race' || t === 'metal')
   if (t === 'rank') loadLeaderboard()
@@ -1355,7 +1358,7 @@ async function loadLeaderboard() {
     }
     $('rank-racing').innerHTML = (lb.racing && lb.racing.length)
       ? lb.racing.map((p, i) => (medals[i] || (i + 1) + '.') + ' <b>' + esc(p.name) + '</b>：最速 <b>' + fmtRaceMs(p.raceBestMs) + '</b>' + (p.raceBestTrack ? '（' + esc(p.raceBestTrack) + '）' : '') + ' · 冠軍 ' + (p.raceWins || 0) + ' 次').join('<br>')
-      : '尚無完賽紀錄（跑完一場房車賽車即自動寫入最速榜！）'
+      : '尚無完賽紀錄（跑完一場城市競速即自動寫入最速榜！）'
     $('rank-recent').innerHTML = lb.recentMatches.length
       ? lb.recentMatches.map((m) => esc(m.summary)).join('<br>')
       : '尚無對戰紀錄'
@@ -1386,7 +1389,7 @@ $('rank-reset-season').onclick = async () => {
   showToast(d.ok ? '已結算本季並開啟第 ' + d.season + ' 季！' : (d.error || '只有群主可結算賽季'))
   if (d.ok) loadLeaderboard()
 }
-$('nav').onclick = (e) => { const b = e.target.closest('button'); if (b) { beep(440, 0.04); switchTab(b.dataset.t) } }
+document.querySelectorAll('button[data-t]').forEach((b) => { b.onclick = () => { beep(440, 0.04); switchTab(b.dataset.t) } })
 switchTab(initTab)
 
 // ── Build Grids ──
