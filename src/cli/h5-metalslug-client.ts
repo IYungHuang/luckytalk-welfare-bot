@@ -754,7 +754,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   let selectedSlot = 0
   let localMode = false // 單機即時試玩 fallback
   let activeRound = 0
-  let syncTimer = 0
+  let lastSyncStartMs = 0
   let syncInFlight = false
   let pendingBossDamage = 0
   let pendingKilled = new Set()
@@ -1545,6 +1545,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     spawnSpark(eg.x, eg.y - 10, '#fde047')
     if (eg.hp <= 0) {
       eg.alive = false
+      if (!localMode && eg.id) pendingKilled.add(eg.id)
       world.player.score += 300
       spawnExplosion(eg.x, eg.y - 10, 18, false)
       addFloatText(eg.x, eg.y - 26, '+300', '#a3e635')
@@ -1559,6 +1560,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     spawnSpark(sn.x, sn.y - 6, '#4ade80')
     if (sn.hp <= 0) {
       sn.alive = false
+      if (!localMode && sn.id) pendingKilled.add(sn.id)
       world.player.score += 250
       world.player.kills += 1
       spawnExplosion(sn.x, sn.y - 6, 16, false)
@@ -2090,6 +2092,14 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
     }
 
+    // 遠端駕駛戰車時平滑插值與履帶輪轉動
+    if (!p.inTank && !tk.destroyed && tk.driverUid && tk.tx !== undefined) {
+      const prevTx = tk.x
+      tk.x += (tk.tx - tk.x) * Math.min(1, dt * 10)
+      tk.y += ((tk.ty !== undefined ? tk.ty : tk.y) - tk.y) * Math.min(1, dt * 10)
+      tk.wheelRot += (tk.x - prevTx) * 0.08
+    }
+
     // 戰車發動中排氣管煙塵
     if (tk.driverUid && !tk.destroyed && Math.random() < (Math.abs(tk.vx || 0) > 5 ? 0.35 : 0.14)) {
       world.particles.push({
@@ -2153,17 +2163,19 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const blockingWellCam = world.oilWells && world.oilWells.find((ow) => !ow.destroyed)
     if (blockingWellCam) maxCamX = Math.min(maxCamX, blockingWellCam.x - W + 115)
     if (world.ambushes) {
+      const leadAmbX = Math.max(p.x, world.cameraX + W * 0.45)
       for (const amb of world.ambushes) {
-        if (!amb.triggered && p.x >= amb.triggerX) {
+        if (!amb.triggered && leadAmbX >= amb.triggerX) {
           amb.triggered = true
           amb.active = true
           world.bannerText = amb.title
           world.bannerSub = amb.sub
           world.bannerTimer = 1.6
           playSfx('start')
+          let ambIdx = 0
           const spawnAmb = (type, x, y, hp, score, targetX) => {
             world.enemies.push({
-              id: 'amb_' + amb.id + '_' + world.enemies.length,
+              id: 'amb_' + amb.id + '_' + (ambIdx++),
               type, x, y, vx: 0, vy: 0, hp, maxHp: hp, facing: x > p.x ? -1 : 1,
               fireCd: 0.9 + Math.random() * 0.8, aimGlint: 0, flash: 0,
               anim: Math.random() * 10, phase: Math.random() * 6.28, alive: true,
@@ -2206,7 +2218,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       let minAliveTeamX = Infinity
       for (const r of Object.values(world.remotes)) {
         if (r.alive && nowMs - (r.lastSeenMs || 0) < 10000) {
-          minAliveTeamX = Math.min(minAliveTeamX, r.x)
+          const rx = (r.vx || 0) > 20 ? Math.max(r.x, r.tx || r.x) : r.x
+          minAliveTeamX = Math.min(minAliveTeamX, rx)
         }
       }
       if (Number.isFinite(minAliveTeamX)) {
@@ -3298,15 +3311,19 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (pk.life <= 0) world.pickups.splice(i, 1)
     }
 
-    // 遠端隊友位置平滑插值＋短時速度外推（降低網路同步頓挫感）
+    // 遠端隊友位置平滑插值＋速度外推（降低網路同步頓挫感）
     for (const r of Object.values(world.remotes)) {
-      if ((r.extrapT || 0) < 0.18 && Math.abs(r.vx || 0) > 4) {
-        r.tx = Math.max(0, Math.min(world.stage.length + 200, r.tx + r.vx * dt * 0.65))
+      if ((r.extrapT || 0) < 0.24 && Math.abs(r.vx || 0) > 4) {
+        r.tx = Math.max(0, Math.min(world.stage.length + 200, r.tx + r.vx * dt * 0.85))
         r.extrapT = (r.extrapT || 0) + dt
       }
-      r.x += (r.tx - r.x) * Math.min(1, dt * 14)
-      r.y += (r.ty - r.y) * Math.min(1, dt * 14)
-      r.anim += dt * (Math.abs(r.vx) > 5 ? 10 : 2)
+      r.x += (r.tx - r.x) * Math.min(1, dt * 11)
+      r.y += (r.ty - r.y) * Math.min(1, dt * 11)
+      const rMoving = Math.abs(r.vx || 0) > 6 || Math.abs((r.tx || r.x) - r.x) > 2.5
+      r.anim += dt * (rMoving ? 11 : 2)
+      if (!r.onGround && Math.abs(r.y - findFloorInfo(r.x, r.y).y) < 3) {
+        r.onGround = true
+      }
       if (r.recoil > 0) r.recoil = Math.max(0, r.recoil - dt * 3.5)
       if (r.grenadeTimer > 0) r.grenadeTimer = Math.max(0, r.grenadeTimer - dt)
       if (r.knifeTimer > 0) r.knifeTimer = Math.max(0, r.knifeTimer - dt)
@@ -3911,7 +3928,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const meta = SLOT_META[pl.slot] || SLOT_META[0]
     const isP1 = meta.artKey === 'p1'
     const set = isP1 ? SPR.p1 : SPR.p2
-    const moving = Math.abs(pl.vx || 0) > 6
+    const onGnd = pl.onGround !== undefined ? Boolean(pl.onGround) : Math.abs(pl.y - floor.y) < 8
+    const moving = Math.abs(pl.vx || 0) > 6 || (isRemote && Math.abs((pl.tx !== undefined ? pl.tx : pl.x) - pl.x) > 2.5)
     const crouch = Boolean(pl.crouch)
     const recoilShift = (pl.recoil || 0) * 3.5
 
@@ -3940,7 +3958,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       let lowCol = 0
       let runBob = 0
       let runLean = 0
-      if (!pl.onGround) {
+      if (!onGnd) {
         lowRow = 2
         lowCol = 0
       } else if (crouch) {
@@ -3969,13 +3987,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       } else if (pl.aimY === -1) {
         upRow = 1
         upCol = moving ? 2 : 1
-      } else if (pl.aimY === 1 && !pl.onGround) {
+      } else if (pl.aimY === 1 && !onGnd) {
         upRow = 2
         upCol = 3
       }
 
       // 靜止站立，或地面揮刀弓步時，直接畫完整單張避免腰部錯位
-      if ((!moving && pl.onGround && !throwing) || (pl.knifeTimer > 0 && pl.onGround)) {
+      if ((!moving && onGnd && !throwing) || (pl.knifeTimer > 0 && onGnd)) {
         lowRow = upRow
         lowCol = upCol
       }
@@ -3994,7 +4012,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         const tCol = pl.grenadeTimer > 0.14 ? 0 : 1
         const tCx = THROW_WAIST_CX[tRow][tCol]
         const tdy = -throwSz - runBob
-        if (!moving && pl.onGround) {
+        if (!moving && onGnd) {
           const tdx = -throwSz / 2 - recoilShift * 0.45 + (26.0 - tCx) * scaleThrow
           drawArt('throwArt', tCol, tRow, tdx, tdy, throwSz, throwSz, false)
         } else {
@@ -4017,7 +4035,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     } else {
       let spr = set.idle
       if (crouch) spr = set.crouch
-      else if (!pl.onGround) spr = set.run1
+      else if (!onGnd) spr = set.run1
       else if (moving) spr = Math.floor((pl.anim || 0) * 0.9) % 2 === 0 ? set.run1 : set.run2
       ctx.drawImage(spr, -16 - recoilShift * 0.3, -40)
 
@@ -5488,6 +5506,11 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         if (world.player.alive && !world.player.inTank && world.player.y >= GROUND_Y - 2 && world.player.x >= wz.x && world.player.x <= wz.x + wz.w) {
           drawContactFoam(world.player.x, 11)
         }
+        for (const r of Object.values(world.remotes)) {
+          if (r.alive && !r.inTank && r.y >= GROUND_Y - 2 && r.x >= wz.x && r.x <= wz.x + wz.w) {
+            drawContactFoam(r.x, 11)
+          }
+        }
         if (!world.tank.destroyed && world.tank.y >= GROUND_Y - 2 && world.tank.x >= wz.x - 20 && world.tank.x <= wz.x + wz.w + 20) {
           drawContactFoam(world.tank.x, 28)
         }
@@ -5997,12 +6020,19 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
       const kSet = new Set(ms.killedIds || [])
       for (const en of world.enemies) if (en.alive && kSet.has(en.id)) en.alive = false
+      for (const eg of world.jungleEggs || []) if (eg.alive && kSet.has(eg.id)) eg.alive = false
+      for (const sn of world.jungleSnakes || []) if (sn.alive && kSet.has(sn.id)) sn.alive = false
       const rSet = new Set(ms.rescuedPowIds || [])
       for (const pow of world.pows) {
         if (pow.tied && rSet.has(pow.id)) { pow.tied = false; pow.rescued = true; pow.saluteTimer = 0 }
       }
       const bSet = new Set(ms.brokenCrateIds || [])
-      for (const cr of world.crates) if (!cr.broken && bSet.has(cr.id)) cr.broken = true
+      for (const cr of world.crates) {
+        if (!cr.broken && bSet.has(cr.id)) {
+          cr.broken = true
+          spawnExplosion(cr.x, cr.y - 16, 18, false)
+        }
+      }
       const ebSet = new Set(ms.explodedBarrelIds || [])
       for (const br of world.barrels) {
         if (!br.exploded && ebSet.has(br.id)) {
@@ -6029,10 +6059,15 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         }
       }
 
-      // 戰車狀態同步（非本人駕駛時跟隨伺服器）
+      // 戰車狀態同步（非本人駕駛時跟隨伺服器平滑插值）
       if (ms.tank && ms.tank.driverUid !== me.uid) {
-        world.tank.x = ms.tank.x
-        world.tank.y = ms.tank.y || GROUND_Y
+        const ty = ms.tank.y || GROUND_Y
+        if (Math.abs(ms.tank.x - world.tank.x) > 180) {
+          world.tank.x = ms.tank.x
+          world.tank.y = ty
+        }
+        world.tank.tx = ms.tank.x
+        world.tank.ty = ty
         world.tank.hp = ms.tank.hp
         world.tank.facing = ms.tank.facing
         world.tank.driverUid = ms.tank.driverUid
@@ -6049,13 +6084,17 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           continue
         }
         activeRemoteUids.add(pl.uid)
+        const ry = pl.y || GROUND_Y
+        const rOnGnd = pl.onGround !== undefined ? Boolean(pl.onGround) : Math.abs(ry - findFloorInfo(pl.x, ry).y) < 8
         if (!world.remotes[pl.uid]) {
-          world.remotes[pl.uid] = { ...pl, tx: pl.x, ty: pl.y || GROUND_Y, y: pl.y || GROUND_Y, anim: 0, invulnTimer: pl.invuln ? 1 : 0, knifeTimer: 0, recoil: 0, grenadeTimer: 0, extrapT: 0, lastSeenMs: nowMs }
+          world.remotes[pl.uid] = { ...pl, vy: pl.vy || 0, onGround: rOnGnd, tx: pl.x, ty: ry, y: ry, anim: 0, invulnTimer: pl.invuln ? 1 : 0, knifeTimer: 0, recoil: 0, grenadeTimer: 0, extrapT: 0, lastSeenMs: nowMs }
         } else {
           const rm = world.remotes[pl.uid]
           rm.tx = pl.x
-          rm.ty = pl.y || GROUND_Y
+          rm.ty = ry
           rm.vx = pl.vx
+          rm.vy = pl.vy || 0
+          rm.onGround = rOnGnd
           rm.extrapT = 0
           rm.facing = pl.facing
           rm.aimY = pl.aimY
@@ -6153,6 +6192,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   async function syncToServer() {
     if (!world || localMode || syncInFlight || !roomState || roomState.status !== 'playing') return
     syncInFlight = true
+    lastSyncStartMs = performance.now()
     const p = world.player
     const tk = world.tank
     const bossDmg = pendingBossDamage
@@ -6189,6 +6229,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         facing: p.facing,
         aimY: p.aimY,
         crouch: p.crouch,
+        onGround: Boolean(p.onGround),
         shooting: keys.fire,
         knife: p.knifeTimer > 0,
         inTank: p.inTank,
@@ -6413,9 +6454,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     if (isMetalActive()) {
       if (world) {
         updateWorld(dt)
-        syncTimer += dt
-        if (syncTimer >= 0.08) {
-          syncTimer = 0
+        if (!syncInFlight && performance.now() - lastSyncStartMs >= 75) {
           syncToServer()
         }
       }
