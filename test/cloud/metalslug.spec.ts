@@ -253,6 +253,7 @@ describe('metalslug 2-4 player co-op room engine', () => {
 					{ id: 's1', kind: 'bullet', weapon: 'R', x: 5410, y: 294, vx: 430, vy: 0 },
 					{ id: 's1', kind: 'bullet', weapon: 'R', x: 5410, y: 294, vx: 430, vy: 0 },
 				],
+				liveEnemies: [{ id: 'en_1', x: 5480, y: 320, vx: -40, facing: -1, hp: 3 }],
 			},
 			3000,
 		)
@@ -267,8 +268,9 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		expect(room.foundSecretIds).toEqual(['sec_0'])
 		expect(room.clearedAmbushIds).toEqual(['amb_0'])
 		expect(room.recentShots).toHaveLength(1)
+		expect(room.liveEnemies).toEqual([{ id: 'en_1', x: 5480, y: 320, vx: -40, facing: -1, hp: 3 }])
 
-		// Clamps oil well HP at 0 and prunes shots older than 1500ms
+		// Clamps oil well HP at 0, prunes shots older than 1500ms, and ignores liveEnemies from non-host
 		syncMetalPlayer(
 			room,
 			{ uid: 'u2', name: 'P2' },
@@ -294,11 +296,13 @@ describe('metalslug 2-4 player co-op room engine', () => {
 				pows: 0,
 				oilWellDamage: { oil_0: 30 },
 				shots: [{ id: 's2', kind: 'grenade', weapon: 'P', x: 5430, y: 290, vx: 230, vy: -260 }],
+				liveEnemies: [{ id: 'en_99', x: 100, y: 320, vx: 0, facing: 1, hp: 1 }],
 			},
 			5000,
 		)
 		expect(room.oilWellHp.oil_0).toBe(0)
 		expect(room.recentShots.map((s) => s.id)).toEqual(['s2'])
+		expect(room.liveEnemies).toEqual([{ id: 'en_1', x: 5480, y: 320, vx: -40, facing: -1, hp: 3 }])
 	})
 
 	it('client JS payload parses cleanly without syntax errors', () => {
