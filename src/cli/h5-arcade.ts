@@ -3224,6 +3224,7 @@ export async function handleArcadeRequest(
 				facing: Number(body.facing) || 1,
 				aimY: Number(body.aimY) || 0,
 				crouch: Boolean(body.crouch),
+				onGround: body.onGround !== undefined ? Boolean(body.onGround) : undefined,
 				shooting: Boolean(body.shooting),
 				knife: Boolean(body.knife),
 				inTank: Boolean(body.inTank),

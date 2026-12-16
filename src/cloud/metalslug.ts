@@ -68,6 +68,7 @@ export interface MetalPlayerState {
 	facing: 1 | -1
 	aimY: -1 | 0 | 1
 	crouch: boolean
+	onGround: boolean
 	shooting: boolean
 	knife: boolean
 	inTank: boolean
@@ -212,6 +213,7 @@ export function joinMetalRoom(
 		facing: 1,
 		aimY: 0,
 		crouch: false,
+		onGround: true,
 		shooting: false,
 		knife: false,
 		inTank: false,
@@ -277,6 +279,7 @@ export function startMetalMission(
 		p.facing = 1
 		p.aimY = 0
 		p.crouch = false
+		p.onGround = true
 		p.shooting = false
 		p.knife = false
 		p.inTank = false
@@ -352,6 +355,7 @@ export interface SyncMetalInput {
 	facing: number
 	aimY: number
 	crouch: boolean
+	onGround?: boolean
 	shooting: boolean
 	knife: boolean
 	inTank: boolean
@@ -434,6 +438,7 @@ export function syncMetalPlayer(
 	p.facing = input.facing < 0 ? -1 : 1
 	p.aimY = input.aimY < 0 ? -1 : input.aimY > 0 ? 1 : 0
 	p.crouch = Boolean(input.crouch)
+	p.onGround = input.onGround !== undefined ? Boolean(input.onGround) : true
 	p.shooting = Boolean(input.shooting)
 	p.knife = Boolean(input.knife)
 	p.alive = Boolean(input.alive)

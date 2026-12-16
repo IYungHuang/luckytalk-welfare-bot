@@ -60,6 +60,7 @@ describe('metalslug 2-4 player co-op room engine', () => {
 				facing: 1,
 				aimY: 0,
 				crouch: false,
+				onGround: false,
 				shooting: true,
 				knife: false,
 				inTank: true,
@@ -98,6 +99,7 @@ describe('metalslug 2-4 player co-op room engine', () => {
 				facing: 1,
 				aimY: 0,
 				crouch: false,
+				onGround: false,
 				shooting: true,
 				knife: false,
 				inTank: false,
@@ -227,6 +229,7 @@ describe('metalslug 2-4 player co-op room engine', () => {
 				facing: 1,
 				aimY: 0,
 				crouch: false,
+				onGround: false,
 				shooting: true,
 				knife: false,
 				inTank: false,
@@ -255,6 +258,7 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		)
 		expect(room.players.u1.x).toBe(5400)
 		expect(room.players.u1.y).toBe(320)
+		expect(room.players.u1.onGround).toBe(false)
 		expect(room.cameraX).toBe(5200)
 		expect(room.explodedBarrelIds).toEqual(['barrel_0'])
 		expect(room.destroyedTowerIds).toEqual(['tw_900'])
