@@ -10,7 +10,8 @@
 
 import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { IncomingMessage, Server as HttpServer, ServerResponse } from 'node:http'
+import { type WebSocket, WebSocketServer } from 'ws'
 import type { KvBackend } from '../cloud/kvBackend.js'
 import { LeaderboardStore } from '../cloud/leaderboard.js'
 import {
@@ -351,6 +352,9 @@ interface ArcadeHub {
 	team: TeamState
 	race: RaceRoomState
 	metal: MetalRoomState
+	wsClients: Set<{ ws: WebSocket; uid: string }>
+	lastMetalWsPushAt: number
+	lastRaceWsPushAt: number
 }
 
 const hubs = new Map<string, ArcadeHub>()
@@ -369,7 +373,21 @@ export async function flushArcadePersistence(): Promise<void> {
 	await leaderboard.flush()
 }
 
+export function closeAllArcadeWs(): void {
+	for (const h of hubs.values()) {
+		for (const client of h.wsClients) {
+			try {
+				client.ws.close(1001, 'server_shutdown')
+			} catch {
+				// ignore
+			}
+		}
+		h.wsClients.clear()
+	}
+}
+
 export function closeAllArcadeSse(): void {
+	closeAllArcadeWs()
 	for (const h of hubs.values()) {
 		for (const s of h.subscribers.keys()) {
 			try {
@@ -406,6 +424,9 @@ export async function initArcadePersistence(backend: KvBackend): Promise<number>
 			team: (data.team as TeamState) ?? newTeamState(),
 			race: newRaceRoom(),
 			metal: newMetalRoom(),
+			wsClients: new Set(),
+			lastMetalWsPushAt: 0,
+			lastRaceWsPushAt: 0,
 		})
 	}
 	return docs.length
@@ -455,6 +476,9 @@ function getHub(id: string): ArcadeHub {
 			team: newTeamState(),
 			race: newRaceRoom(),
 			metal: newMetalRoom(),
+			wsClients: new Set(),
+			lastMetalWsPushAt: 0,
+			lastRaceWsPushAt: 0,
 		}
 		hubs.set(id, h)
 	}
@@ -530,8 +554,231 @@ function publicHub(h: ArcadeHub) {
 	}
 }
 
+function pushWs(h: ArcadeHub, payload: unknown): void {
+	if (h.wsClients.size === 0) return
+	const msg = JSON.stringify(payload)
+	for (const c of h.wsClients) {
+		try {
+			if (c.ws.readyState === 1) {
+				c.ws.send(msg)
+			} else if (c.ws.readyState > 1) {
+				h.wsClients.delete(c)
+			}
+		} catch {
+			h.wsClients.delete(c)
+		}
+	}
+}
+
+export function attachArcadeWebSocket(server: HttpServer, token: string): void {
+	const wss = new WebSocketServer({ noServer: true, maxPayload: 128 * 1024 })
+	server.on('upgrade', (req, socket, head) => {
+		const host = req.headers.host || 'localhost'
+		let u: URL
+		try {
+			u = new URL(req.url ?? '/', `http://${host}`)
+		} catch {
+			socket.destroy()
+			return
+		}
+		if (u.pathname !== '/ws/arcade') return
+
+		const initData = u.searchParams.get('initData') ?? ''
+		const hubParam = (u.searchParams.get('hub') ?? '').trim()
+		const v = verifyInitData(initData, token)
+		if (!v.hashOk || !v.fresh) {
+			socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n')
+			socket.destroy()
+			return
+		}
+		const player = extractPlayer(v.fields)
+		const hubId = hubParam || `${v.fields.roomId || 'r'}:${v.fields.messageId || 'm'}`
+		const h = getHub(hubId)
+
+		wss.handleUpgrade(req, socket, head, (ws) => {
+			const client = { ws, uid: player.uid }
+			h.wsClients.add(client)
+			h.lastSeen.set(player.uid, Date.now())
+			try {
+				ws.send(
+					JSON.stringify({
+						type: 'hello',
+						serverNow: Date.now(),
+						metal: h.metal,
+						race: h.race,
+					}),
+				)
+			} catch {
+				h.wsClients.delete(client)
+				return
+			}
+
+			ws.on('message', (raw) => {
+				let msg: { type?: string; data?: Record<string, any> }
+				try {
+					msg = JSON.parse(raw.toString('utf8')) as { type?: string; data?: Record<string, any> }
+				} catch {
+					return
+				}
+				const now = Date.now()
+				h.lastSeen.set(player.uid, now)
+				if (msg.type === 'ping') {
+					try {
+						ws.send(JSON.stringify({ type: 'pong', serverNow: now }))
+					} catch {
+						// ignore
+					}
+					return
+				}
+				const body = msg.data && typeof msg.data === 'object' ? msg.data : {}
+				if (msg.type === 'metal/sync') {
+					const tankBody =
+						body.tank && typeof body.tank === 'object'
+							? (body.tank as Record<string, unknown>)
+							: undefined
+					const { justFinished } = syncMetalPlayer(
+						h.metal,
+						player,
+						{
+							x: Number(body.x) || 0,
+							y: Number(body.y) || 0,
+							vx: Number(body.vx) || 0,
+							vy: Number(body.vy) || 0,
+							facing: Number(body.facing) || 1,
+							aimY: Number(body.aimY) || 0,
+							crouch: Boolean(body.crouch),
+							onGround: body.onGround !== undefined ? Boolean(body.onGround) : undefined,
+							shooting: Boolean(body.shooting),
+							knife: Boolean(body.knife),
+							inTank: Boolean(body.inTank),
+							alive: body.alive !== false,
+							invuln: Boolean(body.invuln),
+							lives: Number(body.lives) || 0,
+							weapon: typeof body.weapon === 'string' ? body.weapon : 'P',
+							ammo: Number(body.ammo) || 0,
+							grenades: Number(body.grenades) || 0,
+							score: Number(body.score) || 0,
+							kills: Number(body.kills) || 0,
+							pows: Number(body.pows) || 0,
+							cameraX: body.cameraX !== undefined ? Number(body.cameraX) : undefined,
+							bossDamage: body.bossDamage !== undefined ? Number(body.bossDamage) : undefined,
+							bossActive: Boolean(body.bossActive),
+							killedIds: Array.isArray(body.killedIds) ? (body.killedIds as string[]) : undefined,
+							rescuedPowIds: Array.isArray(body.rescuedPowIds)
+								? (body.rescuedPowIds as string[])
+								: undefined,
+							brokenCrateIds: Array.isArray(body.brokenCrateIds)
+								? (body.brokenCrateIds as string[])
+								: undefined,
+							explodedBarrelIds: Array.isArray(body.explodedBarrelIds)
+								? (body.explodedBarrelIds as string[])
+								: undefined,
+							destroyedTowerIds: Array.isArray(body.destroyedTowerIds)
+								? (body.destroyedTowerIds as string[])
+								: undefined,
+							detonatedMineIds: Array.isArray(body.detonatedMineIds)
+								? (body.detonatedMineIds as string[])
+								: undefined,
+							oilWellDamage:
+								body.oilWellDamage && typeof body.oilWellDamage === 'object'
+									? (body.oilWellDamage as Record<string, number>)
+									: undefined,
+							foundSecretIds: Array.isArray(body.foundSecretIds)
+								? (body.foundSecretIds as string[])
+								: undefined,
+							clearedAmbushIds: Array.isArray(body.clearedAmbushIds)
+								? (body.clearedAmbushIds as string[])
+								: undefined,
+							shots: Array.isArray(body.shots)
+								? (body.shots as SyncMetalInput['shots'])
+								: undefined,
+							liveEnemies: Array.isArray(body.liveEnemies)
+								? (body.liveEnemies as SyncMetalInput['liveEnemies'])
+								: undefined,
+							tank: tankBody
+								? {
+										x: Number(tankBody.x) || 0,
+										y: Number(tankBody.y) || 0,
+										hp: Number(tankBody.hp) || 0,
+										facing: Number(tankBody.facing) || 1,
+										destroyed: Boolean(tankBody.destroyed),
+										action:
+											tankBody.action === 'board' || tankBody.action === 'exit'
+												? tankBody.action
+												: 'none',
+									}
+								: undefined,
+						},
+						now,
+					)
+					if (justFinished) {
+						broadcastHub(h, false)
+					}
+					const hasUrgent =
+						justFinished ||
+						(Array.isArray(body.shots) && body.shots.length > 0) ||
+						(Array.isArray(body.killedIds) && body.killedIds.length > 0) ||
+						(Array.isArray(body.explodedBarrelIds) && body.explodedBarrelIds.length > 0) ||
+						(Array.isArray(body.destroyedTowerIds) && body.destroyedTowerIds.length > 0) ||
+						(Array.isArray(body.detonatedMineIds) && body.detonatedMineIds.length > 0)
+					if (hasUrgent || now - h.lastMetalWsPushAt >= 33) {
+						h.lastMetalWsPushAt = now
+						pushWs(h, { type: 'metal', serverNow: now, metal: h.metal })
+					}
+					return
+				}
+				if (msg.type === 'race/sync') {
+					const { justFinishedRace } = syncRacerTelemetry(
+						h.race,
+						player,
+						{
+							totalZ: Number(body.totalZ) || 0,
+							x: Number(body.x) || 0,
+							speed: Number(body.speed) || 0,
+							steer: Number(body.steer) || 0,
+							nitro: Boolean(body.nitro),
+							lap: Number(body.lap) || 1,
+							finished: Boolean(body.finished),
+							finishMs: body.finishMs ? Number(body.finishMs) : null,
+						},
+						now,
+					)
+					if (justFinishedRace && h.race.recordedRound !== h.race.round) {
+						h.race.recordedRound = h.race.round
+						const track = RACE_TRACKS[h.race.trackId] ?? RACE_TRACKS.sunset
+						const top = h.race.finalStandings[0]
+						leaderboard.recordRace(h.rooms, {
+							trackName: track.name,
+							results: h.race.finalStandings.map((s) => ({
+								player: { uid: s.uid, name: s.name },
+								rank: s.rank,
+								finishMs: s.finishMs,
+							})),
+							summary: top
+								? `🏎️ 房車賽車（${track.name}）：🥇 ${top.name} ${formatRaceTime(top.finishMs)}`
+								: `🏎️ 房車賽車（${track.name}）完賽`,
+						})
+						broadcastHub(h, false)
+					}
+					if (justFinishedRace || now - h.lastRaceWsPushAt >= 40) {
+						h.lastRaceWsPushAt = now
+						pushWs(h, { type: 'race', serverNow: now, race: h.race })
+					}
+				}
+			})
+
+			const cleanup = () => {
+				h.wsClients.delete(client)
+			}
+			ws.on('close', cleanup)
+			ws.on('error', cleanup)
+		})
+	})
+}
+
 function broadcastHub(h: ArcadeHub, persist = true) {
 	if (persist) persistHub(h)
+	pushWs(h, { type: 'state', serverNow: Date.now(), metal: h.metal, race: h.race })
 	const data = `data: ${JSON.stringify(publicHub(h))}\n\n`
 	for (const s of h.subscribers.keys()) {
 		try {
@@ -1312,6 +1559,57 @@ async function post(path, body = {}, retried = false) {
   return d
 }
 
+// ── WebSocket 即時通道（Cloud Run 直連 wss://，本機同源 ws://，斷線自動降級 HTTP）──
+let arcadeWs = null
+let arcadeWsOpen = false
+let wsRetryMs = 1000
+let wsRetryTimer = null
+let wsPingTimer = null
+const wsListeners = new Set()
+
+function getWsEndpoint() {
+  const q = '?hub=' + encodeURIComponent(hubId) + '&initData=' + encodeURIComponent(initData)
+  if (location.hostname.endsWith('.web.app') || location.hostname.endsWith('.firebaseapp.com')) {
+    return 'wss://luckytalk-h5-arcade-680842329921.asia-east1.run.app/ws/arcade' + q
+  }
+  const proto = location.protocol === 'https:' ? 'wss://' : 'ws://'
+  return proto + location.host + '/ws/arcade' + q
+}
+
+function connectArcadeWs() {
+  if (!hubId || !initData) return
+  if (arcadeWs && (arcadeWs.readyState === 0 || arcadeWs.readyState === 1)) return
+  try {
+    const ws = new WebSocket(getWsEndpoint())
+    arcadeWs = ws
+    ws.onopen = () => {
+      arcadeWsOpen = true
+      wsRetryMs = 1000
+      if (wsPingTimer) clearInterval(wsPingTimer)
+      wsPingTimer = setInterval(() => {
+        if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping' }))
+      }, 25000)
+    }
+    ws.onmessage = (ev) => {
+      try {
+        const msg = JSON.parse(ev.data)
+        for (const fn of wsListeners) fn(msg)
+      } catch {}
+    }
+    const onDown = () => {
+      arcadeWsOpen = false
+      if (wsPingTimer) { clearInterval(wsPingTimer); wsPingTimer = null }
+      if (wsRetryTimer) clearTimeout(wsRetryTimer)
+      wsRetryTimer = setTimeout(() => {
+        wsRetryMs = Math.min(5000, wsRetryMs * 2)
+        connectArcadeWs()
+      }, wsRetryMs)
+    }
+    ws.onclose = onDown
+    ws.onerror = () => { try { ws.close() } catch {} }
+  } catch {}
+}
+
 // ── Nav ──
 function ensureArcadeBridge() {
   if (window.__ARCADE_BRIDGE__) return
@@ -1324,6 +1622,19 @@ function ensureArcadeBridge() {
       try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); return audioCtx } catch { return null }
     },
     toast: showToast,
+    isWsOpen: () => arcadeWsOpen && Boolean(arcadeWs && arcadeWs.readyState === 1),
+    sendWs: (type, data) => {
+      if (!arcadeWs || arcadeWs.readyState !== 1) return false
+      try {
+        arcadeWs.send(JSON.stringify({ type, data }))
+        return true
+      } catch {
+        return false
+      }
+    },
+    onWsMessage: (fn) => {
+      if (typeof fn === 'function') wsListeners.add(fn)
+    },
   }
 }
 let raceScriptLoaded = false
@@ -2039,7 +2350,8 @@ addEventListener('keydown', (e) => {
   es.onopen = () => stopFallbackPoll()
   es.onmessage = (ev) => renderAll(JSON.parse(ev.data))
   es.onerror = () => startFallbackPoll()
-  addEventListener('beforeunload', () => { stopFallbackPoll(); es.close() })
+  connectArcadeWs()
+  addEventListener('beforeunload', () => { stopFallbackPoll(); es.close(); if (arcadeWs) arcadeWs.close() })
 })()
 </script>
 </body></html>`
@@ -3267,6 +3579,9 @@ export async function handleArcadeRequest(
 					? (body.clearedAmbushIds as string[])
 					: undefined,
 				shots: Array.isArray(body.shots) ? (body.shots as SyncMetalInput['shots']) : undefined,
+				liveEnemies: Array.isArray(body.liveEnemies)
+					? (body.liveEnemies as SyncMetalInput['liveEnemies'])
+					: undefined,
 				tank: tankBody
 					? {
 							x: Number(tankBody.x) || 0,

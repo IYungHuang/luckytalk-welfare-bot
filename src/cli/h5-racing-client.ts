@@ -6152,7 +6152,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   function resetLocalForRound(race) {
     const me = getDriver()
     const myRec = race.players && race.players[me.uid]
-    local.totalZ = 0
+    local.totalZ = myRec ? (myRec.totalZ || 0) : 0
     local.x = myRec ? myRec.x : 0
     local.vx = 0
     local.psi = 0
@@ -6193,7 +6193,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     local.waterR = 0
     local.latG = 0
     local.accelG = 0
-    local.prevZ = 0
+    local.prevZ = local.totalZ
     local.prevX = local.x
     local.prevPsi = 0
     local.prevRoll = 0
@@ -6345,33 +6345,40 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
   }
 
-  // ── 250ms 高頻多人同步 ──
+  // ── WebSocket 20Hz 即時同步（斷線自動降級 200ms HTTP）──
   let syncBusy = false
   let lastSyncAt = 0
   async function syncTelemetry(force = false) {
     if (!roomState || !isTabActive() || standaloneSolo) return
     const active = roomState.status === 'countdown' || roomState.status === 'racing'
     if (!active && !force) return
+    const useWs = Boolean(api.isWsOpen && api.isWsOpen())
     const now = Date.now()
-    if (!force && (syncBusy || now - lastSyncAt < 250)) return
+    const minInterval = useWs ? 50 : 200
+    if (!force && ((!useWs && syncBusy) || now - lastSyncAt < minInterval)) return
     const m = api.getMe && api.getMe()
     if (!m || !m.uid) return
     const joined = Boolean(roomState.players && roomState.players[m.uid])
     if (!joined && !force) return
 
-    syncBusy = true
+    const payload = {
+      totalZ: Math.round(local.totalZ),
+      x: Number(local.x.toFixed(3)),
+      speed: Math.round(local.speed),
+      steer: Number(local.steer.toFixed(2)),
+      nitro: local.nitroActive,
+      lap: local.lap,
+      finished: local.finished,
+      finishMs: local.finishMs,
+    }
     lastSyncAt = now
+    if (useWs && api.sendWs('race/sync', payload)) {
+      return
+    }
+
+    syncBusy = true
     try {
-      const res = await api.post('race/sync', {
-        totalZ: Math.round(local.totalZ),
-        x: Number(local.x.toFixed(3)),
-        speed: Math.round(local.speed),
-        steer: Number(local.steer.toFixed(2)),
-        nitro: local.nitroActive,
-        lap: local.lap,
-        finished: local.finished,
-        finishMs: local.finishMs,
-      })
+      const res = await api.post('race/sync', payload)
       if (res && res.race) applyRoomState(res.race, res.serverNow)
     } catch {} finally {
       syncBusy = false
@@ -7778,6 +7785,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       standaloneSolo = false
       applyRoomState(st.race, st.serverNow)
     }
+  }
+  if (api.onWsMessage) {
+    api.onWsMessage((msg) => {
+      if (msg && (msg.type === 'race' || msg.type === 'hello' || msg.type === 'state') && msg.race) {
+        standaloneSolo = false
+        applyRoomState(msg.race, msg.serverNow)
+      }
+    })
   }
   const initial = api.getState()
   if (initial && initial.race) {

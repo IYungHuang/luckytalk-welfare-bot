@@ -2512,9 +2512,10 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
     }
 
-    // 敵人 AI 與射擊（友善街機彈速＋開火前閃光預警，依關卡難度微幅遞增）
+    // 敵人 AI 與射擊（友善街機彈速＋開火前閃光預警；非房主優先跟隨房主敵兵座標）
     const diff = world.stage.diff || 1.0
     const introGrace = world.bannerTimer > 0.6
+    const enemyNowMs = Date.now()
     for (const en of world.enemies) {
       if (!en.alive) continue
       if (en.flash > 0) en.flash = Math.max(0, en.flash - dt)
@@ -2524,6 +2525,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       en.moving = false
       const dist = en.x - p.x
       if (!en.ambushId && (en.x > world.cameraX + W + 40 || en.x < world.cameraX - 120)) continue
+      const hostSynced = Boolean(en.syncedAt && enemyNowMs - en.syncedAt < 650)
+      if (hostSynced) {
+        const dxSync = (en.tx !== undefined ? en.tx : en.x) - en.x
+        en.x += dxSync * Math.min(1, dt * 12)
+        if (en.ty !== undefined) en.y += (en.ty - en.y) * Math.min(1, dt * 12)
+        if (Math.abs(dxSync) > 1.2) en.moving = true
+      }
       en.facing = dist >= 0 ? -1 : 1
       en.anim += dt * 7
       if (introGrace) {
@@ -2534,12 +2542,14 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
 
       if (en.type === 'soldier') {
-        if (Math.abs(dist) > 150) {
-          en.x += en.facing * 48 * dt
-          en.moving = true
-        } else if (Math.abs(dist) >= 80 && en.aimGlint <= 0 && (en.fireAnimTimer || 0) <= 0) {
-          en.x += Math.sin(world.time * 1.8 + (en.phase || 0)) * 24 * dt
-          en.moving = true
+        if (!hostSynced) {
+          if (Math.abs(dist) > 150) {
+            en.x += en.facing * 48 * dt
+            en.moving = true
+          } else if (Math.abs(dist) >= 80 && en.aimGlint <= 0 && (en.fireAnimTimer || 0) <= 0) {
+            en.x += Math.sin(world.time * 1.8 + (en.phase || 0)) * 24 * dt
+            en.moving = true
+          }
         }
         if (!introGrace && en.fireCd <= 0) {
           en.fireCd = (2.5 + Math.random() * 1.0) / Math.sqrt(diff)
@@ -2548,12 +2558,14 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           world.eBullets.push({ x: en.x + en.facing * 18, y: en.y - 26, vx: en.facing * 115 * diff, vy: 0, r: 4, life: 4, color: '#fbbf24' })
         }
       } else if (en.type === 'grenadier') {
-        if (Math.abs(dist) > 195) {
-          en.x += en.facing * 36 * dt
-          en.moving = true
-        } else if (Math.abs(dist) < 105) {
-          en.x -= en.facing * 30 * dt
-          en.moving = true
+        if (!hostSynced) {
+          if (Math.abs(dist) > 195) {
+            en.x += en.facing * 36 * dt
+            en.moving = true
+          } else if (Math.abs(dist) < 105) {
+            en.x -= en.facing * 30 * dt
+            en.moving = true
+          }
         }
         if (!introGrace && en.fireCd <= 0) {
           en.fireCd = (2.9 + Math.random() * 1.0) / Math.sqrt(diff)
@@ -2561,7 +2573,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           world.eBullets.push({ x: en.x + en.facing * 8, y: en.y - 28, vx: en.facing * 105 * diff, vy: -220, gravity: 460, r: 5, life: 4, color: '#ef4444' })
         }
       } else if (en.type === 'shield') {
-        if (Math.abs(dist) > 85) {
+        if (!hostSynced && Math.abs(dist) > 85) {
           en.x += en.facing * 36 * dt
           en.moving = true
         }
@@ -6170,6 +6182,23 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           }
         }
       }
+
+      // 房主存活敵兵位置同步（非房主套用）
+      if (ms.hostUid && ms.hostUid !== me.uid && Array.isArray(ms.liveEnemies)) {
+        const snapMap = new Map()
+        for (const sn of ms.liveEnemies) snapMap.set(sn.id, sn)
+        for (const en of world.enemies) {
+          if (!en.alive) continue
+          const sn = snapMap.get(en.id)
+          if (sn) {
+            en.tx = sn.x
+            en.ty = sn.y
+            en.facing = sn.facing
+            en.hp = Math.min(en.hp, sn.hp)
+            en.syncedAt = nowMs
+          }
+        }
+      }
     } else if (ms.status === 'victory' && world && world.status !== 'victory') {
       world.status = 'victory'
       world.boss.hp = 0
@@ -6190,9 +6219,12 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   }
 
   async function syncToServer() {
-    if (!world || localMode || syncInFlight || !roomState || roomState.status !== 'playing') return
-    syncInFlight = true
+    if (!world || localMode || !roomState || roomState.status !== 'playing') return
+    const useWs = Boolean(api.isWsOpen && api.isWsOpen())
+    if (!useWs && syncInFlight) return
+    if (!useWs) syncInFlight = true
     lastSyncStartMs = performance.now()
+    const me = api.getMe ? api.getMe() : { uid: 'local' }
     const p = world.player
     const tk = world.tank
     const bossDmg = pendingBossDamage
@@ -6220,50 +6252,75 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     pendingShots = []
     pendingTankAction = 'none'
 
+    let liveEnemies
+    if (roomState.hostUid === me.uid) {
+      liveEnemies = []
+      for (const en of world.enemies) {
+        if (!en.alive) continue
+        if (en.x < world.cameraX - 60 || en.x > world.cameraX + W + 120) continue
+        liveEnemies.push({
+          id: en.id,
+          x: Math.round(en.x),
+          y: Math.round(en.y),
+          vx: Math.round(en.vx || 0),
+          facing: en.facing || -1,
+          hp: Math.max(0, Math.ceil(en.hp || 0)),
+        })
+        if (liveEnemies.length >= 24) break
+      }
+    }
+
+    const payload = {
+      x: Math.round(p.x),
+      y: Math.round(p.y),
+      vx: Math.round(p.vx),
+      vy: Math.round(p.vy),
+      facing: p.facing,
+      aimY: p.aimY,
+      crouch: p.crouch,
+      onGround: Boolean(p.onGround),
+      shooting: keys.fire,
+      knife: p.knifeTimer > 0,
+      inTank: p.inTank,
+      alive: p.alive,
+      invuln: p.invulnTimer > 0,
+      lives: p.lives,
+      weapon: p.weapon,
+      ammo: p.ammo,
+      grenades: p.grenades,
+      score: p.score,
+      kills: p.kills,
+      pows: p.pows,
+      cameraX: Math.round(world.cameraX),
+      bossDamage: bossDmg,
+      bossActive: world.boss.active,
+      killedIds: killed,
+      rescuedPowIds: rescued,
+      brokenCrateIds: broken,
+      explodedBarrelIds: explodedBarrels,
+      destroyedTowerIds: destroyedTowers,
+      detonatedMineIds: detonatedMines,
+      oilWellDamage: oilDmg,
+      foundSecretIds: foundSec,
+      clearedAmbushIds: clearedAmb,
+      shots,
+      liveEnemies,
+      tank: {
+        x: Math.round(tk.x),
+        y: Math.round(tk.y),
+        hp: tk.hp,
+        facing: tk.facing,
+        destroyed: tk.destroyed,
+        action: tAction,
+      },
+    }
+
+    if (useWs && api.sendWs('metal/sync', payload)) {
+      return
+    }
+
     try {
-      const res = await api.post('metal/sync', {
-        x: Math.round(p.x),
-        y: Math.round(p.y),
-        vx: Math.round(p.vx),
-        vy: Math.round(p.vy),
-        facing: p.facing,
-        aimY: p.aimY,
-        crouch: p.crouch,
-        onGround: Boolean(p.onGround),
-        shooting: keys.fire,
-        knife: p.knifeTimer > 0,
-        inTank: p.inTank,
-        alive: p.alive,
-        invuln: p.invulnTimer > 0,
-        lives: p.lives,
-        weapon: p.weapon,
-        ammo: p.ammo,
-        grenades: p.grenades,
-        score: p.score,
-        kills: p.kills,
-        pows: p.pows,
-        cameraX: Math.round(world.cameraX),
-        bossDamage: bossDmg,
-        bossActive: world.boss.active,
-        killedIds: killed,
-        rescuedPowIds: rescued,
-        brokenCrateIds: broken,
-        explodedBarrelIds: explodedBarrels,
-        destroyedTowerIds: destroyedTowers,
-        detonatedMineIds: detonatedMines,
-        oilWellDamage: oilDmg,
-        foundSecretIds: foundSec,
-        clearedAmbushIds: clearedAmb,
-        shots,
-        tank: {
-          x: Math.round(tk.x),
-          y: Math.round(tk.y),
-          hp: tk.hp,
-          facing: tk.facing,
-          destroyed: tk.destroyed,
-          action: tAction,
-        },
-      })
+      const res = await api.post('metal/sync', payload)
       if (res && res.metal) applyServerState(res.metal)
     } catch {
       // 網路短暫失敗時保留增量下次補送
@@ -6442,8 +6499,15 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     })
   })
 
-  // ── 註冊 SSE 回呼與啟動主迴圈 ──
+  // ── 註冊 SSE + WebSocket 回呼與啟動主迴圈 ──
   window.__METAL_ON_STATE__ = applyServerState
+  if (api.onWsMessage) {
+    api.onWsMessage((msg) => {
+      if (msg && (msg.type === 'metal' || msg.type === 'hello' || msg.type === 'state') && msg.metal) {
+        applyServerState(msg.metal)
+      }
+    })
+  }
   const initSt = api.getState && api.getState()
   if (initSt && initSt.metal) applyServerState(initSt.metal)
 
@@ -6454,7 +6518,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     if (isMetalActive()) {
       if (world) {
         updateWorld(dt)
-        if (!syncInFlight && performance.now() - lastSyncStartMs >= 75) {
+        const wsReady = Boolean(api.isWsOpen && api.isWsOpen())
+        const intervalMs = wsReady ? 45 : 75
+        if ((wsReady || !syncInFlight) && performance.now() - lastSyncStartMs >= intervalMs) {
           syncToServer()
         }
       }

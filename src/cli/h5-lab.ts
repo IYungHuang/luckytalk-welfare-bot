@@ -15,13 +15,14 @@ import { readFileSync } from 'node:fs'
 import {
 	createServer as createHttpServer,
 	type IncomingMessage,
+	type Server as HttpServer,
 	type ServerResponse,
 } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { pathToFileURL } from 'node:url'
 import { verifyInitData } from './h5-demo.js'
 import { handleTttRequest } from './h5-ttt.js'
-import { handleArcadeRequest } from './h5-arcade.js'
+import { attachArcadeWebSocket, handleArcadeRequest } from './h5-arcade.js'
 
 const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE)
 const token = process.env.BOT_TOKEN ?? (isProduction ? '' : 'ltbot-dev')
@@ -578,13 +579,17 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
 	if (useHttps) {
 		const cert = readFileSync(certPath!)
 		const key = readFileSync(keyPath!)
-		createHttpsServer({ cert, key }, handler).listen(port, host, () => {
+		const srv = createHttpsServer({ cert, key }, handler)
+		attachArcadeWebSocket(srv as unknown as HttpServer, token)
+		srv.listen(port, host, () => {
 			console.log(
 				`h5-lab (HTTPS) listening on https://${host === '0.0.0.0' ? 'h5.localtest.me' : host}:${port}/`,
 			)
 		})
 	} else {
-		createHttpServer(handler).listen(port, host, () => {
+		const srv = createHttpServer(handler)
+		attachArcadeWebSocket(srv, token)
+		srv.listen(port, host, () => {
 			console.log(`h5-lab (HTTP) listening on http://${host}:${port}/`)
 		})
 	}

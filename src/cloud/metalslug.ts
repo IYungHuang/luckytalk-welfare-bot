@@ -106,6 +106,15 @@ export interface MetalShotEvent {
 	at: number
 }
 
+export interface MetalEnemySnapshot {
+	id: string
+	x: number
+	y: number
+	vx: number
+	facing: 1 | -1
+	hp: number
+}
+
 export interface MetalRoomState {
 	status: MetalStatus
 	stageId: MetalStageId
@@ -128,6 +137,7 @@ export interface MetalRoomState {
 	foundSecretIds: string[]
 	clearedAmbushIds: string[]
 	recentShots: MetalShotEvent[]
+	liveEnemies: MetalEnemySnapshot[]
 	tank: MetalTankState
 	players: Record<string, MetalPlayerState>
 }
@@ -175,6 +185,7 @@ export function newMetalRoom(round = 1): MetalRoomState {
 		foundSecretIds: [],
 		clearedAmbushIds: [],
 		recentShots: [],
+		liveEnemies: [],
 		tank: newMetalTank(stageId),
 		players: {},
 	}
@@ -314,6 +325,7 @@ export function startMetalMission(
 	room.foundSecretIds = []
 	room.clearedAmbushIds = []
 	room.recentShots = []
+	room.liveEnemies = []
 	room.tank = newMetalTank(room.stageId)
 }
 
@@ -336,6 +348,7 @@ export function resetMetalToLobby(room: MetalRoomState): void {
 	room.foundSecretIds = []
 	room.clearedAmbushIds = []
 	room.recentShots = []
+	room.liveEnemies = []
 	room.tank = newMetalTank(room.stageId)
 	for (const p of Object.values(room.players)) {
 		p.inTank = false
@@ -389,6 +402,7 @@ export interface SyncMetalInput {
 		vx: number
 		vy: number
 	}>
+	liveEnemies?: MetalEnemySnapshot[]
 	tank?: {
 		x: number
 		y: number
@@ -467,6 +481,7 @@ export function syncMetalPlayer(
 	if (!room.foundSecretIds) room.foundSecretIds = []
 	if (!room.clearedAmbushIds) room.clearedAmbushIds = []
 	if (!room.recentShots) room.recentShots = []
+	if (!room.liveEnemies) room.liveEnemies = []
 
 	// 合併已擊殺敵人 / 已救戰俘 / 已破壞箱子 / 油桶 / 瞭望塔 / 地雷 / 隱藏點 / 伏擊戰
 	appendUniqueIds(room.killedIds, input.killedIds)
@@ -526,6 +541,26 @@ export function syncMetalPlayer(
 		if (room.recentShots.length > 32) {
 			room.recentShots = room.recentShots.slice(-32)
 		}
+	}
+
+	// 房主權威：同步畫面內存活敵兵座標給其他隊友
+	if (player.uid === room.hostUid && Array.isArray(input.liveEnemies)) {
+		const snaps: MetalEnemySnapshot[] = []
+		for (const raw of input.liveEnemies) {
+			if (snaps.length >= 24) break
+			if (!raw || typeof raw.id !== 'string' || raw.id.length === 0 || raw.id.length > 40) {
+				continue
+			}
+			snaps.push({
+				id: raw.id,
+				x: Math.max(-200, Math.min(st.length + 500, Math.round(Number(raw.x) || 0))),
+				y: Math.max(-100, Math.min(420, Math.round(Number(raw.y) || 320))),
+				vx: Math.max(-600, Math.min(600, Math.round(Number(raw.vx) || 0))),
+				facing: raw.facing < 0 ? -1 : 1,
+				hp: Math.max(0, Math.min(999, Math.floor(Number(raw.hp) || 0))),
+			})
+		}
+		room.liveEnemies = snaps
 	}
 
 	// 戰車同步（單一駕駛權）

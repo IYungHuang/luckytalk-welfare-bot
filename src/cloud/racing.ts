@@ -195,9 +195,9 @@ export function startRace(
 		joinRaceRoom(room, starter, now)
 	}
 	const racers = Object.values(room.players)
-	// 起跑格錯位排列（左右兩排）
+	// 起跑格錯位排列（前後交錯，第一人稱視野可直接看見隊友）
 	racers.forEach((r, idx) => {
-		r.totalZ = 0
+		r.totalZ = idx * 120
 		r.x = idx % 2 === 0 ? -0.32 : 0.32
 		r.speed = 0
 		r.steer = 0
