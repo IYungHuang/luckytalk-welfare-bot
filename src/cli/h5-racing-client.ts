@@ -235,7 +235,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const finalFrag = [
       'varying vec2 vUv;',
       'uniform sampler2D frame, tight, broad, halo;',
-      'uniform float uTime, uExposure, uWet, uSpeed;',
+      'uniform float uTime, uExposure, uWet, uSpeed, uCockpit, uWiperAngle, uWiperDir;',
       'uniform vec2 uSize;',
       'float hash(vec2 p) {',
       '  vec3 p3 = fract(p.xyx * 0.1031);',
@@ -304,16 +304,34 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  vec2 v = vUv * 2.0 - 1.0;',
       '  vec2 uv = vUv;',
       '  vec4 wet = vec4(0.0);',
+      '  float wiperRidge = 0.0;',
       '  if (uWet > 0.02) {',
-      '    vec2 lens = vUv * vec2(uSize.x / max(uSize.y, 1.0), 1.0);',
+      '    float aspect = uSize.x / max(uSize.y, 1.0);',
+      '    vec2 lens = vUv * vec2(aspect, 1.0);',
       '    wet = bead(lens + 12.0, 5.9, 0.91, 0.80) + bead(lens, 14.5, 1.44, 0.88) * 0.61;',
-      '    wet *= uWet * (0.25 + 0.75 * smoothstep(0.12, 0.82, dot(v, v)));',
-      '    uv = vUv - wet.xy * vec2(uSize.y / max(uSize.x, 1.0), 1.0);',
+      '    if (uCockpit > 0.5) {',
+      '      float cowlY = 0.34 + 0.032 * (1.0 - v.x * v.x);',
+      '      float pillarX = 0.88 - max(0.0, vUv.y - 0.34) * 0.16;',
+      '      float glassMask = smoothstep(cowlY - 0.015, cowlY + 0.025, vUv.y) * (1.0 - smoothstep(pillarX - 0.02, pillarX + 0.02, abs(v.x))) * (1.0 - smoothstep(0.88, 0.91, vUv.y));',
+      '      vec2 piv = vec2(0.47 * aspect, 0.30);',
+      '      vec2 dP = lens - piv;',
+      '      float rP = length(dP);',
+      '      float angP = atan(dP.x, dP.y);',
+      '      float inArc = smoothstep(0.08, 0.12, rP) * (1.0 - smoothstep(0.64, 0.68, rP)) * (1.0 - smoothstep(0.75, 0.79, abs(angP)));',
+      '      float behind = (uWiperAngle - angP) * uWiperDir;',
+      '      if (behind < 0.0) behind += 1.56;',
+      '      float wipeClear = mix(1.0, clamp(behind / 1.42, 0.04, 1.0), inArc);',
+      '      wiperRidge = inArc * exp(-pow((angP - uWiperAngle) / 0.014, 2.0)) * 0.55;',
+      '      wet *= uWet * glassMask * wipeClear;',
+      '    } else {',
+      '      wet *= uWet * (0.25 + 0.75 * smoothstep(0.12, 0.82, dot(v, v)));',
+      '    }',
+      '    uv = vUv - (wet.xy + vec2(wiperRidge * 0.008, 0.0)) * vec2(uSize.y / max(uSize.x, 1.0), 1.0);',
       '  }',
       '  vec3 col = resolveEdges(uv);',
-      '  if (wet.z > 0.001) {',
-      '    col = mix(col, soft(frame, uv, 3.2), min(0.84, wet.z * 1.55));',
-      '    col = col * (1.0 - 0.12 * wet.z) + vec3(0.10, 0.14, 0.19) * wet.w;',
+      '  if (wet.z > 0.001 || wiperRidge > 0.01) {',
+      '    col = mix(col, soft(frame, uv, 3.2), min(0.84, wet.z * 1.55 + wiperRidge * 0.45));',
+      '    col = col * (1.0 - 0.12 * wet.z) + vec3(0.10, 0.14, 0.19) * (wet.w + wiperRidge * 0.5);',
       '  }',
       '  col += soft(tight, uv, 3.5) * 0.14 + soft(broad, uv, 11.0) * 0.22 + soft(halo, uv, 26.0) * 0.26;',
       '  col *= uExposure * (1.0 - (0.14 + uSpeed * 0.08) * dot(v, v));',
@@ -337,6 +355,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       uExposure: { value: 1.06 },
       uWet: { value: 0 },
       uSpeed: { value: 0 },
+      uCockpit: { value: 0 },
+      uWiperAngle: { value: -0.76 },
+      uWiperDir: { value: 1 },
       uSize: { value: new THREE.Vector2(1, 1) },
     })
 
@@ -351,7 +372,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           dest.setSize(pw, ph)
         }
       },
-      render(sc, cam, timeSec, wetAmt, spdRatio) {
+      render(sc, cam, timeSec, wetAmt, spdRatio, isCockpit = false, wiperAng = -0.76, wiperDir = 1) {
         renderer.setRenderTarget(frame)
         renderer.render(sc, cam)
         const u = bloom.material.uniforms
@@ -367,6 +388,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         final.material.uniforms.uTime.value = timeSec
         final.material.uniforms.uWet.value = wetAmt
         final.material.uniforms.uSpeed.value = spdRatio
+        final.material.uniforms.uCockpit.value = isCockpit ? 1.0 : 0.0
+        final.material.uniforms.uWiperAngle.value = wiperAng
+        final.material.uniforms.uWiperDir.value = wiperDir
         renderer.setRenderTarget(null)
         renderer.render(final, clipCam)
       },
@@ -2254,6 +2278,61 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     roadMesh.receiveShadow = true
     trackGroup.add(roadMesh)
 
+    // 2A. 東京灣夜間微雨 3D 鏡面積水區（可視化積水倒影 + 水漂物理採樣區）
+    const puddles = []
+    if (trackId === 'tokyo') {
+      const puddleDefs = [
+        { u: 0.08, latNorm: -0.35, halfU: 0.015, halfLat: 0.34, depth: 0.92 },
+        { u: 0.16, latNorm:  0.42, halfU: 0.017, halfLat: 0.36, depth: 0.95 },
+        { u: 0.24, latNorm: -0.48, halfU: 0.016, halfLat: 0.34, depth: 0.90 },
+        { u: 0.35, latNorm:  0.18, halfU: 0.018, halfLat: 0.38, depth: 0.96 },
+        { u: 0.44, latNorm: -0.38, halfU: 0.016, halfLat: 0.35, depth: 0.92 },
+        { u: 0.54, latNorm:  0.46, halfU: 0.017, halfLat: 0.36, depth: 0.95 },
+        { u: 0.63, latNorm: -0.25, halfU: 0.015, halfLat: 0.34, depth: 0.88 },
+        { u: 0.76, latNorm:  0.40, halfU: 0.018, halfLat: 0.38, depth: 0.96 },
+        { u: 0.85, latNorm: -0.45, halfU: 0.016, halfLat: 0.35, depth: 0.92 },
+        { u: 0.93, latNorm:  0.22, halfU: 0.015, halfLat: 0.34, depth: 0.90 },
+      ]
+      const puddleMat = new THREE.MeshStandardMaterial({
+        color: '#060c18',
+        alphaMap: getPuddleMaskTex(),
+        transparent: true,
+        opacity: 0.88,
+        roughness: 0.02,
+        metalness: 0.94,
+        envMapIntensity: 3.2,
+        depthWrite: false,
+      })
+      for (const pd of puddleDefs) {
+        puddles.push(pd)
+        const pSteps = 10
+        const pdPos = [], pdUv = [], pdIdx = []
+        const usableW = Math.max(2.6, halfW - 1.25)
+        const latCenter = pd.latNorm * usableW
+        const latSpan = pd.halfLat * usableW
+        for (let s = 0; s <= pSteps; s++) {
+          const fu = s / pSteps
+          const pu = (pd.u - pd.halfU + fu * pd.halfU * 2 + 1) % 1
+          const pp = curve.getPointAt(pu)
+          const pt = curve.getTangentAt(pu).normalize()
+          const pr = new THREE.Vector3().crossVectors(pt, UP).normalize()
+          pdPos.push(pp.x + pr.x * (latCenter - latSpan), pp.y + 0.024, pp.z + pr.z * (latCenter - latSpan))
+          pdPos.push(pp.x + pr.x * (latCenter + latSpan), pp.y + 0.024, pp.z + pr.z * (latCenter + latSpan))
+          pdUv.push(0, fu, 1, fu)
+          if (s < pSteps) {
+            const a = s * 2, b = a + 1, c = a + 2, d = a + 3
+            pdIdx.push(a, b, c, b, d, c)
+          }
+        }
+        const pdGeo = new THREE.BufferGeometry()
+        pdGeo.setAttribute('position', new THREE.Float32BufferAttribute(pdPos, 3))
+        pdGeo.setAttribute('uv', new THREE.Float32BufferAttribute(pdUv, 2))
+        pdGeo.setIndex(pdIdx)
+        pdGeo.computeVertexNormals()
+        trackGroup.add(new THREE.Mesh(pdGeo, puddleMat))
+      }
+    }
+
     // 2B. 3D 彎心鋸齒路緣石（Apex Rumble Kerbs，物理震動偵測區）
     const kerbZones = []
     const kerbPbr = getKerbPbr(theme.barrierType)
@@ -3510,6 +3589,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       halfW,
       corners: def.corners,
       kerbZones,
+      puddles,
       samplePts,
       curvatures,
       signedCurvatures,
@@ -3727,51 +3807,166 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     return geo
   }
 
-  // ── GT3 第一人稱駕駛艙建模器（Yard 單一幾何＋即時 MoTeC DDU＋互動方向盤＋安全網＋車頭輪拱）──
-  function createCockpitRig(col) {
+  function getCarbonAlcantaraPbr() {
+    return makeCoupledPbrMaps('pbr_carbon_alcantara_v1', 256, 256, (gA, gR, gB, _e, w, h) => {
+      const imgA = gA.createImageData(w, h)
+      const imgR = gR.createImageData(w, h)
+      const imgB = gB.createImageData(w, h)
+      const dA = imgA.data, dR = imgR.data, dB = imgB.data
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const twill = ((Math.floor(x / 3) + Math.floor(y / 3)) % 2 === 0) ? 1 : 0
+          const weave = Math.sin((x + y) * 0.78) * 0.5 + 0.5
+          const micro = (vnoise2(x * 0.35, y * 0.35) - 0.5) * 12
+          const base = 16 + twill * 7 + weave * 5 + micro
+          const idx = (y * w + x) * 4
+          dA[idx] = Math.max(8, Math.min(48, base))
+          dA[idx + 1] = Math.max(8, Math.min(50, base + 1))
+          dA[idx + 2] = Math.max(10, Math.min(56, base + 3))
+          dA[idx + 3] = 255
+          const rVal = Math.max(90, Math.min(235, 165 - twill * 45 + micro * 1.5))
+          dR[idx] = dR[idx + 1] = dR[idx + 2] = rVal
+          dR[idx + 3] = 255
+          const bVal = Math.max(60, Math.min(220, 128 + (twill ? 24 : -24) + micro * 2.0))
+          dB[idx] = dB[idx + 1] = dB[idx + 2] = bVal
+          dB[idx + 3] = 255
+        }
+      }
+      gA.putImageData(imgA, 0, 0)
+      gR.putImageData(imgR, 0, 0)
+      gB.putImageData(imgB, 0, 0)
+    }, 3, 3)
+  }
+
+  function getSunStripTex() {
+    return makeCanvasTex('cockpit_sunstrip_v1', 512, 64, (g, w, h) => {
+      g.fillStyle = '#090c12'
+      g.fillRect(0, 0, w, h)
+      g.fillStyle = '#dc2626'
+      g.fillRect(0, h - 7, w, 7)
+      g.fillStyle = '#f8fafc'
+      g.font = 'italic 900 26px system-ui,sans-serif'
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      g.fillText('APEX MOTORSPORT  //  GT3', w * 0.5, h * 0.45)
+    }, 1, 1, true)
+  }
+
+  function getPuddleMaskTex() {
+    return makeCanvasTex('tokyo_puddle_mask_v1', 256, 256, (g, w, h) => {
+      const img = g.createImageData(w, h)
+      const d = img.data
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const nx = (x / w) * 2 - 1
+          const ny = (y / h) * 2 - 1
+          const r = Math.hypot(nx * 1.05, ny * 0.92)
+          const edgeNoise = (fbm2(x * 0.045, y * 0.045) - 0.5) * 0.42
+          const alpha = Math.max(0, Math.min(1, (0.86 - (r + edgeNoise)) * 4.5))
+          const val = Math.round(alpha * 255)
+          const idx = (y * w + x) * 4
+          d[idx] = val; d[idx + 1] = val; d[idx + 2] = val; d[idx + 3] = 255
+        }
+      }
+      g.putImageData(img, 0, 0)
+    }, 1, 1, false)
+  }
+
+  // ── GT3 第一人稱全包覆碳纖維/麂皮駕駛艙建模器（車手手套＋連桿換檔撥片＋512px MoTeC DDU＋VBOX OLED＋聯動雨刷）──
+  function createCockpitRig(col, paintMat, carbonMat) {
     const group = new THREE.Group()
     group.visible = false
 
+    const caPbr = getCarbonAlcantaraPbr()
+    const alcantaraMat = new THREE.MeshStandardMaterial({
+      map: caPbr.map,
+      roughnessMap: caPbr.roughnessMap,
+      bumpMap: caPbr.bumpMap,
+      bumpScale: 0.015,
+      vertexColors: true,
+      roughness: 0.88,
+      metalness: 0.14,
+    })
+
+    // 1. 全包覆碳纖維麂皮座艙盆體（深色儀表台罩、DDU 遮陽罩、除霧出風口、左右門板與中控台）
+    const tub = createYard()
+    tub.box([0, 0.72, -0.76], [1.28, 0.16, 0.46], '#ffffff', 0.03, [0.10, 0, 0])
+    tub.box([0, 0.805, -0.73], [0.58, 0.04, 0.30], '#d4d8e0', 0.015, [0.06, 0, 0])
+    // DDU 雙側防眩遮光罩
+    tub.box([-0.145, 0.875, -0.58], [0.024, 0.135, 0.14], '#cbd5e1', 0.008)
+    tub.box([ 0.145, 0.875, -0.58], [0.024, 0.135, 0.14], '#cbd5e1', 0.008)
+    tub.box([0, 0.942, -0.58], [0.31, 0.022, 0.14], '#cbd5e1', 0.008)
+    // 擋風玻璃底部除霧出風柵與左右門板飾板
+    for (let v = -2; v <= 2; v++) {
+      tub.box([v * 0.14, 0.808, -0.84], [0.09, 0.012, 0.05], '#64748b', 0.003)
+    }
+    tub.box([-0.63, 0.65, -0.30], [0.06, 0.28, 0.92], '#ffffff', 0.015)
+    tub.box([ 0.63, 0.65, -0.30], [0.06, 0.28, 0.92], '#ffffff', 0.015)
+    tub.box([-0.55, 0.76, -0.68], [0.10, 0.07, 0.06], '#94a3b8', 0.01)
+    tub.box([ 0.55, 0.76, -0.68], [0.10, 0.07, 0.06], '#94a3b8', 0.01)
+    // 右側斜置中控撥桿台
+    tub.box([0.28, 0.68, -0.52], [0.22, 0.14, 0.24], '#ffffff', 0.015, [0.42, -0.22, 0])
+    group.add(new THREE.Mesh(tub.finish(), alcantaraMat))
+
+    // 2. 專屬座艙車頭外殼（引擎蓋＋散熱開孔＋左右前葉子板隆起，徹底杜絕 mainBody 穿模粉紅片！）
+    const extHood = new THREE.Mesh(makeRoundedBoxGeo(1.04, 0.05, 1.32, 0.025, 2), paintMat)
+    extHood.position.set(0, 0.63, -1.52)
+    extHood.rotation.x = 0.11
+    const extFenderL = new THREE.Mesh(makeRoundedBoxGeo(0.36, 0.09, 1.24, 0.03, 2), paintMat)
+    extFenderL.position.set(-0.74, 0.66, -1.48)
+    extFenderL.rotation.set(0.09, 0, -0.10)
+    const extFenderR = extFenderL.clone()
+    extFenderR.position.x = 0.74
+    extFenderR.rotation.z = 0.10
+    const hoodVentL = new THREE.Mesh(makeRoundedBoxGeo(0.24, 0.03, 0.38, 0.008, 1), carbonMat)
+    hoodVentL.position.set(-0.28, 0.665, -1.52)
+    hoodVentL.rotation.x = 0.14
+    const hoodVentR = hoodVentL.clone()
+    hoodVentR.position.x = 0.28
+    group.add(extHood, extFenderL, extFenderR, hoodVentL, hoodVentR)
+
+    // 3. 防滾籠 A 柱、轉向機柱、撥桿開關、安全尼龍網與左側車外照後鏡
     const yard = createYard()
-    // 麂皮儀表罩與中控台（前推至 z=-0.66，確保方向盤與 DDU 完整入鏡不裁切）
-    yard.box([0, 0.65, -0.70], [1.32, 0.16, 0.50], '#14171e', 0.03, [0.12, 0, 0])
-    yard.box([0, 0.735, -0.68], [0.54, 0.04, 0.34], '#1b1f28', 0.015, [0.06, 0, 0])
-    // 駕駛視角可見的前引擎蓋與左右前輪拱隆起（增強車寬距離感）
-    yard.box([0, 0.63, -1.25], [1.05, 0.05, 0.85], col.hex, 0.02, [0.09, 0, 0])
-    yard.box([-0.74, 0.67, -1.22], [0.34, 0.08, 0.82], col.hex, 0.03, [0.08, 0, -0.10])
-    yard.box([ 0.74, 0.67, -1.22], [0.34, 0.08, 0.82], col.hex, 0.03, [0.08, 0,  0.10])
-    // 中央碳纖維撥桿面板
-    yard.box([0.28, 0.66, -0.54], [0.22, 0.14, 0.22], '#11141a', 0.015, [0.42, -0.22, 0])
     for (let i = 0; i < 4; i++) {
       const sx = 0.21 + i * 0.045
-      yard.rod([sx, 0.71, -0.51], [sx, 0.735, -0.49], 0.005, '#cbd5e1', 0.004, 6)
+      yard.rod([sx, 0.73, -0.49], [sx, 0.755, -0.47], 0.005, '#cbd5e1', 0.004, 6)
     }
-    // 防滾籠 A 柱、頂部橫樑、後視鏡、左側車窗安全網與車外左後視鏡
-    yard.rod([-0.58, 0.64, -0.58], [-0.46, 1.13, -0.20], 0.024, col.hex, 0.024, 8)
-    yard.rod([ 0.58, 0.64, -0.58], [ 0.46, 1.13, -0.20], 0.024, col.hex, 0.024, 8)
-    yard.rod([-0.46, 1.13, -0.20], [ 0.46, 1.13, -0.20], 0.022, '#14171d', 0.022, 8)
-    // 擋風玻璃頂部遮陽貼膜與中央廣角後視鏡
-    yard.box([0, 1.11, -0.26], [0.94, 0.065, 0.02], '#0b0e14', 0.005)
-    yard.box([0, 1.07, -0.44], [0.26, 0.06, 0.03], '#11151d', 0.01)
-    yard.box([0, 1.07, -0.422], [0.23, 0.044, 0.006], '#475569', 0)
+    yard.rod([-0.59, 0.65, -0.58], [-0.46, 1.13, -0.18], 0.025, col.hex, 0.025, 8)
+    yard.rod([ 0.59, 0.65, -0.58], [ 0.46, 1.13, -0.18], 0.025, col.hex, 0.025, 8)
+    yard.rod([-0.46, 1.13, -0.18], [ 0.46, 1.13, -0.18], 0.022, '#14171d', 0.022, 8)
+    // 中央廣角數位後視鏡外殼
+    yard.box([0, 1.07, -0.44], [0.27, 0.064, 0.032], '#11151d', 0.01)
     // 左側賽車安全尼龍網
     for (let n = 0; n < 4; n++) {
       const yNet = 0.76 + n * 0.075
       yard.rod([-0.55, yNet, -0.46], [-0.55, yNet, -0.02], 0.005, '#11141a', 0.005, 4)
       yard.rod([-0.55, 0.72, -0.42 + n * 0.11], [-0.55, 1.02, -0.42 + n * 0.11], 0.005, '#11141a', 0.005, 4)
     }
-    // 駕駛座左側車外照後鏡
+    // 左側車外雙臂照後鏡
     yard.rod([-0.70, 0.76, -0.56], [-0.88, 0.82, -0.58], 0.016, '#14171d', 0.014, 6)
     yard.box([-0.92, 0.83, -0.58], [0.18, 0.08, 0.12], col.hex, 0.02)
-    // 轉向機柱與 DDU 碳纖維外框
-    yard.rod([0, 0.71, -0.58], [0, 0.77, -0.41], 0.022, '#1e222b', 0.022, 8)
-    yard.box([0, 0.84, -0.56], [0.23, 0.115, 0.035], '#11141a', 0.01, [-0.14, 0, 0])
-
-    const dashMesh = new THREE.Mesh(
+    yard.box([-0.92, 0.83, -0.518], [0.15, 0.06, 0.006], '#64748b', 0)
+    // 轉向機柱
+    yard.rod([0, 0.72, -0.58], [0, 0.775, -0.41], 0.024, '#1e222b', 0.024, 8)
+    // 左側 Racelogic VBOX 支架與外殼
+    yard.box([-0.36, 0.845, -0.64], [0.145, 0.062, 0.028], '#0b0e14', 0.008, [-0.10, 0.24, 0])
+    group.add(new THREE.Mesh(
       yard.finish(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.78, metalness: 0.18 })
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.72, metalness: 0.22 })
+    ))
+
+    // 擋風玻璃頂部 APEX GT3 遮陽貼膜 & 數位後視鏡微光螢幕
+    const sunStrip = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.96, 0.09),
+      new THREE.MeshBasicMaterial({ map: getSunStripTex(), transparent: true, opacity: 0.94 })
     )
-    group.add(dashMesh)
+    sunStrip.position.set(0, 1.115, -0.25)
+    const rearMirrorScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.24, 0.048),
+      new THREE.MeshStandardMaterial({ color: '#0f172a', emissive: '#1e3a5f', emissiveIntensity: 0.9, roughness: 0.15 })
+    )
+    rearMirrorScreen.position.set(0, 1.07, -0.422)
+    group.add(sunStrip, rearMirrorScreen)
 
     // 撥桿發光指示燈（HDR）
     const switchLedColors = ['#22c55e', '#38bdf8', '#eab308', '#ef4444']
@@ -3784,7 +3979,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           emissiveIntensity: 3.2,
         })
       )
-      led.position.set(0.20 + i * 0.045, 0.738, -0.54)
+      led.position.set(0.20 + i * 0.045, 0.758, -0.52)
       group.add(led)
     }
 
@@ -3797,34 +3992,55 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         emissive: baseCol,
         emissiveIntensity: 0,
       })
-      const led = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.010, 0.012), mat)
-      led.position.set(-0.081 + i * 0.018, 0.903, -0.552)
+      const led = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.011, 0.012), mat)
+      led.position.set(-0.090 + i * 0.020, 0.922, -0.562)
       group.add(led)
       shiftLeds.push(mat)
     }
 
-    // 即時 MoTeC DDU 液晶儀表板（256x128 CanvasTexture + emissiveMap）
+    // 即時 512x256 高解析 MoTeC C127 DDU（含即時 2D G 力圓、4 輪胎抓地力/積水色塊、ABS/TC/AQUA 警報）
     const dduCanvas = document.createElement('canvas')
-    dduCanvas.width = 256
-    dduCanvas.height = 128
+    dduCanvas.width = 512
+    dduCanvas.height = 256
     const dduCtx = dduCanvas.getContext('2d')
     const dduTex = new THREE.CanvasTexture(dduCanvas)
     dduTex.colorSpace = THREE.SRGBColorSpace
     const dduScreen = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.20, 0.098),
+      new THREE.PlaneGeometry(0.24, 0.118),
       new THREE.MeshStandardMaterial({
         map: dduTex,
         emissiveMap: dduTex,
         emissive: '#ffffff',
-        emissiveIntensity: 2.1,
-        roughness: 0.25,
+        emissiveIntensity: 2.0,
+        roughness: 0.22,
       })
     )
-    dduScreen.position.set(0, 0.84, -0.541)
+    dduScreen.position.set(0, 0.855, -0.558)
     dduScreen.rotation.x = -0.14
     group.add(dduScreen)
 
-    // 互動式 GT3 蝴蝶型碳纖維方向盤（位置 z=-0.41，完全處於近裁切面外且不遮擋 DDU）
+    // 左上角 Racelogic VBOX OLED 單圈／抓地力螢幕 (256x96)
+    const vboxCanvas = document.createElement('canvas')
+    vboxCanvas.width = 256
+    vboxCanvas.height = 96
+    const vboxCtx = vboxCanvas.getContext('2d')
+    const vboxTex = new THREE.CanvasTexture(vboxCanvas)
+    vboxTex.colorSpace = THREE.SRGBColorSpace
+    const vboxScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.132, 0.050),
+      new THREE.MeshStandardMaterial({
+        map: vboxTex,
+        emissiveMap: vboxTex,
+        emissive: '#ffffff',
+        emissiveIntensity: 1.9,
+        roughness: 0.25,
+      })
+    )
+    vboxScreen.position.set(-0.356, 0.845, -0.625)
+    vboxScreen.rotation.set(-0.10, 0.24, 0)
+    group.add(vboxScreen)
+
+    // 互動式 GT3 蝴蝶型碳纖維方向盤＋車手防火手套雙手＋獨立可動鋁合金換檔撥片
     const wheelHub = new THREE.Group()
     wheelHub.position.set(0, 0.775, -0.41)
     wheelHub.rotation.x = -0.18
@@ -3833,27 +4049,50 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     wy.box([0, 0.065, 0.002], [0.024, 0.016, 0.024], '#ef4444', 0.004)
     wy.wire([[-0.125, -0.048, 0.004], [-0.142, 0.0, 0.012], [-0.125, 0.048, 0.004]], 0.017, '#22262e', 10, false, 8)
     wy.wire([[ 0.125, -0.048, 0.004], [ 0.142, 0.0, 0.012], [ 0.125, 0.048, 0.004]], 0.017, '#22262e', 10, false, 8)
-    wy.box([-0.085, 0.025, 0.014], [0.018, 0.018, 0.012], '#ef4444', 0.004)
-    wy.box([ 0.085, 0.025, 0.014], [0.018, 0.018, 0.012], '#38bdf8', 0.004)
-    wy.box([-0.075, -0.025, 0.014], [0.018, 0.018, 0.012], '#eab308', 0.004)
-    wy.box([ 0.075, -0.025, 0.014], [0.018, 0.018, 0.012], '#22c55e', 0.004)
-    wy.box([-0.085, 0, -0.022], [0.055, 0.042, 0.006], '#94a3b8', 0.002)
-    wy.box([ 0.085, 0, -0.022], [0.055, 0.042, 0.006], '#94a3b8', 0.002)
+    // 3 顆陽極氧化旋鈕 (TC/ABS/WET) + 彩色功能按鈕
+    wy.rod([-0.055, -0.015, 0.010], [-0.055, -0.015, 0.022], 0.011, '#38bdf8', 0.010, 8)
+    wy.rod([ 0.000, -0.022, 0.010], [ 0.000, -0.022, 0.022], 0.011, '#eab308', 0.010, 8)
+    wy.rod([ 0.055, -0.015, 0.010], [ 0.055, -0.015, 0.022], 0.011, '#22c55e', 0.010, 8)
+    wy.box([-0.088, 0.025, 0.014], [0.016, 0.016, 0.012], '#ef4444', 0.004)
+    wy.box([ 0.088, 0.025, 0.014], [0.016, 0.016, 0.012], '#38bdf8', 0.004)
+    wy.box([-0.082, -0.025, 0.014], [0.016, 0.016, 0.012], '#eab308', 0.004)
+    wy.box([ 0.082, -0.025, 0.014], [0.016, 0.016, 0.012], '#22c55e', 0.004)
     wheelHub.add(new THREE.Mesh(
       wy.finish(),
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.35 })
     ))
+
+    // 車手防火賽車手套與前臂（隨方向盤同步轉動）
+    const hy = createYard()
+    for (const sgn of [-1, 1]) {
+      hy.box([sgn * 0.142, 0.0, 0.015], [0.044, 0.068, 0.048], '#1e2430', 0.016)
+      hy.box([sgn * 0.126, 0.016, 0.028], [0.036, 0.026, 0.022], col.hex, 0.008)
+      hy.rod([sgn * 0.148, -0.032, 0.035], [sgn * 0.195, -0.135, 0.185], 0.032, '#f8fafc', 0.026, 8)
+    }
+    wheelHub.add(new THREE.Mesh(
+      hy.finish(),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, metalness: 0.08 })
+    ))
+
+    // 獨立可動左右鋁合金換檔撥片
+    const paddleMat = new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.82, roughness: 0.25 })
+    const paddleL = new THREE.Mesh(makeRoundedBoxGeo(0.056, 0.044, 0.006, 0.002, 1), paddleMat)
+    paddleL.position.set(-0.088, 0, -0.022)
+    const paddleR = new THREE.Mesh(makeRoundedBoxGeo(0.056, 0.044, 0.006, 0.002, 1), paddleMat)
+    paddleR.position.set(0.088, 0, -0.022)
+    wheelHub.add(paddleL, paddleR)
     group.add(wheelHub)
 
-    // 擋風玻璃雨刷（夜間微雨賽道擺動）
+    // 同步聯動雙連桿賽車雨刷（支點設於下前擋中央偏左，對應 Shader 扇形刮除弧區）
     const wiperPivot = new THREE.Group()
-    wiperPivot.position.set(-0.22, 0.78, -0.78)
-    const wiperBlade = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.014, 0.014),
-      new THREE.MeshStandardMaterial({ color: '#0f1218', roughness: 0.5 })
-    )
-    wiperBlade.position.set(0.22, 0.04, 0)
-    wiperPivot.add(wiperBlade)
+    wiperPivot.position.set(-0.04, 0.785, -0.84)
+    const wpy = createYard()
+    wpy.rod([0, 0, 0], [0.02, 0.34, 0], 0.010, '#11141a', 0.008, 6)
+    wpy.box([0.02, 0.36, 0], [0.020, 0.46, 0.016], '#090c12', 0.004)
+    wiperPivot.add(new THREE.Mesh(
+      wpy.finish(),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.4 })
+    ))
     group.add(wiperPivot)
 
     let dduTick = 0
@@ -3861,7 +4100,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       group,
       wheelHub,
       wiperPivot,
-      updateDdu(kmh, gear, rpm, nitro, lap, laps, bestMs) {
+      paddleL,
+      paddleR,
+      updateDdu(kmh, gear, rpm, nitro, lap, laps, bestMs, extra) {
         const ratio = Math.max(0, Math.min(1, (rpm - 2600) / 5800))
         const litN = Math.round(ratio * 10)
         const flashOn = rpm > 8050 ? (Math.floor(performance.now() / 80) % 2 === 0) : true
@@ -3870,45 +4111,104 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         }
         dduTick++
         if (dduTick % 3 !== 0) return
+        const ex = extra || {}
         const g = dduCtx
         g.fillStyle = '#070a12'
-        g.fillRect(0, 0, 256, 128)
+        g.fillRect(0, 0, 512, 256)
         g.strokeStyle = '#1e293b'
-        g.lineWidth = 2
-        g.strokeRect(3, 3, 250, 122)
-        // RPM 進度條
-        g.fillStyle = '#0f172a'
-        g.fillRect(10, 10, 236, 14)
-        g.fillStyle = ratio > 0.85 ? '#ef4444' : ratio > 0.65 ? '#eab308' : '#22c55e'
-        g.fillRect(10, 10, Math.round(236 * ratio), 14)
+        g.lineWidth = 4
+        g.strokeRect(4, 4, 504, 248)
+
+        // 頂部 12 段式 RPM 條
+        for (let i = 0; i < 12; i++) {
+          const on = i < Math.round(ratio * 12)
+          g.fillStyle = on ? (i >= 10 ? '#ef4444' : i >= 7 ? '#eab308' : '#22c55e') : '#111827'
+          g.fillRect(18 + i * 40, 14, 34, 18)
+        }
+
         // 中央大檔位
         g.fillStyle = '#facc15'
-        g.font = '900 60px system-ui,sans-serif'
+        g.font = '900 104px system-ui,sans-serif'
         g.textAlign = 'center'
         g.textBaseline = 'middle'
-        g.fillText(String(gear), 128, 70)
-        // 左側時速
+        g.fillText(String(gear), 256, 126)
+
+        // 左側時速與轉速
         g.fillStyle = '#f8fafc'
-        g.font = '900 28px system-ui,sans-serif'
+        g.font = '900 54px system-ui,sans-serif'
         g.textAlign = 'left'
-        g.fillText(String(kmh), 14, 56)
+        g.fillText(String(kmh), 22, 92)
         g.fillStyle = '#94a3b8'
-        g.font = 'bold 12px system-ui,sans-serif'
-        g.fillText('KM/H', 14, 78)
-        // 右側圈數與氮氣
+        g.font = 'bold 20px system-ui,sans-serif'
+        g.fillText('KM/H', 22, 132)
+        g.fillStyle = '#38bdf8'
+        g.font = 'bold 22px ui-monospace,monospace'
+        g.fillText(String(rpm) + ' RPM', 22, 166)
+
+        // 右側即時 2D G 力摩擦圓 + 4 輪胎抓地力/積水色塊
+        const gcx = 430, gcy = 96, gcr = 40
+        g.strokeStyle = '#334155'
+        g.lineWidth = 2
+        g.beginPath(); g.arc(gcx, gcy, gcr, 0, Math.PI * 2); g.stroke()
+        g.beginPath(); g.moveTo(gcx - gcr, gcy); g.lineTo(gcx + gcr, gcy); g.moveTo(gcx, gcy - gcr); g.lineTo(gcx, gcy + gcr); g.stroke()
+        const gx = Math.max(-1, Math.min(1, (ex.latG || 0) / 2.2)) * (gcr - 6)
+        const gy = Math.max(-1, Math.min(1, (ex.accelG || 0) / 1.8)) * (gcr - 6)
+        g.fillStyle = '#facc15'
+        g.beginPath(); g.arc(gcx + gx, gcy - gy, 6, 0, Math.PI * 2); g.fill()
+
+        const wL = ex.waterL || 0, wR = ex.waterR || 0
+        const tCols = [wL, wR, wL, wR].map((wv) => wv > 0.56 ? '#38bdf8' : (ex.skidding ? '#eab308' : '#22c55e'))
+        const tPos = [[340, 62], [362, 62], [340, 102], [362, 102]]
+        tPos.forEach((tp, idx) => {
+          g.fillStyle = tCols[idx]
+          g.fillRect(tp[0], tp[1], 16, 28)
+        })
+
+        // 下方電控警報列 (ABS / TC / AQUA) + 氮氣條
+        const badges = [
+          { txt: 'ABS', on: Boolean(ex.absActive), bg: '#dc2626' },
+          { txt: 'TC',  on: Boolean(ex.tcActive),  bg: '#d97706' },
+          { txt: 'AQUA', on: (ex.aquaFactor || 0) > 0.16, bg: '#0284c7' },
+        ]
+        badges.forEach((b, idx) => {
+          g.fillStyle = b.on ? b.bg : '#111827'
+          g.fillRect(22 + idx * 96, 188, 88, 28)
+          g.fillStyle = b.on ? '#ffffff' : '#475569'
+          g.font = '900 18px system-ui,sans-serif'
+          g.textAlign = 'center'
+          g.fillText(b.txt, 66 + idx * 96, 203)
+        })
         g.textAlign = 'right'
-        g.fillStyle = '#38bdf8'
-        g.font = 'bold 15px system-ui,sans-serif'
-        g.fillText('L' + lap + '/' + laps, 242, 50)
-        g.fillStyle = '#e2e8f0'
-        g.font = 'bold 12px system-ui,sans-serif'
-        g.fillText(bestMs ? formatMs(bestMs) : '--:--', 242, 72)
-        // 底部氮氣條
+        g.fillStyle = '#cbd5e1'
+        g.font = 'bold 20px system-ui,sans-serif'
+        g.fillText('L' + lap + '/' + laps + '  ' + (bestMs ? formatMs(bestMs) : '--:--'), 490, 203)
+
         g.fillStyle = '#0f172a'
-        g.fillRect(10, 106, 236, 10)
+        g.fillRect(22, 226, 468, 16)
         g.fillStyle = '#38bdf8'
-        g.fillRect(10, 106, Math.round(236 * Math.max(0, Math.min(1, nitro / 100))), 10)
+        g.fillRect(22, 226, Math.round(468 * Math.max(0, Math.min(1, nitro / 100))), 16)
         dduTex.needsUpdate = true
+
+        // 更新左側 Racelogic VBOX OLED 螢幕
+        const vg = vboxCtx
+        vg.fillStyle = '#05080f'
+        vg.fillRect(0, 0, 256, 96)
+        vg.strokeStyle = '#38bdf8'
+        vg.lineWidth = 3
+        vg.strokeRect(2, 2, 252, 92)
+        vg.fillStyle = '#facc15'
+        vg.font = '900 28px system-ui,sans-serif'
+        vg.textAlign = 'left'
+        vg.fillText('P' + (ex.rank || 1) + '/6', 12, 34)
+        vg.fillStyle = '#f8fafc'
+        vg.font = 'bold 22px ui-monospace,monospace'
+        vg.textAlign = 'right'
+        vg.fillText(formatMs(ex.lapElapsedMs || 0), 244, 34)
+        vg.fillStyle = ex.isWet ? '#38bdf8' : '#4ade80'
+        vg.font = 'bold 17px system-ui,sans-serif'
+        vg.textAlign = 'left'
+        vg.fillText(ex.isWet ? ('WET GRIP ' + Math.round((1 - (ex.aquaFactor || 0) * 0.5) * 78) + '%') : 'DRY GRIP 100%', 12, 74)
+        vboxTex.needsUpdate = true
       },
     }
   }
@@ -4328,7 +4628,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       if (isFront) frontPivots.push(pivot)
     }
 
-    const cockpit = withCockpit ? createCockpitRig(col) : null
+    const cockpit = withCockpit ? createCockpitRig(col, paintMat, carbonMat) : null
     if (cockpit) bodyTilt.add(cockpit.group)
 
     if (labelName) {
@@ -4356,6 +4656,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     return {
       root,
       bodyTilt,
+      mainBody,
       cabinGlass,
       cabinFrame,
       interiorPreview,
@@ -4619,6 +4920,19 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         -tan.x * 2.2 + (Math.random() - 0.5) * 1.1, 1.0 + spdRatio * 1.4, -tan.z * 2.2 + (Math.random() - 0.5) * 1.1,
         0.55, 2.4 + spdRatio * 1.5, 0.42 + Math.random() * 0.18,
         0.78, 0.86, 0.96, 0.24 + spdRatio * 0.16, tailGlow
+      )
+    }
+  }
+
+  function emitPuddleSplash(pos, tan, right, waterL, waterR, spdRatio) {
+    for (const [side, wVal] of [[-0.95, waterL], [0.95, waterR]]) {
+      if (wVal < 0.58) continue
+      const sx = Math.sign(side)
+      spawnFbmPuff(
+        pos.x + right.x * side, pos.y + 0.35, pos.z + right.z * side,
+        right.x * sx * (2.6 + spdRatio * 2.4) - tan.x * 1.4, 2.2 + spdRatio * 2.5, right.z * sx * (2.6 + spdRatio * 2.4) - tan.z * 1.4,
+        0.65, 2.9 + spdRatio * 1.8, 0.48 + Math.random() * 0.20,
+        0.84, 0.92, 1.0, 0.34 + wVal * 0.18, 0.12
       )
     }
   }
@@ -4930,6 +5244,35 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     } catch {}
   }
 
+  let lastSplashSoundMs = 0
+  function playWaterSplashSynth(intensity) {
+    const nowMs = performance.now()
+    if (nowMs - lastSplashSoundMs < 140) return
+    lastSplashSoundMs = nowMs
+    if (!api.sfxOn || !api.sfxOn()) return
+    const ctxAudio = api.getAudioCtx && api.getAudioCtx()
+    if (!ctxAudio) return
+    try {
+      if (!noiseBuffer) {
+        noiseBuffer = ctxAudio.createBuffer(1, Math.floor(ctxAudio.sampleRate * 0.35), ctxAudio.sampleRate)
+        const data = noiseBuffer.getChannelData(0)
+        for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1
+      }
+      const now = ctxAudio.currentTime
+      const src = ctxAudio.createBufferSource()
+      src.buffer = noiseBuffer
+      const bp = ctxAudio.createBiquadFilter()
+      bp.type = 'bandpass'
+      bp.frequency.setValueAtTime(620 + intensity * 520, now)
+      bp.Q.value = 0.85
+      const g = ctxAudio.createGain()
+      g.gain.setValueAtTime(Math.min(0.14, 0.04 + intensity * 0.09), now)
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.16)
+      src.connect(bp); bp.connect(g); g.connect(ctxAudio.destination)
+      src.start(now); src.stop(now + 0.16)
+    } catch {}
+  }
+
   let noiseBuffer = null
   function playCollisionSynth(intensity, isScrape = false) {
     if (!api.sfxOn || !api.sfxOn()) return
@@ -5068,6 +5411,19 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     local.pitch = 0
     local.pitchVel = 0
     local.scrapeCd = 0
+    local.paddleKickL = 0
+    local.paddleKickR = 0
+    local.headLatOff = 0
+    local.headLongOff = 0
+    local.headApexYaw = 0
+    local.absActive = false
+    local.tcActive = false
+    local.aquaFactor = 0
+    local.sprayWash = 0
+    local.waterL = 0
+    local.waterR = 0
+    local.latG = 0
+    local.accelG = 0
     local.prevZ = 0
     local.prevX = local.x
     local.prevPsi = 0
@@ -5307,6 +5663,27 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
     const metersPerZ = activeTrack.worldLength / activeTrack.trackLength
     const usableHalfW = Math.max(2.6, activeTrack.halfW - 1.25)
+    const isTokyoWetTrack = activeTrack.id === 'tokyo'
+
+    function sampleSurfaceWater(uVal, xNorm) {
+      if (!isTokyoWetTrack) return 0
+      const ax = Math.abs(xNorm)
+      let w = ax < 0.35 ? 0.32 : ax > 0.68 ? 0.56 : 0.42
+      if (activeTrack.puddles) {
+        for (const pd of activeTrack.puddles) {
+          let du = Math.abs(uVal - pd.u)
+          if (du > 0.5) du = 1.0 - du
+          const dLat = Math.abs(xNorm - pd.latNorm)
+          if (du < pd.halfU && dLat < pd.halfLat) {
+            const fu = 1 - du / pd.halfU
+            const fl = 1 - dLat / pd.halfLat
+            const depthHere = pd.depth * Math.sqrt(fu * fl)
+            if (depthHere > w) w = depthHere
+          }
+        }
+      }
+      return w
+    }
 
     for (const ai of aiCars) {
       if (ai.finished) continue
@@ -5318,7 +5695,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const uAi = (((ai.totalZ % activeTrack.trackLength) + activeTrack.trackLength) % activeTrack.trackLength) / activeTrack.trackLength
       const trkAhead = activeTrack.sampleTrack((uAi + 0.022) % 1)
       const kappaAhead = trkAhead.kappa
-      let aiTargetMax = Math.min(ai.baseMax, MAX_SPEED * Math.max(0.54, 1.0 - Math.abs(kappaAhead) * 9.5))
+      let aiTargetMax = Math.min(ai.baseMax, MAX_SPEED * Math.max(0.54, 1.0 - Math.abs(kappaAhead) * 9.5) * (isTokyoWetTrack ? 0.89 : 1.0))
 
       // AI 主動煞車防追撞＋變道超車避讓（偵測前方 15m 內同道慢車）
       let avoidTarget = 0
@@ -5380,6 +5757,15 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         const aiPos = tAi.pos.clone().addScaledVector(tAi.right, ai.x * usableHalfW)
         emitSmoke(aiPos, tAi.tan, tAi.right, 0.9, ai.braking ? 0.8 : 0.1)
       }
+      if (isTokyoWetTrack && ai.speed > 1100 && Math.random() < 0.35) {
+        const wAiL = sampleSurfaceWater(uAi, ai.x - 0.15)
+        const wAiR = sampleSurfaceWater(uAi, ai.x + 0.15)
+        if (Math.max(wAiL, wAiR) > 0.60) {
+          const tAi = activeTrack.sampleTrack(uAi)
+          const aiPos = tAi.pos.clone().addScaledVector(tAi.right, ai.x * usableHalfW)
+          emitPuddleSplash(aiPos, tAi.tan, tAi.right, wAiL, wAiR, Math.min(1, ai.speed / MAX_SPEED))
+        }
+      }
 
       if (ai.totalZ >= totalGoalZ) {
         ai.totalZ = totalGoalZ
@@ -5409,42 +5795,73 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const prevSpd = local.speed
       const spdRatio0 = Math.min(1.3, local.speed / MAX_SPEED)
       const maxSpd = local.nitroActive ? NITRO_MAX_SPEED : MAX_SPEED
+      const uCur = (((local.totalZ % activeTrack.trackLength) + activeTrack.trackLength) % activeTrack.trackLength) / activeTrack.trackLength
+      const waterL = sampleSurfaceWater(uCur, local.x - 0.16)
+      const waterR = sampleSurfaceWater(uCur, local.x + 0.16)
+      const surfaceWater = Math.max(waterL, waterR)
+      local.waterL = waterL
+      local.waterR = waterR
+      const aquaFactor = isTokyoWetTrack
+        ? Math.max(0, Math.min(1, (spdRatio0 - 0.45) / 0.50)) * Math.max(0, Math.min(1, (surfaceWater - 0.54) / 0.38))
+        : 0
+      local.aquaFactor = aquaFactor
+      local.absActive = false
+      local.tcActive = false
+
       if (local.brakePedal > 0.02) {
-        local.speed += BRAKE * local.brakePedal * (0.85 + 0.25 * Math.min(1, spdRatio0)) * dt
+        let brakeMu = isTokyoWetTrack ? (0.78 - aquaFactor * 0.26 - (local.onKerb ? 0.12 : 0)) : 1.0
+        if (isTokyoWetTrack && local.brakePedal > 0.65 && spdRatio0 > 0.30) {
+          local.absActive = true
+          brakeMu *= 0.86 + 0.14 * Math.sin(nowServer * 0.115)
+        }
+        local.speed += BRAKE * brakeMu * local.brakePedal * (0.85 + 0.25 * Math.min(1, spdRatio0)) * dt
       } else if (local.throttlePedal > 0.02) {
-        const torque = (1.32 - 0.52 * Math.min(1, spdRatio0)) * (local.nitroActive ? NITRO_ACCEL : ACCEL) * local.throttlePedal
+        let torque = (1.32 - 0.52 * Math.min(1, spdRatio0)) * (local.nitroActive ? NITRO_ACCEL : ACCEL) * local.throttlePedal
+        if (isTokyoWetTrack && (local.throttlePedal > 0.72 || local.nitroActive) && (Math.abs(local.steer) > 0.36 || Math.abs(local.psi) > 0.14 || local.onKerb || aquaFactor > 0.15)) {
+          local.tcActive = true
+          torque *= 0.74
+          local.yawRate += Math.sign(local.steer || local.psi || 1) * 0.26 * dt
+        }
         const drag = 140 + 360 * spdRatio0 * spdRatio0
         local.speed += (torque - drag) * dt
       } else {
         local.speed += (DECEL - 280 * spdRatio0 * spdRatio0) * dt
       }
+      if (aquaFactor > 0.05) {
+        local.speed = Math.max(0, local.speed - aquaFactor * 740 * dt)
+      }
 
       local.drafting = false
+      let nearSpray = 0
       for (const other of [...aiCars, ...remoteCars.values()]) {
         const dz = other.totalZ - local.totalZ
-        if (dz > 55 && dz < 460 && Math.abs(other.x - local.x) < 0.42) {
+        const dLat = Math.abs(other.x - local.x)
+        if (dz > 55 && dz < 460 && dLat < 0.42) {
           local.drafting = true
-          break
+        }
+        if (isTokyoWetTrack && dz > 40 && dz < 920 && dLat < 0.60 && (other.speed || 0) > 650) {
+          nearSpray = Math.max(nearSpray, 1.0 - dz / 920)
         }
       }
+      local.sprayWash = (local.sprayWash || 0) + (nearSpray - (local.sprayWash || 0)) * (1 - Math.exp(-dt * 4.5))
       if (local.drafting) local.speed += 340 * dt
 
       local.speed = Math.max(0, Math.min(maxSpd, local.speed))
       const spdRatio = local.speed / MAX_SPEED
-      const metersPerZ = activeTrack.worldLength / activeTrack.trackLength
       const v = local.speed * metersPerZ
 
       const u = (((local.totalZ % activeTrack.trackLength) + activeTrack.trackLength) % activeTrack.trackLength) / activeTrack.trackLength
       const trk = activeTrack.sampleTrack(u)
       const kappa = trk.kappa
 
-      // 速度感應轉向＋輪胎抓地力圓（低速靈活髮夾彎，高速不飄不抖）
+      // 速度感應轉向＋濕地水漂與磨擦圓（低速靈活髮夾彎，積水區浮動＋左右積水不對稱拉扯）
       let effectiveYaw = 0
       let overLimit = 0
       if (v >= 0.4) {
-        const steerAuthority = 1.75 / (1.0 + spdRatio * spdRatio * 1.45)
+        const steerAuthority = (1.75 / (1.0 + spdRatio * spdRatio * 1.45)) * (1.0 - aquaFactor * 0.46)
         const cmdYawRate = local.steer * steerAuthority * Math.min(1, v / 4.5)
-        const maxLatAcc = (2.25 - 0.30 * local.brakePedal) * 9.81 * (activeTrack.id === 'tokyo' ? 0.90 : 1.0)
+        let maxLatAcc = (2.25 - 0.30 * local.brakePedal) * 9.81 * (isTokyoWetTrack ? (0.86 - aquaFactor * 0.22) : 1.0)
+        if (isTokyoWetTrack && local.onKerb) maxLatAcc *= 0.84
         const reqLatAcc = Math.abs(cmdYawRate * v)
         if (reqLatAcc > maxLatAcc) {
           effectiveYaw = Math.sign(cmdYawRate) * (maxLatAcc / v)
@@ -5455,12 +5872,19 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         }
       }
       local.yawRate += (effectiveYaw - local.yawRate) * (1 - Math.exp(-dt * 16))
+      if (aquaFactor > 0.14) {
+        local.yawRate += (waterR - waterL) * spdRatio * 8.5 * dt
+        if (Math.random() < 0.45) {
+          const pCur = trk.pos.clone().addScaledVector(trk.right, local.x * usableHalfW)
+          emitPuddleSplash(pCur, trk.tan, trk.right, waterL, waterR, spdRatio)
+        }
+        playWaterSplashSynth(aquaFactor)
+      }
 
       const alignRate = -local.psi * (1.55 + (1 - Math.abs(steerInput)) * 1.65)
       local.psi += (local.yawRate - kappa * v + alignRate) * dt
       local.psi = Math.max(-0.62, Math.min(0.62, local.psi))
 
-      const usableHalfW = Math.max(2.6, activeTrack.halfW - 1.25)
       let latMeters = local.x * usableHalfW
       latMeters += (v * Math.sin(local.psi) + local.latVel) * dt
       local.latVel *= Math.exp(-dt * 9.5)
@@ -5538,20 +5962,25 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       local.gear = g
       if (g !== prevGear && local.speed > 260) {
         local.shiftKick = g > prevGear ? -0.016 : 0.014
+        if (g > prevGear) local.paddleKickR = 1.0
+        else local.paddleKickL = 1.0
         playTone(g < prevGear ? 95 : 132, 0.055, 'sawtooth', 0.042)
       }
       local.shiftKick = (local.shiftKick || 0) * Math.exp(-dt * 12)
       const low = gearBounds[g - 1]
       const high = gearBounds[g]
       const ratio = Math.min(1, Math.max(0.24, (kmh - low) / Math.max(1, high - low)))
-      local.rpm = Math.round(3200 + ratio * 5250)
+      local.rpm = Math.round(3200 + ratio * 5250 + (local.tcActive ? 550 : 0))
 
-      // 物理 G 值驅動彈簧阻尼側傾與俯仰（碰撞時可產生真實懸吊晃動）
+      // 物理 G 值驅動彈簧阻尼側傾與俯仰（碰撞與 ABS 點煞時可產生真實懸吊晃動）
       const latG = Math.max(-2.4, Math.min(2.4, (local.yawRate * v) / 9.81))
       const kerbRipple = local.onKerb && Math.abs(local.x) > 0.78 && local.speed > 350 ? Math.sin(nowServer * 0.045) * 0.004 : 0
       const targetRoll = Math.max(-0.085, Math.min(0.085, -latG * 0.036)) + kerbRipple
       const accelG = Math.max(-1.8, Math.min(1.4, ((local.speed - prevSpd) * metersPerZ) / (Math.max(dt, 1e-4) * 9.81)))
-      const targetPitch = Math.max(-0.032, Math.min(0.040, -accelG * 0.022)) + local.shiftKick
+      const absJudder = local.absActive ? Math.sin(nowServer * 0.115) * 0.003 : 0
+      const targetPitch = Math.max(-0.032, Math.min(0.040, -accelG * 0.022)) + local.shiftKick + absJudder
+      local.latG = latG
+      local.accelG = accelG
       local.rollVel = (local.rollVel || 0) + ((targetRoll - local.roll) * 48 - (local.rollVel || 0) * 10.0) * dt
       local.pitchVel = (local.pitchVel || 0) + ((targetPitch - local.pitch) * 48 - (local.pitchVel || 0) * 10.5) * dt
       local.roll = Math.max(-0.11, Math.min(0.11, local.roll + local.rollVel * dt))
@@ -5944,20 +6373,27 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     if (playerCar.exhaustLight) {
       playerCar.exhaustLight.intensity = local.nitroActive ? (5.5 + Math.random() * 2.5) : 0
     }
+    const tNow = performance.now() * 0.001
     const isCockpit = camMode === 2
+    if (playerCar.mainBody) playerCar.mainBody.visible = !isCockpit
     playerCar.cabinGlass.visible = !isCockpit
     if (playerCar.cabinFrame) playerCar.cabinFrame.visible = !isCockpit
     if (playerCar.interiorPreview) playerCar.interiorPreview.visible = !isCockpit
     playerCar.roofCap.visible = !isCockpit
     if (playerCar.roofScoop) playerCar.roofScoop.visible = !isCockpit
+    const wiperAng = activeTrack.id === 'tokyo' ? Math.sin(tNow * 3.1) * 0.74 : -0.76
+    const wiperDir = activeTrack.id === 'tokyo' ? (Math.cos(tNow * 3.1) >= 0 ? 1.0 : -1.0) : 1.0
     if (playerCar.cockpit) {
       playerCar.cockpit.group.visible = isCockpit
       if (isCockpit) {
         playerCar.cockpit.wheelHub.rotation.z = -local.steer * 0.82
-        playerCar.cockpit.wiperPivot.rotation.z = activeTrack.id === 'tokyo'
-          ? Math.sin(performance.now() * 0.0065) * 0.52 - 0.12
-          : -0.62
+        playerCar.cockpit.wiperPivot.rotation.z = -wiperAng
+        local.paddleKickL = (local.paddleKickL || 0) * Math.exp(-dt * 14)
+        local.paddleKickR = (local.paddleKickR || 0) * Math.exp(-dt * 14)
+        playerCar.cockpit.paddleL.position.z = -0.022 + local.paddleKickL * 0.015
+        playerCar.cockpit.paddleR.position.z = -0.022 + local.paddleKickR * 0.015
         const kmhHud = roomState && roomState.status === 'racing' ? Math.round((local.speed / MAX_SPEED) * 248) : 0
+        const myRank = Math.max(1, getAllRacersForStandings().findIndex((r) => r.isMe) + 1)
         playerCar.cockpit.updateDdu(
           kmhHud,
           roomState && roomState.status === 'racing' ? local.gear : 'N',
@@ -5965,7 +6401,20 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           local.nitro,
           local.lap,
           (roomState && roomState.laps) || 2,
-          local.bestLapMs
+          local.bestLapMs,
+          {
+            latG: local.latG || 0,
+            accelG: local.accelG || 0,
+            waterL: local.waterL || 0,
+            waterR: local.waterR || 0,
+            skidding: local.skidding,
+            absActive: local.absActive,
+            tcActive: local.tcActive,
+            aquaFactor: local.aquaFactor || 0,
+            rank: myRank,
+            lapElapsedMs: roomState && roomState.status === 'racing' ? Math.max(0, Date.now() + serverOffsetMs - (local.lapStartMs || Date.now())) : 0,
+            isWet: activeTrack.id === 'tokyo',
+          }
         )
       }
     }
@@ -6011,8 +6460,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       if (camMode === 2) {
         playerCar.root.updateMatrixWorld(true)
         const kerbBob = local.onKerb && Math.abs(local.x) > 0.78 && local.speed > 350 ? Math.sin(performance.now() * 0.045) * 0.004 : 0
-        eyeLocal.set(-local.steer * 0.018 + shakeOff * 0.4, 0.945 + kerbBob + shakeOff * 0.25, 0.08)
-        lookLocal.set(local.steer * 0.28, 0.79, -16)
+        const aquaShake = (local.aquaFactor || 0) > 0.18 ? Math.sin(performance.now() * 0.09) * 0.004 * local.aquaFactor : 0
+        local.headLatOff = (local.headLatOff || 0) + (Math.max(-0.032, Math.min(0.032, -(local.latG || 0) * 0.014)) - (local.headLatOff || 0)) * (1 - Math.exp(-dt * 9))
+        local.headLongOff = (local.headLongOff || 0) + (Math.max(-0.026, Math.min(0.020, -(local.accelG || 0) * 0.014)) - (local.headLongOff || 0)) * (1 - Math.exp(-dt * 10))
+        local.headApexYaw = (local.headApexYaw || 0) + (local.steer * 0.44 - (local.headApexYaw || 0)) * (1 - Math.exp(-dt * 7.5))
+        eyeLocal.set(local.headLatOff + shakeOff * 0.35, 0.955 + kerbBob + aquaShake - Math.max(0, -local.headLongOff * 0.35) + shakeOff * 0.25, 0.09 + local.headLongOff)
+        lookLocal.set(local.headApexYaw, 0.80, -16)
         playerCar.bodyTilt.localToWorld(eyeLocal)
         playerCar.bodyTilt.localToWorld(lookLocal)
         camera.position.copy(eyeLocal)
@@ -6073,12 +6526,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       posAttr.needsUpdate = true
     }
 
-    const tNow = performance.now() * 0.001
     if (skyUniforms) skyUniforms.uTime.value = tNow
     if (waterUniforms) waterUniforms.uTime.value = tNow
     for (const tu of foliageTimeUniforms) tu.value = tNow
-    const wetAmt = activeTrack.id === 'tokyo' ? 0.65 : 0.0
-    hdrPipeline.render(scene, camera, tNow, wetAmt, spdRatio)
+    const wetAmt = activeTrack.id === 'tokyo' ? Math.min(1.0, 0.65 + (local.sprayWash || 0) * 0.35) : 0.0
+    hdrPipeline.render(scene, camera, tNow, wetAmt, spdRatio, isCockpit, wiperAng, wiperDir)
     captureRecorderFrame()
     updateHudOverlay()
   }
@@ -6275,7 +6727,17 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     $('rh-thr').style.width = (gasOn ? 100 : 0) + '%'
     $('rh-brk').style.width = (keys.down && roomState.status === 'racing' ? 100 : 0) + '%'
     $('rh-nit').style.width = Math.round(local.nitro) + '%'
-    $('rh-assist').textContent = local.drafting ? '⚡ 尾流吸氣中！' : 'ABS · TC · AT'
+    $('rh-assist').textContent = (local.aquaFactor || 0) > 0.18
+      ? '💧 水漂 AQUA!'
+      : local.absActive
+      ? '⚠️ ABS 防鎖死'
+      : local.tcActive
+      ? '⚠️ TC 循跡介入'
+      : (local.sprayWash || 0) > 0.35
+      ? '🌧️ 前車水霧尾流'
+      : local.drafting
+      ? '⚡ 尾流吸氣中！'
+      : (activeTrack.id === 'tokyo' ? 'ABS · TC · WET' : 'ABS · TC · AT')
 
     updateMinimap(racers)
 
