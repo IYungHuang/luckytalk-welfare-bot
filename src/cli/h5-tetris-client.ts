@@ -722,15 +722,17 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.scene.add(this.gridMesh)
 
       // 4. 場景專屬主視覺群組
-      // 4a. [深海星塵] 發光水母群（半透明傘帽＋律動觸鬚）
+      // 4a. [深海星塵] 發光水母群（半透明傘帽＋延遲波浪律動觸手）
       this.biolumeGroup = new THREE.Group()
       this.jellies = []
-      const bellGeo = new THREE.SphereGeometry(0.85, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.58)
-      const tentGeo = new THREE.CylinderGeometry(0.018, 0.004, 1.8, 5)
+      const bellGeo = new THREE.SphereGeometry(0.85, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.58)
+      const tentGeo = new THREE.CylinderGeometry(0.018, 0.002, 2.2, 5, 16, true)
+      tentGeo.translate(0, -1.1, 0)
       for (let i = 0; i < 8; i++) {
         const jg = new THREE.Group()
+        const jCol = i % 2 === 0 ? 0x22d3ee : 0x60a5fa
         const bellMat = new THREE.MeshBasicMaterial({
-          color: i % 2 === 0 ? 0x22d3ee : 0x60a5fa,
+          color: jCol,
           transparent: true,
           opacity: 0.19,
           blending: THREE.AdditiveBlending,
@@ -746,17 +748,56 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         rim.rotation.x = Math.PI / 2
         rim.position.y = -0.18
         jg.add(rim)
-        for (let t = 0; t < 5; t++) {
-          const ang = (t / 5) * Math.PI * 2
-          const tent = new THREE.Mesh(tentGeo, bellMat)
-          tent.position.set(Math.cos(ang) * 0.42, -1.0, Math.sin(ang) * 0.42)
+        const tentMats = []
+        for (let t = 0; t < 6; t++) {
+          const ang = (t / 6) * Math.PI * 2
+          const tMat = new THREE.ShaderMaterial({
+            transparent: true,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+            blending: THREE.AdditiveBlending,
+            uniforms: {
+              uTime: { value: 0 },
+              uContract: { value: 0 },
+              uPhase: { value: i * 1.15 + t * 0.9 },
+              uDirX: { value: Math.cos(ang) },
+              uDirZ: { value: Math.sin(ang) },
+              uCol: { value: new THREE.Color(jCol) },
+            },
+            vertexShader: [
+              'uniform float uTime; uniform float uContract; uniform float uPhase; uniform float uDirX; uniform float uDirZ;',
+              'varying float vFrac;',
+              'void main(){',
+              '  float frac = clamp(-position.y / 2.2, 0.0, 1.0);',
+              '  vFrac = frac;',
+              '  float sway = frac * frac;',
+              '  float w1 = sin(uTime * 1.45 - frac * 4.2 + uPhase) * sway * 0.42;',
+              '  float w2 = cos(uTime * 1.05 - frac * 3.1 + uPhase * 1.6) * sway * 0.28;',
+              '  float flare = -uContract * 0.22 * frac;',
+              '  vec3 p = position;',
+              '  p.x += w1 + uDirX * flare;',
+              '  p.z += w2 + uDirZ * flare;',
+              '  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);',
+              '}',
+            ].join('\n'),
+            fragmentShader: [
+              'uniform vec3 uCol; varying float vFrac;',
+              'void main(){',
+              '  float alpha = (1.0 - pow(vFrac, 1.35)) * 0.24;',
+              '  gl_FragColor = vec4(uCol, alpha);',
+              '}',
+            ].join('\n'),
+          })
+          const tent = new THREE.Mesh(tentGeo, tMat)
+          tent.position.set(Math.cos(ang) * 0.42, -0.15, Math.sin(ang) * 0.42)
           jg.add(tent)
+          tentMats.push(tMat)
         }
         const side = i % 2 === 0 ? -1 : 1
         jg.position.set(side * (4.8 + (i % 4) * 2.0), -2.2 + (i % 4) * 1.45, -3.5 - i * 1.9)
         jg.scale.setScalar(0.7 + (i % 3) * 0.26)
         this.biolumeGroup.add(jg)
-        this.jellies.push({ group: jg, baseY: jg.position.y, phase: i * 1.15 })
+        this.jellies.push({ group: jg, baseY: jg.position.y, phase: i * 1.15, tentMats })
       }
       this.scene.add(this.biolumeGroup)
 
@@ -1036,6 +1077,11 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           const sq = 1 + bob * 0.065 + bass * 0.08
           j.group.scale.y = 0.85 * sq
           j.group.rotation.y += dt * 0.10 * speedScale
+          const contract = bob * 0.7 + bass * 0.5
+          for (const tm of j.tentMats) {
+            tm.uniforms.uTime.value = t * speedScale
+            tm.uniforms.uContract.value = contract
+          }
         }
       } else if (this.worldIdx === 1) {
         this.sunMat.uniforms.uTime.value = t
