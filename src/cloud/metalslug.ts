@@ -60,7 +60,7 @@ export const METAL_START_GRENADES = 12
 export interface MetalPlayerState {
 	uid: string
 	name: string
-	slot: 0 | 1 | 2 | 3 // 0 = P1 (紅頭巾), 1 = P2 (藍護目鏡), 2 = P3 (翡翠突擊), 3 = P4 (黃金特攻)
+	slot: 0 | 1 | 2 | 3 // 0 = P1 (馬可), 1 = P2 (菲奧), 2 = P3 (塔馬), 3 = P4 (英里)
 	x: number
 	y: number
 	vx: number
@@ -207,11 +207,7 @@ export function joinMetalRoom(
 	if (list.length >= METAL_MAX_PLAYERS) return false
 
 	const usedSlots = new Set(list.map((p) => p.slot))
-	const slot = ([0, 1, 2, 3].find((s) => !usedSlots.has(s as 0 | 1 | 2 | 3)) ?? 0) as
-		| 0
-		| 1
-		| 2
-		| 3
+	const slot = ([0, 1, 2, 3].find((s) => !usedSlots.has(s as 0 | 1 | 2 | 3)) ?? 0) as 0 | 1 | 2 | 3
 
 	room.players[player.uid] = {
 		uid: player.uid,
@@ -520,8 +516,7 @@ export function syncMetalPlayer(
 			}
 			if (seen.has(raw.id)) continue
 			seen.add(raw.id)
-			const kind =
-				raw.kind === 'grenade' || raw.kind === 'shell' ? raw.kind : 'bullet'
+			const kind = raw.kind === 'grenade' || raw.kind === 'shell' ? raw.kind : 'bullet'
 			const weapon = VALID_WEAPONS.has(raw.weapon as MetalWeaponId)
 				? (raw.weapon as MetalWeaponId)
 				: 'P'

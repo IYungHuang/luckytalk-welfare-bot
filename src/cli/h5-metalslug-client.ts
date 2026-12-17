@@ -586,7 +586,10 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   const ART_SRC = {
     p1: ['p1_sheet.png', 4, 3, 64, 64],
     p2: ['p2_sheet.png', 4, 3, 64, 64],
+    p3: ['p3_sheet.png', 4, 3, 64, 64],
+    p4: ['p4_sheet.png', 4, 3, 64, 64],
     throwArt: ['throw_sheet.png', 2, 2, 64, 64],
+    throwArt34: ['throw_p34_sheet.png', 2, 2, 64, 64],
     enemies: ['enemies_sheet.png', 4, 2, 64, 64],
     soldier: ['enemy_soldier_sheet.png', 4, 2, 64, 64],
     special: ['enemy_special_sheet.png', 4, 2, 64, 64],
@@ -611,7 +614,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const def = ART_SRC[key]
     const rec = { img: new Image(), ready: false, cols: def[1], rows: def[2], cw: def[3], ch: def[4] }
     rec.img.onload = () => { rec.ready = rec.img.naturalWidth > 0 }
-    rec.img.src = '/api/arcade/assets/metal/' + def[0] + '?v=9'
+    rec.img.src = '/api/arcade/assets/metal/' + def[0] + '?v=10'
     ART[key] = rec
   }
   const ART_FLASH = new Map()
@@ -743,10 +746,10 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
   // ── 4 人隊員槽位設定 ──
   const SLOT_META = [
-    { tag: 'P1', up: '1UP', color: '#f87171', label: 'P1 紅頭巾', artKey: 'p1', filter: 'none' },
-    { tag: 'P2', up: '2UP', color: '#38bdf8', label: 'P2 藍護目鏡', artKey: 'p2', filter: 'none' },
-    { tag: 'P3', up: '3UP', color: '#4ade80', label: 'P3 翡翠突擊', artKey: 'p1', filter: 'hue-rotate(115deg) saturate(1.15)' },
-    { tag: 'P4', up: '4UP', color: '#facc15', label: 'P4 黃金特攻', artKey: 'p2', filter: 'hue-rotate(165deg) saturate(1.25)' },
+    { tag: 'P1', up: '1UP', color: '#f87171', label: 'P1 馬可', artKey: 'p1', filter: 'none' },
+    { tag: 'P2', up: '2UP', color: '#38bdf8', label: 'P2 菲奧', artKey: 'p2', filter: 'none' },
+    { tag: 'P3', up: '3UP', color: '#4ade80', label: 'P3 塔馬', artKey: 'p3', filter: 'none' },
+    { tag: 'P4', up: '4UP', color: '#facc15', label: 'P4 英里', artKey: 'p4', filter: 'none' },
   ]
 
   // ── 房間與連線狀態 ──
@@ -3939,15 +3942,15 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     ctx.scale(f * (1 + squash * 0.14), 1 - squash * 0.14)
 
     const meta = SLOT_META[pl.slot] || SLOT_META[0]
-    const isP1 = meta.artKey === 'p1'
-    const set = isP1 ? SPR.p1 : SPR.p2
+    const artKey = meta.artKey || 'p1'
+    const isMale = artKey === 'p1' || artKey === 'p3'
+    const set = isMale ? SPR.p1 : SPR.p2
     const onGnd = pl.onGround !== undefined ? Boolean(pl.onGround) : Math.abs(pl.y - floor.y) < 8
     const moving = Math.abs(pl.vx || 0) > 6 || (isRemote && Math.abs((pl.tx !== undefined ? pl.tx : pl.x) - pl.x) > 2.5)
     const crouch = Boolean(pl.crouch)
     const recoilShift = (pl.recoil || 0) * 3.5
 
     // 選擇對應動作幀精靈（AI 雪碧圖優先，未載入時用程序化像素圖）
-    const artKey = isP1 ? 'p1' : 'p2'
     const useArt = artReady(artKey)
     const gunY = crouch ? -14 : -22
     if (useArt) {
@@ -3962,11 +3965,25 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         [26.0, 30.0, 25.5, 34.0], // row 1: idle, aim90, aim45, crouch
         [27.0, 34.5, 25.0, 30.5], // row 2: jump, knife1, knife2, airDown (measured at hips)
       ]
+      const P3_WAIST_CX = [
+        [26.0, 25.0, 27.0, 25.0], // row 0: run 0..3 (Tarma)
+        [26.0, 30.0, 26.0, 25.0], // row 1: idle, aim90, aim45, crouch
+        [27.0, 34.0, 24.0, 33.0], // row 2: jump, knife1, knife2, airDown
+      ]
+      const P4_WAIST_CX = [
+        [27.0, 23.0, 27.0, 26.0], // row 0: run 0..3 (Eri)
+        [24.0, 30.0, 26.0, 23.0], // row 1: idle, aim90, aim45, crouch
+        [25.0, 33.0, 23.0, 30.0], // row 2: jump, knife1, knife2, airDown
+      ]
       const THROW_WAIST_CX = [
         [36.0, 25.5], // P1 windup, follow-through
         [38.0, 26.5], // P2 windup, follow-through
       ]
-      const WAIST_CX = isP1 ? P1_WAIST_CX : P2_WAIST_CX
+      const THROW_P34_WAIST_CX = [
+        [29.0, 24.0], // P3 Tarma windup, follow-through
+        [35.0, 26.0], // P4 Eri windup, follow-through
+      ]
+      const WAIST_CX = ({ p1: P1_WAIST_CX, p2: P2_WAIST_CX, p3: P3_WAIST_CX, p4: P4_WAIST_CX })[artKey] || P1_WAIST_CX
       let lowRow = 1
       let lowCol = 0
       let runBob = 0
@@ -3985,7 +4002,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
 
       const throwing = (pl.grenadeTimer || 0) > 0 && pl.knifeTimer <= 0
-      const useThrowSheet = throwing && artReady('throwArt')
+      const throwKey = (artKey === 'p3' || artKey === 'p4') ? 'throwArt34' : 'throwArt'
+      const useThrowSheet = throwing && artReady(throwKey)
       let upRow = lowRow
       let upCol = lowCol
       if (pl.knifeTimer > 0) {
@@ -4011,8 +4029,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         lowCol = upCol
       }
 
-      const heroSz = isP1 ? 68 : 64
-      const throwSz = isP1 ? 57 : 54
+      const heroSz = isMale ? 68 : 64
+      const throwSz = isMale ? 57 : 55
       const scaleH = heroSz / 64
       const scaleThrow = throwSz / 64
       const baseShiftX = (26.0 - WAIST_CX[lowRow][lowCol]) * scaleH
@@ -4021,17 +4039,17 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.save()
       if (meta.filter && meta.filter !== 'none') ctx.filter = meta.filter
       if (useThrowSheet) {
-        const tRow = isP1 ? 0 : 1
+        const tRow = isMale ? 0 : 1
         const tCol = pl.grenadeTimer > 0.14 ? 0 : 1
-        const tCx = THROW_WAIST_CX[tRow][tCol]
+        const tCx = (throwKey === 'throwArt34' ? THROW_P34_WAIST_CX : THROW_WAIST_CX)[tRow][tCol]
         const tdy = -throwSz - runBob
         if (!moving && onGnd) {
           const tdx = -throwSz / 2 - recoilShift * 0.45 + (26.0 - tCx) * scaleThrow
-          drawArt('throwArt', tCol, tRow, tdx, tdy, throwSz, throwSz, false)
+          drawArt(throwKey, tCol, tRow, tdx, tdy, throwSz, throwSz, false)
         } else {
           const throwDx = -heroSz / 2 - recoilShift * 0.45 + 26.0 * scaleH - tCx * scaleThrow
           drawArtRegion(artKey, lowCol, lowRow, 0.62, 0.38, dx, dy, heroSz, heroSz)
-          drawArtRegion('throwArt', tCol, tRow, 0, 0.64, throwDx, tdy - 4, throwSz, throwSz)
+          drawArtRegion(throwKey, tCol, tRow, 0, 0.64, throwDx, tdy - 4, throwSz, throwSz)
         }
       } else {
         if (runLean && upRow === lowRow) ctx.rotate(runLean)
@@ -4053,7 +4071,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.drawImage(spr, -16 - recoilShift * 0.3, -40)
 
       // 動態飄揚頭巾尾
-      const bandColor = isP1 ? '#ef4444' : '#facc15'
+      const bandColor = meta.color || (isMale ? '#ef4444' : '#facc15')
       const tailY = crouch ? -25 : -33
       const wave = Math.sin(world.time * 18 + (pl.anim || 0)) * 2.2
       ctx.fillStyle = '#0f172a'
@@ -6692,7 +6710,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     btn.addEventListener('click', () => {
       btn.blur()
       const slot = Number(btn.getAttribute('data-mchar'))
-      if (slot !== 0 && slot !== 1) return
+      if (![0, 1, 2, 3].includes(slot)) return
       selectedSlot = slot
       document.querySelectorAll('[data-mchar]').forEach((b) => {
         b.classList.toggle('pri', Number(b.getAttribute('data-mchar')) === slot)

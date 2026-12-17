@@ -1643,6 +1643,8 @@ const ARCADE_HTML = `<!doctype html>
       <span class="muted">角色：</span>
       <button class="btn sm pri" data-mchar="0">🪖 馬可（紅頭巾）</button>
       <button class="btn sm" data-mchar="1">🕶️ 菲奧（護目鏡）</button>
+      <button class="btn sm" data-mchar="2">😎 塔馬（墨鏡）</button>
+      <button class="btn sm" data-mchar="3">💣 英里（金髮頭帶）</button>
     </div>
     <div id="metal-roster" class="hist muted">目前尚無隊員，點「🙋 加入小隊」或直接「🚀 開始任務！」即可出擊（最多 4 人線上合作）！</div>
     <div class="muted hint-desk"><kbd>WASD</kbd>/<kbd>方向鍵</kbd> 移動瞄準・<kbd>J</kbd><kbd>Z</kbd><kbd>Space</kbd> 射擊・<kbd>K</kbd><kbd>X</kbd> 跳躍・<kbd>F</kbd><kbd>V</kbd> 小刀・<kbd>L</kbd><kbd>C</kbd> 手雷・<kbd>E</kbd><kbd>Shift</kbd> 戰車（<kbd>↓</kbd>+<kbd>E</kbd> 自爆）</div>
@@ -2667,7 +2669,10 @@ function getThreeAsset(file: 'three.module.js' | 'three.core.js'): string {
 const METAL_ASSET_FILES = new Set([
 	'p1_sheet.png',
 	'p2_sheet.png',
+	'p3_sheet.png',
+	'p4_sheet.png',
 	'throw_sheet.png',
+	'throw_p34_sheet.png',
 	'enemies_sheet.png',
 	'enemy_soldier_sheet.png',
 	'enemy_special_sheet.png',
