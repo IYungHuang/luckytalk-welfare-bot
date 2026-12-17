@@ -893,7 +893,7 @@ const ARCADE_HTML = `<!doctype html>
   .tet-box{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:5px;text-align:center;flex:1}
   .tet-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;touch-action:none;user-select:none;-webkit-user-select:none}
   .tet-pad button{padding:12px 0;min-height:46px;border-radius:10px;border:1px solid var(--bd);background:var(--cell);color:var(--fg);font-size:16px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
-  .tet-pad button:active{filter:brightness(1.15);transform:scale(.96)}
+  .tet-pad button.held,.tet-pad button:active{filter:brightness(1.15);transform:scale(.96)}
   .bar-bg{height:10px;background:var(--cell);border-radius:999px;overflow:hidden;margin:4px 0 8px}
   .bar-fg{height:100%;background:var(--win);transition:width .25s}
   .mates{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
@@ -2395,6 +2395,7 @@ function tetHold() {
   else { tHold = cur; spawnTet(); tHoldUsed = true }
   drawSmall('tet-hold', tHold); drawTet()
 }
+const tetResetters = []
 function bindTetButton(id, fn, repeatMs) {
   const el = $(id)
   if (!el) return
@@ -2403,6 +2404,7 @@ function bindTetButton(id, fn, repeatMs) {
     if (timer) { clearInterval(timer); timer = null }
     el.classList.remove('held')
   }
+  tetResetters.push(stop)
   el.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return
     e.preventDefault()
@@ -2429,6 +2431,8 @@ bindTetButton('t-soft', stepTet, 60)
 bindTetButton('t-rot', tetRotate, 0)
 bindTetButton('t-hard', tetHardDrop, 0)
 bindTetButton('t-hold', tetHold, 0)
+window.addEventListener('blur', () => tetResetters.forEach((fn) => fn()))
+document.addEventListener('visibilitychange', () => { if (document.hidden) tetResetters.forEach((fn) => fn()) })
 // 手機直覺手勢：棋盤上左右滑動移動、下滑慢落、上滑直接落下、點一下旋轉
 ;(() => {
   const cv = $('tet-cv')

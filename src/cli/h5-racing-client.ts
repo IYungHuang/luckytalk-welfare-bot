@@ -7672,10 +7672,15 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     else if (e.key === ' ' || e.key === 'Shift') setKey('nitro', false)
   })
 
+  const pedalResetters = []
   function bindHold(id, keyName) {
     const el = $(id)
     if (!el) return
     const pointers = new Set()
+    pedalResetters.push(() => {
+      pointers.clear()
+      el.classList.remove('held')
+    })
     const on = (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return
       e.preventDefault()
@@ -7749,6 +7754,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
   const resetTouchState = () => {
     keys.left = false; keys.right = false; keys.up = false; keys.down = false; keys.nitro = false
+    pedalResetters.forEach((fn) => fn())
     touchSteer = 0
     steerPid = null
     if (steerKnobEl) steerKnobEl.style.transform = ''

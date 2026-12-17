@@ -6493,11 +6493,17 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     ['mp-bomb', 'grenade', true],
     ['mp-tank', 'tank', true],
   ]
+  const actionResetters = []
   actionButtons.forEach(([id, k, pulse]) => {
     const el = $(id)
     if (!el) return
     const pointers = new Set()
     let releaseTimer = null
+    actionResetters.push(() => {
+      pointers.clear()
+      if (releaseTimer) { clearTimeout(releaseTimer); releaseTimer = null }
+      el.classList.remove('held')
+    })
     const down = (e) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return
       e.preventDefault()
@@ -6529,6 +6535,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
   const resetTouchState = () => {
     Object.keys(keys).forEach((k) => { keys[k] = false })
+    actionResetters.forEach((fn) => fn())
     stickPid = null
     if (knobEl) knobEl.style.transform = ''
     if (stickEl) stickEl.classList.remove('active')
