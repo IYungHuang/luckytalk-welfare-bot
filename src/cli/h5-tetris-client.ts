@@ -727,12 +727,12 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.jellies = []
       const bellGeo = new THREE.SphereGeometry(0.85, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.58)
       const tentGeo = new THREE.CylinderGeometry(0.018, 0.004, 1.8, 5)
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 8; i++) {
         const jg = new THREE.Group()
         const bellMat = new THREE.MeshBasicMaterial({
           color: i % 2 === 0 ? 0x22d3ee : 0x60a5fa,
           transparent: true,
-          opacity: 0.32,
+          opacity: 0.19,
           blending: THREE.AdditiveBlending,
           side: THREE.DoubleSide,
           depthWrite: false,
@@ -741,7 +741,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         jg.add(bell)
         const rim = new THREE.Mesh(
           new THREE.TorusGeometry(0.82, 0.025, 8, 32),
-          new THREE.MeshBasicMaterial({ color: 0xa5f3fc, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })
+          new THREE.MeshBasicMaterial({ color: 0xa5f3fc, transparent: true, opacity: 0.36, blending: THREE.AdditiveBlending, depthWrite: false })
         )
         rim.rotation.x = Math.PI / 2
         rim.position.y = -0.18
@@ -753,10 +753,10 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           jg.add(tent)
         }
         const side = i % 2 === 0 ? -1 : 1
-        jg.position.set(side * (5.2 + (i % 3) * 2.3), -1.5 + i * 0.9, -4 - i * 2.2)
-        jg.scale.setScalar(0.75 + (i % 3) * 0.28)
+        jg.position.set(side * (4.8 + (i % 4) * 2.0), -2.2 + (i % 4) * 1.45, -3.5 - i * 1.9)
+        jg.scale.setScalar(0.7 + (i % 3) * 0.26)
         this.biolumeGroup.add(jg)
-        this.jellies.push({ group: jg, baseY: jg.position.y, phase: i * 1.3 })
+        this.jellies.push({ group: jg, baseY: jg.position.y, phase: i * 1.15 })
       }
       this.scene.add(this.biolumeGroup)
 
@@ -1031,11 +1031,11 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       // 專屬世界動畫
       if (this.worldIdx === 0) {
         for (const j of this.jellies) {
-          const bob = Math.sin(t * 1.6 * speedScale + j.phase)
-          j.group.position.y = j.baseY + bob * 0.55 + bass * 0.35
-          const sq = 1 + bob * 0.1 + bass * 0.14
+          const bob = Math.sin(t * 0.72 * speedScale + j.phase)
+          j.group.position.y = j.baseY + bob * 0.42 + bass * 0.18
+          const sq = 1 + bob * 0.065 + bass * 0.08
           j.group.scale.y = 0.85 * sq
-          j.group.rotation.y += dt * 0.25 * speedScale
+          j.group.rotation.y += dt * 0.10 * speedScale
         }
       } else if (this.worldIdx === 1) {
         this.sunMat.uniforms.uTime.value = t
