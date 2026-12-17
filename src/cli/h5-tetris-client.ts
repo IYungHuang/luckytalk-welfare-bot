@@ -114,6 +114,9 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.energy = { bass: 0, mid: 0, high: 0, beat: 0 }
       this._lastBeatTime = 0
       this._unlocked = false
+      this._loadingTracks = new Map()
+      this._activeFadeGain = null
+      this._fadingSources = []
     }
 
     ensureCtx() {
@@ -262,7 +265,57 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       return []
     }
 
-    async loadServerTrack(trackName) {
+    async _fetchTrackData(track) {
+      if (!track) return null
+      const cached = this.trackCache.get(track.name)
+      if (cached) return cached
+      const pending = this._loadingTracks.get(track.name)
+      if (pending) return pending
+
+      const ctx = this.ensureCtx()
+      if (!ctx) return null
+
+      const p = (async () => {
+        const ordered = this.classifyStemFiles(track.files.map((f) => ({ name: f.split('/').pop(), path: f }))).slice(0, 4)
+        const bufs = [null, null, null, null]
+        const labels = ['Drums', 'Bass', 'Harmony', 'Lead']
+        await Promise.all(
+          ordered.map(async (item, i) => {
+            let resp = null
+            try {
+              resp = await fetch('/' + item.path.split('/').map(encodeURIComponent).join('/'))
+              const ct = resp.headers.get('content-type') || ''
+              if (!resp.ok || !/audio|octet-stream/i.test(ct)) resp = null
+            } catch { resp = null }
+            if (!resp) resp = await fetch('/api/arcade/assets/tetris/file?path=' + encodeURIComponent(item.path))
+            if (!resp.ok) return
+            const ab = await resp.arrayBuffer()
+            bufs[i] = await ctx.decodeAudioData(ab)
+            labels[i] = item.name.replace(/\.[^.]+$/, '').slice(0, 14)
+          })
+        )
+        if (!bufs.some(Boolean)) return null
+        const data = { bufs, labels }
+        this.trackCache.set(track.name, data)
+        return data
+      })()
+
+      this._loadingTracks.set(track.name, p)
+      try {
+        return await p
+      } finally {
+        this._loadingTracks.delete(track.name)
+      }
+    }
+
+    async preloadServerTrack(trackName) {
+      const track = this.serverTracks.find((t) => t.name === trackName)
+      if (!track || this.trackCache.has(track.name)) return
+      try { await this._fetchTrackData(track) } catch {}
+    }
+
+    async loadServerTrack(trackName, opts = {}) {
+      const { crossfade = false } = opts
       if (!trackName) {
         this.hasExternalStems = false
         this.externalTrackName = ''
@@ -274,44 +327,67 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       const ctx = this.ensureCtx()
       if (!ctx) return false
 
-      const cached = this.trackCache.get(track.name)
-      if (cached) {
-        this.stemBuffers = cached.bufs
-        this.stemLabels = cached.labels
-        this.hasExternalStems = true
-        this.externalTrackName = track.name
+      const data = await this._fetchTrackData(track)
+      if (!data) return false
+      const wasExternal = this.hasExternalStems
+      this.stemBuffers = data.bufs
+      this.stemLabels = data.labels
+      this.hasExternalStems = true
+      this.externalTrackName = track.name
+      if (this.playing) {
+        if (crossfade && wasExternal) this.crossfadeToCurrentStems(1.2)
+        else { this.stopMusic(); this.startMusic() }
+      }
+      return true
+    }
+
+    crossfadeToCurrentStems(fadeSec = 1.2) {
+      const ctx = this.ctx
+      if (!ctx || !this.hasExternalStems) {
         if (this.playing) { this.stopMusic(); this.startMusic() }
-        return true
+        return
+      }
+      const now = ctx.currentTime
+      const oldSources = this.stemSources.slice()
+      const oldFadeGain = this._activeFadeGain
+      if (oldFadeGain && oldFadeGain._subGains) {
+        for (const g of oldFadeGain._subGains) {
+          try {
+            g.gain.cancelScheduledValues(now)
+            g.gain.setValueAtTime(Math.max(0.0001, g.gain.value), now)
+            g.gain.exponentialRampToValueAtTime(0.0001, now + fadeSec)
+          } catch {}
+        }
+      }
+      for (const s of oldSources) {
+        if (!s) continue
+        this._fadingSources.push(s)
+        s.onended = () => {
+          const idx = this._fadingSources.indexOf(s)
+          if (idx >= 0) this._fadingSources.splice(idx, 1)
+        }
+        try { s.stop(now + fadeSec + 0.08) } catch {}
       }
 
-      const ordered = this.classifyStemFiles(track.files.map((f) => ({ name: f.split('/').pop(), path: f }))).slice(0, 4)
-      const bufs = [null, null, null, null]
-      const labels = ['Drums', 'Bass', 'Harmony', 'Lead']
-      await Promise.all(
-        ordered.map(async (item, i) => {
-          let resp = null
-          try {
-            resp = await fetch('/' + item.path.split('/').map(encodeURIComponent).join('/'))
-            const ct = resp.headers.get('content-type') || ''
-            if (!resp.ok || !/audio|octet-stream/i.test(ct)) resp = null
-          } catch { resp = null }
-          if (!resp) resp = await fetch('/api/arcade/assets/tetris/file?path=' + encodeURIComponent(item.path))
-          if (!resp.ok) return
-          const ab = await resp.arrayBuffer()
-          bufs[i] = await ctx.decodeAudioData(ab)
-          labels[i] = item.name.replace(/\.[^.]+$/, '').slice(0, 14)
-        })
-      )
-      if (bufs.some(Boolean)) {
-        this.trackCache.set(track.name, { bufs, labels })
-        this.stemBuffers = bufs
-        this.stemLabels = labels
-        this.hasExternalStems = true
-        this.externalTrackName = track.name
-        if (this.playing) { this.stopMusic(); this.startMusic() }
-        return true
+      const t0 = now + 0.05
+      const fadeHolder = { _subGains: [] }
+      this._activeFadeGain = fadeHolder
+      this.stemSources = [null, null, null, null]
+      for (let i = 0; i < 4; i++) {
+        const buf = this.stemBuffers[i]
+        if (!buf) continue
+        const src = ctx.createBufferSource()
+        src.buffer = buf
+        src.loop = true
+        const stemFade = ctx.createGain()
+        stemFade.gain.setValueAtTime(0.001, t0)
+        stemFade.gain.linearRampToValueAtTime(1.0, t0 + fadeSec)
+        src.connect(stemFade)
+        stemFade.connect(this.stemGains[i])
+        src.start(t0)
+        this.stemSources[i] = src
+        fadeHolder._subGains.push(stemFade)
       }
-      return false
     }
 
     startMusic() {
@@ -321,15 +397,21 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.playing = true
       if (this.hasExternalStems) {
         const t0 = ctx.currentTime + 0.06
+        const fadeHolder = { _subGains: [] }
+        this._activeFadeGain = fadeHolder
         for (let i = 0; i < 4; i++) {
           const buf = this.stemBuffers[i]
           if (!buf) continue
           const src = ctx.createBufferSource()
           src.buffer = buf
           src.loop = true
-          src.connect(this.stemGains[i])
+          const stemFade = ctx.createGain()
+          stemFade.gain.setValueAtTime(1.0, t0)
+          src.connect(stemFade)
+          stemFade.connect(this.stemGains[i])
           src.start(t0)
           this.stemSources[i] = src
+          fadeHolder._subGains.push(stemFade)
         }
       } else {
         this.step = 0
@@ -353,17 +435,22 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           this.stemSources[i] = null
         }
       }
+      for (const s of this._fadingSources) {
+        try { s.stop() } catch {}
+      }
+      this._fadingSources = []
+      this._activeFadeGain = null
     }
 
-    // 依等級、消行與 ZONE 狀態動態混音 4 軌音量與濾波器
-    updateMix(level, lines, combo, inZone) {
+    // 依等級、消行、波浪階段與 ZONE 狀態動態混音 4 軌音量與濾波器
+    updateMix(level, lines, combo, inZone, wavePhase = 0) {
       if (!this.ctx) return
       const now = this.ctx.currentTime
-      this.bpm = Math.min(144, 122 + (level - 1) * 2.4)
+      this.bpm = Math.min(152, 116 + (level - 1) * 2.6)
       const g0 = 1.0
-      const g1 = (level >= 2 || lines >= 2 || combo >= 1 || inZone) ? 1.0 : 0.42
-      const g2 = (level >= 3 || lines >= 6 || combo >= 2 || inZone) ? 0.96 : 0.25
-      const g3 = (level >= 4 || lines >= 12 || combo >= 3 || inZone) ? 1.0 : 0.08
+      const g1 = (wavePhase >= 1 || combo >= 1 || inZone) ? 1.0 : 0.52
+      const g2 = (wavePhase >= 2 || inZone) ? 1.0 : (wavePhase === 1 || combo >= 2 ? 0.88 : 0.30)
+      const g3 = (wavePhase >= 2 || inZone) ? 1.0 : (wavePhase === 1 || combo >= 3 ? 0.62 : 0.10)
       const targets = [g0, g1, g2, g3]
       for (let i = 0; i < 4; i++) {
         if (this.stemGains[i]) {
@@ -371,8 +458,10 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         }
       }
       if (this.filter) {
-        this.filter.frequency.setTargetAtTime(inZone ? 3400 : 18000, now, 0.25)
-        this.filter.Q.setTargetAtTime(inZone ? 4.2 : 1.0, now, 0.25)
+        const targetFreq = inZone ? 3400 : (wavePhase === 2 ? 18000 : wavePhase === 1 ? 12000 : 5800)
+        const targetQ = inZone ? 4.2 : (wavePhase === 2 ? 1.0 : wavePhase === 1 ? 1.2 : 1.5)
+        this.filter.frequency.setTargetAtTime(targetFreq, now, 0.35)
+        this.filter.Q.setTargetAtTime(targetQ, now, 0.35)
       }
       return targets
     }
@@ -558,6 +647,15 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       } else if (type === 'garbage') {
         playSoftTap(98, 0.22, 0.52)
         playAirNoise(520, 1.3, 0.16, 0.36)
+      } else if (type === 'speed_up') {
+        playAirNoise(2200, 1.2, 0.25, 0.30)
+        playSoftTap(523.25, 0.22, 0.28, 0)
+        playSoftTap(659.25, 0.22, 0.30, 0.055)
+        playSoftTap(783.99, 0.28, 0.34, 0.11)
+      } else if (type === 'speed_down') {
+        playAirNoise(1200, 1.0, 0.32, 0.26)
+        playSoftTap(659.25, 0.26, 0.28, 0)
+        playSoftTap(392.00, 0.34, 0.32, 0.08)
       } else if (type === 'gameover') {
         playAirNoise(750, 0.8, 0.5, 0.34)
         playSoftTap(392.00, 0.4, 0.30)
@@ -1071,10 +1169,10 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.shake = Math.min(0.45, this.shake + shake)
     }
 
-    render(t, dt, energy, inZone) {
+    render(t, dt, energy, inZone, waveSpeed = 1.0) {
       if (!this.ready) return
       this.inZone = inZone
-      const speedScale = inZone ? 0.14 : 1.0
+      const speedScale = inZone ? 0.14 : waveSpeed
       const rawBass = energy.bass || 0
       const rawMid = energy.mid || 0
       const k = Math.min(1, dt * 8.5)
@@ -1201,21 +1299,38 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   // ── 遊戲主體與粒子特效狀態 ──
   const audio = new StemAudioEngine()
   const bg3d = new Tetris3DStage(bgCv)
+  let journeyMode = false
   audio.fetchServerTrackList().then(async (tracks) => {
     const sel = $('tet-track-sel')
     if (sel && tracks.length) {
-      sel.innerHTML = tracks.map((t) => '<option value="' + t.name + '">🎵 ' + t.name + ' (4軌)</option>').join('') +
+      const journeyOpt = tracks.length > 1 ? '<option value="__journey__">🌊 Journey 串燒（隨舞台換歌）</option>' : ''
+      sel.innerHTML = journeyOpt +
+        tracks.map((t) => '<option value="' + t.name + '">🎵 ' + t.name + ' (4軌)</option>').join('') +
         '<option value="">🎹 內建聯覺合成器</option>'
-      sel.value = tracks[0].name
+      journeyMode = tracks.length > 1
+      sel.value = journeyMode ? '__journey__' : tracks[0].name
       sel.onchange = async () => {
         const val = sel.value
-        if ($('tet-audio-st')) $('tet-audio-st').textContent = val ? ('⏳ 載入 ' + val + ' 4軌中…') : '🎹 內建聯覺合成器'
-        await audio.loadServerTrack(val)
-        updateAudioLabel()
+        if (val === '__journey__') {
+          journeyMode = true
+          const t = tracks[waveStage % tracks.length]
+          if ($('tet-audio-st')) $('tet-audio-st').textContent = '⏳ 載入 ' + t.name + ' 4軌中…'
+          await audio.loadServerTrack(t.name, { crossfade: audio.playing })
+          updateAudioLabel()
+          if (tracks.length > 1) audio.preloadServerTrack(tracks[(waveStage + 1) % tracks.length].name)
+        } else {
+          journeyMode = false
+          if ($('tet-audio-st')) $('tet-audio-st').textContent = val ? ('⏳ 載入 ' + val + ' 4軌中…') : '🎹 內建聯覺合成器'
+          await audio.loadServerTrack(val, { crossfade: audio.playing && !!val })
+          updateAudioLabel()
+        }
       }
       if ($('tet-audio-st')) $('tet-audio-st').textContent = '⏳ 載入 ' + tracks[0].name + ' 4軌中…'
       const ok = await audio.loadServerTrack(tracks[0].name)
-      if (ok) updateAudioLabel()
+      if (ok) {
+        updateAudioLabel()
+        if (journeyMode && tracks.length > 1) audio.preloadServerTrack(tracks[1].name)
+      }
     }
   })
 
@@ -1240,6 +1355,67 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   let score = 0
   let lines = 0
   let level = 1
+  let waveStage = 0
+  let wavePhase = 0
+  let waveLabel = '緩流'
+  let targetGrav = 0.78
+  let currentGrav = 0.78
+  let currentLockDelay = 0.54
+  let bgWaveSpeed = 0.85
+
+  function computeWave(totalLines) {
+    const stage = Math.floor(totalLines / 15)
+    const stageLine = totalLines % 15
+    const phase = stageLine < 5 ? 0 : stageLine < 10 ? 1 : 2
+    const baseLv = Math.min(10, 1 + stage * 2)
+    const speedLv = Math.min(15, baseLv + [0, 3, 6][phase])
+    const gravInterval = Math.max(0.032, 0.78 * Math.pow(0.79, speedLv - 1))
+    const lockDelay = Math.max(0.32, 0.54 - (speedLv - 1) * 0.015)
+    const bgSpeed = [0.85, 1.25, 1.75][phase] + Math.min(0.45, stage * 0.1)
+    const label = ['緩流', '加速', '高潮'][phase]
+    return { stage, phase, speedLv, label, gravInterval, lockDelay, bgSpeed }
+  }
+
+  function syncWaveProgression(announce = true) {
+    const w = computeWave(lines)
+    const stageChanged = w.stage > waveStage
+    const phaseChanged = w.phase !== wavePhase
+    waveStage = w.stage
+    wavePhase = w.phase
+    waveLabel = w.label
+    level = w.speedLv
+    targetGrav = w.gravInterval
+    currentLockDelay = w.lockDelay
+    bgWaveSpeed = w.bgSpeed
+    if (!announce) {
+      currentGrav = w.gravInterval
+      return
+    }
+    if (stageChanged) {
+      worldIdx = w.stage % WORLDS.length
+      bg3d.setWorld(worldIdx)
+      audio.playSfx('speed_down')
+      bg3d.triggerPulse(1.3, 0.18)
+      showCallout('🌌 STAGE: ' + WORLDS[worldIdx].name + ' · 緩流')
+      if (journeyMode && audio.serverTracks.length > 1) {
+        const nextTrack = audio.serverTracks[w.stage % audio.serverTracks.length]
+        audio.loadServerTrack(nextTrack.name, { crossfade: true }).then(() => updateAudioLabel())
+      }
+    } else if (phaseChanged) {
+      if (w.phase === 1) {
+        audio.playSfx('speed_up')
+        bg3d.triggerPulse(0.85, 0.14)
+        showCallout('⚡ SPEED UP · SPD ' + w.speedLv)
+      } else if (w.phase === 2) {
+        audio.playSfx('speed_up')
+        bg3d.triggerPulse(1.25, 0.22)
+        showCallout('🔥 CLIMAX · SPD ' + w.speedLv)
+        if (journeyMode && audio.serverTracks.length > 1) {
+          audio.preloadServerTrack(audio.serverTracks[(w.stage + 1) % audio.serverTracks.length].name)
+        }
+      }
+    }
+  }
   let combo = -1
   let dropAcc = 0
   let lockAcc = 0
@@ -1368,7 +1544,12 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   function updateHud() {
     if ($('tet-sc')) $('tet-sc').textContent = String(score)
     if ($('tet-ln')) $('tet-ln').textContent = String(lines)
-    if ($('tet-lv')) $('tet-lv').textContent = 'Lv.' + level
+    const lvEl = $('tet-lv')
+    if (lvEl) {
+      lvEl.textContent = 'SPD ' + level + ' · ' + waveLabel
+      lvEl.style.color = wavePhase === 2 ? '#facc15' : wavePhase === 1 ? '#38bdf8' : '#94a3b8'
+      lvEl.style.textShadow = wavePhase === 2 ? '0 0 10px rgba(250,204,21,0.6)' : 'none'
+    }
     const zBar = $('tet-zone-fill')
     const zBtn = $('tet-zone-btn')
     if (zBar) zBar.style.width = (inZone ? Math.round((zoneTimer / ZONE_DURATION) * 100) : Math.round(zoneMeter)) + '%'
@@ -1381,14 +1562,14 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     }
     const w = WORLDS[worldIdx]
     if ($('tet-world-lbl')) $('tet-world-lbl').textContent = w.name
-    audio.updateMix(level, lines, Math.max(0, combo), inZone)
+    audio.updateMix(level, lines, Math.max(0, combo), inZone, wavePhase)
   }
 
   function updateAudioLabel() {
     const el = $('tet-audio-st')
     if (!el) return
     if (audio.hasExternalStems) {
-      el.textContent = '🎵 4軌外掛：' + audio.externalTrackName
+      el.textContent = (journeyMode ? '🌊 Journey：' : '🎵 4軌外掛：') + audio.externalTrackName
     } else {
       el.textContent = '🎹 內建 4 軌聯覺合成器 (' + Math.round(audio.bpm) + ' BPM)'
     }
@@ -1455,7 +1636,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       showCallout(label + ' +' + bonus)
       api.post('tetris/score', { score, linesDelta: cleared, mini: encodeMini(), alive: true })
     }
-    level = Math.min(15, 1 + Math.floor(lines / 8))
+    syncWaveProgression(true)
     updateHud()
   }
 
@@ -1500,16 +1681,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         if (cleared >= 2 || combo >= 2) {
           showCallout((names[cleared] || cleared + ' LINES') + (combo > 0 ? ' · ' + (combo + 1) + 'x COMBO' : ''))
         }
-        const newLv = Math.min(15, 1 + Math.floor(lines / 8))
-        if (newLv > level) {
-          level = newLv
-          const nextWorld = Math.floor((level - 1) / 2) % WORLDS.length
-          if (nextWorld !== worldIdx) {
-            worldIdx = nextWorld
-            bg3d.setWorld(worldIdx)
-            showCallout('STAGE: ' + WORLDS[worldIdx].name)
-          }
-        }
+        syncWaveProgression(true)
         api.post('tetris/score', { score, linesDelta: cleared, mini: encodeMini(), alive: true })
       } else {
         showCallout('ZONE +' + zoneLines + ' LINES')
@@ -1643,7 +1815,9 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     holdUsed = false
     score = 0
     lines = 0
-    level = 1
+    waveStage = 0
+    wavePhase = 0
+    syncWaveProgression(false)
     combo = -1
     zoneMeter = 0
     inZone = false
@@ -1662,6 +1836,9 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     spawnPiece()
     updateHud()
     audio.startMusic()
+    if (journeyMode && audio.serverTracks.length > 0 && audio.externalTrackName !== audio.serverTracks[0].name) {
+      audio.loadServerTrack(audio.serverTracks[0].name).then(() => updateAudioLabel())
+    }
     updateAudioLabel()
     api.post('tetris/score', { score: 0, linesDelta: 0, mini: encodeMini(), alive: true })
   }
@@ -1830,7 +2007,9 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     // 棋盤發光外框隨節拍閃耀
     cv.style.boxShadow = inZone
       ? '0 0 28px rgba(255,255,255,0.45)'
-      : ('0 0 ' + Math.round(14 + (energy.bass || 0) * 20) + 'px ' + WORLDS[worldIdx].accent + '55')
+      : wavePhase === 2
+        ? ('0 0 ' + Math.round(20 + (energy.bass || 0) * 24) + 'px rgba(250,204,21,0.55)')
+        : ('0 0 ' + Math.round(14 + (energy.bass || 0) * 20) + 'px ' + WORLDS[worldIdx].accent + '55')
 
     ctx.restore()
   }
@@ -1856,14 +2035,14 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     const energy = audio.sampleEnergy()
 
     if (running && !paused && cur) {
+      currentGrav += (targetGrav - currentGrav) * Math.min(1, dt * 4.5)
       if (inZone) {
         zoneTimer -= dt
         if (zoneTimer <= 0) exitZone()
       } else {
-        const gravInterval = Math.max(0.075, 0.68 - (level - 1) * 0.045)
         dropAcc += dt
-        while (dropAcc >= gravInterval) {
-          dropAcc -= gravInterval
+        while (dropAcc >= currentGrav) {
+          dropAcc -= currentGrav
           if (!collide(cur.m, cur.x, cur.y + 1)) {
             cur.y++
             lockAcc = 0
@@ -1874,7 +2053,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       }
       if (collide(cur.m, cur.x, cur.y + 1)) {
         lockAcc += dt
-        if (lockAcc >= 0.5) lockPiece()
+        if (lockAcc >= currentLockDelay) lockPiece()
       } else {
         lockAcc = 0
       }
@@ -1883,7 +2062,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       }
     }
 
-    bg3d.render(ts / 1000, dt, energy, inZone)
+    bg3d.render(ts / 1000, dt, energy, inZone, bgWaveSpeed)
     renderBoard(dt, energy)
   }
   requestAnimationFrame(loop)

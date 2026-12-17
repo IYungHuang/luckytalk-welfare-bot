@@ -1456,7 +1456,7 @@ const ARCADE_HTML = `<!doctype html>
         <button class="btn sm" id="tet-fx-btn" title="切換 Bloom 特效畫質">✨ 高畫質</button>
         <button class="btn sm" id="tet-mute-btn">🔊 音樂</button>
         <button class="btn sm" id="tet-fs-btn" title="全螢幕（F）" aria-label="全螢幕">⛶ 全螢幕</button>
-        <span class="muted" id="tet-lv" style="font-weight:800">Lv.1</span>
+        <span class="muted" id="tet-lv" style="font-weight:800">SPD 1 · 緩流</span>
       </div>
     </div>
     <div class="status" id="tet-coop-st" style="margin:2px 0 4px">合作目標：0 / 10 行</div>
