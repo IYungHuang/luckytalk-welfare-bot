@@ -5855,6 +5855,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   let aiCars = []
   const remoteCars = new Map()
   const keys = { left: false, right: false, up: false, down: false, nitro: false }
+  let touchSteer = 0
   let autoGas = true
   let camMode = 0
 
@@ -6551,7 +6552,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
 
     if (isPlayer && !local.finished) {
-      const steerInput = (keys.right ? 1 : 0) - (keys.left ? 1 : 0)
+      const steerInput = Math.max(-1, Math.min(1, ((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) + touchSteer))
       const steerRate = steerInput !== 0 ? 10.5 : 14.0
       local.steer += (steerInput - local.steer) * (1 - Math.exp(-dt * steerRate))
 
@@ -7650,6 +7651,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
   // ── 鍵盤、HUD 按鈕與觸控綁定 ──
   function setKey(k, v) { keys[k] = v }
+  const consoleEl = $('race-console') || stage
   document.addEventListener('keydown', (e) => {
     if (!isTabActive()) return
     const tag = e.target && e.target.tagName
@@ -7673,17 +7675,89 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   function bindHold(id, keyName) {
     const el = $(id)
     if (!el) return
-    const on = (e) => { e.preventDefault(); setKey(keyName, true); el.classList.add('pri') }
-    const off = (e) => { e.preventDefault(); setKey(keyName, false); el.classList.remove('pri') }
+    const pointers = new Set()
+    const on = (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      e.preventDefault()
+      try { el.setPointerCapture(e.pointerId) } catch {}
+      pointers.add(e.pointerId)
+      setKey(keyName, true)
+      el.classList.add('held')
+      if (navigator.vibrate) navigator.vibrate(8)
+    }
+    const off = (e) => {
+      if (!pointers.has(e.pointerId)) return
+      pointers.delete(e.pointerId)
+      if (pointers.size > 0) return
+      setKey(keyName, false)
+      el.classList.remove('held')
+    }
     el.addEventListener('pointerdown', on)
     el.addEventListener('pointerup', off)
     el.addEventListener('pointercancel', off)
-    el.addEventListener('pointerleave', off)
+    el.addEventListener('lostpointercapture', off)
+    el.addEventListener('contextmenu', (e) => e.preventDefault())
   }
-  bindHold('rc-left', 'left')
-  bindHold('rc-right', 'right')
-  bindHold('rc-nitro', 'nitro')
+  bindHold('rc-gas', 'up')
   bindHold('rc-brake', 'down')
+  bindHold('rc-nitro', 'nitro')
+
+  // 左側類比拖曳轉向：拖得越遠轉得越多，放開自動回正
+  const steerEl = $('rt-steer')
+  const steerKnobEl = $('rt-steer-knob')
+  let steerPid = null
+  function updateTouchSteer(clientX) {
+    if (!steerEl || !steerKnobEl) return
+    const rect = steerEl.getBoundingClientRect()
+    const cx = rect.left + rect.width / 2
+    const maxR = Math.max(24, rect.width / 2 - 26)
+    let dx = clientX - cx
+    if (dx > maxR) dx = maxR
+    if (dx < -maxR) dx = -maxR
+    const norm = dx / maxR
+    touchSteer = Math.abs(norm) < 0.08 ? 0 : Math.max(-1, Math.min(1, norm))
+    steerKnobEl.style.transform = 'translate(' + dx.toFixed(1) + 'px,0)'
+  }
+  if (steerEl && steerKnobEl) {
+    steerEl.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      e.preventDefault()
+      if (steerPid !== null) return
+      steerPid = e.pointerId
+      try { steerEl.setPointerCapture(e.pointerId) } catch {}
+      steerEl.classList.add('active')
+      updateTouchSteer(e.clientX)
+      if (navigator.vibrate) navigator.vibrate(6)
+    })
+    steerEl.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== steerPid) return
+      e.preventDefault()
+      updateTouchSteer(e.clientX)
+    })
+    const endSteer = (e) => {
+      if (e.pointerId !== steerPid) return
+      steerPid = null
+      touchSteer = 0
+      steerKnobEl.style.transform = ''
+      steerEl.classList.remove('active')
+    }
+    steerEl.addEventListener('pointerup', endSteer)
+    steerEl.addEventListener('pointercancel', endSteer)
+    steerEl.addEventListener('lostpointercapture', endSteer)
+    steerEl.addEventListener('contextmenu', (e) => e.preventDefault())
+  }
+
+  const resetTouchState = () => {
+    keys.left = false; keys.right = false; keys.up = false; keys.down = false; keys.nitro = false
+    touchSteer = 0
+    steerPid = null
+    if (steerKnobEl) steerKnobEl.style.transform = ''
+    if (steerEl) steerEl.classList.remove('active')
+    document.querySelectorAll('.rt-pedal.held').forEach((el) => el.classList.remove('held'))
+  }
+  window.addEventListener('blur', resetTouchState)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) resetTouchState() })
+  consoleEl.addEventListener('contextmenu', (e) => e.preventDefault())
 
   $('rh-cam-btn').onclick = (e) => {
     e.currentTarget.blur()
@@ -7697,10 +7771,22 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     if (racingLineMesh) racingLineMesh.visible = showRacingLine
     $('rh-line-btn').classList.toggle('on', showRacingLine)
   }
+  const tryLockLandscape = () => {
+    try {
+      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {})
+    } catch {}
+  }
   $('rh-fs-btn').onclick = (e) => {
     e.currentTarget.blur()
-    if (!document.fullscreenElement) stage.requestFullscreen?.().catch(() => {})
-    else document.exitFullscreen?.().catch(() => {})
+    if (!document.fullscreenElement) {
+      document.body.classList.remove('landscape-off')
+      const req = consoleEl.requestFullscreen?.()
+      if (req && req.then) req.then(tryLockLandscape).catch(() => {})
+      else tryLockLandscape()
+    } else {
+      document.exitFullscreen?.().catch(() => {})
+      try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock() } catch {}
+    }
   }
   const recBtnEl = $('rh-rec-btn')
   if (recBtnEl) {
