@@ -9,6 +9,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   const $ = (id) => document.getElementById(id)
   const cv = $('metal-cv')
   const stageEl = $('metal-stage')
+  const consoleEl = $('metal-console') || stageEl
   if (!cv || !stageEl) return
   const ctx = cv.getContext('2d')
   if (!ctx) return
@@ -6419,31 +6420,123 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const k = keyMap[e.code]
     if (k) keys[k] = false
   })
-  window.addEventListener('blur', () => {
-    Object.keys(keys).forEach((k) => { keys[k] = false })
-  })
+  // ── 手機觸控：左側 8 向虛擬搖桿（移動＋斜上瞄準）＋右側多指動作按鈕 ──
+  const clearMoveKeys = () => {
+    keys.left = false
+    keys.right = false
+    keys.up = false
+    keys.down = false
+  }
+  const stickEl = $('mp-stick')
+  const knobEl = $('mp-knob')
+  let stickPid = null
+  function updateStick(clientX, clientY) {
+    if (!stickEl || !knobEl) return
+    const rect = stickEl.getBoundingClientRect()
+    const cx = rect.left + rect.width / 2
+    const cy = rect.top + rect.height / 2
+    const maxR = Math.max(24, rect.width * 0.34)
+    let dx = clientX - cx
+    let dy = clientY - cy
+    const dist = Math.hypot(dx, dy)
+    if (dist > maxR) {
+      dx = (dx / dist) * maxR
+      dy = (dy / dist) * maxR
+    }
+    knobEl.style.transform = 'translate(' + dx.toFixed(1) + 'px,' + dy.toFixed(1) + 'px)'
+    const nx = dx / maxR
+    const ny = dy / maxR
+    keys.left = nx < -0.34
+    keys.right = nx > 0.34
+    keys.up = ny < -0.34
+    keys.down = ny > 0.34
+    // 斜向稍微放寬判定，讓跑動＋斜上瞄準更容易觸發
+    if (Math.abs(nx) > 0.22 && Math.abs(ny) > 0.22) {
+      if (nx < 0) keys.left = true
+      if (nx > 0) keys.right = true
+      if (ny < 0) keys.up = true
+      if (ny > 0) keys.down = true
+    }
+  }
+  if (stickEl && knobEl) {
+    stickEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault()
+      if (stickPid !== null) return
+      stickPid = e.pointerId
+      try { stickEl.setPointerCapture(e.pointerId) } catch {}
+      stickEl.classList.add('active')
+      updateStick(e.clientX, e.clientY)
+      if (navigator.vibrate) navigator.vibrate(6)
+    })
+    stickEl.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== stickPid) return
+      e.preventDefault()
+      updateStick(e.clientX, e.clientY)
+    })
+    const endStick = (e) => {
+      if (e.pointerId !== stickPid) return
+      stickPid = null
+      clearMoveKeys()
+      knobEl.style.transform = ''
+      stickEl.classList.remove('active')
+    }
+    stickEl.addEventListener('pointerup', endStick)
+    stickEl.addEventListener('pointercancel', endStick)
+    stickEl.addEventListener('lostpointercapture', endStick)
+    stickEl.addEventListener('contextmenu', (e) => e.preventDefault())
+  }
 
-  // 手機觸控虛擬按鈕（支援多指同時按住移動＋射擊＋跳躍）
-  const padBindings = [
-    ['mp-left', 'left'],
-    ['mp-right', 'right'],
-    ['mp-up', 'up'],
-    ['mp-down', 'down'],
-    ['mp-fire', 'fire'],
-    ['mp-jump', 'jump'],
-    ['mp-bomb', 'grenade'],
-    ['mp-tank', 'tank'],
+  const actionButtons = [
+    ['mp-fire', 'fire', false],
+    ['mp-jump', 'jump', true],
+    ['mp-knife', 'knife', true],
+    ['mp-bomb', 'grenade', true],
+    ['mp-tank', 'tank', true],
   ]
-  padBindings.forEach(([id, k]) => {
+  actionButtons.forEach(([id, k, pulse]) => {
     const el = $(id)
     if (!el) return
-    const down = (e) => { e.preventDefault(); keys[k] = true; el.classList.add('held') }
-    const up = (e) => { e.preventDefault(); keys[k] = false; el.classList.remove('held') }
+    const pointers = new Set()
+    let releaseTimer = null
+    const down = (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      e.preventDefault()
+      try { el.setPointerCapture(e.pointerId) } catch {}
+      pointers.add(e.pointerId)
+      if (releaseTimer) { clearTimeout(releaseTimer); releaseTimer = null }
+      keys[k] = true
+      el.classList.add('held')
+      if (navigator.vibrate) navigator.vibrate(8)
+    }
+    const up = (e) => {
+      if (!pointers.has(e.pointerId)) return
+      pointers.delete(e.pointerId)
+      if (pointers.size > 0) return
+      el.classList.remove('held')
+      if (pulse) {
+        // 單發動作維持至少 45ms，避免 pointerdown/up 落在同一幀而漏觸發
+        releaseTimer = setTimeout(() => { keys[k] = false; releaseTimer = null }, 45)
+      } else {
+        keys[k] = false
+      }
+    }
     el.addEventListener('pointerdown', down)
     el.addEventListener('pointerup', up)
     el.addEventListener('pointercancel', up)
-    el.addEventListener('pointerleave', up)
+    el.addEventListener('lostpointercapture', up)
+    el.addEventListener('contextmenu', (e) => e.preventDefault())
   })
+
+  const resetTouchState = () => {
+    Object.keys(keys).forEach((k) => { keys[k] = false })
+    stickPid = null
+    if (knobEl) knobEl.style.transform = ''
+    if (stickEl) stickEl.classList.remove('active')
+    document.querySelectorAll('.mp-act.held').forEach((el) => el.classList.remove('held'))
+  }
+  window.addEventListener('blur', resetTouchState)
+  document.addEventListener('visibilitychange', () => { if (document.hidden) resetTouchState() })
+  consoleEl.addEventListener('contextmenu', (e) => e.preventDefault())
 
   // 房間動作按鈕
   const bindBtn = (id, fn) => { const el = $(id); if (el) el.onclick = fn }
@@ -6472,9 +6565,25 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const r = await api.post('metal/share', {})
     if (r && r.ok) api.toast('已公佈鋼鐵突擊戰報到群組！')
   })
+  const tryLockLandscape = () => {
+    try {
+      if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {})
+    } catch {}
+  }
   bindBtn('metal-fs', () => {
-    if (document.fullscreenElement) document.exitFullscreen().catch(() => {})
-    else stageEl.requestFullscreen && stageEl.requestFullscreen().catch(() => {})
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {})
+      try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock() } catch {}
+    } else {
+      document.body.classList.remove('landscape-off')
+      if (consoleEl.requestFullscreen) {
+        const req = consoleEl.requestFullscreen()
+        if (req && req.then) req.then(tryLockLandscape).catch(() => {})
+        else tryLockLandscape()
+      } else {
+        tryLockLandscape()
+      }
+    }
   })
   document.querySelectorAll('[data-mstage]').forEach((btn) => {
     btn.addEventListener('click', () => {

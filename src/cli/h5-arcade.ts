@@ -887,12 +887,13 @@ const ARCADE_HTML = `<!doctype html>
   /* Tetris */
   .tet-top{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
   .tet-wrap{display:flex;gap:10px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
-  #tet-cv{background:#090d12;border:2px solid var(--bd);border-radius:8px;display:block}
+  #tet-cv{background:#090d12;border:2px solid var(--bd);border-radius:8px;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
   .tet-side{min-width:165px;flex:1}
   .tet-mini-row{display:flex;gap:6px;margin:6px 0}
   .tet-box{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:5px;text-align:center;flex:1}
-  .tet-pad{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-top:8px}
-  .tet-pad button{padding:11px 0;border-radius:9px;border:1px solid var(--bd);background:var(--cell);color:var(--fg);font-size:15px;font-weight:700;cursor:pointer}
+  .tet-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;touch-action:none;user-select:none;-webkit-user-select:none}
+  .tet-pad button{padding:12px 0;min-height:46px;border-radius:10px;border:1px solid var(--bd);background:var(--cell);color:var(--fg);font-size:16px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+  .tet-pad button:active{filter:brightness(1.15);transform:scale(.96)}
   .bar-bg{height:10px;background:var(--cell);border-radius:999px;overflow:hidden;margin:4px 0 8px}
   .bar-fg{height:100%;background:var(--win);transition:width .25s}
   .mates{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
@@ -918,7 +919,6 @@ const ARCADE_HTML = `<!doctype html>
   #p-race .hist{background:#111722;border-color:#1e293b;color:#cbd5e1}
   #p-race .muted{color:#94a3b8}
   .race-stage{position:relative;width:100%;aspect-ratio:16/9;background:#090d16;border:1px solid #263142;border-radius:10px;overflow:hidden;user-select:none;-webkit-user-select:none}
-  .race-stage:fullscreen{border:none;border-radius:0;width:100vw;height:100vh;aspect-ratio:auto}
   #race-cv{width:100%;height:100%;display:block;touch-action:none}
   .race-hud{position:absolute;inset:0;pointer-events:none;font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;color:#f8fafc}
   .rh-tl{position:absolute;top:12px;left:12px;background:rgba(12,16,24,.78);backdrop-filter:blur(6px);border:1px solid rgba(255,255,255,.10);border-radius:6px;padding:7px 11px;min-width:154px}
@@ -969,21 +969,38 @@ const ARCADE_HTML = `<!doctype html>
   .rh-center-sub{font-size:13px;font-weight:600;color:#fde047;margin-top:5px;text-shadow:0 1px 8px rgba(0,0,0,.85)}
   .rh-cd-num{font-size:78px;font-weight:900;font-style:italic;line-height:1;text-shadow:0 4px 20px rgba(0,0,0,.8)}
   .rh-hit-flash{position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 70px 24px rgba(239,68,68,.85);opacity:0;transition:opacity .08s ease-out}
-  @media (min-width:900px){.race-pad{display:none}}
   @media (max-width:520px){
     .rh-tl{padding:4px 7px;min-width:104px}
     .rh-time{font-size:13px}
     .rh-tc{padding:3px 7px;top:6px}
+    .rh-tr{gap:4px;top:6px;right:6px}
+    .rh-ico-btn{width:34px;height:34px}
     .rh-bl{width:76px;height:60px;bottom:6px;left:6px}
     .rh-br{padding:5px 8px;min-width:124px;bottom:6px;right:6px}
     .rh-spd{font-size:20px}
     .rh-gear{font-size:16px}
     .rh-center-title{font-size:20px}
   }
-  .race-pad{display:grid;grid-template-columns:1fr 1fr .8fr 1.1fr;gap:8px;margin-top:8px;user-select:none;-webkit-user-select:none}
-  .race-btn{padding:15px 6px;border-radius:12px;border:2px solid var(--bd);background:var(--cell);color:var(--fg);font-size:16px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
-  .race-btn.nitro{border-color:#0284c7;background:rgba(14,165,233,.15);color:#38bdf8}
-  .race-btn.brake{border-color:#dc2626;color:#f87171}
+  /* ── 遊戲觸控手把（賽車／鋼鐵突擊共用全螢幕容器） ── */
+  .race-console,.metal-console{width:100%;user-select:none;-webkit-user-select:none}
+  .race-console:fullscreen,.metal-console:fullscreen{display:flex;flex-direction:column;width:100vw;height:100vh;background:#05080e}
+  .race-console:fullscreen .race-stage,.metal-console:fullscreen .metal-stage{flex:1 1 auto;min-height:0;aspect-ratio:auto;border:none;border-radius:0}
+  .race-console:fullscreen #race-cv,.metal-console:fullscreen #metal-cv{object-fit:contain;background:#000}
+  .race-console:fullscreen .race-touch,.metal-console:fullscreen .metal-touch{flex:0 0 auto;margin-top:0;border-radius:0;border-left:none;border-right:none;border-bottom:none}
+  .race-touch{display:none;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(180deg,#111827,#0b0f17);border:1px solid #1e293b;border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:contain}
+  .rt-steer{position:relative;flex:1 1 auto;min-width:0;max-width:220px;height:64px;border-radius:999px;background:radial-gradient(ellipse at center,rgba(51,65,85,.55),rgba(15,23,42,.85));border:2px solid rgba(148,163,184,.4);touch-action:none;overflow:hidden;box-shadow:inset 0 4px 14px rgba(0,0,0,.55)}
+  .rt-steer::before{content:'◀';position:absolute;left:10px;top:50%;transform:translateY(-50%);color:rgba(148,163,184,.75);font-size:13px;pointer-events:none}
+  .rt-steer::after{content:'▶';position:absolute;right:10px;top:50%;transform:translateY(-50%);color:rgba(148,163,184,.75);font-size:13px;pointer-events:none}
+  .rt-steer-knob{position:absolute;left:50%;top:50%;width:46px;height:46px;margin:-23px 0 0 -23px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#e2e8f0,#94a3b8 60%,#475569);border:2px solid rgba(255,255,255,.35);box-shadow:0 4px 10px rgba(0,0,0,.5);pointer-events:none;will-change:transform}
+  .rt-steer.active .rt-steer-knob{background:radial-gradient(circle at 35% 30%,#bae6fd,#38bdf8 60%,#0369a1)}
+  .rt-pedals{display:grid;grid-template-columns:clamp(54px,16vw,66px) clamp(60px,18vw,76px);grid-template-rows:54px 60px;gap:6px;flex:0 0 auto}
+  .rt-pedal{border-radius:14px;border:2px solid #334155;background:#1e293b;color:#f8fafc;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;box-shadow:0 3px 0 rgba(0,0,0,.45);line-height:1}
+  .rt-pedal .ico{font-size:17px;line-height:1}
+  .rt-pedal small{font-size:10px;font-weight:700;opacity:.92}
+  .rt-pedal.gas{grid-column:2;grid-row:1/span 2;border-color:#22c55e;background:linear-gradient(180deg,rgba(34,197,94,.35),rgba(21,128,61,.55));color:#dcfce7}
+  .rt-pedal.brake{grid-column:1;grid-row:2;border-color:#dc2626;background:rgba(220,38,38,.22);color:#fecaca}
+  .rt-pedal.nitro{grid-column:1;grid-row:1;border-color:#0284c7;background:rgba(14,165,233,.2);color:#bae6fd}
+  .rt-pedal.held,.rt-pedal:active{filter:brightness(1.3);transform:scale(.95);box-shadow:0 1px 0 rgba(0,0,0,.45)}
   /* ── 鋼鐵突擊 IRON SLUG 樣式（桌機寬版＋手機多點觸控） ── */
   #p-metal.card{background:#0b0f17;color:#e2e8f0;border-color:#1e293b}
   #p-metal .btn{background:#151c28;color:#e2e8f0;border-color:#263142}
@@ -991,18 +1008,67 @@ const ARCADE_HTML = `<!doctype html>
   #p-metal .hist{background:#111722;border-color:#1e293b;color:#cbd5e1}
   #p-metal .muted{color:#94a3b8}
   .metal-stage{position:relative;width:100%;aspect-ratio:16/9;background:#090d16;border:2px solid #334155;border-radius:10px;overflow:hidden;user-select:none;-webkit-user-select:none}
-  .metal-stage:fullscreen{border:none;border-radius:0;width:100vw;height:100vh;aspect-ratio:auto}
   #metal-cv{width:100%;height:100%;display:block;image-rendering:pixelated;touch-action:none}
-  .metal-pad{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:10px;user-select:none;-webkit-user-select:none}
-  .mp-dpad{display:grid;grid-template-columns:repeat(3,54px);grid-template-rows:repeat(2,48px);gap:6px}
-  .mp-acts{display:grid;grid-template-columns:repeat(2,68px);grid-template-rows:repeat(2,48px);gap:6px}
-  .mp-btn{border-radius:12px;border:2px solid #334155;background:#1e293b;color:#f8fafc;font-size:14px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;display:flex;align-items:center;justify-content:center}
-  .mp-btn.held,.mp-btn:active{background:#f59e0b;border-color:#fde047;color:#0f172a;transform:scale(.96)}
-  .mp-btn.fire{border-color:#ef4444;background:rgba(239,68,68,.22);color:#fca5a5}
-  .mp-btn.jump{border-color:#38bdf8;background:rgba(56,189,248,.18);color:#7dd3fc}
-  .mp-btn.bomb{border-color:#22c55e;background:rgba(34,197,94,.18);color:#86efac}
-  .mp-btn.tank{border-color:#facc15;background:rgba(250,204,21,.16);color:#fde047}
-  @media (min-width:900px){.metal-pad{display:none}}
+  .metal-touch{display:none;justify-content:space-between;align-items:flex-end;gap:10px;margin-top:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(180deg,#111827,#0b0f17);border:1px solid #1e293b;border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:contain}
+  .mm-stick{position:relative;width:clamp(88px,24vw,112px);height:clamp(88px,24vw,112px);border-radius:50%;background:radial-gradient(circle at 50% 42%,rgba(51,65,85,.65),rgba(15,23,42,.82));border:2px solid rgba(148,163,184,.45);box-shadow:inset 0 5px 16px rgba(0,0,0,.55);touch-action:none;flex:0 0 auto}
+  .mm-stick::before,.mm-stick::after{content:'';position:absolute;left:50%;top:50%;background:rgba(148,163,184,.22);border-radius:999px;pointer-events:none}
+  .mm-stick::before{width:70%;height:2px;transform:translate(-50%,-50%)}
+  .mm-stick::after{width:2px;height:70%;transform:translate(-50%,-50%)}
+  .mm-stick-knob{position:absolute;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fde68a,#f59e0b 55%,#b45309);border:2px solid rgba(255,255,255,.35);box-shadow:0 4px 10px rgba(0,0,0,.55);pointer-events:none;will-change:transform}
+  .mm-stick.active .mm-stick-knob{filter:brightness(1.12)}
+  .mm-acts{position:relative;width:184px;height:146px;flex:0 0 auto}
+  .mm-acts-inner{position:absolute;left:0;top:0;width:184px;height:146px}
+  .mp-act{position:absolute;border-radius:50%;border:2px solid #334155;background:rgba(30,41,59,.94);color:#f8fafc;font-weight:800;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:0;touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;box-shadow:0 3px 0 rgba(0,0,0,.45);line-height:1}
+  .mp-act .ico{font-size:17px;line-height:1}
+  .mp-act small{font-size:9px;font-weight:700;opacity:.92;letter-spacing:.02em}
+  .mp-act.fire{right:0;bottom:0;width:84px;height:84px;border-color:#ef4444;background:radial-gradient(circle at 35% 28%,rgba(248,113,113,.55),rgba(127,29,29,.82));color:#fff}
+  .mp-act.fire .ico{font-size:22px}
+  .mp-act.fire small{font-size:11px}
+  .mp-act.jump{right:88px;bottom:2px;width:64px;height:64px;border-color:#38bdf8;background:rgba(56,189,248,.22);color:#bae6fd}
+  .mp-act.knife{right:8px;bottom:90px;width:56px;height:56px;border-color:#94a3b8;background:rgba(148,163,184,.2);color:#e2e8f0}
+  .mp-act.bomb{right:70px;bottom:82px;width:56px;height:56px;border-color:#22c55e;background:rgba(34,197,94,.2);color:#bbf7d0}
+  .mp-act.tank{right:126px;bottom:72px;width:52px;height:52px;border-color:#facc15;background:rgba(250,204,21,.18);color:#fde68a}
+  .mp-act.held,.mp-act:active{filter:brightness(1.3);transform:scale(.94);box-shadow:0 1px 0 rgba(0,0,0,.45)}
+  @media (max-width:370px){
+    .metal-touch{gap:6px;padding-left:8px;padding-right:8px}
+    .mm-acts{width:158px;height:125px}
+    .mm-acts-inner{transform:scale(.855);transform-origin:top left}
+  }
+  @media (max-width:899px), (any-pointer:coarse){
+    .race-touch,.metal-touch{display:flex}
+  }
+  /* ── 手機橫向（橫版）沉浸式操控：畫面填滿 + 半透明手把疊在左右下角 ── */
+  .console-exit{display:none}
+  @media (orientation:landscape) and (hover:none) and (pointer:coarse){
+    body:not(.landscape-off):has(#p-race.active),
+    body:not(.landscape-off):has(#p-metal.active){overflow:hidden}
+    body:not(.landscape-off) #p-race.active .race-console,
+    body:not(.landscape-off) #p-metal.active .metal-console{position:fixed;inset:0;z-index:2000;display:block;width:100vw;height:100vh;height:100dvh;background:#000;overflow:hidden;touch-action:none;overscroll-behavior:contain}
+    body:not(.landscape-off) #p-race.active .race-stage,
+    body:not(.landscape-off) #p-metal.active .metal-stage{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;border:none;border-radius:0;background:#000}
+    body:not(.landscape-off) #p-race.active #race-cv,
+    body:not(.landscape-off) #p-metal.active #metal-cv{width:100%;height:100%;object-fit:contain;background:#000}
+    body:not(.landscape-off) #p-race.active .race-touch,
+    body:not(.landscape-off) #p-metal.active .metal-touch{position:absolute;inset:0;display:block;margin:0;padding:0;background:none;border:none;border-radius:0;pointer-events:none;z-index:5}
+    body:not(.landscape-off) #p-metal.active .mm-stick{position:absolute;left:calc(18px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));width:clamp(92px,28vh,122px);height:clamp(92px,28vh,122px);pointer-events:auto;opacity:.94}
+    body:not(.landscape-off) #p-metal.active .mm-acts{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));pointer-events:auto;opacity:.95}
+    body:not(.landscape-off) #p-race.active .rt-steer{position:absolute;left:calc(18px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));width:clamp(190px,36vw,300px);max-width:none;height:clamp(60px,19vh,76px);pointer-events:auto;opacity:.94}
+    body:not(.landscape-off) #p-race.active .rt-pedals{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));grid-template-columns:clamp(56px,10vw,72px) clamp(64px,12vw,84px);grid-template-rows:clamp(46px,13vh,58px) clamp(54px,15vh,68px);pointer-events:auto;opacity:.95}
+    body:not(.landscape-off) #p-race.active .rh-tl{top:calc(8px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left))}
+    body:not(.landscape-off) #p-race.active .rh-tc{top:calc(8px + env(safe-area-inset-top))}
+    body:not(.landscape-off) #p-race.active .rh-tr{top:calc(8px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right))}
+    body:not(.landscape-off) #p-race.active .rh-bl{left:calc(12px + env(safe-area-inset-left));bottom:calc(108px + env(safe-area-inset-bottom));width:88px;height:68px}
+    body:not(.landscape-off) #p-race.active .rh-br{right:calc(12px + env(safe-area-inset-right));bottom:calc(142px + env(safe-area-inset-bottom));min-width:146px;padding:6px 10px 6px 12px}
+    body:not(.landscape-off) #p-race.active .rh-spd{font-size:24px}
+    body:not(.landscape-off) #p-race.active .rh-gear{font-size:18px}
+    body:not(.landscape-off) #p-race.active .console-exit,
+    body:not(.landscape-off) #p-metal.active .console-exit{display:flex;align-items:center;position:absolute;left:50%;bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:6;padding:6px 12px;border-radius:999px;border:1px solid rgba(148,163,184,.4);background:rgba(15,23,42,.66);color:#cbd5e1;font-size:11px;font-weight:700;cursor:pointer;touch-action:manipulation;pointer-events:auto;backdrop-filter:blur(4px)}
+  }
+  @media (orientation:landscape) and (hover:none) and (pointer:coarse) and (max-height:360px){
+    body:not(.landscape-off) #p-metal.active .mm-acts{transform:scale(.84);transform-origin:bottom right}
+    body:not(.landscape-off) #p-race.active .rh-br{bottom:calc(126px + env(safe-area-inset-bottom))}
+    body:not(.landscape-off) #p-race.active .rh-bl{bottom:calc(96px + env(safe-area-inset-bottom))}
+  }
 </style>
 </head><body>
 <div class="shell">
@@ -1123,11 +1189,12 @@ const ARCADE_HTML = `<!doctype html>
       <div>
         <canvas id="tet-cv" width="200" height="400"></canvas>
         <div class="tet-pad">
-          <button id="t-hold" title="暫存">H</button>
-          <button id="t-l">◀</button>
-          <button id="t-rot">⟳</button>
-          <button id="t-r">▶</button>
-          <button id="t-drop">⬇</button>
+          <button id="t-hold" title="暫存方塊" aria-label="暫存方塊">HOLD</button>
+          <button id="t-rot" title="旋轉" aria-label="旋轉">⟳ 旋轉</button>
+          <button id="t-hard" title="直接落下" aria-label="直接落下">⤓ 落下</button>
+          <button id="t-l" title="左移" aria-label="左移">◀</button>
+          <button id="t-soft" title="加速下降" aria-label="加速下降">⬇ 慢落</button>
+          <button id="t-r" title="右移" aria-label="右移">▶</button>
         </div>
       </div>
       <div class="tet-side">
@@ -1150,6 +1217,7 @@ const ARCADE_HTML = `<!doctype html>
   <!-- 10. 🏎️ 3D GT3 房車競速（Macau Guia / 4 賽道多人連線） -->
   <section class="panel card" id="p-race">
     <div id="race-st" class="status">🏎️ GT3 3D 街道競速・1~6 人同房連線</div>
+    <div id="race-console" class="race-console">
     <div id="race-stage" class="race-stage">
       <canvas id="race-cv"></canvas>
       <div id="race-hud" class="race-hud">
@@ -1197,11 +1265,17 @@ const ARCADE_HTML = `<!doctype html>
         </div>
       </div>
     </div>
-    <div class="race-pad">
-      <button class="race-btn" id="rc-left">◀ 左轉</button>
-      <button class="race-btn" id="rc-right">右轉 ▶</button>
-      <button class="race-btn brake" id="rc-brake">🛑</button>
-      <button class="race-btn nitro" id="rc-nitro">🔥 氮氣</button>
+    <div id="race-touch" class="race-touch">
+      <div id="rt-steer" class="rt-steer" aria-label="左右拖曳轉向">
+        <div id="rt-steer-knob" class="rt-steer-knob"></div>
+      </div>
+      <div class="rt-pedals">
+        <button class="rt-pedal nitro" id="rc-nitro" aria-label="氮氣"><span class="ico">🔥</span><small>氮氣</small></button>
+        <button class="rt-pedal brake" id="rc-brake" aria-label="煞車"><span class="ico">🛑</span><small>煞車</small></button>
+        <button class="rt-pedal gas" id="rc-gas" aria-label="油門"><span class="ico">▲</span><small>油門</small></button>
+      </div>
+    </div>
+    <button class="console-exit" id="race-exit" aria-label="退出橫向模式">✕ 退出橫向</button>
     </div>
     <div class="row" style="margin-top:8px">
       <button class="btn pri" id="race-start">🏁 3-2-1 開跑！</button>
@@ -1222,30 +1296,31 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-rlaps="3">3圈</button>
     </div>
     <div id="race-roster" class="hist muted">目前尚無車手，直接點「🏁 3-2-1 開跑！」即可開戰！</div>
-    <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：←/→ 或 A/D 轉向・↑/W 油門・↓/S 煞車・空白鍵/Shift 氮氣・C 換視角（過彎＆跟車尾流可集氮氣！）</div>
+    <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：←/→ 或 A/D 轉向・↑/W 油門・↓/S 煞車・空白鍵/Shift 氮氣・C 換視角<br>手機：左側拖曳轉向・右側油門／煞車／氮氣（橫放或全螢幕更順手）</div>
   </section>
 
   <!-- 11. 🪖 鋼鐵突擊 IRON SLUG（合金彈頭風 2–4 人線上合作） -->
   <section class="panel card" id="p-metal">
     <div id="metal-st" class="status">🪖 鋼鐵突擊 IRON SLUG・2–4 人線上合作街機射擊</div>
+    <div id="metal-console" class="metal-console">
     <div id="metal-stage" class="metal-stage">
       <canvas id="metal-cv"></canvas>
     </div>
-    <div class="metal-pad">
-      <div class="mp-dpad">
-        <div></div>
-        <button class="mp-btn" id="mp-up">▲</button>
-        <div></div>
-        <button class="mp-btn" id="mp-left">◀</button>
-        <button class="mp-btn" id="mp-down">▼</button>
-        <button class="mp-btn" id="mp-right">▶</button>
+    <div id="metal-touch" class="metal-touch">
+      <div id="mp-stick" class="mm-stick" aria-label="移動與瞄準搖桿">
+        <div id="mp-knob" class="mm-stick-knob"></div>
       </div>
-      <div class="mp-acts">
-        <button class="mp-btn fire" id="mp-fire">🔥 射擊</button>
-        <button class="mp-btn jump" id="mp-jump">⬆ 跳躍</button>
-        <button class="mp-btn bomb" id="mp-bomb">💣 手雷</button>
-        <button class="mp-btn tank" id="mp-tank">🚜 戰車</button>
+      <div class="mm-acts">
+        <div class="mm-acts-inner">
+          <button class="mp-act tank" id="mp-tank" aria-label="上車或下車"><span class="ico">🚜</span><small>戰車</small></button>
+          <button class="mp-act bomb" id="mp-bomb" aria-label="手榴彈"><span class="ico">💣</span><small>手雷</small></button>
+          <button class="mp-act knife" id="mp-knife" aria-label="小刀"><span class="ico">🗡</span><small>小刀</small></button>
+          <button class="mp-act jump" id="mp-jump" aria-label="跳躍"><span class="ico">⬆</span><small>跳躍</small></button>
+          <button class="mp-act fire" id="mp-fire" aria-label="射擊"><span class="ico">🔥</span><small>射擊</small></button>
+        </div>
       </div>
+    </div>
+    <button class="console-exit" id="metal-exit" aria-label="退出橫向模式">✕ 退出橫向</button>
     </div>
     <div class="row" style="margin-top:8px">
       <button class="btn pri" id="metal-start">🚀 開始任務！</button>
@@ -1267,7 +1342,7 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-mchar="1">🕶️ 菲奧（護目鏡）</button>
     </div>
     <div id="metal-roster" class="hist muted">目前尚無隊員，點「🙋 加入小隊」或直接「🚀 開始任務！」即可出擊（最多 4 人線上合作）！</div>
-    <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：WASD／方向鍵移動與瞄準・J/Z/空白鍵 射擊・F/V 揮刀（近身解救戰俘）・K/X 跳躍・L/C 手榴彈・E/Shift 上下戰車（按住↓+E 戰車自爆衝鋒！）</div>
+    <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：WASD／方向鍵移動與瞄準・J/Z/空白鍵 射擊・F/V 揮刀（近身解救戰俘）・K/X 跳躍・L/C 手榴彈・E/Shift 上下戰車（按住↓+E 戰車自爆衝鋒！）<br>手機：左側搖桿移動／斜上瞄準・右側按住射擊、跳躍、小刀（解救戰俘）、手雷、戰車（橫放或全螢幕更順手）</div>
   </section>
 
   <!-- 5. 群組投票與活動報名（福委會完整版） -->
@@ -1659,6 +1734,7 @@ function switchTab(t) {
   document.querySelectorAll('button[data-t]').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
   document.body.classList.toggle('race-wide', t === 'race' || t === 'metal')
+  document.body.classList.remove('landscape-off')
   if (t === 'rank') loadLeaderboard()
   if (t === 'race') ensureRaceScript()
   if (t === 'metal') ensureMetalScript()
@@ -1719,6 +1795,14 @@ $('rank-reset-season').onclick = async () => {
   if (d.ok) loadLeaderboard()
 }
 document.querySelectorAll('button[data-t]').forEach((b) => { b.onclick = () => { beep(440, 0.04); switchTab(b.dataset.t) } })
+;['metal-exit', 'race-exit'].forEach((id) => {
+  const el = $(id)
+  if (el) el.addEventListener('click', (e) => { e.preventDefault(); document.body.classList.add('landscape-off') })
+})
+const orientationMq = matchMedia('(orientation: landscape)')
+const onOrientationChange = () => { if (!orientationMq.matches) document.body.classList.remove('landscape-off') }
+if (orientationMq.addEventListener) orientationMq.addEventListener('change', onOrientationChange)
+else if (orientationMq.addListener) orientationMq.addListener(onOrientationChange)
 switchTab(initTab)
 
 // ── Build Grids ──
@@ -2291,18 +2375,19 @@ $('tet-pause').onclick = () => { if (!tTimer) return; tPaused = !tPaused; $('tet
 $('tet-m-coop').onclick = () => post('tetris/mode', { mode: 'coop' })
 $('tet-m-vs').onclick = () => post('tetris/mode', { mode: 'versus' })
 $('tet-goal').onclick = () => post('tetris/goal')
-$('t-l').onclick = () => { if (tp && !tPaused && !collide(tp.m, tp.x - 1, tp.y)) { tp.x--; drawTet() } }
-$('t-r').onclick = () => { if (tp && !tPaused && !collide(tp.m, tp.x + 1, tp.y)) { tp.x++; drawTet() } }
-$('t-rot').onclick = () => {
+function tetMove(dx) {
+  if (tp && !tPaused && !collide(tp.m, tp.x + dx, tp.y)) { tp.x += dx; drawTet() }
+}
+function tetRotate() {
   if (!tp || tPaused) return
   const rot = tp.m[0].map((_, i) => tp.m.map((r) => r[i]).reverse())
   if (!collide(rot, tp.x, tp.y)) { tp.m = rot; drawTet() }
 }
-$('t-drop').onclick = () => {
+function tetHardDrop() {
   if (!tp || tPaused) return
   tp.y = ghostY(); lockTet(); drawTet()
 }
-$('t-hold').onclick = () => {
+function tetHold() {
   if (!tp || tPaused || tHoldUsed) return
   tHoldUsed = true
   const cur = { i: tp.i, m: SHAPES[tp.i].map((r) => [...r]), c: tp.i + 1, x: 3, y: 0 }
@@ -2310,15 +2395,97 @@ $('t-hold').onclick = () => {
   else { tHold = cur; spawnTet(); tHoldUsed = true }
   drawSmall('tet-hold', tHold); drawTet()
 }
+function bindTetButton(id, fn, repeatMs) {
+  const el = $(id)
+  if (!el) return
+  let timer = null
+  const stop = () => {
+    if (timer) { clearInterval(timer); timer = null }
+    el.classList.remove('held')
+  }
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return
+    e.preventDefault()
+    try { el.setPointerCapture(e.pointerId) } catch {}
+    stop()
+    el.classList.add('held')
+    fn()
+    if (repeatMs) timer = setInterval(fn, repeatMs)
+    if (navigator.vibrate) navigator.vibrate(6)
+  })
+  const up = (e) => { e.preventDefault(); stop() }
+  el.addEventListener('pointerup', up)
+  el.addEventListener('pointercancel', up)
+  el.addEventListener('lostpointercapture', stop)
+  el.addEventListener('pointerleave', (e) => {
+    if (!el.hasPointerCapture || !el.hasPointerCapture(e.pointerId)) stop()
+  })
+  el.addEventListener('contextmenu', (e) => e.preventDefault())
+  el.addEventListener('click', (e) => { if (e.detail === 0) fn() })
+}
+bindTetButton('t-l', () => tetMove(-1), 95)
+bindTetButton('t-r', () => tetMove(1), 95)
+bindTetButton('t-soft', stepTet, 60)
+bindTetButton('t-rot', tetRotate, 0)
+bindTetButton('t-hard', tetHardDrop, 0)
+bindTetButton('t-hold', tetHold, 0)
+// 手機直覺手勢：棋盤上左右滑動移動、下滑慢落、上滑直接落下、點一下旋轉
+;(() => {
+  const cv = $('tet-cv')
+  if (!cv) return
+  let drag = null
+  cv.addEventListener('pointerdown', (e) => {
+    if (!$('p-tetris').classList.contains('active')) return
+    e.preventDefault()
+    try { cv.setPointerCapture(e.pointerId) } catch {}
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), did: false }
+  })
+  cv.addEventListener('pointermove', (e) => {
+    if (!drag || drag.id !== e.pointerId) return
+    e.preventDefault()
+    const dx = e.clientX - drag.x
+    const dy = e.clientY - drag.y
+    const stepX = 24
+    const stepY = 28
+    if (Math.abs(dx) >= stepX && Math.abs(dx) >= Math.abs(dy) * 0.8) {
+      const steps = Math.trunc(dx / stepX)
+      for (let i = 0; i < Math.abs(steps); i++) tetMove(steps > 0 ? 1 : -1)
+      drag.x += steps * stepX
+      drag.did = true
+    } else if (dy >= stepY && Math.abs(dy) > Math.abs(dx) * 1.1) {
+      const steps = Math.trunc(dy / stepY)
+      for (let i = 0; i < steps; i++) stepTet()
+      drag.y += steps * stepY
+      drag.did = true
+    }
+  })
+  const end = (e) => {
+    if (!drag || drag.id !== e.pointerId) return
+    const d = drag
+    drag = null
+    if (e.type === 'pointercancel') return
+    const totalX = e.clientX - d.sx
+    const totalY = e.clientY - d.sy
+    const dt = performance.now() - d.t
+    if (!d.did && dt < 320 && Math.hypot(totalX, totalY) < 14) {
+      tetRotate()
+    } else if (!d.did && totalY < -44 && Math.abs(totalY) > Math.abs(totalX) * 1.2) {
+      tetHardDrop()
+    }
+  }
+  cv.addEventListener('pointerup', end)
+  cv.addEventListener('pointercancel', end)
+  cv.addEventListener('contextmenu', (e) => e.preventDefault())
+})()
 addEventListener('keydown', (e) => {
   if (!$('p-tetris').classList.contains('active') || !tp) return
-  if (e.key === 'ArrowLeft') $('t-l').click()
-  else if (e.key === 'ArrowRight') $('t-r').click()
-  else if (e.key === 'ArrowUp') $('t-rot').click()
+  if (e.key === 'ArrowLeft') tetMove(-1)
+  else if (e.key === 'ArrowRight') tetMove(1)
+  else if (e.key === 'ArrowUp') tetRotate()
   else if (e.key === 'ArrowDown') stepTet()
-  else if (e.key === 'c' || e.key === 'C') $('t-hold').click()
+  else if (e.key === 'c' || e.key === 'C') tetHold()
   else if (e.key === 'p' || e.key === 'P') $('tet-pause').click()
-  else if (e.key === ' ') { e.preventDefault(); $('t-drop').click() }
+  else if (e.key === ' ') { e.preventDefault(); tetHardDrop() }
 })
 
 // ── Boot ──
