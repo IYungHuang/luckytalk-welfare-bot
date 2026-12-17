@@ -602,6 +602,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.worldIdx = 0
       this.pulse = 0
       this.shake = 0
+      this.smoothBass = 0
+      this.smoothMid = 0
       this.inZone = false
       this.ready = false
       this.shockwaves = []
@@ -730,15 +732,16 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         const bellMat = new THREE.MeshBasicMaterial({
           color: i % 2 === 0 ? 0x22d3ee : 0x60a5fa,
           transparent: true,
-          opacity: 0.34,
+          opacity: 0.32,
           blending: THREE.AdditiveBlending,
           side: THREE.DoubleSide,
+          depthWrite: false,
         })
         const bell = new THREE.Mesh(bellGeo, bellMat)
         jg.add(bell)
         const rim = new THREE.Mesh(
           new THREE.TorusGeometry(0.82, 0.025, 8, 32),
-          new THREE.MeshBasicMaterial({ color: 0xa5f3fc, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending })
+          new THREE.MeshBasicMaterial({ color: 0xa5f3fc, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false })
         )
         rim.rotation.x = Math.PI / 2
         rim.position.y = -0.18
@@ -984,11 +987,16 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       if (!this.ready) return
       this.inZone = inZone
       const speedScale = inZone ? 0.14 : 1.0
-      const bass = energy.bass || 0
-      const mid = energy.mid || 0
+      const rawBass = energy.bass || 0
+      const rawMid = energy.mid || 0
+      const k = Math.min(1, dt * 8.5)
+      this.smoothBass += (rawBass - this.smoothBass) * k
+      this.smoothMid += (rawMid - this.smoothMid) * k
+      const bass = this.smoothBass
+      const mid = this.smoothMid
       const beat = energy.beat || 0
       this.pulse *= Math.pow(0.08, dt)
-      this.shake *= Math.pow(0.02, dt)
+      this.shake *= Math.pow(0.015, dt)
 
       this.skyMat.uniforms.uTime.value = t
       this.skyMat.uniforms.uBass.value = bass
@@ -1059,9 +1067,9 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         this.coreMat.opacity = 0.26 + beat * 0.28 + this.pulse * 0.2
       }
 
-      // 相機呼吸與微震
-      const sx = (Math.random() - 0.5) * this.shake
-      const sy = (Math.random() - 0.5) * this.shake
+      // 相機呼吸與平滑微震
+      const sx = Math.sin(t * 42.0) * this.shake * 0.45
+      const sy = Math.cos(t * 35.0) * this.shake * 0.45
       this.camera.position.x = Math.sin(t * 0.42) * 0.55 + sx
       this.camera.position.y = 1.4 + Math.cos(t * 0.33) * 0.32 + sy
       this.camera.position.z = 13.5 - bass * 0.7 - this.pulse * 0.45
