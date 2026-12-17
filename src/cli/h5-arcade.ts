@@ -340,6 +340,7 @@ function newWheel(): WheelState {
 interface ArcadeHub {
 	id: string
 	rooms: Set<number>
+	linkedHubs: Set<ArcadeHub>
 	subscribers: Map<ServerResponse, string>
 	lastSeen: Map<string, number>
 	ttt: TttState
@@ -412,6 +413,7 @@ export async function initArcadePersistence(backend: KvBackend): Promise<number>
 		hubs.set(data.id, {
 			id: data.id,
 			rooms: new Set(Array.isArray(data.rooms) ? data.rooms.map(Number) : []),
+			linkedHubs: new Set(),
 			subscribers: new Map(),
 			lastSeen: new Map(),
 			ttt: (data.ttt as TttState) ?? newTtt(),
@@ -464,6 +466,7 @@ function getHub(id: string): ArcadeHub {
 		h = {
 			id,
 			rooms: new Set(),
+			linkedHubs: new Set(),
 			subscribers: new Map(),
 			lastSeen: new Map(),
 			ttt: newTtt(),
@@ -485,48 +488,77 @@ function getHub(id: string): ArcadeHub {
 	return h
 }
 
+function getGameHub(h: ArcadeHub): ArcadeHub {
+	const m = /^(\d+):/.exec(h.id)
+	if (!m) return h
+	const gh = getHub(`room:${m[1]}`)
+	gh.linkedHubs.add(h)
+	for (const r of h.rooms) gh.rooms.add(r)
+	return gh
+}
+
+function collectOnlineUids(hub: ArcadeHub, now: number, out: Set<string>): void {
+	for (const [s, uid] of hub.subscribers.entries()) {
+		if (s.writableEnded || s.destroyed) {
+			hub.subscribers.delete(s)
+			activeArcadeSse = Math.max(0, activeArcadeSse - 1)
+		} else {
+			out.add(uid)
+		}
+	}
+	for (const [uid, ts] of hub.lastSeen.entries()) {
+		if (now - ts > 15_000) hub.lastSeen.delete(uid)
+		else out.add(uid)
+	}
+}
+
+function countOnline(hub: ArcadeHub, now: number): number {
+	const uids = new Set<string>()
+	collectOnlineUids(hub, now, uids)
+	return uids.size
+}
+
 function publicHub(h: ArcadeHub) {
+	const gh = getGameHub(h)
 	const uniqueVoters = new Set<string>()
 	for (const o of h.poll.options) for (const v of o.voters) uniqueVoters.add(v.uid)
 	const now = Date.now()
-	const uniqueOnline = new Set<string>()
-	for (const [s, uid] of h.subscribers.entries()) {
-		if (s.writableEnded || s.destroyed) {
-			h.subscribers.delete(s)
-			activeArcadeSse = Math.max(0, activeArcadeSse - 1)
-		} else {
-			uniqueOnline.add(uid)
-		}
+	const online = countOnline(h, now)
+	let gameOnline = online
+	if (gh !== h) {
+		const gameUids = new Set<string>()
+		collectOnlineUids(gh, now, gameUids)
+		for (const c of gh.wsClients) gameUids.add(c.uid)
+		for (const linked of gh.linkedHubs) collectOnlineUids(linked, now, gameUids)
+		gameOnline = gameUids.size
 	}
-	for (const [uid, ts] of h.lastSeen.entries()) {
-		if (now - ts > 15_000) h.lastSeen.delete(uid)
-		else uniqueOnline.add(uid)
-	}
-	advanceRaceClock(h.race, now)
+	advanceRaceClock(gh.race, now)
 	return {
 		id: h.id,
 		serverNow: now,
-		online: uniqueOnline.size,
-		ttt: h.ttt,
-		oth: h.oth,
+		online,
+		gameOnline,
+		gameShared: gh !== h,
+		ttt: gh.ttt,
+		oth: gh.oth,
 		rps: {
-			players: h.rps.players,
-			ready: { A: Boolean(h.rps.picks.A), B: Boolean(h.rps.picks.B) },
-			revealed: h.rps.revealed,
-			scores: h.rps.scores,
-			bestOf: h.rps.bestOf,
-			round: h.rps.round,
-			matchWinner: h.rps.matchWinner,
-			history: h.rps.history.slice(-8),
+			players: gh.rps.players,
+			ready: { A: Boolean(gh.rps.picks.A), B: Boolean(gh.rps.picks.B) },
+			revealed: gh.rps.revealed,
+			scores: gh.rps.scores,
+			bestOf: gh.rps.bestOf,
+			round: gh.rps.round,
+			matchWinner: gh.rps.matchWinner,
+			history: gh.rps.history.slice(-8),
 		},
 		tetris: {
-			mode: h.tetris.mode,
-			coopGoal: h.tetris.coopGoal,
-			totalLines: h.tetris.totalLines,
-			cleared: h.tetris.cleared,
-			garbageSeq: h.tetris.garbageSeq,
-			lastGarbage: h.tetris.lastGarbage,
-			ranking: Object.values(h.tetris.board).sort((a, b) => b.score - a.score),
+			mode: gh.tetris.mode,
+			coopGoal: gh.tetris.coopGoal,
+			totalLines: gh.tetris.totalLines,
+			cleared: gh.tetris.cleared,
+			garbageSeq: gh.tetris.garbageSeq,
+			lastGarbage: gh.tetris.lastGarbage,
+			ranking: Object.values(gh.tetris.board).sort((a, b) => b.score - a.score),
 		},
 		poll: {
 			...h.poll,
@@ -549,8 +581,8 @@ function publicHub(h: ArcadeHub) {
 			personSummary: summarizeByPerson(h.order.entries),
 		},
 		team: h.team,
-		race: h.race,
-		metal: h.metal,
+		race: gh.race,
+		metal: gh.metal,
 	}
 }
 
@@ -594,22 +626,24 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 		const player = extractPlayer(v.fields)
 		const hubId = hubParam || `${v.fields.roomId || 'r'}:${v.fields.messageId || 'm'}`
 		const h = getHub(hubId)
+		const gh = getGameHub(h)
 
 		wss.handleUpgrade(req, socket, head, (ws) => {
 			const client = { ws, uid: player.uid }
-			h.wsClients.add(client)
+			gh.wsClients.add(client)
 			h.lastSeen.set(player.uid, Date.now())
+			gh.lastSeen.set(player.uid, Date.now())
 			try {
 				ws.send(
 					JSON.stringify({
 						type: 'hello',
 						serverNow: Date.now(),
-						metal: h.metal,
-						race: h.race,
+						metal: gh.metal,
+						race: gh.race,
 					}),
 				)
 			} catch {
-				h.wsClients.delete(client)
+				gh.wsClients.delete(client)
 				return
 			}
 
@@ -622,6 +656,7 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 				}
 				const now = Date.now()
 				h.lastSeen.set(player.uid, now)
+				gh.lastSeen.set(player.uid, now)
 				if (msg.type === 'ping') {
 					try {
 						ws.send(JSON.stringify({ type: 'pong', serverNow: now }))
@@ -637,7 +672,7 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 							? (body.tank as Record<string, unknown>)
 							: undefined
 					const { justFinished } = syncMetalPlayer(
-						h.metal,
+						gh.metal,
 						player,
 						{
 							x: Number(body.x) || 0,
@@ -712,7 +747,7 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						now,
 					)
 					if (justFinished) {
-						broadcastHub(h, false)
+						broadcastGameHub(gh, false)
 					}
 					const hasUrgent =
 						justFinished ||
@@ -721,15 +756,15 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						(Array.isArray(body.explodedBarrelIds) && body.explodedBarrelIds.length > 0) ||
 						(Array.isArray(body.destroyedTowerIds) && body.destroyedTowerIds.length > 0) ||
 						(Array.isArray(body.detonatedMineIds) && body.detonatedMineIds.length > 0)
-					if (hasUrgent || now - h.lastMetalWsPushAt >= 33) {
-						h.lastMetalWsPushAt = now
-						pushWs(h, { type: 'metal', serverNow: now, metal: h.metal })
+					if (hasUrgent || now - gh.lastMetalWsPushAt >= 33) {
+						gh.lastMetalWsPushAt = now
+						pushWs(gh, { type: 'metal', serverNow: now, metal: gh.metal })
 					}
 					return
 				}
 				if (msg.type === 'race/sync') {
 					const { justFinishedRace } = syncRacerTelemetry(
-						h.race,
+						gh.race,
 						player,
 						{
 							totalZ: Number(body.totalZ) || 0,
@@ -743,13 +778,13 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						},
 						now,
 					)
-					if (justFinishedRace && h.race.recordedRound !== h.race.round) {
-						h.race.recordedRound = h.race.round
-						const track = RACE_TRACKS[h.race.trackId] ?? RACE_TRACKS.sunset
-						const top = h.race.finalStandings[0]
-						leaderboard.recordRace(h.rooms, {
+					if (justFinishedRace && gh.race.recordedRound !== gh.race.round) {
+						gh.race.recordedRound = gh.race.round
+						const track = RACE_TRACKS[gh.race.trackId] ?? RACE_TRACKS.sunset
+						const top = gh.race.finalStandings[0]
+						leaderboard.recordRace(gh.rooms, {
 							trackName: track.name,
-							results: h.race.finalStandings.map((s) => ({
+							results: gh.race.finalStandings.map((s) => ({
 								player: { uid: s.uid, name: s.name },
 								rank: s.rank,
 								finishMs: s.finishMs,
@@ -758,17 +793,17 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 								? `🏎️ 房車賽車（${track.name}）：🥇 ${top.name} ${formatRaceTime(top.finishMs)}`
 								: `🏎️ 房車賽車（${track.name}）完賽`,
 						})
-						broadcastHub(h, false)
+						broadcastGameHub(gh, false)
 					}
-					if (justFinishedRace || now - h.lastRaceWsPushAt >= 40) {
-						h.lastRaceWsPushAt = now
-						pushWs(h, { type: 'race', serverNow: now, race: h.race })
+					if (justFinishedRace || now - gh.lastRaceWsPushAt >= 40) {
+						gh.lastRaceWsPushAt = now
+						pushWs(gh, { type: 'race', serverNow: now, race: gh.race })
 					}
 				}
 			})
 
 			const cleanup = () => {
-				h.wsClients.delete(client)
+				gh.wsClients.delete(client)
 			}
 			ws.on('close', cleanup)
 			ws.on('error', cleanup)
@@ -776,19 +811,35 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 	})
 }
 
-function broadcastHub(h: ArcadeHub, persist = true) {
-	if (persist) persistHub(h)
-	pushWs(h, { type: 'state', serverNow: Date.now(), metal: h.metal, race: h.race })
-	const data = `data: ${JSON.stringify(publicHub(h))}\n\n`
-	for (const s of h.subscribers.keys()) {
+function pushSse(target: ArcadeHub) {
+	if (target.subscribers.size === 0) return
+	const data = `data: ${JSON.stringify(publicHub(target))}\n\n`
+	for (const s of target.subscribers.keys()) {
 		try {
 			if (s.writableEnded || s.destroyed) throw new Error('closed')
 			s.write(data)
 		} catch {
-			if (h.subscribers.delete(s)) {
+			if (target.subscribers.delete(s)) {
 				activeArcadeSse = Math.max(0, activeArcadeSse - 1)
 			}
 		}
+	}
+}
+
+function broadcastHub(h: ArcadeHub, persist = true) {
+	if (persist) persistHub(h)
+	if (getGameHub(h) === h) {
+		pushWs(h, { type: 'state', serverNow: Date.now(), metal: h.metal, race: h.race })
+	}
+	pushSse(h)
+}
+
+function broadcastGameHub(gh: ArcadeHub, persist = true) {
+	if (persist) persistHub(gh)
+	pushWs(gh, { type: 'state', serverNow: Date.now(), metal: gh.metal, race: gh.race })
+	pushSse(gh)
+	for (const linked of gh.linkedHubs) {
+		if (linked.subscribers.size > 0) pushSse(linked)
 	}
 }
 
@@ -991,10 +1042,14 @@ const ARCADE_HTML = `<!doctype html>
   }
   /* ── 遊戲觸控手把（賽車／鋼鐵突擊共用全螢幕容器） ── */
   .race-console,.metal-console{width:100%;user-select:none;-webkit-user-select:none}
-  .race-console:fullscreen,.metal-console:fullscreen{display:flex;flex-direction:column;width:100vw;height:100vh;background:#05080e}
+  .race-console:fullscreen,.metal-console:fullscreen{display:flex;flex-direction:column;width:100vw;height:100vh;height:100dvh;background:#05080e}
   .race-console:fullscreen .race-stage,.metal-console:fullscreen .metal-stage{flex:1 1 auto;min-height:0;aspect-ratio:auto;border:none;border-radius:0}
   .race-console:fullscreen #race-cv,.metal-console:fullscreen #metal-cv{object-fit:contain;background:#000}
   .race-console:fullscreen .race-touch,.metal-console:fullscreen .metal-touch{flex:0 0 auto;margin-top:0;border-radius:0;border-left:none;border-right:none;border-bottom:none}
+  .race-console:-webkit-full-screen,.metal-console:-webkit-full-screen{display:flex;flex-direction:column;width:100vw;height:100vh;height:100dvh;background:#05080e}
+  .race-console:-webkit-full-screen .race-stage,.metal-console:-webkit-full-screen .metal-stage{flex:1 1 auto;min-height:0;aspect-ratio:auto;border:none;border-radius:0}
+  .race-console:-webkit-full-screen #race-cv,.metal-console:-webkit-full-screen #metal-cv{object-fit:contain;background:#000}
+  .race-console:-webkit-full-screen .race-touch,.metal-console:-webkit-full-screen .metal-touch{flex:0 0 auto;margin-top:0;border-radius:0;border-left:none;border-right:none;border-bottom:none}
   .race-touch{display:none;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(180deg,#111827,#0b0f17);border:1px solid #1e293b;border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:contain}
   .rt-steer{position:relative;flex:1 1 auto;min-width:0;max-width:220px;height:64px;border-radius:999px;background:radial-gradient(ellipse at center,rgba(51,65,85,.55),rgba(15,23,42,.85));border:2px solid rgba(148,163,184,.4);touch-action:none;overflow:hidden;box-shadow:inset 0 4px 14px rgba(0,0,0,.55)}
   .rt-steer::before{content:'◀';position:absolute;left:10px;top:50%;transform:translateY(-50%);color:rgba(148,163,184,.75);font-size:13px;pointer-events:none}
@@ -1045,37 +1100,61 @@ const ARCADE_HTML = `<!doctype html>
   @media (max-width:899px), (any-pointer:coarse){
     .race-touch,.metal-touch{display:flex}
   }
-  /* ── 手機橫向（橫版）沉浸式操控：畫面填滿 + 半透明手把疊在左右下角 ── */
+  /* ── 手機橫向（橫版）沉浸式操控：僅在遊玩中或手動全螢幕時填滿畫面 + 半透明手把疊在左右下角 ── */
   .console-exit{display:none}
   @media (orientation:landscape) and (hover:none) and (pointer:coarse){
-    body:not(.landscape-off):has(#p-race.active),
-    body:not(.landscape-off):has(#p-metal.active){overflow:hidden}
-    body:not(.landscape-off) #p-race.active .race-console,
-    body:not(.landscape-off) #p-metal.active .metal-console{position:fixed;inset:0;z-index:2000;display:block;width:100vw;height:100vh;height:100dvh;background:#000;overflow:hidden;touch-action:none;overscroll-behavior:contain}
-    body:not(.landscape-off) #p-race.active .race-stage,
-    body:not(.landscape-off) #p-metal.active .metal-stage{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;border:none;border-radius:0;background:#000}
-    body:not(.landscape-off) #p-race.active #race-cv,
-    body:not(.landscape-off) #p-metal.active #metal-cv{width:100%;height:100%;object-fit:contain;background:#000}
-    body:not(.landscape-off) #p-race.active .race-touch,
-    body:not(.landscape-off) #p-metal.active .metal-touch{position:absolute;inset:0;display:block;margin:0;padding:0;background:none;border:none;border-radius:0;pointer-events:none;z-index:5}
-    body:not(.landscape-off) #p-metal.active .mm-stick{position:absolute;left:calc(18px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));width:clamp(92px,28vh,122px);height:clamp(92px,28vh,122px);pointer-events:auto;opacity:.94}
-    body:not(.landscape-off) #p-metal.active .mm-acts{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));pointer-events:auto;opacity:.95}
-    body:not(.landscape-off) #p-race.active .rt-steer{position:absolute;left:calc(18px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));width:clamp(190px,36vw,300px);max-width:none;height:clamp(60px,19vh,76px);pointer-events:auto;opacity:.94}
-    body:not(.landscape-off) #p-race.active .rt-pedals{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));grid-template-columns:clamp(56px,10vw,72px) clamp(64px,12vw,84px);grid-template-rows:clamp(46px,13vh,58px) clamp(54px,15vh,68px);pointer-events:auto;opacity:.95}
-    body:not(.landscape-off) #p-race.active .rh-tl{top:calc(8px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left))}
-    body:not(.landscape-off) #p-race.active .rh-tc{top:calc(8px + env(safe-area-inset-top))}
-    body:not(.landscape-off) #p-race.active .rh-tr{top:calc(8px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right))}
-    body:not(.landscape-off) #p-race.active .rh-bl{left:calc(12px + env(safe-area-inset-left));bottom:calc(108px + env(safe-area-inset-bottom));width:88px;height:68px}
-    body:not(.landscape-off) #p-race.active .rh-br{right:calc(12px + env(safe-area-inset-right));bottom:calc(142px + env(safe-area-inset-bottom));min-width:146px;padding:6px 10px 6px 12px}
-    body:not(.landscape-off) #p-race.active .rh-spd{font-size:24px}
-    body:not(.landscape-off) #p-race.active .rh-gear{font-size:18px}
-    body:not(.landscape-off) #p-race.active .console-exit,
-    body:not(.landscape-off) #p-metal.active .console-exit{display:flex;align-items:center;position:absolute;left:50%;bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:6;padding:6px 12px;border-radius:999px;border:1px solid rgba(148,163,184,.4);background:rgba(15,23,42,.66);color:#cbd5e1;font-size:11px;font-weight:700;cursor:pointer;touch-action:manipulation;pointer-events:auto;backdrop-filter:blur(4px)}
+    body.race-wide.in-play:not(.landscape-off),
+    body.race-wide.landscape-force:not(.landscape-off){overflow:hidden}
+    body.in-play:not(.landscape-off) #p-race.active .race-console,
+    body.in-play:not(.landscape-off) #p-metal.active .metal-console,
+    body.landscape-force:not(.landscape-off) #p-race.active .race-console,
+    body.landscape-force:not(.landscape-off) #p-metal.active .metal-console{position:fixed;inset:0;z-index:2000;display:block;width:100vw;height:100vh;height:100dvh;background:#000;overflow:hidden;touch-action:none;overscroll-behavior:contain}
+    body.in-play:not(.landscape-off) #p-race.active .race-stage,
+    body.in-play:not(.landscape-off) #p-metal.active .metal-stage,
+    body.landscape-force:not(.landscape-off) #p-race.active .race-stage,
+    body.landscape-force:not(.landscape-off) #p-metal.active .metal-stage{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;border:none;border-radius:0;background:#000}
+    body.in-play:not(.landscape-off) #p-race.active #race-cv,
+    body.in-play:not(.landscape-off) #p-metal.active #metal-cv,
+    body.landscape-force:not(.landscape-off) #p-race.active #race-cv,
+    body.landscape-force:not(.landscape-off) #p-metal.active #metal-cv{width:100%;height:100%;object-fit:contain;background:#000}
+    body.in-play:not(.landscape-off) #p-race.active .race-touch,
+    body.in-play:not(.landscape-off) #p-metal.active .metal-touch,
+    body.landscape-force:not(.landscape-off) #p-race.active .race-touch,
+    body.landscape-force:not(.landscape-off) #p-metal.active .metal-touch{position:absolute;inset:0;display:block;margin:0;padding:0;background:none;border:none;border-radius:0;pointer-events:none;z-index:5}
+    body.in-play:not(.landscape-off) #p-metal.active .mm-stick,
+    body.landscape-force:not(.landscape-off) #p-metal.active .mm-stick{position:absolute;left:calc(18px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));width:clamp(92px,28vh,122px);height:clamp(92px,28vh,122px);pointer-events:auto;opacity:.94}
+    body.in-play:not(.landscape-off) #p-metal.active .mm-acts,
+    body.landscape-force:not(.landscape-off) #p-metal.active .mm-acts{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));pointer-events:auto;opacity:.95}
+    body.in-play:not(.landscape-off) #p-race.active .rt-steer,
+    body.landscape-force:not(.landscape-off) #p-race.active .rt-steer{position:absolute;left:calc(18px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));width:clamp(190px,36vw,300px);max-width:none;height:clamp(60px,19vh,76px);pointer-events:auto;opacity:.94}
+    body.in-play:not(.landscape-off) #p-race.active .rt-pedals,
+    body.landscape-force:not(.landscape-off) #p-race.active .rt-pedals{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));grid-template-columns:clamp(56px,10vw,72px) clamp(64px,12vw,84px);grid-template-rows:clamp(46px,13vh,58px) clamp(54px,15vh,68px);pointer-events:auto;opacity:.95}
+    body.in-play:not(.landscape-off) #p-race.active .rh-tl,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-tl{top:calc(8px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left))}
+    body.in-play:not(.landscape-off) #p-race.active .rh-tc,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-tc{top:calc(8px + env(safe-area-inset-top))}
+    body.in-play:not(.landscape-off) #p-race.active .rh-tr,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-tr{top:calc(8px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right))}
+    body.in-play:not(.landscape-off) #p-race.active .rh-bl,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-bl{left:calc(12px + env(safe-area-inset-left));bottom:calc(108px + env(safe-area-inset-bottom));width:88px;height:68px}
+    body.in-play:not(.landscape-off) #p-race.active .rh-br,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-br{right:calc(12px + env(safe-area-inset-right));bottom:calc(142px + env(safe-area-inset-bottom));min-width:146px;padding:6px 10px 6px 12px}
+    body.in-play:not(.landscape-off) #p-race.active .rh-spd,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-spd{font-size:24px}
+    body.in-play:not(.landscape-off) #p-race.active .rh-gear,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-gear{font-size:18px}
+    body.in-play:not(.landscape-off) #p-race.active .console-exit,
+    body.in-play:not(.landscape-off) #p-metal.active .console-exit,
+    body.landscape-force:not(.landscape-off) #p-race.active .console-exit,
+    body.landscape-force:not(.landscape-off) #p-metal.active .console-exit{display:flex;align-items:center;position:absolute;left:50%;bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:6;padding:6px 12px;border-radius:999px;border:1px solid rgba(148,163,184,.4);background:rgba(15,23,42,.66);color:#cbd5e1;font-size:11px;font-weight:700;cursor:pointer;touch-action:manipulation;pointer-events:auto;backdrop-filter:blur(4px)}
   }
   @media (orientation:landscape) and (hover:none) and (pointer:coarse) and (max-height:360px){
-    body:not(.landscape-off) #p-metal.active .mm-acts{transform:scale(.84);transform-origin:bottom right}
-    body:not(.landscape-off) #p-race.active .rh-br{bottom:calc(126px + env(safe-area-inset-bottom))}
-    body:not(.landscape-off) #p-race.active .rh-bl{bottom:calc(96px + env(safe-area-inset-bottom))}
+    body.in-play:not(.landscape-off) #p-metal.active .mm-acts,
+    body.landscape-force:not(.landscape-off) #p-metal.active .mm-acts{transform:scale(.84);transform-origin:bottom right}
+    body.in-play:not(.landscape-off) #p-race.active .rh-br,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-br{bottom:calc(126px + env(safe-area-inset-bottom))}
+    body.in-play:not(.landscape-off) #p-race.active .rh-bl,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-bl{bottom:calc(96px + env(safe-area-inset-bottom))}
   }
 </style>
 </head><body>
@@ -1224,7 +1303,7 @@ const ARCADE_HTML = `<!doctype html>
 
   <!-- 10. 🏎️ 3D GT3 房車競速（Macau Guia / 4 賽道多人連線） -->
   <section class="panel card" id="p-race">
-    <div id="race-st" class="status">🏎️ GT3 3D 街道競速・1~6 人同房連線</div>
+    <div id="race-st" class="status">🏎️ GT3 城市競速・1~6 人群組同房連線</div>
     <div id="race-console" class="race-console">
     <div id="race-stage" class="race-stage">
       <canvas id="race-cv"></canvas>
@@ -1309,7 +1388,7 @@ const ARCADE_HTML = `<!doctype html>
 
   <!-- 11. 🪖 鋼鐵突擊 IRON SLUG（合金彈頭風 2–4 人線上合作） -->
   <section class="panel card" id="p-metal">
-    <div id="metal-st" class="status">🪖 鋼鐵突擊 IRON SLUG・2–4 人線上合作街機射擊</div>
+    <div id="metal-st" class="status">🪖 鋼鐵突擊 IRON SLUG・2–4 人群組同房合作</div>
     <div id="metal-console" class="metal-console">
     <div id="metal-stage" class="metal-stage">
       <canvas id="metal-cv"></canvas>
@@ -1601,6 +1680,8 @@ const initTab = qs.get('tab') || 'order'
 let hubId = ''
 let me = { uid: '', name: '' }
 let state = null
+let currentTab = initTab
+let lastTetMode = null
 let lastSpinId = 0
 let lastGarbageSeq = 0
 let wheelAngle = 0
@@ -1654,6 +1735,7 @@ const WS_ORIGIN_CFG = __WS_ORIGIN__
 function getWsEndpoint() {
   const q = '?hub=' + encodeURIComponent(hubId) + '&initData=' + encodeURIComponent(initData)
   if (WS_ORIGIN_CFG) return WS_ORIGIN_CFG + '/ws/arcade' + q
+  // Legacy default fallback (prefer setting WS_ORIGIN env var for new deployments)
   if (location.hostname === 'hi-friend-9c21a.web.app' || location.hostname === 'hi-friend-9c21a.firebaseapp.com') {
     return 'wss://luckytalk-h5-arcade-680842329921.asia-east1.run.app/ws/arcade' + q
   }
@@ -1740,11 +1822,46 @@ function ensureMetalScript() {
   sc.src = '/api/arcade/assets/metalslug.js'
   document.body.appendChild(sc)
 }
+function updateHeaderPill() {
+  if (!state) return
+  const name = me.name || '訪客'
+  const isGameTab = ['ttt', 'oth', 'rps', 'tetris', 'race', 'metal'].includes(currentTab)
+  if (state.gameShared) {
+    if (isGameTab) {
+      $('me-pill').textContent = name + ' · 群組同房 ' + (state.gameOnline ?? state.online) + ' 人'
+    } else {
+      $('me-pill').textContent = name + ' · 本次活動 ' + state.online + ' 人'
+    }
+  } else {
+    $('me-pill').textContent = name + ' · ' + state.online + ' 在線'
+  }
+}
+function updateNavBadges(s) {
+  const counts = {
+    ttt: [s.ttt?.players?.X, s.ttt?.players?.O].filter(Boolean).length,
+    oth: [s.oth?.players?.B, s.oth?.players?.W].filter(Boolean).length,
+    rps: [s.rps?.players?.A, s.rps?.players?.B].filter(Boolean).length,
+    tetris: (s.tetris?.ranking || []).filter((x) => x.alive && (!x.updatedAt || Date.now() - x.updatedAt < 120000)).length,
+    race: Object.keys(s.race?.players || {}).length,
+    metal: Object.keys(s.metal?.players || {}).length,
+  }
+  const caps = { ttt: 2, oth: 2, rps: 2, race: 6, metal: 4 }
+  document.querySelectorAll('#nav button[data-t]').forEach((b) => {
+    const t = b.dataset.t
+    if (!(t in counts)) return
+    if (!b.dataset.label) b.dataset.label = b.textContent
+    const n = counts[t]
+    b.textContent = n > 0 ? b.dataset.label + ' (' + n + (caps[t] ? '/' + caps[t] : '') + ')' : b.dataset.label
+  })
+}
 function switchTab(t) {
+  currentTab = t
   document.querySelectorAll('button[data-t]').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
   document.body.classList.toggle('race-wide', t === 'race' || t === 'metal')
-  document.body.classList.remove('landscape-off')
+  document.body.classList.remove('landscape-off', 'landscape-force')
+  if (t !== 'race' && t !== 'metal') document.body.classList.remove('in-play')
+  updateHeaderPill()
   if (t === 'rank') loadLeaderboard()
   if (t === 'race') ensureRaceScript()
   if (t === 'metal') ensureMetalScript()
@@ -1807,10 +1924,16 @@ $('rank-reset-season').onclick = async () => {
 document.querySelectorAll('button[data-t]').forEach((b) => { b.onclick = () => { beep(440, 0.04); switchTab(b.dataset.t) } })
 ;['metal-exit', 'race-exit'].forEach((id) => {
   const el = $(id)
-  if (el) el.addEventListener('click', (e) => { e.preventDefault(); document.body.classList.add('landscape-off') })
+  if (el) el.addEventListener('click', (e) => {
+    e.preventDefault()
+    document.body.classList.add('landscape-off')
+    document.body.classList.remove('landscape-force')
+  })
 })
 const orientationMq = matchMedia('(orientation: landscape)')
-const onOrientationChange = () => { if (!orientationMq.matches) document.body.classList.remove('landscape-off') }
+const onOrientationChange = () => {
+  if (!orientationMq.matches) document.body.classList.remove('landscape-off', 'landscape-force')
+}
 if (orientationMq.addEventListener) orientationMq.addEventListener('change', onOrientationChange)
 else if (orientationMq.addListener) orientationMq.addListener(onOrientationChange)
 switchTab(initTab)
@@ -2000,7 +2123,8 @@ const RPS_EMOJI = { rock: '✊', paper: '✋', scissors: '✌️' }
 
 function renderAll(s) {
   state = s
-  $('me-pill').textContent = (me.name || '訪客') + ' · ' + s.online + ' 在線'
+  updateHeaderPill()
+  updateNavBadges(s)
 
   // 1. TTT
   const t = s.ttt
@@ -2063,11 +2187,18 @@ function renderAll(s) {
 
   // 4. Tetris
   const te = s.tetris
+  if (lastTetMode && lastTetMode !== te.mode) {
+    showToast('方塊模式已切換為 ' + (te.mode === 'coop' ? '🤝 合作' : '⚔️ 對戰'))
+  }
+  lastTetMode = te.mode
   $('tet-m-coop').classList.toggle('pri', te.mode === 'coop')
   $('tet-m-vs').classList.toggle('pri', te.mode === 'versus')
   $('tet-coop-st').textContent = te.mode === 'coop'
-    ? (te.cleared ? '🎉 合作通關！' : '🤝 合作目標：') + '全場累計消 ' + te.totalLines + ' / ' + te.coopGoal + ' 行'
-    : '⚔️ 對戰模式：一次消 2+ 行會送垃圾行給對手！'
+    ? (te.cleared ? '🎉 合作通關！' : '🤝 合作目標：') + '全房累計消 ' + te.totalLines + ' / ' + te.coopGoal + ' 行'
+    : '⚔️ 對戰模式：一次消 2+ 行會送垃圾行給同房所有對手！'
+  const barWrap = $('tet-bar').parentElement
+  if (barWrap) barWrap.style.display = te.mode === 'coop' ? '' : 'none'
+  $('tet-goal').style.display = te.mode === 'coop' ? '' : 'none'
   $('tet-bar').style.width = Math.min(100, Math.round((te.totalLines / Math.max(1, te.coopGoal)) * 100)) + '%'
   $('tet-rank').innerHTML = te.ranking.length
     ? te.ranking.map((x, idx) => (idx + 1) + '. ' + x.name + '：' + x.score + '分 (' + x.lines + '行)').join('<br>')
@@ -2301,7 +2432,11 @@ function encodeMini() {
 function renderMates(ranking) {
   const others = ranking.filter((x) => x.uid !== me.uid && x.mini)
   const box = $('tet-mates')
-  if (!others.length) { box.innerHTML = '<span class="muted">等待其他玩家加入…</span>'; return }
+  if (!others.length) {
+    const onlineCnt = state ? (state.gameOnline ?? state.online ?? 1) : 1
+    box.innerHTML = '<span class="muted">點「開始」即會顯示於即時棋盤（目前同房 ' + onlineCnt + ' 人在線）</span>'
+    return
+  }
   box.innerHTML = ''
   for (const m of others.slice(0, 4)) {
     const wrap = document.createElement('div')
@@ -2344,6 +2479,8 @@ function spawnTet() {
   drawSmall('tet-hold', tHold)
   if (collide(tp.m, tp.x, tp.y)) {
     clearInterval(tTimer); tTimer = null
+    $('tet-start').textContent = '開始／重來'
+    $('tet-start').classList.add('pri')
     showToast('Game Over！分數 ' + tScore)
     beep(180, 0.2, 'sawtooth')
     post('tetris/score', { score: tScore, linesDelta: 0, mini: encodeMini(), alive: false })
@@ -2375,6 +2512,8 @@ function startTet() {
   tg = Array.from({ length: 20 }, () => Array(10).fill(0))
   tScore = 0; tLines = 0; tPaused = false; tHold = null; tNext = randPiece()
   $('tet-sc').textContent = '0'; $('tet-ln').textContent = '0'; $('tet-lv').textContent = 'Lv.1'
+  $('tet-start').textContent = '↻ 重來'
+  $('tet-start').classList.remove('pri')
   spawnTet(); drawTet()
   if (tTimer) clearInterval(tTimer)
   tTimer = setInterval(stepTet, 560)
@@ -2448,6 +2587,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) tetRe
   const cv = $('tet-cv')
   if (!cv) return
   let drag = null
+  const cancelDrag = () => { drag = null }
+  tetResetters.push(cancelDrag)
   cv.addEventListener('pointerdown', (e) => {
     if (!$('p-tetris').classList.contains('active')) return
     e.preventDefault()
@@ -2489,6 +2630,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) tetRe
   }
   cv.addEventListener('pointerup', end)
   cv.addEventListener('pointercancel', end)
+  cv.addEventListener('lostpointercapture', cancelDrag)
   cv.addEventListener('contextmenu', (e) => e.preventDefault())
 })()
 addEventListener('keydown', (e) => {
@@ -2662,8 +2804,13 @@ export async function handleArcadeRequest(
 		if (!id) return (ctx.json(res, 400, { ok: false }), true)
 		const h = hubs.get(id)
 		if (!h) return (ctx.json(res, 404, { ok: false, error: 'HUB_NOT_FOUND' }), true)
+		const gh = getGameHub(h)
 		const pollUid = (u.searchParams.get('uid') || '').trim().slice(0, 64)
-		if (pollUid) h.lastSeen.set(pollUid, Date.now())
+		if (pollUid) {
+			const now = Date.now()
+			h.lastSeen.set(pollUid, now)
+			gh.lastSeen.set(pollUid, now)
+		}
 		ctx.json(res, 200, { ok: true, state: publicHub(h) })
 		return true
 	}
@@ -2702,9 +2849,12 @@ export async function handleArcadeRequest(
 		res.write(': ok\n\n')
 		const sseUid =
 			(u.searchParams.get('uid') || '').trim().slice(0, 64) || `anon-${randomUUID().slice(0, 8)}`
+		const gh = getGameHub(h)
+		gh.lastSeen.set(sseUid, Date.now())
 		activeArcadeSse += 1
 		h.subscribers.set(res, sseUid)
 		broadcastHub(h, false)
+		if (gh !== h) broadcastGameHub(gh, false)
 		let cleaned = false
 		const cleanup = () => {
 			if (cleaned) return
@@ -2714,6 +2864,7 @@ export async function handleArcadeRequest(
 			if (h.subscribers.delete(res)) {
 				activeArcadeSse = Math.max(0, activeArcadeSse - 1)
 				broadcastHub(h, false)
+				if (gh !== h) broadcastGameHub(gh, false)
 			}
 		}
 		const heartbeat = setInterval(() => {
@@ -2756,15 +2907,21 @@ export async function handleArcadeRequest(
 		String(body.hubId || body.hub || '').trim() ||
 		`${v.fields.roomId || 'r'}:${v.fields.messageId || 'm'}`
 	const h = getHub(hubId)
-	h.lastSeen.set(player.uid, Date.now())
-	if (Number.isInteger(roomId) && roomId > 0) h.rooms.add(roomId)
+	const gh = getGameHub(h)
+	const nowSeen = Date.now()
+	h.lastSeen.set(player.uid, nowSeen)
+	gh.lastSeen.set(player.uid, nowSeen)
+	if (Number.isInteger(roomId) && roomId > 0) {
+		h.rooms.add(roomId)
+		gh.rooms.add(roomId)
+	}
 
 	const action = u.pathname.slice('/api/arcade/'.length)
 
 	if (action === 'join') {
-		if (h.ttt.players.X?.uid !== player.uid && h.ttt.players.O?.uid !== player.uid) {
-			if (!h.ttt.players.X) h.ttt.players.X = player
-			else if (!h.ttt.players.O) h.ttt.players.O = player
+		if (gh.ttt.players.X?.uid !== player.uid && gh.ttt.players.O?.uid !== player.uid) {
+			if (!gh.ttt.players.X) gh.ttt.players.X = player
+			else if (!gh.ttt.players.O) gh.ttt.players.O = player
 		}
 		const initTitle = String(body.title || '')
 			.trim()
@@ -2773,257 +2930,262 @@ export async function handleArcadeRequest(
 		if (initTitle && !hasVotes) h.poll.title = initTitle
 		const mc = Number(v.fields.memberCount)
 		if (Number.isInteger(mc) && mc > 0) h.poll.memberCount = mc
-		broadcastHub(h)
+		broadcastHub(h, false)
+		if (gh !== h) broadcastGameHub(gh, false)
 		ctx.json(res, 200, { ok: true, player, state: publicHub(h) })
 		return true
 	}
 
 	// ── 1. TTT ──
 	if (action === 'ttt/join') {
-		if (h.ttt.players.X?.uid !== player.uid && h.ttt.players.O?.uid !== player.uid) {
-			if (!h.ttt.players.X) h.ttt.players.X = player
-			else if (!h.ttt.players.O) h.ttt.players.O = player
+		if (gh.ttt.players.X?.uid !== player.uid && gh.ttt.players.O?.uid !== player.uid) {
+			if (!gh.ttt.players.X) gh.ttt.players.X = player
+			else if (!gh.ttt.players.O) gh.ttt.players.O = player
 		}
-		broadcastHub(h)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/leave') {
-		if (h.ttt.players.X?.uid === player.uid) h.ttt.players.X = null
-		if (h.ttt.players.O?.uid === player.uid) h.ttt.players.O = null
-		broadcastHub(h)
+		if (gh.ttt.players.X?.uid === player.uid) gh.ttt.players.X = null
+		if (gh.ttt.players.O?.uid === player.uid) gh.ttt.players.O = null
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/swap') {
-		const tmp = h.ttt.players.X
-		h.ttt.players.X = h.ttt.players.O
-		h.ttt.players.O = tmp
-		broadcastHub(h)
+		const tmp = gh.ttt.players.X
+		gh.ttt.players.X = gh.ttt.players.O
+		gh.ttt.players.O = tmp
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/clear') {
-		h.ttt = newTtt(1)
-		broadcastHub(h)
+		gh.ttt = newTtt(1)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/resign') {
 		const mk: TttMark | null =
-			h.ttt.players.X?.uid === player.uid ? 'X' : h.ttt.players.O?.uid === player.uid ? 'O' : null
-		if (mk && !h.ttt.winner) {
+			gh.ttt.players.X?.uid === player.uid ? 'X' : gh.ttt.players.O?.uid === player.uid ? 'O' : null
+		if (mk && !gh.ttt.winner) {
 			const w: TttMark = mk === 'X' ? 'O' : 'X'
-			h.ttt.winner = w
-			h.ttt.wins[w] += 1
-			h.ttt.note = `🏳️ ${player.name} 認輸，${h.ttt.players[w]?.name ?? w} 獲勝！`
-			leaderboard.recordMatch(h.rooms, {
+			gh.ttt.winner = w
+			gh.ttt.wins[w] += 1
+			gh.ttt.note = `🏳️ ${player.name} 認輸，${gh.ttt.players[w]?.name ?? w} 獲勝！`
+			leaderboard.recordMatch(gh.rooms, {
 				game: 'ttt',
-				winner: h.ttt.players[w],
+				winner: gh.ttt.players[w],
 				loser: player,
 				draw: false,
-				summary: `❌⭕ 井字棋：${h.ttt.players[w]?.name ?? w} 勝 ${player.name}（認輸）`,
+				summary: `❌⭕ 井字棋：${gh.ttt.players[w]?.name ?? w} 勝 ${player.name}（認輸）`,
 			})
-			void sendToRooms(h, `❌⭕ 井字棋：${h.ttt.note}`, ctx)
-			broadcastHub(h)
+			void sendToRooms(gh, `❌⭕ 井字棋：${gh.ttt.note}`, ctx)
+			broadcastGameHub(gh)
 		}
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/move') {
 		const idx = Number(body.index)
 		const mk: TttMark | null =
-			h.ttt.players.X?.uid === player.uid ? 'X' : h.ttt.players.O?.uid === player.uid ? 'O' : null
-		if (mk && !h.ttt.winner && h.ttt.turn === mk && idx >= 0 && idx < 9 && !h.ttt.board[idx]) {
-			h.ttt.board[idx] = mk
-			const r = checkTtt(h.ttt.board)
-			h.ttt.winner = r.winner
-			h.ttt.winLine = r.winLine
-			if (!r.winner) h.ttt.turn = mk === 'X' ? 'O' : 'X'
+			gh.ttt.players.X?.uid === player.uid ? 'X' : gh.ttt.players.O?.uid === player.uid ? 'O' : null
+		if (mk && !gh.ttt.winner && gh.ttt.turn === mk && idx >= 0 && idx < 9 && !gh.ttt.board[idx]) {
+			gh.ttt.board[idx] = mk
+			const r = checkTtt(gh.ttt.board)
+			gh.ttt.winner = r.winner
+			gh.ttt.winLine = r.winLine
+			if (!r.winner) gh.ttt.turn = mk === 'X' ? 'O' : 'X'
 			else {
-				h.ttt.wins[r.winner] += 1
+				gh.ttt.wins[r.winner] += 1
 				const sym = (c: '' | TttMark) => (c === 'X' ? '❌' : c === 'O' ? '⭕' : '⬜')
 				const grid = [0, 3, 6]
-					.map((i) => sym(h.ttt.board[i]) + sym(h.ttt.board[i + 1]) + sym(h.ttt.board[i + 2]))
+					.map((i) => sym(gh.ttt.board[i]) + sym(gh.ttt.board[i + 1]) + sym(gh.ttt.board[i + 2]))
 					.join('\n')
 				const msg =
 					r.winner === 'draw'
 						? `🤝 井字棋平手！\n${grid}`
-						: `🏆 井字棋：${h.ttt.players[r.winner]?.name ?? r.winner} (${r.winner}) 獲勝！\n${grid}`
+						: `🏆 井字棋：${gh.ttt.players[r.winner]?.name ?? r.winner} (${r.winner}) 獲勝！\n${grid}`
 				if (r.winner === 'draw') {
-					leaderboard.recordMatch(h.rooms, {
+					leaderboard.recordMatch(gh.rooms, {
 						game: 'ttt',
-						winner: h.ttt.players.X,
-						loser: h.ttt.players.O,
+						winner: gh.ttt.players.X,
+						loser: gh.ttt.players.O,
 						draw: true,
-						summary: `❌⭕ 井字棋：${h.ttt.players.X?.name ?? 'X'} 與 ${h.ttt.players.O?.name ?? 'O'} 平手`,
+						summary: `❌⭕ 井字棋：${gh.ttt.players.X?.name ?? 'X'} 與 ${gh.ttt.players.O?.name ?? 'O'} 平手`,
 					})
 				} else {
 					const loserMark: TttMark = r.winner === 'X' ? 'O' : 'X'
-					leaderboard.recordMatch(h.rooms, {
+					leaderboard.recordMatch(gh.rooms, {
 						game: 'ttt',
-						winner: h.ttt.players[r.winner],
-						loser: h.ttt.players[loserMark],
+						winner: gh.ttt.players[r.winner],
+						loser: gh.ttt.players[loserMark],
 						draw: false,
-						summary: `❌⭕ 井字棋：${h.ttt.players[r.winner]?.name ?? r.winner} 擊敗 ${h.ttt.players[loserMark]?.name ?? loserMark}`,
+						summary: `❌⭕ 井字棋：${gh.ttt.players[r.winner]?.name ?? r.winner} 擊敗 ${gh.ttt.players[loserMark]?.name ?? loserMark}`,
 					})
 				}
-				void sendToRooms(h, msg, ctx)
+				void sendToRooms(gh, msg, ctx)
 			}
-			broadcastHub(h)
+			broadcastGameHub(gh)
 		}
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/reset') {
-		const { players, wins, round } = h.ttt
-		h.ttt = newTtt(round + 1)
-		h.ttt.players = players
-		h.ttt.wins = wins
-		broadcastHub(h)
+		const { players, wins, round } = gh.ttt
+		gh.ttt = newTtt(round + 1)
+		gh.ttt.players = players
+		gh.ttt.wins = wins
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 
 	// ── 2. Othello ──
 	if (action === 'oth/join') {
-		if (h.oth.players.B?.uid !== player.uid && h.oth.players.W?.uid !== player.uid) {
-			if (!h.oth.players.B) h.oth.players.B = player
-			else if (!h.oth.players.W) h.oth.players.W = player
+		if (gh.oth.players.B?.uid !== player.uid && gh.oth.players.W?.uid !== player.uid) {
+			if (!gh.oth.players.B) gh.oth.players.B = player
+			else if (!gh.oth.players.W) gh.oth.players.W = player
 		}
-		broadcastHub(h)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/leave') {
-		if (h.oth.players.B?.uid === player.uid) h.oth.players.B = null
-		if (h.oth.players.W?.uid === player.uid) h.oth.players.W = null
-		broadcastHub(h)
+		if (gh.oth.players.B?.uid === player.uid) gh.oth.players.B = null
+		if (gh.oth.players.W?.uid === player.uid) gh.oth.players.W = null
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/swap') {
-		const tmp = h.oth.players.B
-		h.oth.players.B = h.oth.players.W
-		h.oth.players.W = tmp
-		broadcastHub(h)
+		const tmp = gh.oth.players.B
+		gh.oth.players.B = gh.oth.players.W
+		gh.oth.players.W = tmp
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/clear') {
-		h.oth = newOth(1)
-		broadcastHub(h)
+		gh.oth = newOth(1)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/resign') {
 		const col: OthColor | null =
-			h.oth.players.B?.uid === player.uid ? 'B' : h.oth.players.W?.uid === player.uid ? 'W' : null
-		if (col && !h.oth.winner) {
+			gh.oth.players.B?.uid === player.uid ? 'B' : gh.oth.players.W?.uid === player.uid ? 'W' : null
+		if (col && !gh.oth.winner) {
 			const w: OthColor = col === 'B' ? 'W' : 'B'
-			h.oth.winner = w
-			h.oth.passBanner = `🏳️ ${player.name} 認輸`
-			leaderboard.recordMatch(h.rooms, {
+			gh.oth.winner = w
+			gh.oth.passBanner = `🏳️ ${player.name} 認輸`
+			leaderboard.recordMatch(gh.rooms, {
 				game: 'oth',
-				winner: h.oth.players[w],
+				winner: gh.oth.players[w],
 				loser: player,
 				draw: false,
-				summary: `⚫⚪ 黑白棋：${h.oth.players[w]?.name ?? w} 勝 ${player.name}（認輸）`,
+				summary: `⚫⚪ 黑白棋：${gh.oth.players[w]?.name ?? w} 勝 ${player.name}（認輸）`,
 			})
 			void sendToRooms(
-				h,
-				`⚫⚪ 黑白棋：${player.name} 認輸，${h.oth.players[w]?.name ?? w} 獲勝！`,
+				gh,
+				`⚫⚪ 黑白棋：${player.name} 認輸，${gh.oth.players[w]?.name ?? w} 獲勝！`,
 				ctx,
 			)
-			broadcastHub(h)
+			broadcastGameHub(gh)
 		}
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/move') {
 		const idx = Number(body.index)
 		const col: OthColor | null =
-			h.oth.players.B?.uid === player.uid ? 'B' : h.oth.players.W?.uid === player.uid ? 'W' : null
-		if (col && !h.oth.winner && h.oth.turn === col && idx >= 0 && idx < 64) {
-			const flips = othFlips(h.oth.board, idx, col)
+			gh.oth.players.B?.uid === player.uid ? 'B' : gh.oth.players.W?.uid === player.uid ? 'W' : null
+		if (col && !gh.oth.winner && gh.oth.turn === col && idx >= 0 && idx < 64) {
+			const flips = othFlips(gh.oth.board, idx, col)
 			if (flips.length) {
-				h.oth.board[idx] = col
-				for (const f of flips) h.oth.board[f] = col
-				h.oth.lastMove = idx
-				h.oth.scores = othScores(h.oth.board)
-				h.oth.passBanner = ''
+				gh.oth.board[idx] = col
+				for (const f of flips) gh.oth.board[f] = col
+				gh.oth.lastMove = idx
+				gh.oth.scores = othScores(gh.oth.board)
+				gh.oth.passBanner = ''
 				const opp: OthColor = col === 'B' ? 'W' : 'B'
-				const oppMoves = othValidMoves(h.oth.board, opp)
-				const myMoves = othValidMoves(h.oth.board, col)
+				const oppMoves = othValidMoves(gh.oth.board, opp)
+				const myMoves = othValidMoves(gh.oth.board, col)
 				if (oppMoves.length) {
-					h.oth.turn = opp
-					h.oth.validMoves = oppMoves
+					gh.oth.turn = opp
+					gh.oth.validMoves = oppMoves
 				} else if (myMoves.length) {
-					h.oth.turn = col
-					h.oth.validMoves = myMoves
-					h.oth.passBanner = `${opp === 'B' ? '黑棋' : '白棋'}無合法步，自動 Pass！換回${col === 'B' ? '黑棋' : '白棋'}`
+					gh.oth.turn = col
+					gh.oth.validMoves = myMoves
+					gh.oth.passBanner = `${opp === 'B' ? '黑棋' : '白棋'}無合法步，自動 Pass！換回${col === 'B' ? '黑棋' : '白棋'}`
 				} else {
-					h.oth.validMoves = []
-					h.oth.winner =
-						h.oth.scores.B === h.oth.scores.W ? 'draw' : h.oth.scores.B > h.oth.scores.W ? 'B' : 'W'
+					gh.oth.validMoves = []
+					gh.oth.winner =
+						gh.oth.scores.B === gh.oth.scores.W
+							? 'draw'
+							: gh.oth.scores.B > gh.oth.scores.W
+								? 'B'
+								: 'W'
 					const msg =
-						h.oth.winner === 'draw'
-							? `🤝 黑白棋平手（⚫ ${h.oth.scores.B} : ⚪ ${h.oth.scores.W}）`
-							: `🏆 黑白棋：${h.oth.players[h.oth.winner]?.name ?? h.oth.winner} 獲勝（⚫ ${h.oth.scores.B} : ⚪ ${h.oth.scores.W}）！`
-					if (h.oth.winner === 'draw') {
-						leaderboard.recordMatch(h.rooms, {
+						gh.oth.winner === 'draw'
+							? `🤝 黑白棋平手（⚫ ${gh.oth.scores.B} : ⚪ ${gh.oth.scores.W}）`
+							: `🏆 黑白棋：${gh.oth.players[gh.oth.winner]?.name ?? gh.oth.winner} 獲勝（⚫ ${gh.oth.scores.B} : ⚪ ${gh.oth.scores.W}）！`
+					if (gh.oth.winner === 'draw') {
+						leaderboard.recordMatch(gh.rooms, {
 							game: 'oth',
-							winner: h.oth.players.B,
-							loser: h.oth.players.W,
+							winner: gh.oth.players.B,
+							loser: gh.oth.players.W,
 							draw: true,
-							summary: `⚫⚪ 黑白棋平手（${h.oth.scores.B}:${h.oth.scores.W}）`,
+							summary: `⚫⚪ 黑白棋平手（${gh.oth.scores.B}:${gh.oth.scores.W}）`,
 						})
 					} else {
-						const loserCol: OthColor = h.oth.winner === 'B' ? 'W' : 'B'
-						leaderboard.recordMatch(h.rooms, {
+						const loserCol: OthColor = gh.oth.winner === 'B' ? 'W' : 'B'
+						leaderboard.recordMatch(gh.rooms, {
 							game: 'oth',
-							winner: h.oth.players[h.oth.winner],
-							loser: h.oth.players[loserCol],
+							winner: gh.oth.players[gh.oth.winner],
+							loser: gh.oth.players[loserCol],
 							draw: false,
-							summary: `⚫⚪ 黑白棋：${h.oth.players[h.oth.winner]?.name ?? h.oth.winner} 勝 ${h.oth.players[loserCol]?.name ?? loserCol}（${h.oth.scores.B}:${h.oth.scores.W}）`,
+							summary: `⚫⚪ 黑白棋：${gh.oth.players[gh.oth.winner]?.name ?? gh.oth.winner} 勝 ${gh.oth.players[loserCol]?.name ?? loserCol}（${gh.oth.scores.B}:${gh.oth.scores.W}）`,
 						})
 					}
-					void sendToRooms(h, msg, ctx)
+					void sendToRooms(gh, msg, ctx)
 				}
-				broadcastHub(h)
+				broadcastGameHub(gh)
 			}
 		}
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/reset') {
-		const prev = h.oth.players
-		h.oth = newOth(h.oth.round + 1)
-		h.oth.players = prev
-		broadcastHub(h)
+		const prev = gh.oth.players
+		gh.oth = newOth(gh.oth.round + 1)
+		gh.oth.players = prev
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 
 	// ── 3. RPS ──
 	if (action === 'rps/join') {
-		if (h.rps.players.A?.uid !== player.uid && h.rps.players.B?.uid !== player.uid) {
-			if (!h.rps.players.A) h.rps.players.A = player
-			else if (!h.rps.players.B) h.rps.players.B = player
+		if (gh.rps.players.A?.uid !== player.uid && gh.rps.players.B?.uid !== player.uid) {
+			if (!gh.rps.players.A) gh.rps.players.A = player
+			else if (!gh.rps.players.B) gh.rps.players.B = player
 		}
-		broadcastHub(h)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'rps/leave') {
-		if (h.rps.players.A?.uid === player.uid) {
-			h.rps.players.A = null
-			h.rps.picks.A = null
+		if (gh.rps.players.A?.uid === player.uid) {
+			gh.rps.players.A = null
+			gh.rps.picks.A = null
 		}
-		if (h.rps.players.B?.uid === player.uid) {
-			h.rps.players.B = null
-			h.rps.picks.B = null
+		if (gh.rps.players.B?.uid === player.uid) {
+			gh.rps.players.B = null
+			gh.rps.picks.B = null
 		}
-		broadcastHub(h)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'rps/clear') {
-		h.rps = newRps(h.rps.bestOf)
-		broadcastHub(h)
+		gh.rps = newRps(gh.rps.bestOf)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'rps/bestof') {
 		const bo = Number(body.bestOf)
 		if (bo === 1 || bo === 3 || bo === 5) {
-			const prev = h.rps.players
-			h.rps = newRps(bo)
-			h.rps.players = prev
-			broadcastHub(h)
+			const prev = gh.rps.players
+			gh.rps = newRps(bo)
+			gh.rps.players = prev
+			broadcastGameHub(gh)
 		}
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
@@ -3031,74 +3193,79 @@ export async function handleArcadeRequest(
 		const pick = body.pick as RpsPick
 		if (!['rock', 'paper', 'scissors'].includes(pick))
 			return (ctx.json(res, 400, { ok: false }), true)
-		if (h.rps.players.A?.uid !== player.uid && h.rps.players.B?.uid !== player.uid) {
-			if (!h.rps.players.A) h.rps.players.A = player
-			else if (!h.rps.players.B) h.rps.players.B = player
+		if (gh.rps.players.A?.uid !== player.uid && gh.rps.players.B?.uid !== player.uid) {
+			if (!gh.rps.players.A) gh.rps.players.A = player
+			else if (!gh.rps.players.B) gh.rps.players.B = player
 		}
 		const side =
-			h.rps.players.A?.uid === player.uid ? 'A' : h.rps.players.B?.uid === player.uid ? 'B' : null
-		if (side && !h.rps.matchWinner) {
-			h.rps.revealed = null
-			h.rps.picks[side] = pick
-			if (h.rps.picks.A && h.rps.picks.B) {
-				const rw = judgeRps(h.rps.picks.A, h.rps.picks.B)
-				if (rw === 'A') h.rps.scores.A += 1
-				else if (rw === 'B') h.rps.scores.B += 1
-				h.rps.revealed = { A: h.rps.picks.A, B: h.rps.picks.B, roundWinner: rw }
-				h.rps.history.push({ round: h.rps.round, A: h.rps.picks.A, B: h.rps.picks.B, winner: rw })
-				h.rps.picks = { A: null, B: null }
-				h.rps.round += 1
-				const need = Math.ceil(h.rps.bestOf / 2)
-				if (h.rps.scores.A >= need || h.rps.scores.B >= need) {
-					h.rps.matchWinner = h.rps.scores.A >= need ? 'A' : 'B'
-					const loserSide = h.rps.matchWinner === 'A' ? 'B' : 'A'
-					const wName = h.rps.players[h.rps.matchWinner]?.name ?? h.rps.matchWinner
-					const lName = h.rps.players[loserSide]?.name ?? loserSide
-					leaderboard.recordMatch(h.rooms, {
+			gh.rps.players.A?.uid === player.uid ? 'A' : gh.rps.players.B?.uid === player.uid ? 'B' : null
+		if (side && !gh.rps.matchWinner) {
+			gh.rps.revealed = null
+			gh.rps.picks[side] = pick
+			if (gh.rps.picks.A && gh.rps.picks.B) {
+				const rw = judgeRps(gh.rps.picks.A, gh.rps.picks.B)
+				if (rw === 'A') gh.rps.scores.A += 1
+				else if (rw === 'B') gh.rps.scores.B += 1
+				gh.rps.revealed = { A: gh.rps.picks.A, B: gh.rps.picks.B, roundWinner: rw }
+				gh.rps.history.push({
+					round: gh.rps.round,
+					A: gh.rps.picks.A,
+					B: gh.rps.picks.B,
+					winner: rw,
+				})
+				gh.rps.picks = { A: null, B: null }
+				gh.rps.round += 1
+				const need = Math.ceil(gh.rps.bestOf / 2)
+				if (gh.rps.scores.A >= need || gh.rps.scores.B >= need) {
+					gh.rps.matchWinner = gh.rps.scores.A >= need ? 'A' : 'B'
+					const loserSide = gh.rps.matchWinner === 'A' ? 'B' : 'A'
+					const wName = gh.rps.players[gh.rps.matchWinner]?.name ?? gh.rps.matchWinner
+					const lName = gh.rps.players[loserSide]?.name ?? loserSide
+					leaderboard.recordMatch(gh.rooms, {
 						game: 'rps',
-						winner: h.rps.players[h.rps.matchWinner],
-						loser: h.rps.players[loserSide],
+						winner: gh.rps.players[gh.rps.matchWinner],
+						loser: gh.rps.players[loserSide],
 						draw: false,
-						summary: `✊✋✌️ 猜拳：${wName} 勝 ${lName}（${h.rps.scores.A}:${h.rps.scores.B}）`,
+						summary: `✊✋✌️ 猜拳：${wName} 勝 ${lName}（${gh.rps.scores.A}:${gh.rps.scores.B}）`,
 					})
 					void sendToRooms(
-						h,
-						`✊✋✌️ 猜拳（${h.rps.bestOf} 戰制）：🏆 ${wName} 獲勝（${h.rps.scores.A} : ${h.rps.scores.B}）！`,
+						gh,
+						`✊✋✌️ 猜拳（${gh.rps.bestOf} 戰制）：🏆 ${wName} 獲勝（${gh.rps.scores.A} : ${gh.rps.scores.B}）！`,
 						ctx,
 					)
 				}
 			}
-			broadcastHub(h)
+			broadcastGameHub(gh)
 		}
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'rps/reset') {
-		const prev = h.rps.players
-		h.rps = newRps(h.rps.bestOf)
-		h.rps.players = prev
-		broadcastHub(h)
+		const prev = gh.rps.players
+		gh.rps = newRps(gh.rps.bestOf)
+		gh.rps.players = prev
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 
 	// ── 4. Tetris ──
 	if (action === 'tetris/mode') {
 		if (body.mode === 'coop' || body.mode === 'versus') {
-			h.tetris.mode = body.mode
-			broadcastHub(h)
+			gh.tetris.mode = body.mode
+			broadcastGameHub(gh)
 		}
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'tetris/goal') {
-		h.tetris.coopGoal = h.tetris.coopGoal >= 30 ? 10 : h.tetris.coopGoal + 10
-		h.tetris.cleared = h.tetris.totalLines >= h.tetris.coopGoal
-		broadcastHub(h)
+		gh.tetris.coopGoal = gh.tetris.coopGoal >= 30 ? 10 : gh.tetris.coopGoal + 10
+		gh.tetris.cleared = gh.tetris.totalLines >= gh.tetris.coopGoal
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'tetris/score') {
 		const score = Math.max(0, Math.floor(Number(body.score) || 0))
 		const linesDelta = Math.max(0, Math.min(4, Math.floor(Number(body.linesDelta) || 0)))
 		const mini = typeof body.mini === 'string' && body.mini.length === 200 ? body.mini : ''
-		const cur = h.tetris.board[player.uid] ?? {
+		const cur = gh.tetris.board[player.uid] ?? {
 			uid: player.uid,
 			name: player.name,
 			score: 0,
@@ -3113,26 +3280,26 @@ export async function handleArcadeRequest(
 		if (mini) cur.mini = mini
 		cur.alive = body.alive !== false
 		cur.updatedAt = Date.now()
-		h.tetris.board[player.uid] = cur
-		leaderboard.recordTetris(h.rooms, player, score, linesDelta)
+		gh.tetris.board[player.uid] = cur
+		leaderboard.recordTetris(gh.rooms, player, score, linesDelta)
 		if (linesDelta > 0) {
-			const wasCleared = h.tetris.cleared
-			h.tetris.totalLines += linesDelta
-			if (h.tetris.mode === 'coop' && !wasCleared && h.tetris.totalLines >= h.tetris.coopGoal) {
-				h.tetris.cleared = true
-				const names = Object.values(h.tetris.board)
+			const wasCleared = gh.tetris.cleared
+			gh.tetris.totalLines += linesDelta
+			if (gh.tetris.mode === 'coop' && !wasCleared && gh.tetris.totalLines >= gh.tetris.coopGoal) {
+				gh.tetris.cleared = true
+				const names = Object.values(gh.tetris.board)
 					.map((x) => `${x.name}(${x.lines}行)`)
 					.join('、')
 				void sendToRooms(
-					h,
-					`🧱 俄羅斯方塊合作通關！全場累計消滿 ${h.tetris.coopGoal} 行：${names}`,
+					gh,
+					`🧱 俄羅斯方塊合作通關！全場累計消滿 ${gh.tetris.coopGoal} 行：${names}`,
 					ctx,
 				)
 			}
-			if (h.tetris.mode === 'versus' && linesDelta >= 2) {
-				h.tetris.garbageSeq += 1
-				h.tetris.lastGarbage = {
-					seq: h.tetris.garbageSeq,
+			if (gh.tetris.mode === 'versus' && linesDelta >= 2) {
+				gh.tetris.garbageSeq += 1
+				gh.tetris.lastGarbage = {
+					seq: gh.tetris.garbageSeq,
 					fromUid: player.uid,
 					fromName: player.name,
 					lines: linesDelta - 1,
@@ -3140,7 +3307,7 @@ export async function handleArcadeRequest(
 				}
 			}
 		}
-		broadcastHub(h)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 
@@ -3590,8 +3757,8 @@ export async function handleArcadeRequest(
 
 	// ── 10. Racing (偽 3D 房車公路衝刺) ──
 	if (action === 'race/join') {
-		const ok = joinRaceRoom(h.race, player)
-		broadcastHub(h, false)
+		const ok = joinRaceRoom(gh.race, player)
+		broadcastGameHub(gh, false)
 		return (
 			ctx.json(res, ok ? 200 : 400, {
 				ok,
@@ -3602,32 +3769,32 @@ export async function handleArcadeRequest(
 		)
 	}
 	if (action === 'race/leave') {
-		leaveRaceRoom(h.race, player.uid)
-		broadcastHub(h, false)
+		leaveRaceRoom(gh.race, player.uid)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'race/config') {
-		configureRaceRoom(h.race, {
+		configureRaceRoom(gh.race, {
 			trackId: typeof body.trackId === 'string' ? body.trackId : undefined,
 			laps: body.laps !== undefined ? Number(body.laps) : undefined,
 		})
-		broadcastHub(h, false)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'race/start') {
-		startRace(h.race, player)
-		broadcastHub(h, false)
+		startRace(gh.race, player)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'race/reset') {
-		resetRaceToLobby(h.race)
-		broadcastHub(h, false)
+		resetRaceToLobby(gh.race)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'race/sync') {
 		const now = Date.now()
 		const { justFinishedRace } = syncRacerTelemetry(
-			h.race,
+			gh.race,
 			player,
 			{
 				totalZ: Number(body.totalZ) || 0,
@@ -3641,13 +3808,13 @@ export async function handleArcadeRequest(
 			},
 			now,
 		)
-		if (justFinishedRace && h.race.recordedRound !== h.race.round) {
-			h.race.recordedRound = h.race.round
-			const track = RACE_TRACKS[h.race.trackId] ?? RACE_TRACKS.sunset
-			const top = h.race.finalStandings[0]
-			leaderboard.recordRace(h.rooms, {
+		if (justFinishedRace && gh.race.recordedRound !== gh.race.round) {
+			gh.race.recordedRound = gh.race.round
+			const track = RACE_TRACKS[gh.race.trackId] ?? RACE_TRACKS.sunset
+			const top = gh.race.finalStandings[0]
+			leaderboard.recordRace(gh.rooms, {
 				trackName: track.name,
-				results: h.race.finalStandings.map((s) => ({
+				results: gh.race.finalStandings.map((s) => ({
 					player: { uid: s.uid, name: s.name },
 					rank: s.rank,
 					finishMs: s.finishMs,
@@ -3656,19 +3823,19 @@ export async function handleArcadeRequest(
 					? `🏎️ 房車賽車（${track.name}）：🥇 ${top.name} ${formatRaceTime(top.finishMs)}`
 					: `🏎️ 房車賽車（${track.name}）完賽`,
 			})
-			broadcastHub(h, false)
+			broadcastGameHub(gh, false)
 		}
-		return (ctx.json(res, 200, { ok: true, serverNow: now, race: h.race }), true)
+		return (ctx.json(res, 200, { ok: true, serverNow: now, race: gh.race }), true)
 	}
 	if (action === 'race/share') {
-		const r = await sendToRooms(h, formatRaceShare(h.race), ctx)
+		const r = await sendToRooms(gh, formatRaceShare(gh.race), ctx)
 		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 
 	// ── 11. Iron Slug (鋼鐵突擊 2–4 人線上合作) ──
 	if (action === 'metal/join') {
-		const ok = joinMetalRoom(h.metal, player)
-		broadcastHub(h, false)
+		const ok = joinMetalRoom(gh.metal, player)
+		broadcastGameHub(gh, false)
 		return (
 			ctx.json(res, ok ? 200 : 400, {
 				ok,
@@ -3679,25 +3846,25 @@ export async function handleArcadeRequest(
 		)
 	}
 	if (action === 'metal/leave') {
-		leaveMetalRoom(h.metal, player.uid)
-		broadcastHub(h, false)
+		leaveMetalRoom(gh.metal, player.uid)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'metal/config') {
-		configureMetalRoom(h.metal, {
+		configureMetalRoom(gh.metal, {
 			stageId: typeof body.stageId === 'string' ? body.stageId : undefined,
 		})
-		broadcastHub(h, false)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'metal/start') {
-		startMetalMission(h.metal, player)
-		broadcastHub(h, false)
+		startMetalMission(gh.metal, player)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'metal/reset') {
-		resetMetalToLobby(h.metal)
-		broadcastHub(h, false)
+		resetMetalToLobby(gh.metal)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'metal/sync') {
@@ -3707,7 +3874,7 @@ export async function handleArcadeRequest(
 				? (body.tank as Record<string, unknown>)
 				: undefined
 		const { justFinished } = syncMetalPlayer(
-			h.metal,
+			gh.metal,
 			player,
 			{
 				x: Number(body.x) || 0,
@@ -3780,12 +3947,12 @@ export async function handleArcadeRequest(
 			now,
 		)
 		if (justFinished) {
-			broadcastHub(h, false)
+			broadcastGameHub(gh, false)
 		}
-		return (ctx.json(res, 200, { ok: true, serverNow: now, metal: h.metal }), true)
+		return (ctx.json(res, 200, { ok: true, serverNow: now, metal: gh.metal }), true)
 	}
 	if (action === 'metal/share') {
-		const r = await sendToRooms(h, formatMetalShare(h.metal), ctx)
+		const r = await sendToRooms(gh, formatMetalShare(gh.metal), ctx)
 		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 

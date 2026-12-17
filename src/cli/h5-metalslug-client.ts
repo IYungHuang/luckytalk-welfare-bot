@@ -6342,12 +6342,23 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
   }
 
+  let resetConfirmTimer = null
+  let resetConfirmPending = false
+
   function updateLobbyUi(ms) {
+    const inPlay = Boolean(isMetalActive() && (ms.status === 'playing' || (localMode && world && world.status === 'playing')))
+    if (isMetalActive()) {
+      document.body.classList.toggle('in-play', inPlay)
+      if (!inPlay) document.body.classList.remove('landscape-force', 'landscape-off')
+    }
+    const me = api.getMe ? api.getMe() : { uid: 'local' }
     const players = Object.values(ms.players || {}).sort((a, b) => a.slot - b.slot)
-    const key = ms.status + '|' + ms.stageId + '|' + players.map((p) => p.uid + ':' + p.slot + ':' + (p.score || 0) + ':' + (p.kills || 0) + ':' + (p.pows || 0)).join(',')
+    const myPlayer = ms.players && ms.players[me.uid]
+    const joined = Boolean(myPlayer)
+    const key = ms.status + '|' + ms.stageId + '|' + (ms.hostUid || '') + '|' + me.uid + '|' + (localMode ? 1 : 0) + '|' + players.map((p) => p.uid + ':' + p.slot + ':' + (p.score || 0) + ':' + (p.kills || 0) + ':' + (p.pows || 0)).join(',')
     const nowMs = Date.now()
     if (key === lastLobbyKey) return
-    if (ms.status === 'playing' && lastLobbyKey.startsWith('playing|' + ms.stageId + '|') && nowMs - lastLobbyDomMs < 1000 && players.length === lastLobbyKey.split('|')[2].split(',').filter(Boolean).length) {
+    if (ms.status === 'playing' && lastLobbyKey.startsWith('playing|' + ms.stageId + '|') && nowMs - lastLobbyDomMs < 1000 && players.length === lastLobbyKey.split('|')[5].split(',').filter(Boolean).length) {
       return
     }
     lastLobbyKey = key
@@ -6356,19 +6367,71 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const rosterEl = $('metal-roster')
     const st = STAGES[ms.stageId] || STAGES.jungle
     if (stEl) {
-      const tag = ms.status === 'playing' ? '🔥 激戰中' : ms.status === 'victory' ? '🏆 任務完成' : ms.status === 'gameover' ? '💀 任務失敗' : '🪖 大廳待機'
-      stEl.textContent = '🪖 鋼鐵突擊 IRON SLUG・' + st.name + '・' + tag + '（' + players.length + '/4 人）'
+      if (localMode) {
+        stEl.textContent = '🪖 鋼鐵突擊・單機演練模式（未連線）'
+      } else {
+        const tag = ms.status === 'playing' ? '🔥 激戰中' : ms.status === 'victory' ? '🏆 任務完成' : ms.status === 'gameover' ? '💀 任務失敗' : '🪖 大廳待機'
+        stEl.textContent = '🪖 鋼鐵突擊 IRON SLUG・' + st.name + '・' + tag + '（' + players.length + '/4 人）'
+      }
     }
     if (rosterEl) {
       if (players.length === 0) {
-        rosterEl.innerHTML = '目前尚無隊員，點「🙋 加入小隊」或直接「🚀 開始任務」即可出擊（最多 4 人線上合作）！'
+        rosterEl.innerHTML = '目前尚無隊員，點「🙋 加入小隊」或直接「🚀 直接出擊」即可出擊（最多 4 人群組同房合作）！'
       } else {
         rosterEl.innerHTML = players.map((p) => {
           const sMeta = SLOT_META[p.slot] || SLOT_META[0]
           const badge = '<b style="color:' + sMeta.color + '">[' + sMeta.label + ']</b>'
-          return badge + ' ' + String(p.name || '').replace(/[<>&]/g, '') + ' — ' + (p.score || 0).toLocaleString() + ' 分（擊殺 ' + (p.kills || 0) + ' / 戰俘 ' + (p.pows || 0) + '）'
+          const tags = (p.uid === ms.hostUid ? ' 👑' : '') + (p.uid === me.uid ? ' (你)' : '')
+          return badge + ' ' + String(p.name || '').replace(/[<>&]/g, '') + tags + ' — ' + (p.score || 0).toLocaleString() + ' 分（擊殺 ' + (p.kills || 0) + ' / 戰俘 ' + (p.pows || 0) + '）'
         }).join('<br>')
       }
+    }
+    const joinBtn = $('metal-join')
+    const startBtn = $('metal-start')
+    const resetBtn = $('metal-reset')
+    if (joinBtn && startBtn) {
+      if (ms.status === 'playing') {
+        if (joined) {
+          joinBtn.textContent = '🚪 退出小隊'
+          joinBtn.classList.remove('pri')
+          joinBtn.disabled = false
+          startBtn.textContent = '🔥 任務進行中'
+          startBtn.classList.remove('pri')
+          startBtn.disabled = true
+        } else if (players.length < 4) {
+          joinBtn.textContent = '⚡ 中途空降支援 (' + players.length + '/4)'
+          joinBtn.classList.add('pri')
+          joinBtn.disabled = false
+          startBtn.textContent = '🔥 任務進行中'
+          startBtn.classList.remove('pri')
+          startBtn.disabled = true
+        } else {
+          joinBtn.textContent = '小隊已滿 (4/4)'
+          joinBtn.classList.remove('pri')
+          joinBtn.disabled = true
+          startBtn.textContent = '👀 觀戰中'
+          startBtn.classList.remove('pri')
+          startBtn.disabled = true
+        }
+      } else {
+        startBtn.disabled = false
+        joinBtn.disabled = false
+        if (joined) {
+          joinBtn.textContent = '✅ 已在隊中 (P' + ((myPlayer.slot || 0) + 1) + ')（點退出）'
+          joinBtn.classList.remove('pri')
+          startBtn.textContent = '🚀 開始任務 (' + players.length + '/4)'
+          startBtn.classList.add('pri')
+        } else {
+          joinBtn.textContent = '🙋 加入小隊'
+          joinBtn.classList.add('pri')
+          startBtn.textContent = '🚀 直接出擊'
+          startBtn.classList.remove('pri')
+        }
+      }
+    }
+    if (resetBtn && !resetConfirmPending) {
+      resetBtn.textContent = ms.status === 'playing' ? '結束本局' : '回大廳'
+      resetBtn.disabled = ms.status === 'lobby' && !localMode
     }
     document.querySelectorAll('[data-mstage]').forEach((btn) => {
       btn.classList.toggle('pri', btn.getAttribute('data-mstage') === ms.stageId)
@@ -6460,6 +6523,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   }
   if (stickEl && knobEl) {
     stickEl.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
       e.preventDefault()
       if (stickPid !== null) return
       stickPid = e.pointerId
@@ -6548,10 +6612,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   // 房間動作按鈕
   const bindBtn = (id, fn) => { const el = $(id); if (el) el.onclick = fn }
   bindBtn('metal-join', async () => {
-    const r = await api.post('metal/join', {})
+    const me = api.getMe ? api.getMe() : { uid: 'local' }
+    const joined = Boolean(roomState && roomState.players && roomState.players[me.uid])
+    const r = await api.post(joined ? 'metal/leave' : 'metal/join', {})
     if (r && !r.ok && r.error) api.toast(r.error)
   })
   bindBtn('metal-start', async () => {
+    if (roomState && roomState.status === 'playing') return
     const r = await api.post('metal/start', {})
     if (!r || !r.ok) {
       // 未登入或離線環境自動啟用單機試玩（採用目前所選 4 大關卡）
@@ -6560,10 +6627,24 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       const st = STAGES[sid] || STAGES.jungle
       world = createWorld(st.id, ((Date.now() + Math.floor(Math.random() * 50000)) % 99991) || 1, st.bossMaxHp)
       playSfx('start')
+      updateLobbyUi(roomState || { status: 'lobby', stageId: st.id, players: {} })
       api.toast('已啟動單機演練：' + st.name)
     }
   })
   bindBtn('metal-reset', async () => {
+    if (!localMode && roomState && roomState.status === 'playing' && !resetConfirmPending) {
+      resetConfirmPending = true
+      const resetBtn = $('metal-reset')
+      if (resetBtn) resetBtn.textContent = '⚠️ 再點一次結束本局'
+      clearTimeout(resetConfirmTimer)
+      resetConfirmTimer = setTimeout(() => {
+        resetConfirmPending = false
+        if (resetBtn) resetBtn.textContent = (roomState && roomState.status === 'playing') ? '結束本局' : '回大廳'
+      }, 3000)
+      return
+    }
+    clearTimeout(resetConfirmTimer)
+    resetConfirmPending = false
     localMode = false
     world = null
     await api.post('metal/reset', {})
@@ -6579,10 +6660,12 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   }
   bindBtn('metal-fs', () => {
     if (document.fullscreenElement) {
+      document.body.classList.remove('landscape-force')
       document.exitFullscreen().catch(() => {})
       try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock() } catch {}
     } else {
       document.body.classList.remove('landscape-off')
+      document.body.classList.add('landscape-force')
       if (consoleEl.requestFullscreen) {
         const req = consoleEl.requestFullscreen()
         if (req && req.then) req.then(tryLockLandscape).catch(() => {})

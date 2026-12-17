@@ -29,13 +29,13 @@ export const VERIFY_COMMANDS: BotCommand[] = [
 	{
 		name: 'arcade',
 		description: '開啟福委會小工具＋互動拼盤',
-		argsHint: '[order|poll|wheel|team|rank]',
+		argsHint: '[order|poll|wheel|team|race|metal|rank]',
 	},
 	{ name: 'order', description: '發起福委會團購／下午茶點餐', argsHint: '[店名]' },
 	{ name: 'poll', description: '發起 H5 群組投票／活動報名', argsHint: '[投票題目]' },
 	{ name: 'wheel', description: '開啟尾牙抽獎機／幸運輪盤' },
 	{ name: 'team', description: '發起活動隨機分組', argsHint: '[活動名稱]' },
-	{ name: 'race', description: '開一局偽 3D 房車公路衝刺（1~6 人競速）' },
+	{ name: 'race', description: '開一局 GT3 城市競速（1~6 人同群連線）' },
 	{ name: 'rank', description: '查看全群跨局總排行榜與賽季紀錄' },
 	{ name: 'file', description: '測 §4.4 分片上傳並發送檔案', argsHint: '[檔名]' },
 	{ name: 'ephemeral', description: '測 §19.2 僅自己可見的暫態訊息' },
@@ -505,47 +505,48 @@ export class VerifyHandlers {
 			'wheel',
 			'team',
 			'race',
+			'metal',
 			'rank',
 		])
 		const params = new URLSearchParams()
 		let label = '開啟互動拼盤'
 		let title = '互動拼盤'
 		let content =
-			'🕹️ 福委會小工具＋互動拼盤（團購／投票／抽獎／分組／排行／小遊戲）：點擊 開啟互動拼盤 一起玩！'
+			'🕹️ 福委會小工具＋互動拼盤：福委工具每張卡片獨立，小遊戲全群同房連線！點擊 開啟互動拼盤 一起玩！'
 		if (kind === 'order') {
 			params.set('tab', 'order')
 			if (arg) params.set('title', arg.slice(0, 40))
 			label = '我要點餐／看訂單'
 			title = '福委團購點餐'
 			content = arg
-				? `🧋 團購點餐《${arg.slice(0, 40)}》：點擊 我要點餐／看訂單 一起點！`
-				: '🧋 下午茶團購點餐：點擊 我要點餐／看訂單 一起點！'
+				? `🧋 團購點餐《${arg.slice(0, 40)}》（本卡片為獨立點餐單）：點擊 我要點餐／看訂單 一起點！`
+				: '🧋 下午茶團購點餐（本卡片為獨立點餐單）：點擊 我要點餐／看訂單 一起點！'
 		} else if (kind === 'poll') {
 			params.set('tab', 'poll')
 			if (arg) params.set('title', arg.slice(0, 50))
 			label = '參與群組投票'
 			title = '群組投票'
 			content = arg
-				? `📊 群組投票《${arg.slice(0, 50)}》：點擊 參與群組投票 投票！`
-				: '📊 群組即時投票：點擊 參與群組投票 投票！'
+				? `📊 群組投票《${arg.slice(0, 50)}》（本卡片為獨立投票）：點擊 參與群組投票 投票！`
+				: '📊 群組即時投票（本卡片為獨立投票）：點擊 參與群組投票 投票！'
 		} else if (kind === 'wheel') {
 			params.set('tab', 'wheel')
 			label = '開啟抽獎／輪盤'
 			title = '尾牙抽獎機'
-			content = '🎡 尾牙抽獎機／幸運輪盤：點擊 開啟抽獎／輪盤 報名或開獎！'
+			content = '🎡 尾牙抽獎機／幸運輪盤（本卡片為獨立抽獎場次）：點擊 開啟抽獎／輪盤 報名或開獎！'
 		} else if (kind === 'team') {
 			params.set('tab', 'team')
 			if (arg) params.set('title', arg.slice(0, 40))
 			label = '加入隨機分組'
 			title = '活動隨機分組'
 			content = arg
-				? `🎲 隨機分組《${arg.slice(0, 40)}》：點擊 加入隨機分組 報名分隊！`
-				: '🎲 活動隨機分組：點擊 加入隨機分組 報名分隊！'
+				? `🎲 隨機分組《${arg.slice(0, 40)}》（本卡片為獨立分組）：點擊 加入隨機分組 報名分隊！`
+				: '🎲 活動隨機分組（本卡片為獨立分組）：點擊 加入隨機分組 報名分隊！'
 		} else if (kind === 'race') {
 			params.set('tab', 'race')
-			label = '進入房車賽道'
-			title = '房車公路衝刺'
-			content = '🏎️ 偽 3D 房車公路衝刺（1~6 人同房競速＋氮氣衝刺）：點擊 進入房車賽道 立即開飆！'
+			label = '進入 GT3 城市競速'
+			title = 'GT3 城市競速'
+			content = '🏎️ GT3 城市競速（1~6 人群組同房連線）：同群任一入口皆進同一個大廳，點擊立即開飆！'
 		} else if (kind === 'rank') {
 			params.set('tab', 'rank')
 			label = '查看全群排行榜'
@@ -553,6 +554,12 @@ export class VerifyHandlers {
 			content = '🏆 全群跨局總排行榜：點擊 查看全群排行榜 看誰是本季冠軍！'
 		} else if (validTabs.has(arg)) {
 			params.set('tab', arg)
+			if (arg === 'metal') {
+				label = '進入鋼鐵突擊'
+				title = '鋼鐵突擊 IRON SLUG'
+				content =
+					'🪖 鋼鐵突擊 IRON SLUG（2–4 人群組同房合作）：同群任一入口皆進同一個大廳，點擊立即組隊！'
+			}
 		}
 		const qs = params.toString()
 		const url = `${base}/arcade${qs ? `?${qs}` : ''}`

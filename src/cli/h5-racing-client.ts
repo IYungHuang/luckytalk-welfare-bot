@@ -6282,6 +6282,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
   }
 
+  let raceResetConfirmTimer = null
+  let raceResetConfirmPending = false
+
   function renderRaceUI() {
     if (!roomState) return
     const me = getDriver()
@@ -6290,7 +6293,17 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const theme = TRACK_THEMES[roomState.trackId] || TRACK_THEMES.macau
 
     const stEl = $('race-st')
-    if (roomState.status === 'lobby') {
+    if (standaloneSolo) {
+      if (roomState.status === 'lobby') {
+        stEl.textContent = theme.name + '・' + roomState.laps + ' 圈｜單機試駕模式（未連線）'
+      } else if (roomState.status === 'countdown') {
+        stEl.textContent = '🚦 準備發車！（單機試駕模式）'
+      } else if (roomState.status === 'racing') {
+        stEl.textContent = '🏁 單機試駕中！' + theme.name + '・方向鍵/觸控轉向，空白鍵/🔥 氮氣'
+      } else {
+        stEl.textContent = '🏁 單機試駕完賽！'
+      }
+    } else if (roomState.status === 'lobby') {
       stEl.textContent = theme.name + '・' + roomState.laps + ' 圈｜車隊 ' + players.length + '/6 人（1人即可開跑，自動補 AI GT3 車隊）'
     } else if (roomState.status === 'countdown') {
       stEl.textContent = '🚦 準備發車！紅燈全滅後全油門衝刺！'
@@ -6309,12 +6322,38 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       }
     }
 
+    const activeRace = roomState.status === 'countdown' || roomState.status === 'racing'
+    if (isTabActive()) {
+      document.body.classList.toggle('in-play', activeRace)
+      if (!activeRace) document.body.classList.remove('landscape-force', 'landscape-off')
+    }
     const joinBtn = $('race-join')
-    joinBtn.textContent = joined ? '✅ 已加入車隊（點擊退出）' : '🙋 加入車隊'
-    joinBtn.classList.toggle('pri', !joined)
+    if (activeRace) {
+      joinBtn.textContent = joined ? '✅ 比賽中' : '👀 觀戰中'
+      joinBtn.classList.remove('pri')
+      joinBtn.disabled = true
+    } else {
+      joinBtn.disabled = false
+      joinBtn.textContent = joined ? '✅ 已就位（點退出）' : '🙋 加入起跑線 (' + players.length + '/6)'
+      joinBtn.classList.toggle('pri', !joined)
+    }
 
     const startBtn = $('race-start')
-    startBtn.textContent = roomState.status === 'lobby' ? '🏁 3-2-1 開跑！' : '🔄 再開一局'
+    if (activeRace) {
+      startBtn.textContent = joined ? '🏎️ 比賽進行中' : '👀 觀戰中 · 等待下局'
+      startBtn.classList.remove('pri')
+      startBtn.disabled = true
+    } else {
+      startBtn.disabled = false
+      startBtn.classList.add('pri')
+      startBtn.textContent = roomState.status === 'lobby' ? '🏁 3-2-1 開跑！' : '🔄 再開一局'
+    }
+
+    const resetBtn = $('race-reset')
+    if (resetBtn && !raceResetConfirmPending) {
+      resetBtn.textContent = activeRace ? '結束本局' : '回大廳'
+      resetBtn.disabled = roomState.status === 'lobby' && !standaloneSolo
+    }
 
     document.querySelectorAll('[data-rtrack]').forEach((b) => {
       b.classList.toggle('pri', b.dataset.rtrack === roomState.trackId)
@@ -6331,7 +6370,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         return '<span style="display:inline-flex;align-items:center;gap:4px;margin-right:8px">' +
           (medals[i] || (i + 1) + '.') +
           '<span style="width:10px;height:10px;border-radius:50%;background:' + c.hex + ';display:inline-block"></span>' +
-          '<b>' + esc(s.name) + '</b> ' + (s.finished ? formatMs(s.finishMs) : Math.round(s.progress * 100) + '%') +
+          '<b>' + esc(s.name) + (s.uid === me.uid ? ' (你)' : '') + '</b> ' + (s.finished ? formatMs(s.finishMs) : Math.round(s.progress * 100) + '%') +
           '</span>'
       }).join('')
     } else if (players.length) {
@@ -6339,7 +6378,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         const c = CAR_COLORS[p.colorIdx % CAR_COLORS.length]
         return '<span style="display:inline-flex;align-items:center;gap:3px;margin-right:8px">' +
           '<span style="width:10px;height:10px;border-radius:50%;background:' + c.hex + ';display:inline-block"></span>' +
-          '<b>' + esc(p.name) + '</b></span>'
+          '<b>' + esc(p.name) + (p.uid === me.uid ? ' (你)' : '') + '</b></span>'
       }).join('')
     } else {
       rosterEl.textContent = '目前尚無車手，直接點「🏁 3-2-1 開跑！」即可單人開戰或揪團競速！'
@@ -7786,10 +7825,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     e.currentTarget.blur()
     if (!document.fullscreenElement) {
       document.body.classList.remove('landscape-off')
+      document.body.classList.add('landscape-force')
       const req = consoleEl.requestFullscreen?.()
       if (req && req.then) req.then(tryLockLandscape).catch(() => {})
       else tryLockLandscape()
     } else {
+      document.body.classList.remove('landscape-force')
       document.exitFullscreen?.().catch(() => {})
       try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock() } catch {}
     }
@@ -7801,11 +7842,6 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       toggleRecording()
     }
   }
-
-  stage.addEventListener('click', (e) => {
-    if (e.target && e.target.closest && e.target.closest('.rh-tr')) return
-    if (roomState && roomState.status === 'lobby') $('race-start').click()
-  })
 
   const autoGasBtn = $('rc-autogas')
   if (autoGasBtn) {
@@ -7828,20 +7864,34 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   $('race-start').onclick = async (e) => {
     e.currentTarget.blur()
     const wantStart = !roomState || roomState.status === 'lobby' || roomState.status === 'finished'
+    if (!wantStart) return
     if (standaloneSolo) {
-      if (wantStart) startSoloRace()
-      else resetSoloLobby()
+      startSoloRace()
       return
     }
-    const res = await api.post(wantStart ? 'race/start' : 'race/reset')
-    if (!res || !res.ok) {
-      if (wantStart) startSoloRace()
-      else resetSoloLobby()
-    }
+    const res = await api.post('race/start')
+    if (!res || !res.ok) startSoloRace()
   }
   $('race-reset').onclick = async (e) => {
     e.currentTarget.blur()
     if (standaloneSolo) { resetSoloLobby(); return }
+    const activeRace = roomState && (roomState.status === 'countdown' || roomState.status === 'racing')
+    if (activeRace && !raceResetConfirmPending) {
+      raceResetConfirmPending = true
+      const resetBtn = $('race-reset')
+      if (resetBtn) resetBtn.textContent = '⚠️ 再點一次結束本局'
+      clearTimeout(raceResetConfirmTimer)
+      raceResetConfirmTimer = setTimeout(() => {
+        raceResetConfirmPending = false
+        if (resetBtn) {
+          const stillActive = roomState && (roomState.status === 'countdown' || roomState.status === 'racing')
+          resetBtn.textContent = stillActive ? '結束本局' : '回大廳'
+        }
+      }, 3000)
+      return
+    }
+    clearTimeout(raceResetConfirmTimer)
+    raceResetConfirmPending = false
     const res = await api.post('race/reset')
     if (!res || !res.ok) resetSoloLobby()
   }
