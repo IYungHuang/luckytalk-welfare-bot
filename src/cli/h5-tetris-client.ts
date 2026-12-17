@@ -793,9 +793,20 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           jg.add(tent)
           tentMats.push(tMat)
         }
-        const side = i % 2 === 0 ? -1 : 1
-        jg.position.set(side * (4.8 + (i % 4) * 2.0), -2.2 + (i % 4) * 1.45, -3.5 - i * 1.9)
-        jg.scale.setScalar(0.7 + (i % 3) * 0.26)
+        // 左右兩側開放水域各放 3 隻（避開中央棋盤與資訊面板），深處放 2 隻遠景
+        const spots = [
+          [-8.6,  1.6,  1.2, 0.92],
+          [ 8.8,  1.8,  0.8, 0.88],
+          [-10.4, -1.6, -1.4, 0.78],
+          [ 10.2, -1.4, -1.8, 0.82],
+          [-7.6, -2.5, -4.2, 0.68],
+          [ 8.0,  2.8, -4.5, 0.66],
+          [-4.8,  2.2, -10.5, 0.58],
+          [ 5.2, -1.8, -11.5, 0.56],
+        ]
+        const [jx, jy, jz, js] = spots[i]
+        jg.position.set(jx, jy, jz)
+        jg.scale.setScalar(js)
         this.biolumeGroup.add(jg)
         this.jellies.push({ group: jg, baseY: jg.position.y, phase: i * 1.15, tentMats })
       }
