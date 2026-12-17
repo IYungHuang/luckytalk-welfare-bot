@@ -7,6 +7,7 @@ test
 docs
 scripts
 public
+assets/stems
 .firebaserc
 .firebaserc.example
 .env

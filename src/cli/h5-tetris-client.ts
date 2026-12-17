@@ -1,0 +1,1969 @@
+// Tetris Effect-inspired 3D 聯覺俄羅斯方塊引擎（由 /api/arcade/assets/tetris.js 動態載入）
+// 特色：
+//   1. Three.js WebGL2 HDR Bloom + 4 大音畫同步 3D 舞台（深海星塵／日落霓虹／極光星雲／量子核心）
+//   2. 4 軌分軌混音引擎：支援外掛 4 軌音檔（Drums / Bass / Harmony / Lead）隨等級與連擊動態淡入，
+//      若無外掛音檔則自動啟用純 WebAudio 4 軌合成器＋五聲音階操作音效
+//   3. 專業方塊手感：7-Bag 隨機袋、SRS 牆踢旋轉、500ms Lock Delay、DAS/ARR、3-NEXT、HOLD
+//   4. 招牌 ZONE 系統：集滿能量凍結重力累積消行，結束時一次引爆全場並觸發高能粒子與音效高潮
+//   5. 完整保留群組「合作通關／對戰送垃圾行」多人即時同步
+
+export const TETRIS_CLIENT_JS = String.raw`(async () => {
+  'use strict'
+  const api = window.__ARCADE_BRIDGE__
+  if (!api) return
+
+  const $ = (id) => document.getElementById(id)
+  const stageEl = $('tet-stage')
+  const bgCv = $('tet-bg-cv')
+  const cv = $('tet-cv')
+  if (!stageEl || !bgCv || !cv) return
+
+  // ── 動態載入 Three.js（失敗時降級為純 2D 粒子背景）──
+  let THREE = null
+  try {
+    THREE = await import('/api/arcade/assets/three.module.js')
+  } catch {
+    THREE = null
+  }
+
+  // ── 色彩與 7-Bag / SRS 常數 ──
+  const SHAPES = [
+    [[0,0,0,0],[1,1,1,1],[0,0,0,0],[0,0,0,0]], // 0: I
+    [[1,1],[1,1]],                             // 1: O
+    [[0,1,0],[1,1,1],[0,0,0]],                 // 2: T
+    [[0,1,1],[1,1,0],[0,0,0]],                 // 3: S
+    [[1,1,0],[0,1,1],[0,0,0]],                 // 4: Z
+    [[1,0,0],[1,1,1],[0,0,0]],                 // 5: J
+    [[0,0,1],[1,1,1],[0,0,0]],                 // 6: L
+  ]
+  const TCOL = [
+    '#22d3ee', // I - cyan
+    '#facc15', // O - gold
+    '#c084fc', // T - violet
+    '#4ade80', // S - emerald
+    '#fb7185', // Z - rose
+    '#60a5fa', // J - sapphire
+    '#fb923c', // L - amber
+    '#64748b', // Garbage
+    '#e2e8f0', // Zone silver
+  ]
+  const TGLOW = [
+    'rgba(34,211,238,0.65)',
+    'rgba(250,204,21,0.65)',
+    'rgba(192,132,252,0.65)',
+    'rgba(74,222,128,0.65)',
+    'rgba(251,113,133,0.65)',
+    'rgba(96,165,250,0.65)',
+    'rgba(251,146,60,0.65)',
+    'rgba(148,163,184,0.4)',
+    'rgba(255,255,255,0.85)',
+  ]
+
+  // SRS Kick Tables (JLSTZ & I)
+  const KICKS_JLSTZ = {
+    '0>1': [[0,0],[-1,0],[-1,-1],[0,2],[-1,2]],
+    '1>0': [[0,0],[1,0],[1,1],[0,-2],[1,-2]],
+    '1>2': [[0,0],[1,0],[1,1],[0,-2],[1,-2]],
+    '2>1': [[0,0],[-1,0],[-1,-1],[0,2],[-1,2]],
+    '2>3': [[0,0],[1,0],[1,-1],[0,2],[1,2]],
+    '3>2': [[0,0],[-1,0],[-1,1],[0,-2],[-1,-2]],
+    '3>0': [[0,0],[-1,0],[-1,1],[0,-2],[-1,-2]],
+    '0>3': [[0,0],[1,0],[1,-1],[0,2],[1,2]],
+  }
+  const KICKS_I = {
+    '0>1': [[0,0],[-2,0],[1,0],[-2,1],[1,-2]],
+    '1>0': [[0,0],[2,0],[-1,0],[2,-1],[-1,2]],
+    '1>2': [[0,0],[-1,0],[2,0],[-1,-2],[2,1]],
+    '2>1': [[0,0],[1,0],[-2,0],[1,2],[-2,-1]],
+    '2>3': [[0,0],[2,0],[-1,0],[2,-1],[-1,2]],
+    '3>2': [[0,0],[-2,0],[1,0],[-2,1],[1,-2]],
+    '3>0': [[0,0],[1,0],[-2,0],[1,2],[-2,-1]],
+    '0>3': [[0,0],[-1,0],[2,0],[-1,-2],[2,1]],
+  }
+
+  // 4 個聯覺舞台設定
+  const WORLDS = [
+    { id: 'biolume', name: '深海星塵', sub: 'THE DEEP BIOLUME', bg: 0x030816, c1: 0x06b6d4, c2: 0x3b82f6, accent: '#22d3ee' },
+    { id: 'sunset',  name: '日落霓虹', sub: 'SUNSET NYLON',     bg: 0x13061a, c1: 0xf97316, c2: 0xec4899, accent: '#fb923c' },
+    { id: 'aurora',  name: '極光星雲', sub: 'AURORA COSMOS',    bg: 0x041214, c1: 0x10b981, c2: 0xa855f7, accent: '#34d399' },
+    { id: 'quantum', name: '量子核心', sub: 'QUANTUM CORE',     bg: 0x090818, c1: 0xfacc15, c2: 0x38bdf8, accent: '#facc15' },
+  ]
+
+  // ── 4 軌音訊混音與程序化合成引擎 ──
+  class StemAudioEngine {
+    constructor() {
+      this.ctx = null
+      this.masterGain = null
+      this.sfxGain = null
+      this.filter = null
+      this.analyser = null
+      this.freqData = null
+      this.stemGains = [null, null, null, null]
+      this.stemBuffers = [null, null, null, null]
+      this.stemSources = [null, null, null, null]
+      this.stemLabels = ['Drums', 'Bass', 'Harmony', 'Lead']
+      this.hasExternalStems = false
+      this.externalTrackName = ''
+      this.serverTracks = []
+      this.trackCache = new Map()
+      this.playing = false
+      this.muted = false
+      this.seqTimer = null
+      this.step = 0
+      this.bpm = 124
+      this.energy = { bass: 0, mid: 0, high: 0, beat: 0 }
+      this._lastBeatTime = 0
+      this._unlocked = false
+    }
+
+    ensureCtx() {
+      if (this.ctx) {
+        if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {})
+        return this.ctx
+      }
+      const ctx = api.getAudioCtx ? api.getAudioCtx() : new (window.AudioContext || window.webkitAudioContext)()
+      if (!ctx) return null
+      this.ctx = ctx
+
+      this.filter = ctx.createBiquadFilter()
+      this.filter.type = 'lowpass'
+      this.filter.frequency.value = 18000
+      this.filter.Q.value = 1.2
+
+      this.analyser = ctx.createAnalyser()
+      this.analyser.fftSize = 128
+      this.analyser.smoothingTimeConstant = 0.78
+      this.freqData = new Uint8Array(this.analyser.frequencyBinCount)
+
+      this.masterComp = ctx.createDynamicsCompressor()
+      this.masterComp.threshold.value = -10
+      this.masterComp.knee.value = 12
+      this.masterComp.ratio.value = 4
+      this.masterComp.attack.value = 0.004
+      this.masterComp.release.value = 0.16
+
+      this.masterGain = ctx.createGain()
+      this.masterGain.gain.value = this.muted ? 0 : 1.25
+
+      // 音效專屬空間感匯流排（柔化濾波＋立體聲殘響，清晰且融入音樂）
+      this.sfxGain = ctx.createGain()
+      this.sfxGain.gain.value = this.muted ? 0 : 0.88
+
+      this.sfxFilter = ctx.createBiquadFilter()
+      this.sfxFilter.type = 'lowpass'
+      this.sfxFilter.frequency.value = 5200
+      this.sfxFilter.Q.value = 0.7
+
+      this.sfxDry = ctx.createGain()
+      this.sfxDry.gain.value = 0.85
+      this.sfxWet = ctx.createGain()
+      this.sfxWet.gain.value = 0.42
+
+      const revLen = Math.floor(ctx.sampleRate * 1.25)
+      const revBuf = ctx.createBuffer(2, revLen, ctx.sampleRate)
+      for (let ch = 0; ch < 2; ch++) {
+        const d = revBuf.getChannelData(ch)
+        for (let i = 0; i < revLen; i++) {
+          d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / revLen, 2.8)
+        }
+      }
+      this.sfxReverb = ctx.createConvolver()
+      this.sfxReverb.buffer = revBuf
+
+      for (let i = 0; i < 4; i++) {
+        const g = ctx.createGain()
+        g.gain.value = i === 0 ? 1 : 0
+        g.connect(this.filter)
+        this.stemGains[i] = g
+      }
+
+      this.filter.connect(this.analyser)
+      this.analyser.connect(this.masterGain)
+      this.masterGain.connect(this.masterComp)
+
+      this.sfxGain.connect(this.sfxFilter)
+      this.sfxFilter.connect(this.sfxDry)
+      this.sfxFilter.connect(this.sfxReverb)
+      this.sfxReverb.connect(this.sfxWet)
+      this.sfxDry.connect(this.masterComp)
+      this.sfxWet.connect(this.masterComp)
+
+      this.masterComp.connect(ctx.destination)
+      this._unlocked = true
+      return ctx
+    }
+
+    setMuted(m) {
+      this.muted = Boolean(m)
+      if (!this.ctx) return
+      const now = this.ctx.currentTime
+      if (this.masterGain) this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1.25, now, 0.04)
+      if (this.sfxGain) this.sfxGain.gain.setTargetAtTime(this.muted ? 0 : 0.88, now, 0.04)
+    }
+
+    // 依檔名自動分類 4 軌角色（Drums / Bass / Harmony / Lead）
+    classifyStemFiles(files) {
+      const roles = [null, null, null, null]
+      const leftovers = []
+      for (const f of files) {
+        const name = (f.name || f).toLowerCase()
+        if (!roles[0] && /(drum|kick|perc|beat|rhythm)/.test(name)) roles[0] = f
+        else if (!roles[1] && /(bass|sub|low)/.test(name)) roles[1] = f
+        else if (!roles[2] && /(guitar|nylon|chord|pad|piano|keys|harmony|other|inst|string)/.test(name)) roles[2] = f
+        else if (!roles[3] && /(lead|vocal|melody|synth|arp|voice|fx|solo)/.test(name)) roles[3] = f
+        else leftovers.push(f)
+      }
+      for (let i = 0; i < 4; i++) {
+        if (!roles[i] && leftovers.length) roles[i] = leftovers.shift()
+      }
+      return roles.filter(Boolean)
+    }
+
+    async loadFromFileList(fileList) {
+      const audioFiles = Array.from(fileList || []).filter((f) =>
+        /\.(mp3|wav|ogg|m4a|flac|aac|webm)$/i.test(f.name)
+      )
+      if (!audioFiles.length) return { ok: false, count: 0 }
+      const ctx = this.ensureCtx()
+      if (!ctx) return { ok: false, count: 0 }
+
+      audioFiles.sort((a, b) => a.name.localeCompare(b.name))
+      const ordered = this.classifyStemFiles(audioFiles).slice(0, 4)
+      const bufs = [null, null, null, null]
+      const labels = ['Drums', 'Bass', 'Harmony', 'Lead']
+      for (let i = 0; i < ordered.length; i++) {
+        const ab = await ordered[i].arrayBuffer()
+        bufs[i] = await ctx.decodeAudioData(ab)
+        labels[i] = ordered[i].name.replace(/\.[^.]+$/, '').slice(0, 14)
+      }
+      this.stemBuffers = bufs
+      this.stemLabels = labels
+      this.hasExternalStems = bufs.some(Boolean)
+      this.externalTrackName = ordered[0]?.webkitRelativePath?.split('/')?.[0] || '自訂 4 軌音檔'
+      if (this.playing) {
+        this.stopMusic()
+        this.startMusic()
+      }
+      return { ok: true, count: ordered.length, name: this.externalTrackName }
+    }
+
+    async fetchServerTrackList() {
+      try {
+        const r = await fetch('/api/arcade/assets/tetris/tracks')
+        if (!r.ok) return []
+        const d = await r.json()
+        if (!d.ok || !Array.isArray(d.tracks)) return []
+        this.serverTracks = d.tracks
+        return d.tracks
+      } catch {
+        return []
+      }
+    }
+
+    async loadServerTrack(trackName) {
+      if (!trackName) {
+        this.hasExternalStems = false
+        this.externalTrackName = ''
+        if (this.playing) { this.stopMusic(); this.startMusic() }
+        return true
+      }
+      const track = this.serverTracks.find((t) => t.name === trackName) || this.serverTracks[0]
+      if (!track) return false
+      const ctx = this.ensureCtx()
+      if (!ctx) return false
+
+      const cached = this.trackCache.get(track.name)
+      if (cached) {
+        this.stemBuffers = cached.bufs
+        this.stemLabels = cached.labels
+        this.hasExternalStems = true
+        this.externalTrackName = track.name
+        if (this.playing) { this.stopMusic(); this.startMusic() }
+        return true
+      }
+
+      const ordered = this.classifyStemFiles(track.files.map((f) => ({ name: f.split('/').pop(), path: f }))).slice(0, 4)
+      const bufs = [null, null, null, null]
+      const labels = ['Drums', 'Bass', 'Harmony', 'Lead']
+      await Promise.all(
+        ordered.map(async (item, i) => {
+          const resp = await fetch('/api/arcade/assets/tetris/file?path=' + encodeURIComponent(item.path))
+          if (!resp.ok) return
+          const ab = await resp.arrayBuffer()
+          bufs[i] = await ctx.decodeAudioData(ab)
+          labels[i] = item.name.replace(/\.[^.]+$/, '').slice(0, 14)
+        })
+      )
+      if (bufs.some(Boolean)) {
+        this.trackCache.set(track.name, { bufs, labels })
+        this.stemBuffers = bufs
+        this.stemLabels = labels
+        this.hasExternalStems = true
+        this.externalTrackName = track.name
+        if (this.playing) { this.stopMusic(); this.startMusic() }
+        return true
+      }
+      return false
+    }
+
+    startMusic() {
+      const ctx = this.ensureCtx()
+      if (!ctx) return
+      this.stopMusic()
+      this.playing = true
+      if (this.hasExternalStems) {
+        const t0 = ctx.currentTime + 0.06
+        for (let i = 0; i < 4; i++) {
+          const buf = this.stemBuffers[i]
+          if (!buf) continue
+          const src = ctx.createBufferSource()
+          src.buffer = buf
+          src.loop = true
+          src.connect(this.stemGains[i])
+          src.start(t0)
+          this.stemSources[i] = src
+        }
+      } else {
+        this.step = 0
+        const tickMs = () => Math.round((60000 / this.bpm) / 4)
+        const runStep = () => {
+          if (!this.playing) return
+          this.triggerSynthStep(this.step)
+          this.step = (this.step + 1) % 64
+          this.seqTimer = setTimeout(runStep, tickMs())
+        }
+        runStep()
+      }
+    }
+
+    stopMusic() {
+      this.playing = false
+      if (this.seqTimer) { clearTimeout(this.seqTimer); this.seqTimer = null }
+      for (let i = 0; i < 4; i++) {
+        if (this.stemSources[i]) {
+          try { this.stemSources[i].stop() } catch {}
+          this.stemSources[i] = null
+        }
+      }
+    }
+
+    // 依等級、消行與 ZONE 狀態動態混音 4 軌音量與濾波器
+    updateMix(level, lines, combo, inZone) {
+      if (!this.ctx) return
+      const now = this.ctx.currentTime
+      this.bpm = Math.min(144, 122 + (level - 1) * 2.4)
+      const g0 = 1.0
+      const g1 = (level >= 2 || lines >= 2 || combo >= 1 || inZone) ? 1.0 : 0.42
+      const g2 = (level >= 3 || lines >= 6 || combo >= 2 || inZone) ? 0.96 : 0.25
+      const g3 = (level >= 4 || lines >= 12 || combo >= 3 || inZone) ? 1.0 : 0.08
+      const targets = [g0, g1, g2, g3]
+      for (let i = 0; i < 4; i++) {
+        if (this.stemGains[i]) {
+          this.stemGains[i].gain.setTargetAtTime(targets[i], now, 0.45)
+        }
+      }
+      if (this.filter) {
+        this.filter.frequency.setTargetAtTime(inZone ? 3400 : 18000, now, 0.25)
+        this.filter.Q.setTargetAtTime(inZone ? 4.2 : 1.0, now, 0.25)
+      }
+      return targets
+    }
+
+    // 內建 4 軌 WebAudio 合成器（C 小調夢幻電子樂：Drums / Bass / Pad / Arp）
+    triggerSynthStep(s) {
+      const ctx = this.ctx
+      if (!ctx || this.muted) return
+      const now = ctx.currentTime
+      const stepDur = (60 / this.bpm) / 4
+
+      // 0: Kick / Snare / Hat
+      if (s % 4 === 0) {
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(135, now)
+        osc.frequency.exponentialRampToValueAtTime(38, now + 0.13)
+        g.gain.setValueAtTime(0.7, now)
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
+        osc.connect(g); g.connect(this.stemGains[0])
+        osc.start(now); osc.stop(now + 0.2)
+      }
+      if (s % 8 === 4) {
+        // Snare noise burst
+        const len = Math.floor(ctx.sampleRate * 0.11)
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate)
+        const data = buf.getChannelData(0)
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.35))
+        const src = ctx.createBufferSource()
+        src.buffer = buf
+        const hp = ctx.createBiquadFilter()
+        hp.type = 'highpass'; hp.frequency.value = 1200
+        const g = ctx.createGain()
+        g.gain.setValueAtTime(0.32, now)
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.11)
+        src.connect(hp); hp.connect(g); g.connect(this.stemGains[0])
+        src.start(now)
+      }
+      if (s % 2 === 1) {
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'square'
+        osc.frequency.setValueAtTime(s % 4 === 3 ? 8400 : 6200, now)
+        g.gain.setValueAtTime(0.045, now)
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.035)
+        osc.connect(g); g.connect(this.stemGains[0])
+        osc.start(now); osc.stop(now + 0.04)
+      }
+
+      // 和弦進行：Cm (0..15) -> Ab (16..31) -> Eb (32..47) -> Bb (48..63)
+      const bar = Math.floor(s / 16)
+      const bassNotes = [65.41, 51.91, 77.78, 58.27] // C2, Ab1, Eb2, Bb1
+      const padChords = [
+        [261.63, 311.13, 392.00], // Cm
+        [207.65, 261.63, 311.13], // Ab
+        [311.13, 392.00, 466.16], // Eb
+        [233.08, 293.66, 349.23], // Bb
+      ]
+      const arpScale = [523.25, 622.25, 698.46, 783.99, 932.33, 1046.5] // C minor pentatonic
+
+      // 1: Bass (8th notes)
+      if (s % 2 === 0) {
+        const osc = ctx.createOscillator()
+        const lp = ctx.createBiquadFilter()
+        const g = ctx.createGain()
+        osc.type = 'sawtooth'
+        const f = bassNotes[bar] * (s % 8 === 6 ? 1.5 : 1)
+        osc.frequency.setValueAtTime(f, now)
+        lp.type = 'lowpass'; lp.frequency.setValueAtTime(520, now)
+        lp.frequency.exponentialRampToValueAtTime(160, now + stepDur * 1.8)
+        g.gain.setValueAtTime(0.32, now)
+        g.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 1.9)
+        osc.connect(lp); lp.connect(g); g.connect(this.stemGains[1])
+        osc.start(now); osc.stop(now + stepDur * 2)
+      }
+
+      // 2: Lush Pad (on each bar start)
+      if (s % 16 === 0) {
+        for (const freq of padChords[bar]) {
+          const osc = ctx.createOscillator()
+          const g = ctx.createGain()
+          osc.type = 'triangle'
+          osc.frequency.setValueAtTime(freq, now)
+          g.gain.setValueAtTime(0.001, now)
+          g.gain.linearRampToValueAtTime(0.11, now + 0.35)
+          g.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 15.8)
+          osc.connect(g); g.connect(this.stemGains[2])
+          osc.start(now); osc.stop(now + stepDur * 16)
+        }
+      }
+
+      // 3: Shimmer Arp (16th notes)
+      const arpPattern = [0, 2, 3, 5, 4, 3, 2, 1]
+      const idx = arpPattern[s % arpPattern.length]
+      if (s % 2 === 0 || s % 7 === 0) {
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(arpScale[idx], now)
+        g.gain.setValueAtTime(0.11, now)
+        g.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 1.6)
+        osc.connect(g); g.connect(this.stemGains[3])
+        osc.start(now); osc.stop(now + stepDur * 1.7)
+      }
+    }
+
+    // 質感空間系操作音效（柔化濾波＋殘響融合，不搶走原曲風采）
+    playSfx(type, param = 0) {
+      if (this.muted) return
+      const ctx = this.ensureCtx()
+      if (!ctx) return
+      const now = ctx.currentTime
+
+      const playSoftTap = (freq, dur, vol, delay = 0) => {
+        const t = now + delay
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(freq, t)
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.86, t + dur)
+        g.gain.setValueAtTime(0.001, t)
+        g.gain.linearRampToValueAtTime(vol, t + 0.005)
+        g.gain.exponentialRampToValueAtTime(0.0008, t + dur)
+        osc.connect(g); g.connect(this.sfxGain)
+        osc.start(t); osc.stop(t + dur + 0.02)
+      }
+
+      const playAirNoise = (centerHz, q, dur, vol, delay = 0) => {
+        const t = now + delay
+        const len = Math.max(64, Math.floor(ctx.sampleRate * dur))
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate)
+        const data = buf.getChannelData(0)
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (len * 0.38))
+        const src = ctx.createBufferSource()
+        src.buffer = buf
+        const bp = ctx.createBiquadFilter()
+        bp.type = 'bandpass'; bp.frequency.value = centerHz; bp.Q.value = q
+        const g = ctx.createGain()
+        g.gain.setValueAtTime(vol, t)
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur)
+        src.connect(bp); bp.connect(g); g.connect(this.sfxGain)
+        src.start(t)
+      }
+
+      if (type === 'move') {
+        playAirNoise(1800, 1.8, 0.032, 0.24)
+        playSoftTap(360, 0.045, 0.22)
+      } else if (type === 'rotate') {
+        const pitches = [523.25, 587.33, 659.25, 783.99]
+        playSoftTap(pitches[param % pitches.length], 0.09, 0.32)
+        playAirNoise(2600, 2.0, 0.04, 0.18)
+      } else if (type === 'hold') {
+        playAirNoise(1800, 1.4, 0.10, 0.26)
+        playSoftTap(523.25, 0.15, 0.32)
+        playSoftTap(783.99, 0.20, 0.26, 0.04)
+      } else if (type === 'drop') {
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(135, now)
+        osc.frequency.exponentialRampToValueAtTime(38, now + 0.15)
+        g.gain.setValueAtTime(0.68, now)
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.17)
+        osc.connect(g); g.connect(this.sfxGain)
+        osc.start(now); osc.stop(now + 0.19)
+        playAirNoise(950, 1.1, 0.09, 0.36)
+      } else if (type === 'clear') {
+        const count = Math.max(1, Math.min(4, param))
+        playAirNoise(1400 + count * 350, 0.9, 0.30, 0.34)
+        const base = [523.25, 659.25, 783.99, 1046.50]
+        for (let i = 0; i < count; i++) {
+          playSoftTap(base[i], 0.42, 0.34, i * 0.045)
+        }
+      } else if (type === 'zone_in') {
+        playAirNoise(1100, 0.7, 0.48, 0.38)
+        playSoftTap(392.00, 0.55, 0.36)
+        playSoftTap(783.99, 0.65, 0.32, 0.06)
+      } else if (type === 'zone_out') {
+        playAirNoise(2000, 0.8, 0.52, 0.42)
+        playSoftTap(783.99, 0.48, 0.36)
+        playSoftTap(392.00, 0.62, 0.38, 0.05)
+      } else if (type === 'garbage') {
+        playSoftTap(98, 0.22, 0.52)
+        playAirNoise(520, 1.3, 0.16, 0.36)
+      } else if (type === 'gameover') {
+        playAirNoise(750, 0.8, 0.5, 0.34)
+        playSoftTap(392.00, 0.4, 0.30)
+        playSoftTap(261.63, 0.5, 0.30, 0.14)
+      }
+    }
+
+    sampleEnergy() {
+      if (!this.analyser || !this.freqData || !this.playing) {
+        this.energy.bass *= 0.9
+        this.energy.mid *= 0.9
+        this.energy.high *= 0.9
+        this.energy.beat *= 0.85
+        return this.energy
+      }
+      this.analyser.getByteFrequencyData(this.freqData)
+      const n = this.freqData.length
+      let b = 0, m = 0, h = 0
+      const bEnd = Math.max(2, Math.floor(n * 0.14))
+      const mEnd = Math.max(bEnd + 2, Math.floor(n * 0.5))
+      for (let i = 0; i < n; i++) {
+        const v = this.freqData[i] / 255
+        if (i < bEnd) b += v
+        else if (i < mEnd) m += v
+        else h += v
+      }
+      const bass = b / bEnd
+      const mid = m / (mEnd - bEnd)
+      const high = h / Math.max(1, n - mEnd)
+      const prevBass = this.energy.bass
+      this.energy.bass = bass
+      this.energy.mid = mid
+      this.energy.high = high
+      if (bass - prevBass > 0.11 && performance.now() - this._lastBeatTime > 220) {
+        this.energy.beat = 1
+        this._lastBeatTime = performance.now()
+      } else {
+        this.energy.beat *= 0.88
+      }
+      return this.energy
+    }
+  }
+
+  // ── Three.js 3D 聯覺舞台（GLSL 天穹＋柔光散景粒子＋4大專屬場景＋HDR Bloom＋色散後製）──
+  class Tetris3DStage {
+    constructor(canvas) {
+      this.canvas = canvas
+      this.enabled = Boolean(THREE)
+      this.highQuality = true
+      this.worldIdx = 0
+      this.pulse = 0
+      this.shake = 0
+      this.inZone = false
+      this.ready = false
+      this.shockwaves = []
+      if (!THREE) return
+      try {
+        this.initThree()
+        this.ready = true
+      } catch {
+        this.enabled = false
+      }
+    }
+
+    initThree() {
+      const r = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance', alpha: false })
+      r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
+      r.outputColorSpace = THREE.SRGBColorSpace
+      this.renderer = r
+
+      this.scene = new THREE.Scene()
+      this.scene.fog = new THREE.FogExp2(WORLDS[0].bg, 0.022)
+      this.camera = new THREE.PerspectiveCamera(56, 16 / 9, 0.1, 180)
+      this.camera.position.set(0, 1.4, 13.5)
+
+      // 1. 動態大氣天穹（GLSL 漸層＋極光／水波光影）
+      const skyGeo = new THREE.SphereGeometry(85, 32, 24)
+      this.skyMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: {
+          uTime: { value: 0 },
+          uBass: { value: 0 },
+          uCol1: { value: new THREE.Color(WORLDS[0].c1) },
+          uCol2: { value: new THREE.Color(WORLDS[0].c2) },
+          uBg: { value: new THREE.Color(WORLDS[0].bg) },
+        },
+        vertexShader: 'varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: [
+          'uniform float uTime; uniform float uBass; uniform vec3 uCol1; uniform vec3 uCol2; uniform vec3 uBg; varying vec3 vPos;',
+          'void main(){',
+          '  vec3 d = normalize(vPos);',
+          '  float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);',
+          '  float wave = sin(d.x * 5.0 + uTime * 0.6) * cos(d.z * 4.0 - uTime * 0.4) * 0.5 + 0.5;',
+          '  vec3 sky = mix(uBg * 0.6, mix(uCol2, uCol1, wave) * (0.22 + uBass * 0.25), pow(1.0 - abs(d.y), 2.2));',
+          '  sky += uCol1 * smoothstep(0.55, 1.0, h) * 0.08;',
+          '  gl_FragColor = vec4(sky, 1.0);',
+          '}',
+        ].join('\n'),
+      })
+      this.scene.add(new THREE.Mesh(skyGeo, this.skyMat))
+
+      // 2. 柔光散景粒子星海（2,600 顆圓形發光 Bokeh 粒子）
+      const pCount = 2600
+      const pPos = new Float32Array(pCount * 3)
+      const pAttr = new Float32Array(pCount * 3) // [seed, size, colorMix]
+      for (let i = 0; i < pCount; i++) {
+        pPos[i * 3] = (Math.random() - 0.5) * 44
+        pPos[i * 3 + 1] = (Math.random() - 0.5) * 30
+        pPos[i * 3 + 2] = (Math.random() - 0.5) * 44 - 6
+        pAttr[i * 3] = Math.random() * 6.283
+        pAttr[i * 3 + 1] = 0.4 + Math.pow(Math.random(), 2.0) * 1.8
+        pAttr[i * 3 + 2] = Math.random()
+      }
+      const pGeo = new THREE.BufferGeometry()
+      pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3))
+      pGeo.setAttribute('aMeta', new THREE.BufferAttribute(pAttr, 3))
+      this.pMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        uniforms: {
+          uTime: { value: 0 },
+          uBass: { value: 0 },
+          uPulse: { value: 0 },
+          uCol1: { value: new THREE.Color(WORLDS[0].c1) },
+          uCol2: { value: new THREE.Color(WORLDS[0].c2) },
+        },
+        vertexShader: [
+          'attribute vec3 aMeta; uniform float uTime; uniform float uBass; uniform float uPulse;',
+          'varying float vMix; varying float vTwinkle;',
+          'void main(){',
+          '  vMix = aMeta.z;',
+          '  vTwinkle = 0.55 + 0.45 * sin(uTime * 2.4 + aMeta.x * 3.0);',
+          '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+          '  float sz = aMeta.y * (14.0 + uBass * 12.0 + uPulse * 10.0);',
+          '  gl_PointSize = clamp(sz * (12.0 / max(1.0, -mv.z)), 2.0, 28.0);',
+          '  gl_Position = projectionMatrix * mv;',
+          '}',
+        ].join('\n'),
+        fragmentShader: [
+          'uniform vec3 uCol1; uniform vec3 uCol2; varying float vMix; varying float vTwinkle;',
+          'void main(){',
+          '  float d = length(gl_PointCoord - vec2(0.5));',
+          '  if (d > 0.48) discard;',
+          '  float core = smoothstep(0.46, 0.0, d);',
+          '  float glow = pow(core, 3.0) + pow(core, 7.0) * 0.9;',
+          '  vec3 col = mix(uCol1, uCol2, vMix) * (1.1 + glow * 0.5);',
+          '  gl_FragColor = vec4(col, glow * vTwinkle * 0.82);',
+          '}',
+        ].join('\n'),
+      })
+      this.particles = new THREE.Points(pGeo, this.pMat)
+      this.scene.add(this.particles)
+
+      // 3. 透視起伏地形網格（帶有距離衰減的發光線框）
+      const gridGeo = new THREE.PlaneGeometry(58, 58, 44, 44)
+      gridGeo.rotateX(-Math.PI / 2)
+      this.gridMat = new THREE.MeshBasicMaterial({
+        color: WORLDS[0].c2,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.24,
+        blending: THREE.AdditiveBlending,
+      })
+      this.gridMesh = new THREE.Mesh(gridGeo, this.gridMat)
+      this.gridMesh.position.set(0, -6.2, -10)
+      this.scene.add(this.gridMesh)
+
+      // 4. 場景專屬主視覺群組
+      // 4a. [深海星塵] 發光水母群（半透明傘帽＋律動觸鬚）
+      this.biolumeGroup = new THREE.Group()
+      this.jellies = []
+      const bellGeo = new THREE.SphereGeometry(0.85, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.58)
+      const tentGeo = new THREE.CylinderGeometry(0.018, 0.004, 1.8, 5)
+      for (let i = 0; i < 6; i++) {
+        const jg = new THREE.Group()
+        const bellMat = new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0x22d3ee : 0x60a5fa,
+          transparent: true,
+          opacity: 0.34,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+        })
+        const bell = new THREE.Mesh(bellGeo, bellMat)
+        jg.add(bell)
+        const rim = new THREE.Mesh(
+          new THREE.TorusGeometry(0.82, 0.025, 8, 32),
+          new THREE.MeshBasicMaterial({ color: 0xa5f3fc, transparent: true, opacity: 0.6, blending: THREE.AdditiveBlending })
+        )
+        rim.rotation.x = Math.PI / 2
+        rim.position.y = -0.18
+        jg.add(rim)
+        for (let t = 0; t < 5; t++) {
+          const ang = (t / 5) * Math.PI * 2
+          const tent = new THREE.Mesh(tentGeo, bellMat)
+          tent.position.set(Math.cos(ang) * 0.42, -1.0, Math.sin(ang) * 0.42)
+          jg.add(tent)
+        }
+        const side = i % 2 === 0 ? -1 : 1
+        jg.position.set(side * (5.2 + (i % 3) * 2.3), -1.5 + i * 0.9, -4 - i * 2.2)
+        jg.scale.setScalar(0.75 + (i % 3) * 0.28)
+        this.biolumeGroup.add(jg)
+        this.jellies.push({ group: jg, baseY: jg.position.y, phase: i * 1.3 })
+      }
+      this.scene.add(this.biolumeGroup)
+
+      // 4b. [日落霓虹] 復古掃描線落日＋32 根對稱音頻頻譜光柱
+      this.sunsetGroup = new THREE.Group()
+      const sunGeo = new THREE.CircleGeometry(6.8, 64)
+      this.sunMat = new THREE.ShaderMaterial({
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        uniforms: { uTime: { value: 0 }, uBass: { value: 0 } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: [
+          'uniform float uTime; uniform float uBass; varying vec2 vUv;',
+          'void main(){',
+          '  float y = vUv.y;',
+          '  float stripe = step(0.18, fract(y * 11.0 - uTime * 0.15)) + step(0.55, y);',
+          '  stripe = clamp(stripe, 0.0, 1.0);',
+          '  vec3 col = mix(vec3(1.0, 0.18, 0.55), vec3(1.0, 0.78, 0.22), y);',
+          '  float edge = smoothstep(0.5, 0.47, length(vUv - 0.5));',
+          '  gl_FragColor = vec4(col * (1.1 + uBass * 0.45), stripe * edge * 0.82);',
+          '}',
+        ].join('\n'),
+      })
+      const sunMesh = new THREE.Mesh(sunGeo, this.sunMat)
+      sunMesh.position.set(0, 1.8, -24)
+      this.sunsetGroup.add(sunMesh)
+
+      this.bars = []
+      const barGeo = new THREE.CylinderGeometry(0.08, 0.08, 1, 12)
+      for (let i = 0; i < 24; i++) {
+        const side = i < 12 ? -1 : 1
+        const idx = i % 12
+        const bm = new THREE.MeshBasicMaterial({
+          color: idx % 2 === 0 ? 0xf97316 : 0xec4899,
+          transparent: true,
+          opacity: 0.65,
+          blending: THREE.AdditiveBlending,
+        })
+        const bar = new THREE.Mesh(barGeo, bm)
+        bar.position.set(side * (5.5 + idx * 0.68), -3.8, -4.0 - idx * 0.35)
+        this.sunsetGroup.add(bar)
+        this.bars.push(bar)
+      }
+      this.scene.add(this.sunsetGroup)
+
+      // 4c. [極光星雲] 雙層 GLSL 流動極光布幕
+      this.auroraGroup = new THREE.Group()
+      this.auroraMats = []
+      for (let i = 0; i < 2; i++) {
+        const aGeo = new THREE.PlaneGeometry(36, 12, 48, 8)
+        const aMat = new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          uniforms: {
+            uTime: { value: 0 },
+            uMid: { value: 0 },
+            uOffset: { value: i * 2.1 },
+          },
+          vertexShader: [
+            'uniform float uTime; uniform float uMid; uniform float uOffset; varying vec2 vUv;',
+            'void main(){',
+            '  vUv = uv;',
+            '  vec3 p = position;',
+            '  p.z += sin(p.x * 0.24 + uTime * 0.9 + uOffset) * (1.8 + uMid * 2.2);',
+            '  p.y += cos(p.x * 0.16 - uTime * 0.6 + uOffset) * 0.9;',
+            '  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);',
+            '}',
+          ].join('\n'),
+          fragmentShader: [
+            'uniform float uTime; uniform float uMid; uniform float uOffset; varying vec2 vUv;',
+            'void main(){',
+            '  float vFade = sin(vUv.y * 3.14159);',
+            '  float hFade = smoothstep(0.0, 0.2, vUv.x) * smoothstep(1.0, 0.8, vUv.x);',
+            '  float curtain = 0.5 + 0.5 * sin(vUv.x * 22.0 + uTime * 1.3 + uOffset);',
+            '  vec3 col = mix(vec3(0.08, 0.95, 0.62), vec3(0.68, 0.28, 0.98), vUv.y + curtain * 0.35);',
+            '  float alpha = pow(vFade, 1.6) * hFade * (0.28 + curtain * 0.35 + uMid * 0.35);',
+            '  gl_FragColor = vec4(col, alpha);',
+            '}',
+          ].join('\n'),
+        })
+        const aMesh = new THREE.Mesh(aGeo, aMat)
+        aMesh.position.set(0, 2.2 + i * 1.5, -14 - i * 4.5)
+        aMesh.rotation.x = 0.18
+        this.auroraGroup.add(aMesh)
+        this.auroraMats.push(aMat)
+      }
+      this.scene.add(this.auroraGroup)
+
+      // 4d. [量子核心] 戴森能量環＋Fresnel 發光水晶核心
+      this.quantumGroup = new THREE.Group()
+      this.rings = []
+      for (let i = 0; i < 5; i++) {
+        const rg = new THREE.TorusGeometry(4.0 + i * 1.45, 0.045, 10, 72)
+        const rm = new THREE.MeshBasicMaterial({
+          color: i % 2 === 0 ? 0xfacc15 : 0x38bdf8,
+          transparent: true,
+          opacity: 0.42 - i * 0.05,
+          blending: THREE.AdditiveBlending,
+        })
+        const mesh = new THREE.Mesh(rg, rm)
+        mesh.position.set(0, 0.3, -5 - i * 1.6)
+        this.quantumGroup.add(mesh)
+        this.rings.push(mesh)
+      }
+      const coreGeo = new THREE.IcosahedronGeometry(2.9, 1)
+      this.coreMat = new THREE.MeshBasicMaterial({
+        color: 0xfacc15,
+        wireframe: true,
+        transparent: true,
+        opacity: 0.38,
+        blending: THREE.AdditiveBlending,
+      })
+      this.coreMesh = new THREE.Mesh(coreGeo, this.coreMat)
+      this.coreMesh.position.set(0, 0.3, -7)
+      this.quantumGroup.add(this.coreMesh)
+      this.scene.add(this.quantumGroup)
+
+      // 5. 雙層 HDR Bloom＋色散＋暗角＋ACES 色調映射
+      this.initBloom()
+      this.setWorld(0)
+    }
+
+    initBloom() {
+      const isWebGL2 = this.renderer.capabilities && this.renderer.capabilities.isWebGL2
+      const type = isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType
+      this.rtScene = new THREE.WebGLRenderTarget(2, 2, { type, depthBuffer: true })
+      this.rtBloomA = new THREE.WebGLRenderTarget(2, 2, { type, depthBuffer: false })
+      this.rtBloomB = new THREE.WebGLRenderTarget(2, 2, { type, depthBuffer: false })
+
+      this.quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+      const quadGeo = new THREE.PlaneGeometry(2, 2)
+
+      this.blurMat = new THREE.ShaderMaterial({
+        uniforms: { tDiffuse: { value: null }, uDir: { value: new THREE.Vector2(1, 0) }, uRes: { value: new THREE.Vector2(1, 1) } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: [
+          'uniform sampler2D tDiffuse; uniform vec2 uDir; uniform vec2 uRes; varying vec2 vUv;',
+          'void main(){',
+          '  vec2 off = uDir / uRes;',
+          '  vec4 sum = texture2D(tDiffuse, vUv) * 0.227027;',
+          '  sum += texture2D(tDiffuse, vUv + off * 1.3846) * 0.316216;',
+          '  sum += texture2D(tDiffuse, vUv - off * 1.3846) * 0.316216;',
+          '  sum += texture2D(tDiffuse, vUv + off * 3.2307) * 0.070270;',
+          '  sum += texture2D(tDiffuse, vUv - off * 3.2307) * 0.070270;',
+          '  gl_FragColor = sum;',
+          '}',
+        ].join('\n'),
+        depthWrite: false,
+      })
+      this.compMat = new THREE.ShaderMaterial({
+        uniforms: {
+          tBase: { value: null },
+          tBloom: { value: null },
+          uBloomAmt: { value: 0.95 },
+          uZone: { value: 0 },
+          uPulse: { value: 0 },
+        },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: [
+          'uniform sampler2D tBase; uniform sampler2D tBloom; uniform float uBloomAmt; uniform float uZone; uniform float uPulse; varying vec2 vUv;',
+          'vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }',
+          'void main(){',
+          '  vec2 dir = vUv - vec2(0.5);',
+          '  float ca = uPulse * 0.0045;',
+          '  float r = texture2D(tBase, vUv + dir * ca).r;',
+          '  float g = texture2D(tBase, vUv).g;',
+          '  float b = texture2D(tBase, vUv - dir * ca).b;',
+          '  vec3 col = vec3(r, g, b) + texture2D(tBloom, vUv).rgb * uBloomAmt;',
+          '  if (uZone > 0.01) {',
+          '    float luma = dot(col, vec3(0.299, 0.587, 0.114));',
+          '    vec3 zc = vec3(luma * 0.85, luma * 1.10, luma * 1.32);',
+          '    col = mix(col, zc, uZone * 0.86);',
+          '  }',
+          '  float vig = 1.0 - dot(dir, dir) * 0.65;',
+          '  col = aces(col * vig * 1.15);',
+          '  gl_FragColor = vec4(col, 1.0);',
+          '}',
+        ].join('\n'),
+        depthWrite: false,
+      })
+      this.quadScene = new THREE.Scene()
+      this.quadMesh = new THREE.Mesh(quadGeo, this.blurMat)
+      this.quadScene.add(this.quadMesh)
+    }
+
+    resize(w, h) {
+      if (!this.ready) return
+      const width = Math.max(2, Math.floor(w))
+      const height = Math.max(2, Math.floor(h))
+      this.renderer.setSize(width, height, false)
+      this.camera.aspect = width / height
+      this.camera.updateProjectionMatrix()
+      const dpr = this.renderer.getPixelRatio()
+      const bw = Math.max(2, Math.floor((width * dpr) / 2))
+      const bh = Math.max(2, Math.floor((height * dpr) / 2))
+      this.rtScene.setSize(Math.floor(width * dpr), Math.floor(height * dpr))
+      this.rtBloomA.setSize(bw, bh)
+      this.rtBloomB.setSize(bw, bh)
+      this.blurMat.uniforms.uRes.value.set(bw, bh)
+    }
+
+    setWorld(idx) {
+      this.worldIdx = ((idx % WORLDS.length) + WORLDS.length) % WORLDS.length
+      if (!this.ready) return
+      const w = WORLDS[this.worldIdx]
+      this.scene.fog.color.setHex(w.bg)
+      this.skyMat.uniforms.uCol1.value.setHex(w.c1)
+      this.skyMat.uniforms.uCol2.value.setHex(w.c2)
+      this.skyMat.uniforms.uBg.value.setHex(w.bg)
+      this.pMat.uniforms.uCol1.value.setHex(w.c1)
+      this.pMat.uniforms.uCol2.value.setHex(w.c2)
+      this.gridMat.color.setHex(w.c2)
+
+      this.biolumeGroup.visible = this.worldIdx === 0
+      this.sunsetGroup.visible = this.worldIdx === 1
+      this.auroraGroup.visible = this.worldIdx === 2
+      this.quantumGroup.visible = this.worldIdx === 3
+    }
+
+    triggerPulse(strength = 0.6, shake = 0.15) {
+      this.pulse = Math.min(1.8, this.pulse + strength)
+      this.shake = Math.min(0.45, this.shake + shake)
+    }
+
+    render(t, dt, energy, inZone) {
+      if (!this.ready) return
+      this.inZone = inZone
+      const speedScale = inZone ? 0.14 : 1.0
+      const bass = energy.bass || 0
+      const mid = energy.mid || 0
+      const beat = energy.beat || 0
+      this.pulse *= Math.pow(0.08, dt)
+      this.shake *= Math.pow(0.02, dt)
+
+      this.skyMat.uniforms.uTime.value = t
+      this.skyMat.uniforms.uBass.value = bass
+
+      // 散景粒子流動
+      const pos = this.particles.geometry.attributes.position
+      const arr = pos.array
+      for (let i = 0; i < arr.length; i += 3) {
+        arr[i + 1] += dt * (0.55 + bass * 2.1) * speedScale
+        arr[i + 2] += dt * (this.worldIdx === 2 ? 4.2 : 0.85) * speedScale
+        if (arr[i + 1] > 15) arr[i + 1] = -15
+        if (arr[i + 2] > 14) arr[i + 2] = -26
+      }
+      pos.needsUpdate = true
+      this.particles.rotation.y += dt * 0.04 * speedScale
+      this.pMat.uniforms.uTime.value = t
+      this.pMat.uniforms.uBass.value = bass
+      this.pMat.uniforms.uPulse.value = this.pulse
+
+      // 起伏海床／霓虹網格
+      const gPos = this.gridMesh.geometry.attributes.position
+      const gArr = gPos.array
+      for (let i = 0; i < gArr.length; i += 3) {
+        const gx = gArr[i]
+        const gz = gArr[i + 2]
+        const wave = Math.sin(gx * 0.28 + t * 1.4 * speedScale) * Math.cos(gz * 0.28 + t * 1.1 * speedScale)
+        gArr[i + 1] = wave * (0.65 + bass * 1.9 + this.pulse * 0.9)
+      }
+      gPos.needsUpdate = true
+      this.gridMat.opacity = 0.16 + bass * 0.24 + this.pulse * 0.2
+
+      // 專屬世界動畫
+      if (this.worldIdx === 0) {
+        for (const j of this.jellies) {
+          const bob = Math.sin(t * 1.6 * speedScale + j.phase)
+          j.group.position.y = j.baseY + bob * 0.55 + bass * 0.35
+          const sq = 1 + bob * 0.1 + bass * 0.14
+          j.group.scale.y = 0.85 * sq
+          j.group.rotation.y += dt * 0.25 * speedScale
+        }
+      } else if (this.worldIdx === 1) {
+        this.sunMat.uniforms.uTime.value = t
+        this.sunMat.uniforms.uBass.value = bass
+        for (let i = 0; i < this.bars.length; i++) {
+          const bar = this.bars[i]
+          const idx = i % 12
+          const h = 0.9 + (idx % 2 === 0 ? bass : mid) * (5.2 - idx * 0.28) + beat * 1.6 + this.pulse * 1.3
+          bar.scale.y = Math.max(0.4, h)
+          bar.position.y = -4.2 + h * 0.5
+        }
+      } else if (this.worldIdx === 2) {
+        for (const am of this.auroraMats) {
+          am.uniforms.uTime.value = t * speedScale
+          am.uniforms.uMid.value = mid + this.pulse * 0.5
+        }
+      } else if (this.worldIdx === 3) {
+        for (let i = 0; i < this.rings.length; i++) {
+          const ring = this.rings[i]
+          const s = 1 + bass * 0.2 + this.pulse * 0.14 + Math.sin(t * 2 + i) * 0.04
+          ring.scale.set(s, s, 1)
+          ring.rotation.x = Math.sin(t * 0.4 + i) * 0.35
+          ring.rotation.z = t * (0.16 + i * 0.06) * (i % 2 === 0 ? 1 : -1) * speedScale
+        }
+        this.coreMesh.rotation.x += dt * 0.3 * speedScale
+        this.coreMesh.rotation.y += dt * 0.45 * speedScale
+        const cs = 1 + bass * 0.28 + this.pulse * 0.22
+        this.coreMesh.scale.set(cs, cs, cs)
+        this.coreMat.opacity = 0.26 + beat * 0.28 + this.pulse * 0.2
+      }
+
+      // 相機呼吸與微震
+      const sx = (Math.random() - 0.5) * this.shake
+      const sy = (Math.random() - 0.5) * this.shake
+      this.camera.position.x = Math.sin(t * 0.42) * 0.55 + sx
+      this.camera.position.y = 1.4 + Math.cos(t * 0.33) * 0.32 + sy
+      this.camera.position.z = 13.5 - bass * 0.7 - this.pulse * 0.45
+      this.camera.lookAt(0, 0.2, -5)
+
+      if (this.highQuality) {
+        this.renderer.setRenderTarget(this.rtScene)
+        this.renderer.render(this.scene, this.camera)
+
+        this.quadMesh.material = this.blurMat
+        this.blurMat.uniforms.tDiffuse.value = this.rtScene.texture
+        this.blurMat.uniforms.uDir.value.set(2.2, 0)
+        this.renderer.setRenderTarget(this.rtBloomA)
+        this.renderer.render(this.quadScene, this.quadCam)
+
+        this.blurMat.uniforms.tDiffuse.value = this.rtBloomA.texture
+        this.blurMat.uniforms.uDir.value.set(0, 2.2)
+        this.renderer.setRenderTarget(this.rtBloomB)
+        this.renderer.render(this.quadScene, this.quadCam)
+
+        this.quadMesh.material = this.compMat
+        this.compMat.uniforms.tBase.value = this.rtScene.texture
+        this.compMat.uniforms.tBloom.value = this.rtBloomB.texture
+        this.compMat.uniforms.uBloomAmt.value = 0.85 + bass * 0.55 + this.pulse * 0.45
+        this.compMat.uniforms.uZone.value = inZone ? 1 : 0
+        this.compMat.uniforms.uPulse.value = this.pulse
+        this.renderer.setRenderTarget(null)
+        this.renderer.render(this.quadScene, this.quadCam)
+      } else {
+        this.renderer.setRenderTarget(null)
+        this.renderer.render(this.scene, this.camera)
+      }
+    }
+  }
+
+  // ── 遊戲主體與粒子特效狀態 ──
+  const audio = new StemAudioEngine()
+  const bg3d = new Tetris3DStage(bgCv)
+  audio.fetchServerTrackList().then(async (tracks) => {
+    const sel = $('tet-track-sel')
+    if (sel && tracks.length) {
+      sel.innerHTML = tracks.map((t) => '<option value="' + t.name + '">🎵 ' + t.name + ' (4軌)</option>').join('') +
+        '<option value="">🎹 內建聯覺合成器</option>'
+      sel.value = tracks[0].name
+      sel.onchange = async () => {
+        const val = sel.value
+        if ($('tet-audio-st')) $('tet-audio-st').textContent = val ? ('⏳ 載入 ' + val + ' 4軌中…') : '🎹 內建聯覺合成器'
+        await audio.loadServerTrack(val)
+        updateAudioLabel()
+      }
+      if ($('tet-audio-st')) $('tet-audio-st').textContent = '⏳ 載入 ' + tracks[0].name + ' 4軌中…'
+      const ok = await audio.loadServerTrack(tracks[0].name)
+      if (ok) updateAudioLabel()
+    }
+  })
+
+  const ctx = cv.getContext('2d')
+  const CELL = 26
+  const COLS = 10
+  const ROWS = 20
+  const DPR = Math.min(window.devicePixelRatio || 1, 2)
+  cv.width = COLS * CELL * DPR
+  cv.height = ROWS * CELL * DPR
+  cv.style.width = COLS * CELL + 'px'
+  cv.style.height = ROWS * CELL + 'px'
+
+  let grid = null
+  let cur = null
+  let bag = []
+  let nextQueue = []
+  let holdPiece = null
+  let holdUsed = false
+  let running = false
+  let paused = false
+  let score = 0
+  let lines = 0
+  let level = 1
+  let combo = -1
+  let dropAcc = 0
+  let lockAcc = 0
+  let lockResets = 0
+  let lastTs = 0
+  let worldIdx = 0
+
+  // ZONE 系統
+  let zoneMeter = 0 // 0..100
+  let inZone = false
+  let zoneTimer = 0
+  const ZONE_DURATION = 8.5
+  let zoneLines = 0
+
+  // 視覺粒子與光束
+  const sparks = []
+  const beams = []
+  let clearFlash = 0
+  let calloutText = ''
+  let calloutAlpha = 0
+
+  function refillBag() {
+    const arr = [0, 1, 2, 3, 4, 5, 6]
+    for (let i = arr.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1))
+      ;[arr[i], arr[j]] = [arr[j], arr[i]]
+    }
+    bag.push(...arr)
+  }
+
+  function takePieceIdx() {
+    if (bag.length < 7) refillBag()
+    return bag.shift()
+  }
+
+  function makePiece(i) {
+    const m = SHAPES[i].map((r) => [...r])
+    return { i, m, c: i + 1, x: i === 1 ? 4 : 3, y: i === 0 ? -1 : 0, rot: 0 }
+  }
+
+  function collide(m, ox, oy) {
+    for (let y = 0; y < m.length; y++) {
+      for (let x = 0; x < m[y].length; x++) {
+        if (!m[y][x]) continue
+        const nx = ox + x
+        const ny = oy + y
+        if (nx < 0 || nx >= COLS || ny >= ROWS) return true
+        if (ny >= 0 && grid[ny][nx]) return true
+      }
+    }
+    return false
+  }
+
+  function ghostY() {
+    if (!cur) return 0
+    let y = cur.y
+    while (!collide(cur.m, cur.x, y + 1)) y++
+    return y
+  }
+
+  function spawnSparks(gx, gy, color, count = 12) {
+    for (let i = 0; i < count; i++) {
+      const ang = Math.random() * Math.PI * 2
+      const spd = 60 + Math.random() * 200
+      sparks.push({
+        x: gx * CELL + CELL * 0.5,
+        y: gy * CELL + CELL * 0.5,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 40,
+        size: 3 + Math.random() * 4,
+        col: color,
+        life: 0.45 + Math.random() * 0.35,
+        maxLife: 0.75,
+      })
+    }
+  }
+
+  function showCallout(text) {
+    calloutText = text
+    calloutAlpha = 1.4
+  }
+
+  function drawSmall(cvId, idx) {
+    const el = $(cvId)
+    if (!el) return
+    const c = el.getContext('2d')
+    c.clearRect(0, 0, el.width, el.height)
+    if (idx === null || idx === undefined) return
+    const m = SHAPES[idx]
+    const col = TCOL[idx]
+    // 計算非空邊界以置中顯示
+    let minX = 9, maxX = -1, minY = 9, maxY = -1
+    m.forEach((r, y) => r.forEach((v, x) => {
+      if (v) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y) }
+    }))
+    const pw = maxX - minX + 1
+    const ph = maxY - minY + 1
+    const sz = 11
+    const ox = Math.floor((el.width - pw * sz) / 2)
+    const oy = Math.floor((el.height - ph * sz) / 2)
+    for (let y = minY; y <= maxY; y++) {
+      for (let x = minX; x <= maxX; x++) {
+        if (!m[y][x]) continue
+        c.fillStyle = col
+        c.shadowColor = col
+        c.shadowBlur = 6
+        c.fillRect(ox + (x - minX) * sz, oy + (y - minY) * sz, sz - 1.5, sz - 1.5)
+      }
+    }
+    c.shadowBlur = 0
+  }
+
+  function drawNextQueue() {
+    drawSmall('tet-next', nextQueue[0])
+    drawSmall('tet-next-2', nextQueue[1])
+    drawSmall('tet-next-3', nextQueue[2])
+  }
+
+  function encodeMini() {
+    if (!grid) return ''
+    let s = ''
+    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) s += String(grid[y][x] || 0)
+    return s
+  }
+
+  function updateHud() {
+    if ($('tet-sc')) $('tet-sc').textContent = String(score)
+    if ($('tet-ln')) $('tet-ln').textContent = String(lines)
+    if ($('tet-lv')) $('tet-lv').textContent = 'Lv.' + level
+    const zBar = $('tet-zone-fill')
+    const zBtn = $('tet-zone-btn')
+    if (zBar) zBar.style.width = (inZone ? Math.round((zoneTimer / ZONE_DURATION) * 100) : Math.round(zoneMeter)) + '%'
+    if (zBtn) {
+      zBtn.classList.toggle('ready', !inZone && zoneMeter >= 100)
+      zBtn.classList.toggle('active', inZone)
+      zBtn.textContent = inZone
+        ? '⚡ ZONE ' + zoneTimer.toFixed(1) + 's'
+        : (zoneMeter >= 100 ? '⚡ 發動 ZONE (E)' : '⚡ ZONE ' + Math.round(zoneMeter) + '%')
+    }
+    const w = WORLDS[worldIdx]
+    if ($('tet-world-lbl')) $('tet-world-lbl').textContent = w.name
+    audio.updateMix(level, lines, Math.max(0, combo), inZone)
+  }
+
+  function updateAudioLabel() {
+    const el = $('tet-audio-st')
+    if (!el) return
+    if (audio.hasExternalStems) {
+      el.textContent = '🎵 4軌外掛：' + audio.externalTrackName
+    } else {
+      el.textContent = '🎹 內建 4 軌聯覺合成器 (' + Math.round(audio.bpm) + ' BPM)'
+    }
+  }
+
+  function spawnPiece() {
+    while (nextQueue.length < 4) nextQueue.push(takePieceIdx())
+    const idx = nextQueue.shift()
+    cur = makePiece(idx)
+    holdUsed = false
+    dropAcc = 0
+    lockAcc = 0
+    lockResets = 0
+    drawNextQueue()
+    drawSmall('tet-hold', holdPiece)
+    if (collide(cur.m, cur.x, cur.y)) {
+      if (inZone) exitZone()
+      running = false
+      cur = null
+      audio.playSfx('gameover')
+      audio.stopMusic()
+      if ($('tet-start')) {
+        $('tet-start').textContent = '開始／重來'
+        $('tet-start').classList.add('pri')
+      }
+      api.toast('Game Over！分數 ' + score)
+      api.post('tetris/score', { score, linesDelta: 0, mini: encodeMini(), alive: false })
+    }
+  }
+
+  function enterZone() {
+    if (!running || paused || inZone || zoneMeter < 100) return
+    inZone = true
+    zoneMeter = 0
+    zoneTimer = ZONE_DURATION
+    zoneLines = 0
+    audio.playSfx('zone_in')
+    bg3d.triggerPulse(1.4, 0.3)
+    showCallout('⚡ ZONE ACTIVATED')
+    updateHud()
+  }
+
+  function exitZone() {
+    if (!inZone) return
+    inZone = false
+    const cleared = zoneLines
+    zoneLines = 0
+    // 移除底部累積的銀色 ZONE 行（值為 9）
+    for (let y = ROWS - 1; y >= 0; y--) {
+      if (grid[y].every((v) => v === 9)) {
+        for (let x = 0; x < COLS; x++) spawnSparks(x, y, '#ffffff', 6)
+        grid.splice(y, 1)
+        grid.unshift(Array(COLS).fill(0))
+        y++
+      }
+    }
+    audio.playSfx('zone_out')
+    bg3d.triggerPulse(1.6, 0.4)
+    if (cleared > 0) {
+      const bonus = cleared * cleared * 150 * level
+      score += bonus
+      lines += cleared
+      const label = cleared >= 12 ? 'ULTIMATRIS!!' : cleared >= 8 ? 'OCTARIS!' : cleared >= 4 ? 'TETRIS ZONE!' : 'ZONE CLEAR!'
+      showCallout(label + ' +' + bonus)
+      api.post('tetris/score', { score, linesDelta: cleared, mini: encodeMini(), alive: true })
+    }
+    level = Math.min(15, 1 + Math.floor(lines / 8))
+    updateHud()
+  }
+
+  function lockPiece() {
+    if (!cur) return
+    cur.m.forEach((r, dy) => r.forEach((v, dx) => {
+      if (v && cur.y + dy >= 0 && cur.y + dy < ROWS) {
+        grid[cur.y + dy][cur.x + dx] = cur.c
+      }
+    }))
+
+    // 檢查消行
+    let cleared = 0
+    for (let y = ROWS - 1; y >= 0; y--) {
+      if (grid[y].every((v) => v > 0 && v !== 9)) {
+        for (let x = 0; x < COLS; x++) spawnSparks(x, y, TCOL[grid[y][x] - 1] || '#fff', 7)
+        grid.splice(y, 1)
+        if (inZone) {
+          // ZONE 模式將消除的行暫存到底部成為銀色行
+          grid.push(Array(COLS).fill(9))
+          zoneLines++
+        } else {
+          grid.unshift(Array(COLS).fill(0))
+        }
+        cleared++
+        if (!inZone) y++
+      }
+    }
+
+    if (cleared > 0) {
+      combo++
+      clearFlash = 0.28
+      audio.playSfx('clear', cleared)
+      bg3d.triggerPulse(0.45 + cleared * 0.28, 0.08 + cleared * 0.07)
+      if (!inZone) {
+        lines += cleared
+        const basePts = [0, 100, 300, 500, 800][cleared] || cleared * 250
+        const comboBonus = combo > 0 ? combo * 50 * level : 0
+        score += basePts * level + comboBonus
+        zoneMeter = Math.min(100, zoneMeter + [0, 14, 28, 45, 68][cleared])
+        const names = ['', 'SINGLE', 'DOUBLE', 'TRIPLE', 'TETRIS!']
+        if (cleared >= 2 || combo >= 2) {
+          showCallout((names[cleared] || cleared + ' LINES') + (combo > 0 ? ' · ' + (combo + 1) + 'x COMBO' : ''))
+        }
+        const newLv = Math.min(15, 1 + Math.floor(lines / 8))
+        if (newLv > level) {
+          level = newLv
+          const nextWorld = Math.floor((level - 1) / 2) % WORLDS.length
+          if (nextWorld !== worldIdx) {
+            worldIdx = nextWorld
+            bg3d.setWorld(worldIdx)
+            showCallout('STAGE: ' + WORLDS[worldIdx].name)
+          }
+        }
+        api.post('tetris/score', { score, linesDelta: cleared, mini: encodeMini(), alive: true })
+      } else {
+        showCallout('ZONE +' + zoneLines + ' LINES')
+      }
+    } else {
+      combo = -1
+      api.post('tetris/score', { score, linesDelta: 0, mini: encodeMini(), alive: true })
+    }
+
+    updateHud()
+    updateAudioLabel()
+    spawnPiece()
+  }
+
+  function moveX(dx) {
+    if (!running || paused || !cur) return false
+    if (!collide(cur.m, cur.x + dx, cur.y)) {
+      cur.x += dx
+      if (collide(cur.m, cur.x, cur.y + 1) && lockResets < 15) {
+        lockAcc = 0
+        lockResets++
+      }
+      audio.playSfx('move')
+      return true
+    }
+    return false
+  }
+
+  function rotateMatrix(m, dir) {
+    const N = m.length
+    const res = Array.from({ length: N }, () => Array(N).fill(0))
+    for (let y = 0; y < N; y++) {
+      for (let x = 0; x < N; x++) {
+        if (dir > 0) res[x][N - 1 - y] = m[y][x]
+        else res[N - 1 - x][y] = m[y][x]
+      }
+    }
+    return res
+  }
+
+  function rotatePiece(dir = 1) {
+    if (!running || paused || !cur || cur.i === 1) return // O 方塊不旋轉
+    const nextRot = (cur.rot + (dir > 0 ? 1 : 3)) % 4
+    const key = cur.rot + '>' + nextRot
+    const kicks = (cur.i === 0 ? KICKS_I : KICKS_JLSTZ)[key] || [[0, 0]]
+    const rotM = rotateMatrix(cur.m, dir)
+    for (const [kx, ky] of kicks) {
+      if (!collide(rotM, cur.x + kx, cur.y - ky)) {
+        cur.m = rotM
+        cur.x += kx
+        cur.y -= ky
+        cur.rot = nextRot
+        if (collide(cur.m, cur.x, cur.y + 1) && lockResets < 15) {
+          lockAcc = 0
+          lockResets++
+        }
+        audio.playSfx('rotate', nextRot)
+        return
+      }
+    }
+  }
+
+  function softDrop() {
+    if (!running || paused || !cur) return
+    if (!collide(cur.m, cur.x, cur.y + 1)) {
+      cur.y++
+      score += 1
+      dropAcc = 0
+      if ($('tet-sc')) $('tet-sc').textContent = String(score)
+    }
+  }
+
+  function hardDrop() {
+    if (!running || paused || !cur) return
+    const startY = cur.y
+    const gy = ghostY()
+    const dist = Math.max(0, gy - startY)
+    cur.y = gy
+    score += dist * 2
+    // 新增光束拖尾特效
+    cur.m.forEach((r, dy) => r.forEach((v, dx) => {
+      if (v) {
+        beams.push({
+          x: (cur.x + dx) * CELL,
+          y1: (startY + dy) * CELL,
+          y2: (gy + dy + 1) * CELL,
+          col: TCOL[cur.c - 1],
+          life: 0.24,
+        })
+      }
+    }))
+    audio.playSfx('drop')
+    bg3d.triggerPulse(0.32, 0.06)
+    lockPiece()
+  }
+
+  function holdSwap() {
+    if (!running || paused || !cur || holdUsed) return
+    holdUsed = true
+    const curIdx = cur.i
+    if (holdPiece !== null) {
+      cur = makePiece(holdPiece)
+      holdPiece = curIdx
+    } else {
+      holdPiece = curIdx
+      spawnPiece()
+      holdUsed = true
+    }
+    audio.playSfx('hold')
+    drawSmall('tet-hold', holdPiece)
+  }
+
+  function addGarbageLines(n) {
+    if (!grid || !running) return
+    for (let i = 0; i < n; i++) {
+      const hole = Math.floor(Math.random() * COLS)
+      const row = Array.from({ length: COLS }, (_, x) => (x === hole ? 0 : 8))
+      grid.shift()
+      grid.push(row)
+    }
+    audio.playSfx('garbage')
+    bg3d.triggerPulse(0.7, 0.22)
+  }
+
+  function startGame() {
+    audio.ensureCtx()
+    grid = Array.from({ length: ROWS }, () => Array(COLS).fill(0))
+    bag = []
+    nextQueue = []
+    holdPiece = null
+    holdUsed = false
+    score = 0
+    lines = 0
+    level = 1
+    combo = -1
+    zoneMeter = 0
+    inZone = false
+    zoneTimer = 0
+    zoneLines = 0
+    paused = false
+    running = true
+    sparks.length = 0
+    beams.length = 0
+    bg3d.setWorld(worldIdx)
+    if ($('tet-start')) {
+      $('tet-start').textContent = '↻ 重來'
+      $('tet-start').classList.remove('pri')
+    }
+    if ($('tet-pause')) $('tet-pause').textContent = '暫停'
+    spawnPiece()
+    updateHud()
+    audio.startMusic()
+    updateAudioLabel()
+    api.post('tetris/score', { score: 0, linesDelta: 0, mini: encodeMini(), alive: true })
+  }
+
+  // ── 高解析 2D 水晶寶石方塊＋粒子＋光束繪製 ──
+  function drawBlock(x, y, colIdx, alpha = 1, isGhost = false) {
+    const px = x * CELL
+    const py = y * CELL
+    const col = TCOL[colIdx - 1] || '#94a3b8'
+    ctx.save()
+    ctx.globalAlpha = alpha
+    if (isGhost) {
+      ctx.strokeStyle = col
+      ctx.lineWidth = 1.4
+      ctx.strokeRect(px + 2.5, py + 2.5, CELL - 5, CELL - 5)
+      ctx.fillStyle = TGLOW[colIdx - 1] || 'rgba(255,255,255,0.2)'
+      ctx.globalAlpha = 0.14
+      ctx.fillRect(px + 3, py + 3, CELL - 6, CELL - 6)
+    } else {
+      const grad = ctx.createLinearGradient(px, py, px + CELL, py + CELL)
+      grad.addColorStop(0, '#ffffff')
+      grad.addColorStop(0.22, col)
+      grad.addColorStop(1, col)
+      ctx.shadowColor = TGLOW[colIdx - 1] || col
+      ctx.shadowBlur = 12
+      ctx.fillStyle = grad
+      ctx.fillRect(px + 1.5, py + 1.5, CELL - 3, CELL - 3)
+      // 寶石斜角高光與內框
+      ctx.shadowBlur = 0
+      ctx.strokeStyle = 'rgba(255,255,255,0.45)'
+      ctx.lineWidth = 1
+      ctx.strokeRect(px + 3, py + 3, CELL - 6, CELL - 6)
+      ctx.fillStyle = 'rgba(255,255,255,0.34)'
+      ctx.fillRect(px + 3, py + 3, CELL - 6, 3.5)
+      ctx.fillStyle = 'rgba(0,0,0,0.28)'
+      ctx.fillRect(px + 3, py + CELL - 6.5, CELL - 6, 3.5)
+    }
+    ctx.restore()
+  }
+
+  function renderBoard(dt, energy) {
+    ctx.save()
+    ctx.scale(DPR, DPR)
+    const W = COLS * CELL
+    const H = ROWS * CELL
+
+    // 半透明玻璃棋盤底，讓後方 3D 宇宙透出
+    ctx.clearRect(0, 0, W, H)
+    ctx.fillStyle = inZone ? 'rgba(12, 18, 30, 0.82)' : 'rgba(5, 9, 18, 0.70)'
+    ctx.fillRect(0, 0, W, H)
+
+    // 隨節拍呼吸的格線
+    const gridAlpha = 0.06 + (energy.bass || 0) * 0.08
+    ctx.strokeStyle = inZone ? 'rgba(226, 232, 240, 0.16)' : ('rgba(148, 163, 184, ' + gridAlpha.toFixed(3) + ')')
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    for (let x = 1; x < COLS; x++) { ctx.moveTo(x * CELL, 0); ctx.lineTo(x * CELL, H) }
+    for (let y = 1; y < ROWS; y++) { ctx.moveTo(0, y * CELL); ctx.lineTo(W, y * CELL) }
+    ctx.stroke()
+
+    // 落地光束拖尾
+    for (let i = beams.length - 1; i >= 0; i--) {
+      const b = beams[i]
+      b.life -= dt
+      if (b.life <= 0) { beams.splice(i, 1); continue }
+      const grad = ctx.createLinearGradient(0, b.y1, 0, b.y2)
+      grad.addColorStop(0, 'rgba(255,255,255,0)')
+      grad.addColorStop(1, b.col)
+      ctx.save()
+      ctx.globalAlpha = (b.life / 0.24) * 0.36
+      ctx.fillStyle = grad
+      ctx.fillRect(b.x + 2, b.y1, CELL - 4, Math.max(0, b.y2 - b.y1))
+      ctx.restore()
+    }
+
+    // 已鎖定方塊
+    if (grid) {
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          if (grid[y][x]) drawBlock(x, y, grid[y][x])
+        }
+      }
+    }
+
+    // 影子與當前方塊
+    if (cur && running) {
+      const gy = ghostY()
+      cur.m.forEach((r, dy) => r.forEach((v, dx) => {
+        if (v && gy + dy >= 0) drawBlock(cur.x + dx, gy + dy, cur.c, 1, true)
+      }))
+      cur.m.forEach((r, dy) => r.forEach((v, dx) => {
+        if (v && cur.y + dy >= 0) drawBlock(cur.x + dx, cur.y + dy, cur.c, 1, false)
+      }))
+    }
+
+    // 消行白閃
+    if (clearFlash > 0) {
+      clearFlash = Math.max(0, clearFlash - dt)
+      ctx.fillStyle = 'rgba(255,255,255,' + (clearFlash * 1.2).toFixed(3) + ')'
+      ctx.fillRect(0, 0, W, H)
+    }
+
+    // 圓形柔光粒子＋光絲拖尾（無任何方形顆粒）
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i]
+      s.life -= dt
+      if (s.life <= 0) { sparks.splice(i, 1); continue }
+      const px = s.x
+      const py = s.y
+      s.x += s.vx * dt
+      s.y += s.vy * dt
+      s.vy += 280 * dt
+      const alpha = Math.max(0, s.life / s.maxLife)
+      ctx.save()
+      ctx.globalAlpha = alpha * 0.9
+      ctx.strokeStyle = s.col
+      ctx.fillStyle = '#ffffff'
+      ctx.shadowColor = s.col
+      ctx.shadowBlur = 10
+      ctx.lineWidth = Math.max(1.2, s.size * 0.45 * alpha)
+      ctx.lineCap = 'round'
+      ctx.beginPath()
+      ctx.moveTo(px, py)
+      ctx.lineTo(s.x, s.y)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(s.x, s.y, Math.max(1, s.size * 0.35 * alpha), 0, Math.PI * 2)
+      ctx.fill()
+      ctx.restore()
+    }
+
+    // Callout 橫幅（TETRIS / ZONE / STAGE）
+    if (calloutAlpha > 0) {
+      calloutAlpha = Math.max(0, calloutAlpha - dt * 0.9)
+      ctx.save()
+      ctx.globalAlpha = Math.min(1, calloutAlpha)
+      ctx.font = '900 18px ui-sans-serif, system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.shadowColor = WORLDS[worldIdx].accent
+      ctx.shadowBlur = 14
+      ctx.fillStyle = '#ffffff'
+      ctx.fillText(calloutText, W / 2, H * 0.34)
+      ctx.restore()
+    }
+
+    // 待機／暫停覆蓋層
+    if (!running) {
+      ctx.fillStyle = 'rgba(4, 7, 14, 0.55)'
+      ctx.fillRect(0, 0, W, H)
+      ctx.fillStyle = '#f8fafc'
+      ctx.font = '800 17px ui-sans-serif, system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText('TETRIS SYNESTHESIA', W / 2, H * 0.45)
+      ctx.fillStyle = '#94a3b8'
+      ctx.font = '600 12px ui-sans-serif, system-ui, sans-serif'
+      ctx.fillText('按「開始／重來」啟用音樂與舞台', W / 2, H * 0.52)
+    } else if (paused) {
+      ctx.fillStyle = 'rgba(4, 7, 14, 0.65)'
+      ctx.fillRect(0, 0, W, H)
+      ctx.fillStyle = '#fff'
+      ctx.font = '900 22px ui-sans-serif, system-ui, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText('PAUSED', W / 2, H / 2)
+    }
+
+    // 棋盤發光外框隨節拍閃耀
+    cv.style.boxShadow = inZone
+      ? '0 0 28px rgba(255,255,255,0.45)'
+      : ('0 0 ' + Math.round(14 + (energy.bass || 0) * 20) + 'px ' + WORLDS[worldIdx].accent + '55')
+
+    ctx.restore()
+  }
+
+  // ── 主動畫迴圈（60fps）──
+  function syncBgSize() {
+    const rect = stageEl.getBoundingClientRect()
+    if (rect.width > 10 && rect.height > 10) bg3d.resize(rect.width, rect.height)
+  }
+  const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncBgSize) : null
+  if (ro) ro.observe(stageEl)
+  syncBgSize()
+
+  function loop(ts) {
+    requestAnimationFrame(loop)
+    if (!lastTs) lastTs = ts
+    const dt = Math.min(0.05, (ts - lastTs) / 1000)
+    lastTs = ts
+
+    const panelActive = $('p-tetris')?.classList.contains('active')
+    if (!panelActive) return
+
+    const energy = audio.sampleEnergy()
+
+    if (running && !paused && cur) {
+      if (inZone) {
+        zoneTimer -= dt
+        if (zoneTimer <= 0) exitZone()
+      } else {
+        const gravInterval = Math.max(0.075, 0.68 - (level - 1) * 0.045)
+        dropAcc += dt
+        while (dropAcc >= gravInterval) {
+          dropAcc -= gravInterval
+          if (!collide(cur.m, cur.x, cur.y + 1)) {
+            cur.y++
+            lockAcc = 0
+          } else {
+            break
+          }
+        }
+      }
+      if (collide(cur.m, cur.x, cur.y + 1)) {
+        lockAcc += dt
+        if (lockAcc >= 0.5) lockPiece()
+      } else {
+        lockAcc = 0
+      }
+      if (inZone && $('tet-zone-fill')) {
+        $('tet-zone-fill').style.width = Math.max(0, Math.round((zoneTimer / ZONE_DURATION) * 100)) + '%'
+      }
+    }
+
+    bg3d.render(ts / 1000, dt, energy, inZone)
+    renderBoard(dt, energy)
+  }
+  requestAnimationFrame(loop)
+
+  // ── UI 與輸入控制（DAS/ARR 鍵盤 + 手機觸控手勢 + 按鈕）──
+  if ($('tet-start')) $('tet-start').onclick = (e) => { e.currentTarget?.blur?.(); startGame() }
+  if ($('tet-pause')) $('tet-pause').onclick = (e) => {
+    e.currentTarget?.blur?.()
+    if (!running) return
+    paused = !paused
+    $('tet-pause').textContent = paused ? '繼續' : '暫停'
+    if (paused) audio.stopMusic()
+    else audio.startMusic()
+  }
+  if ($('tet-zone-btn')) $('tet-zone-btn').onclick = (e) => { e.currentTarget?.blur?.(); enterZone() }
+  if ($('tet-world-btn')) $('tet-world-btn').onclick = (e) => {
+    e.currentTarget?.blur?.()
+    worldIdx = (worldIdx + 1) % WORLDS.length
+    bg3d.setWorld(worldIdx)
+    updateHud()
+    showCallout('STAGE: ' + WORLDS[worldIdx].name)
+  }
+  if ($('tet-fx-btn')) $('tet-fx-btn').onclick = (e) => {
+    e.currentTarget?.blur?.()
+    bg3d.highQuality = !bg3d.highQuality
+    e.currentTarget.textContent = bg3d.highQuality ? '✨ 高畫質' : '⚡ 節能'
+  }
+  if ($('tet-mute-btn')) $('tet-mute-btn').onclick = (e) => {
+    e.currentTarget?.blur?.()
+    audio.setMuted(!audio.muted)
+    e.currentTarget.textContent = audio.muted ? '🔇 靜音' : '🔊 音樂'
+  }
+  if ($('tet-load-btn') && $('tet-file-in')) {
+    $('tet-load-btn').onclick = () => $('tet-file-in').click()
+    $('tet-file-in').onchange = async (e) => {
+      const res = await audio.loadFromFileList(e.target.files)
+      if (res.ok) {
+        updateAudioLabel()
+        api.toast('已載入 ' + res.count + ' 軌音檔（' + res.name + '）！')
+      } else {
+        api.toast('未找到支援的音訊檔（mp3 / wav / ogg / m4a）')
+      }
+    }
+  }
+
+  // 觸控按鈕綁定
+  const resetters = []
+  function bindTetButton(id, fn, repeatMs) {
+    const el = $(id)
+    if (!el) return
+    let timer = null
+    const stop = () => { if (timer) { clearInterval(timer); timer = null }; el.classList.remove('held') }
+    resetters.push(stop)
+    el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      e.preventDefault()
+      try { el.setPointerCapture(e.pointerId) } catch {}
+      stop(); el.classList.add('held'); fn()
+      if (repeatMs) timer = setInterval(fn, repeatMs)
+      if (navigator.vibrate) navigator.vibrate(6)
+    })
+    const up = (e) => { e.preventDefault(); stop() }
+    el.addEventListener('pointerup', up)
+    el.addEventListener('pointercancel', up)
+    el.addEventListener('lostpointercapture', stop)
+    el.addEventListener('contextmenu', (e) => e.preventDefault())
+    el.addEventListener('click', (e) => { if (e.detail === 0) fn() })
+  }
+  bindTetButton('t-l', () => moveX(-1), 85)
+  bindTetButton('t-r', () => moveX(1), 85)
+  bindTetButton('t-soft', softDrop, 55)
+  bindTetButton('t-rot', () => rotatePiece(1), 0)
+  bindTetButton('t-hard', hardDrop, 0)
+  bindTetButton('t-hold', holdSwap, 0)
+
+  // 棋盤手勢：左右拖曳、下滑慢落、上滑 Hard Drop、點擊旋轉
+  ;(() => {
+    let drag = null
+    const cancel = () => { drag = null }
+    resetters.push(cancel)
+    cv.addEventListener('pointerdown', (e) => {
+      if (!$('p-tetris')?.classList.contains('active')) return
+      e.preventDefault()
+      try { cv.setPointerCapture(e.pointerId) } catch {}
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), did: false }
+    })
+    cv.addEventListener('pointermove', (e) => {
+      if (!drag || drag.id !== e.pointerId) return
+      e.preventDefault()
+      const dx = e.clientX - drag.x
+      const dy = e.clientY - drag.y
+      if (Math.abs(dx) >= 24 && Math.abs(dx) >= Math.abs(dy) * 0.8) {
+        const steps = Math.trunc(dx / 24)
+        for (let i = 0; i < Math.abs(steps); i++) moveX(steps > 0 ? 1 : -1)
+        drag.x += steps * 24
+        drag.did = true
+      } else if (dy >= 26 && Math.abs(dy) > Math.abs(dx) * 1.1) {
+        const steps = Math.trunc(dy / 26)
+        for (let i = 0; i < steps; i++) softDrop()
+        drag.y += steps * 26
+        drag.did = true
+      }
+    })
+    const end = (e) => {
+      if (!drag || drag.id !== e.pointerId) return
+      const d = drag; drag = null
+      if (e.type === 'pointercancel') return
+      const totalX = e.clientX - d.sx
+      const totalY = e.clientY - d.sy
+      if (!d.did && performance.now() - d.t < 320 && Math.hypot(totalX, totalY) < 14) rotatePiece(1)
+      else if (!d.did && totalY < -44 && Math.abs(totalY) > Math.abs(totalX) * 1.2) hardDrop()
+    }
+    cv.addEventListener('pointerup', end)
+    cv.addEventListener('pointercancel', end)
+    cv.addEventListener('lostpointercapture', cancel)
+    cv.addEventListener('contextmenu', (e) => e.preventDefault())
+  })()
+
+  // 鍵盤 DAS/ARR 控制
+  const keysHeld = new Set()
+  let dasTimer = null
+  let arrTimer = null
+  let softTimer = null
+  function clearMoveRepeat() {
+    if (dasTimer) { clearTimeout(dasTimer); dasTimer = null }
+    if (arrTimer) { clearInterval(arrTimer); arrTimer = null }
+  }
+  function clearSoftRepeat() {
+    if (softTimer) { clearInterval(softTimer); softTimer = null }
+  }
+  window.addEventListener('blur', () => { keysHeld.clear(); clearMoveRepeat(); clearSoftRepeat(); resetters.forEach((f) => f()) })
+
+  addEventListener('keydown', (e) => {
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return
+    if (!$('p-tetris')?.classList.contains('active') || !running) return
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault()
+      if (keysHeld.has(e.key)) return
+      keysHeld.add(e.key)
+      const dir = e.key === 'ArrowLeft' ? -1 : 1
+      moveX(dir)
+      clearMoveRepeat()
+      dasTimer = setTimeout(() => {
+        arrTimer = setInterval(() => moveX(dir), 35)
+      }, 135)
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault()
+      if (keysHeld.has('ArrowDown')) return
+      keysHeld.add('ArrowDown')
+      softDrop()
+      clearSoftRepeat()
+      softTimer = setInterval(softDrop, 45)
+    } else if (e.repeat) {
+      return
+    } else if (e.key === 'ArrowUp' || e.key === 'x' || e.key === 'X') { e.preventDefault(); rotatePiece(1) }
+    else if (e.key === 'z' || e.key === 'Z') { e.preventDefault(); rotatePiece(-1) }
+    else if (e.key === ' ') { e.preventDefault(); hardDrop() }
+    else if (e.key === 'c' || e.key === 'C') holdSwap()
+    else if (e.key === 'e' || e.key === 'E' || e.key === 'Shift') enterZone()
+    else if (e.key === 'p' || e.key === 'P') $('tet-pause')?.click()
+  })
+  addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      keysHeld.delete(e.key)
+      clearMoveRepeat()
+    } else if (e.key === 'ArrowDown') {
+      keysHeld.delete('ArrowDown')
+      clearSoftRepeat()
+    }
+  })
+
+  // ── 接收多人對戰垃圾行與狀態同步 ──
+  window.__TETRIS_ON_STATE__ = (te, meUid) => {
+    if (!te) return
+    if (te.mode === 'versus' && te.lastGarbage && te.lastGarbage.fromUid !== meUid && running && !paused) {
+      addGarbageLines(te.lastGarbage.lines)
+      api.toast('⚔️ ' + te.lastGarbage.fromName + ' 送了 ' + te.lastGarbage.lines + ' 行垃圾行！')
+    }
+  }
+
+  updateHud()
+  updateAudioLabel()
+})()
+`

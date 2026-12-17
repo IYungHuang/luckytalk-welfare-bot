@@ -9,8 +9,9 @@
 //   7. 通用：5 分鐘 initData 過期自動呼叫 LuckyTalkWebApp.getInitData() 續票重試、Web Audio 音效開關
 
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import type { IncomingMessage, Server as HttpServer, ServerResponse } from 'node:http'
+import { extname, join, resolve } from 'node:path'
 import { type WebSocket, WebSocketServer } from 'ws'
 import type { KvBackend } from '../cloud/kvBackend.js'
 import { LeaderboardStore } from '../cloud/leaderboard.js'
@@ -59,6 +60,7 @@ import {
 import { verifyInitData } from './h5-demo.js'
 import { METALSLUG_CLIENT_JS } from './h5-metalslug-client.js'
 import { RACING_CLIENT_JS } from './h5-racing-client.js'
+import { TETRIS_CLIENT_JS } from './h5-tetris-client.js'
 
 interface Player {
 	uid: string
@@ -1103,20 +1105,34 @@ const ARCADE_HTML = `<!doctype html>
   .rps-picks button span{display:block;font-size:12px;margin-top:3px}
   .rps-stage{display:flex;justify-content:space-around;align-items:center;padding:12px;background:var(--bg);border-radius:12px;margin:8px 0;font-size:34px}
   .hist{max-height:110px;overflow:auto;font-size:12px;background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:6px 8px;margin-top:8px}
-  /* Tetris */
+  /* Tetris Effect Synesthesia */
+  #p-tetris.card{background:#070b14;color:#e2e8f0;border-color:#1e293b}
+  #p-tetris .btn{background:#151c28;color:#e2e8f0;border-color:#263142}
+  #p-tetris .btn.pri{background:#2563eb;color:#fff;border-color:#3b82f6}
+  #p-tetris .muted{color:#94a3b8}
   .tet-top{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
-  .tet-wrap{display:flex;gap:10px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
-  #tet-cv{background:#090d12;border:2px solid var(--bd);border-radius:8px;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
-  .tet-side{min-width:165px;flex:1}
+  .tet-stage{position:relative;overflow:hidden;border-radius:12px;background:#030816;border:1px solid rgba(56,189,248,.22);padding:14px 10px;margin-top:4px}
+  #tet-bg-cv{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:0}
+  .tet-wrap{position:relative;z-index:1;display:flex;gap:14px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
+  #tet-cv{background:transparent;border:1.5px solid rgba(255,255,255,.22);border-radius:10px;display:block;touch-action:none;user-select:none;-webkit-user-select:none;transition:box-shadow .15s ease}
+  .tet-side{min-width:178px;max-width:240px;flex:1;background:rgba(8,13,24,.72);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:10px}
   .tet-mini-row{display:flex;gap:6px;margin:6px 0}
-  .tet-box{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:5px;text-align:center;flex:1}
+  .tet-box{background:rgba(5,9,18,.8);border:1px solid rgba(148,163,184,.22);border-radius:8px;padding:5px;text-align:center;flex:1}
+  .tet-next-col{display:flex;flex-direction:column;align-items:center;gap:2px}
+  .tet-zone-bar{height:8px;background:rgba(255,255,255,.12);border-radius:999px;overflow:hidden;margin:4px 0 6px}
+  .tet-zone-fill{height:100%;background:linear-gradient(90deg,#22d3ee,#facc15);transition:width .2s}
+  .tet-zone-btn{width:100%;font-weight:800;letter-spacing:.03em;margin-bottom:4px}
+  .tet-zone-btn.ready{background:linear-gradient(90deg,#0891b2,#ca8a04)!important;color:#fff!important;border-color:#fde047!important;box-shadow:0 0 14px rgba(250,204,21,.55);animation:pulseZone 1.1s infinite alternate}
+  .tet-zone-btn.active{background:#f8fafc!important;color:#0f172a!important;border-color:#fff!important;box-shadow:0 0 18px rgba(255,255,255,.75)}
+  @keyframes pulseZone{from{transform:scale(1)}to{transform:scale(1.02)}}
+  .tet-audio-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:11px;color:#94a3b8}
   .tet-pad{display:none;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;touch-action:none;user-select:none;-webkit-user-select:none}
-  .tet-pad button{padding:12px 0;min-height:46px;border-radius:10px;border:1px solid var(--bd);background:var(--cell);color:var(--fg);font-size:16px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
-  .tet-pad button.held,.tet-pad button:active{filter:brightness(1.15);transform:scale(.96)}
+  .tet-pad button{padding:12px 0;min-height:46px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(15,23,42,.82);color:#f8fafc;font-size:16px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+  .tet-pad button.held,.tet-pad button:active{filter:brightness(1.25);transform:scale(.96)}
   .bar-bg{height:10px;background:var(--cell);border-radius:999px;overflow:hidden;margin:4px 0 8px}
   .bar-fg{height:100%;background:var(--win);transition:width .25s}
   .mates{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
-  .mate{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:4px;text-align:center;font-size:11px}
+  .mate{background:rgba(15,23,42,.85);border:1px solid #263142;border-radius:8px;padding:4px;text-align:center;font-size:11px}
   /* Poll */
   .poll-opt{border:1px solid var(--bd);border-radius:10px;padding:9px 10px;margin:6px 0;cursor:pointer;background:var(--bg);position:relative;overflow:hidden}
   .poll-opt .fill{position:absolute;left:0;top:0;bottom:0;background:rgba(59,130,246,.2);pointer-events:none;transition:width .25s}
@@ -1344,10 +1360,10 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-t="ttt">❌ 井字棋</button>
       <button class="btn sm" data-t="oth">⚫ 黑白棋</button>
       <button class="btn sm" data-t="rps">✊ 猜拳</button>
-      <button class="btn sm" data-t="tetris">🧱 方塊</button>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
       <span class="muted" style="font-size:11px;font-weight:700;min-width:56px">🎮 遊戲</span>
+      <button class="btn sm" data-t="tetris">🧱 方塊Effect</button>
       <button class="btn sm" data-t="race">🏎️ 城市競速</button>
       <button class="btn sm" data-t="metal">🪖 鋼鐵突擊</button>
     </div>
@@ -1422,7 +1438,7 @@ const ARCADE_HTML = `<!doctype html>
     <div id="rps-hist" class="hist muted">尚無出拳紀錄</div>
   </section>
 
-  <!-- 4. 俄羅斯方塊（合作 / 對戰） -->
+  <!-- 4. 俄羅斯方塊（3D 聯覺舞台 / 4軌混音 / ZONE / 合作與對戰） -->
   <section class="panel card" id="p-tetris">
     <div class="tet-top">
       <div class="row" style="margin:0">
@@ -1431,36 +1447,66 @@ const ARCADE_HTML = `<!doctype html>
         <button class="btn sm" id="tet-m-coop">合作</button>
         <button class="btn sm" id="tet-m-vs">對戰</button>
       </div>
-      <span class="muted" id="tet-lv">Lv.1</span>
+      <div class="row" style="margin:0">
+        <button class="btn sm" id="tet-world-btn" title="切換 3D 聯覺舞台">🌌 <span id="tet-world-lbl">深海星塵</span></button>
+        <button class="btn sm" id="tet-fx-btn" title="切換 Bloom 特效畫質">✨ 高畫質</button>
+        <button class="btn sm" id="tet-mute-btn">🔊 音樂</button>
+        <span class="muted" id="tet-lv" style="font-weight:800">Lv.1</span>
+      </div>
     </div>
     <div class="status" id="tet-coop-st" style="margin:2px 0 4px">合作目標：0 / 10 行</div>
     <div class="bar-bg"><div id="tet-bar" class="bar-fg" style="width:0%"></div></div>
-    <div class="tet-wrap">
-      <div>
-        <canvas id="tet-cv" width="200" height="400"></canvas>
-        <div class="tet-pad">
-          <button id="t-hold" title="暫存方塊" aria-label="暫存方塊">HOLD</button>
-          <button id="t-rot" title="旋轉" aria-label="旋轉">⟳ 旋轉</button>
-          <button id="t-hard" title="直接落下" aria-label="直接落下">⤓ 落下</button>
-          <button id="t-l" title="左移" aria-label="左移">◀</button>
-          <button id="t-soft" title="加速下降" aria-label="加速下降">⬇ 慢落</button>
-          <button id="t-r" title="右移" aria-label="右移">▶</button>
+    <div class="tet-stage" id="tet-stage">
+      <canvas id="tet-bg-cv"></canvas>
+      <div class="tet-wrap">
+        <div>
+          <canvas id="tet-cv" width="260" height="520"></canvas>
+          <div class="tet-pad">
+            <button id="t-hold" title="暫存方塊" aria-label="暫存方塊">HOLD</button>
+            <button id="t-rot" title="旋轉" aria-label="旋轉">⟳ 旋轉</button>
+            <button id="t-hard" title="直接落下" aria-label="直接落下">⤓ 落下</button>
+            <button id="t-l" title="左移" aria-label="左移">◀</button>
+            <button id="t-soft" title="加速下降" aria-label="加速下降">⬇ 慢落</button>
+            <button id="t-r" title="右移" aria-label="右移">▶</button>
+          </div>
         </div>
-      </div>
-      <div class="tet-side">
-        <div class="tet-mini-row">
-          <div class="tet-box"><div class="muted">NEXT</div><canvas id="tet-next" width="64" height="48"></canvas></div>
-          <div class="tet-box"><div class="muted">HOLD</div><canvas id="tet-hold" width="64" height="48"></canvas></div>
+        <div class="tet-side">
+          <button class="btn sm tet-zone-btn" id="tet-zone-btn">⚡ ZONE 0%</button>
+          <div class="tet-zone-bar"><div id="tet-zone-fill" class="tet-zone-fill" style="width:0%"></div></div>
+          <div class="tet-mini-row">
+            <div class="tet-box">
+              <div class="muted" style="font-size:10px">NEXT</div>
+              <div class="tet-next-col">
+                <canvas id="tet-next" width="60" height="40"></canvas>
+                <canvas id="tet-next-2" width="60" height="36"></canvas>
+                <canvas id="tet-next-3" width="60" height="36"></canvas>
+              </div>
+            </div>
+            <div class="tet-box">
+              <div class="muted" style="font-size:10px">HOLD</div>
+              <canvas id="tet-hold" width="60" height="44"></canvas>
+            </div>
+          </div>
+          <div class="muted" style="font-size:12px">分數：<b id="tet-sc" style="color:#fff">0</b>｜消行：<b id="tet-ln" style="color:#fff">0</b></div>
+          <div class="row" style="justify-content:flex-start;margin-top:6px">
+            <button class="btn sm" id="tet-goal">+10目標</button>
+            <button class="btn sm" id="tet-load-btn" title="載入本機 4 軌分軌音檔 (Drums/Bass/Harmony/Lead)">🎵 載入4軌</button>
+            <input type="file" id="tet-file-in" multiple accept="audio/*" style="display:none">
+          </div>
+          <div class="muted" style="margin-top:8px;font-weight:700;font-size:11px">即時排行</div>
+          <div id="tet-rank" class="muted" style="font-size:11px">尚無紀錄</div>
         </div>
-        <div class="muted">分數：<b id="tet-sc">0</b>｜消行：<b id="tet-ln">0</b></div>
-        <div class="row" style="justify-content:flex-start">
-          <button class="btn sm" id="tet-goal">+10目標</button>
-        </div>
-        <div class="muted" style="margin-top:6px;font-weight:700">即時排行</div>
-        <div id="tet-rank" class="muted">尚無紀錄</div>
       </div>
     </div>
-    <div class="muted hint-desk"><kbd>←</kbd><kbd>→</kbd> 移動・<kbd>↑</kbd> 旋轉・<kbd>↓</kbd> 慢落・<kbd>Space</kbd> 落下・<kbd>C</kbd> Hold・<kbd>P</kbd> 暫停</div>
+    <div class="tet-audio-bar">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <span id="tet-audio-st">🎹 內建 4 軌聯覺合成器</span>
+        <select id="tet-track-sel" style="width:auto;min-width:130px;padding:3px 6px;font-size:11px;margin:0;background:#0f172a;color:#e2e8f0;border-color:#334155">
+          <option value="">🎹 內建聯覺合成器</option>
+        </select>
+      </div>
+      <span class="hint-desk"><kbd>←</kbd><kbd>→</kbd> 移動・<kbd>↑</kbd>/<kbd>Z</kbd> 旋轉・<kbd>↓</kbd> 慢落・<kbd>Space</kbd> 落下・<kbd>C</kbd> Hold・<kbd>E</kbd> ZONE</span>
+    </div>
     <div class="muted" style="margin-top:8px;font-weight:700">隊友／對手即時棋盤</div>
     <div id="tet-mates" class="mates"><span class="muted">等待其他玩家加入…</span></div>
   </section>
@@ -1988,6 +2034,15 @@ function ensureMetalScript() {
   sc.src = '/api/arcade/assets/metalslug.js'
   document.body.appendChild(sc)
 }
+let tetrisScriptLoaded = false
+function ensureTetrisScript() {
+  if (tetrisScriptLoaded) return
+  tetrisScriptLoaded = true
+  ensureArcadeBridge()
+  const sc = document.createElement('script')
+  sc.src = '/api/arcade/assets/tetris.js'
+  document.body.appendChild(sc)
+}
 function updateHeaderPill() {
   if (!state) return
   const name = me.name || '訪客'
@@ -2024,13 +2079,14 @@ function switchTab(t) {
   currentTab = t
   document.querySelectorAll('button[data-t]').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
-  document.body.classList.toggle('race-wide', t === 'race' || t === 'metal')
+  document.body.classList.toggle('race-wide', t === 'race' || t === 'metal' || t === 'tetris')
   document.body.classList.remove('landscape-off', 'landscape-force')
   if (t !== 'race' && t !== 'metal') document.body.classList.remove('in-play')
   updateHeaderPill()
   if (t === 'rank') loadLeaderboard()
   if (t === 'race') ensureRaceScript()
   if (t === 'metal') ensureMetalScript()
+  if (t === 'tetris') ensureTetrisScript()
 }
 let lastLeaderboard = null
 async function loadLeaderboard() {
@@ -2372,12 +2428,7 @@ function renderAll(s) {
   renderMates(te.ranking)
   if (te.garbageSeq > lastGarbageSeq) {
     lastGarbageSeq = te.garbageSeq
-    const g = te.lastGarbage
-    if (te.mode === 'versus' && g && g.fromUid !== me.uid && tTimer && !tPaused) {
-      addGarbageLines(g.lines)
-      showToast('⚔️ ' + g.fromName + ' 送了 ' + g.lines + ' 行垃圾行！')
-      beep(220, 0.14, 'sawtooth')
-    }
+    if (window.__TETRIS_ON_STATE__) window.__TETRIS_ON_STATE__(te, me.uid)
   }
 
   // 5. Poll
@@ -2528,73 +2579,8 @@ function animateWheel(w) {
   requestAnimationFrame(step)
 }
 
-// ── Tetris Engine（Next / Ghost / Hold / Pause / Level / Garbage / Mini Boards）──
-const SHAPES = [
-  [[1,1,1,1]],
-  [[1,1],[1,1]],
-  [[0,1,0],[1,1,1]],
-  [[0,1,1],[1,1,0]],
-  [[1,1,0],[0,1,1]],
-  [[1,0,0],[1,1,1]],
-  [[0,0,1],[1,1,1]],
-]
-const TCOL = ['#06b6d4','#eab308','#a855f7','#22c55e','#ef4444','#3b82f6','#f97316','#64748b']
-let tg = null, tp = null, tNext = null, tHold = null, tHoldUsed = false
-let tTimer = null, tPaused = false, tScore = 0, tLines = 0
-
-function randPiece() {
-  const i = Math.floor(Math.random() * SHAPES.length)
-  return { i, m: SHAPES[i].map((r) => [...r]), c: i + 1, x: 3, y: 0 }
-}
-function drawSmall(cvId, piece) {
-  const cv = $(cvId), ctx = cv.getContext('2d')
-  ctx.clearRect(0, 0, cv.width, cv.height)
-  if (!piece) return
-  const m = SHAPES[piece.i], col = TCOL[piece.i]
-  const sz = 11, ox = Math.floor((cv.width - m[0].length * sz) / 2), oy = Math.floor((cv.height - m.length * sz) / 2)
-  m.forEach((r, dy) => r.forEach((v, dx) => { if (v) { ctx.fillStyle = col; ctx.fillRect(ox + dx * sz, oy + dy * sz, sz - 1, sz - 1) } }))
-}
-function collide(m, ox, oy) {
-  for (let y = 0; y < m.length; y++) for (let x = 0; x < m[y].length; x++) {
-    if (!m[y][x]) continue
-    const nx = ox + x, ny = oy + y
-    if (nx < 0 || nx >= 10 || ny >= 20 || (ny >= 0 && tg[ny][nx])) return true
-  }
-  return false
-}
-function ghostY() {
-  let y = tp.y
-  while (!collide(tp.m, tp.x, y + 1)) y++
-  return y
-}
-function drawTet() {
-  const cv = $('tet-cv'), ctx = cv.getContext('2d')
-  ctx.fillStyle = '#090d12'; ctx.fillRect(0, 0, 200, 400)
-  if (!tg) return
-  for (let y = 0; y < 20; y++) for (let x = 0; x < 10; x++) if (tg[y][x]) {
-    ctx.fillStyle = TCOL[tg[y][x] - 1] || '#64748b'
-    ctx.fillRect(x * 20 + 1, y * 20 + 1, 18, 18)
-  }
-  if (tp) {
-    const gy = ghostY()
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)'
-    tp.m.forEach((r, dy) => r.forEach((v, dx) => { if (v) ctx.strokeRect((tp.x + dx) * 20 + 2, (gy + dy) * 20 + 2, 16, 16) }))
-    tp.m.forEach((r, dy) => r.forEach((v, dx) => {
-      if (v) { ctx.fillStyle = TCOL[tp.c - 1]; ctx.fillRect((tp.x + dx) * 20 + 1, (tp.y + dy) * 20 + 1, 18, 18) }
-    }))
-  }
-  if (tPaused) {
-    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, 200, 400)
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText('PAUSED', 100, 200)
-  }
-}
-function encodeMini() {
-  if (!tg) return ''
-  let s = ''
-  for (let y = 0; y < 20; y++) for (let x = 0; x < 10; x++) s += String(tg[y][x] || 0)
-  return s
-}
+// ── Tetris 隊友迷你棋盤與模式按鈕（主引擎動態載入自 /api/arcade/assets/tetris.js）──
+const MINI_TCOL = ['#22d3ee','#facc15','#c084fc','#4ade80','#fb7185','#60a5fa','#fb923c','#64748b','#e2e8f0']
 function renderMates(ranking) {
   const others = ranking.filter((x) => x.uid !== me.uid && x.mini && x.alive)
   const box = $('tet-mates')
@@ -2613,203 +2599,16 @@ function renderMates(ranking) {
     ctx.fillStyle = '#090d12'; ctx.fillRect(0, 0, 60, 120)
     for (let i = 0; i < 200; i++) {
       const v = Number(m.mini[i] || 0)
-      if (v) { ctx.fillStyle = TCOL[v - 1] || '#64748b'; ctx.fillRect((i % 10) * 6, Math.floor(i / 10) * 6, 5, 5) }
+      if (v) { ctx.fillStyle = MINI_TCOL[v - 1] || '#64748b'; ctx.fillRect((i % 10) * 6, Math.floor(i / 10) * 6, 5, 5) }
     }
     const lbl = document.createElement('div')
     lbl.textContent = m.name.slice(0, 8) + ' (' + m.score + ')'
     wrap.appendChild(cv); wrap.appendChild(lbl); box.appendChild(wrap)
   }
 }
-function addGarbageLines(n) {
-  if (!tg) return
-  for (let i = 0; i < n; i++) {
-    const hole = Math.floor(Math.random() * 10)
-    const row = Array.from({ length: 10 }, (_, x) => (x === hole ? 0 : 8))
-    tg.shift(); tg.push(row)
-  }
-  drawTet()
-}
-function syncTimerSpeed() {
-  if (!tTimer) return
-  clearInterval(tTimer)
-  const lv = Math.min(10, 1 + Math.floor(tLines / 5))
-  $('tet-lv').textContent = 'Lv.' + lv
-  tTimer = setInterval(stepTet, Math.max(140, 560 - (lv - 1) * 45))
-}
-function spawnTet() {
-  tp = tNext || randPiece()
-  tp.x = 3; tp.y = 0
-  tNext = randPiece()
-  tHoldUsed = false
-  drawSmall('tet-next', tNext)
-  drawSmall('tet-hold', tHold)
-  if (collide(tp.m, tp.x, tp.y)) {
-    clearInterval(tTimer); tTimer = null
-    $('tet-start').textContent = '開始／重來'
-    $('tet-start').classList.add('pri')
-    showToast('Game Over！分數 ' + tScore)
-    beep(180, 0.2, 'sawtooth')
-    post('tetris/score', { score: tScore, linesDelta: 0, mini: encodeMini(), alive: false })
-  }
-}
-function lockTet() {
-  tp.m.forEach((r, dy) => r.forEach((v, dx) => { if (v && tp.y + dy >= 0) tg[tp.y + dy][tp.x + dx] = tp.c }))
-  let cleared = 0
-  for (let y = 19; y >= 0; y--) {
-    if (tg[y].every(Boolean)) { tg.splice(y, 1); tg.unshift(Array(10).fill(0)); cleared++; y++ }
-  }
-  if (cleared) {
-    tLines += cleared
-    tScore += cleared * cleared * 100
-    $('tet-sc').textContent = String(tScore); $('tet-ln').textContent = String(tLines)
-    beep(780, 0.09)
-    syncTimerSpeed()
-  }
-  post('tetris/score', { score: tScore, linesDelta: cleared, mini: encodeMini(), alive: true })
-  spawnTet()
-}
-function stepTet() {
-  if (!tp || tPaused) return
-  if (!collide(tp.m, tp.x, tp.y + 1)) tp.y++
-  else lockTet()
-  drawTet()
-}
-function startTet() {
-  tg = Array.from({ length: 20 }, () => Array(10).fill(0))
-  tScore = 0; tLines = 0; tPaused = false; tHold = null; tNext = randPiece()
-  $('tet-sc').textContent = '0'; $('tet-ln').textContent = '0'; $('tet-lv').textContent = 'Lv.1'
-  $('tet-start').textContent = '↻ 重來'
-  $('tet-start').classList.remove('pri')
-  spawnTet(); drawTet()
-  if (tTimer) clearInterval(tTimer)
-  tTimer = setInterval(stepTet, 560)
-  post('tetris/score', { score: 0, linesDelta: 0, mini: encodeMini(), alive: true })
-}
-$('tet-start').onclick = (e) => { e.currentTarget?.blur?.(); startTet() }
-$('tet-pause').onclick = (e) => { e.currentTarget?.blur?.(); if (!tTimer) return; tPaused = !tPaused; $('tet-pause').textContent = tPaused ? '繼續' : '暫停'; drawTet() }
 $('tet-m-coop').onclick = (e) => { e.currentTarget?.blur?.(); post('tetris/mode', { mode: 'coop' }) }
 $('tet-m-vs').onclick = (e) => { e.currentTarget?.blur?.(); post('tetris/mode', { mode: 'versus' }) }
 $('tet-goal').onclick = (e) => { e.currentTarget?.blur?.(); post('tetris/goal') }
-function tetMove(dx) {
-  if (tp && !tPaused && !collide(tp.m, tp.x + dx, tp.y)) { tp.x += dx; drawTet() }
-}
-function tetRotate() {
-  if (!tp || tPaused) return
-  const rot = tp.m[0].map((_, i) => tp.m.map((r) => r[i]).reverse())
-  if (!collide(rot, tp.x, tp.y)) { tp.m = rot; drawTet() }
-}
-function tetHardDrop() {
-  if (!tp || tPaused) return
-  tp.y = ghostY(); lockTet(); drawTet()
-}
-function tetHold() {
-  if (!tp || tPaused || tHoldUsed) return
-  tHoldUsed = true
-  const cur = { i: tp.i, m: SHAPES[tp.i].map((r) => [...r]), c: tp.i + 1, x: 3, y: 0 }
-  if (tHold) { tp = tHold; tp.x = 3; tp.y = 0; tHold = cur }
-  else { tHold = cur; spawnTet(); tHoldUsed = true }
-  drawSmall('tet-hold', tHold); drawTet()
-}
-const tetResetters = []
-function bindTetButton(id, fn, repeatMs) {
-  const el = $(id)
-  if (!el) return
-  let timer = null
-  const stop = () => {
-    if (timer) { clearInterval(timer); timer = null }
-    el.classList.remove('held')
-  }
-  tetResetters.push(stop)
-  el.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return
-    e.preventDefault()
-    try { el.setPointerCapture(e.pointerId) } catch {}
-    stop()
-    el.classList.add('held')
-    fn()
-    if (repeatMs) timer = setInterval(fn, repeatMs)
-    if (navigator.vibrate) navigator.vibrate(6)
-  })
-  const up = (e) => { e.preventDefault(); stop() }
-  el.addEventListener('pointerup', up)
-  el.addEventListener('pointercancel', up)
-  el.addEventListener('lostpointercapture', stop)
-  el.addEventListener('pointerleave', (e) => {
-    if (!el.hasPointerCapture || !el.hasPointerCapture(e.pointerId)) stop()
-  })
-  el.addEventListener('contextmenu', (e) => e.preventDefault())
-  el.addEventListener('click', (e) => { if (e.detail === 0) fn() })
-}
-bindTetButton('t-l', () => tetMove(-1), 95)
-bindTetButton('t-r', () => tetMove(1), 95)
-bindTetButton('t-soft', stepTet, 60)
-bindTetButton('t-rot', tetRotate, 0)
-bindTetButton('t-hard', tetHardDrop, 0)
-bindTetButton('t-hold', tetHold, 0)
-window.addEventListener('blur', () => tetResetters.forEach((fn) => fn()))
-document.addEventListener('visibilitychange', () => { if (document.hidden) tetResetters.forEach((fn) => fn()) })
-// 手機直覺手勢：棋盤上左右滑動移動、下滑慢落、上滑直接落下、點一下旋轉
-;(() => {
-  const cv = $('tet-cv')
-  if (!cv) return
-  let drag = null
-  const cancelDrag = () => { drag = null }
-  tetResetters.push(cancelDrag)
-  cv.addEventListener('pointerdown', (e) => {
-    if (!$('p-tetris').classList.contains('active')) return
-    e.preventDefault()
-    try { cv.setPointerCapture(e.pointerId) } catch {}
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), did: false }
-  })
-  cv.addEventListener('pointermove', (e) => {
-    if (!drag || drag.id !== e.pointerId) return
-    e.preventDefault()
-    const dx = e.clientX - drag.x
-    const dy = e.clientY - drag.y
-    const stepX = 24
-    const stepY = 28
-    if (Math.abs(dx) >= stepX && Math.abs(dx) >= Math.abs(dy) * 0.8) {
-      const steps = Math.trunc(dx / stepX)
-      for (let i = 0; i < Math.abs(steps); i++) tetMove(steps > 0 ? 1 : -1)
-      drag.x += steps * stepX
-      drag.did = true
-    } else if (dy >= stepY && Math.abs(dy) > Math.abs(dx) * 1.1) {
-      const steps = Math.trunc(dy / stepY)
-      for (let i = 0; i < steps; i++) stepTet()
-      drag.y += steps * stepY
-      drag.did = true
-    }
-  })
-  const end = (e) => {
-    if (!drag || drag.id !== e.pointerId) return
-    const d = drag
-    drag = null
-    if (e.type === 'pointercancel') return
-    const totalX = e.clientX - d.sx
-    const totalY = e.clientY - d.sy
-    const dt = performance.now() - d.t
-    if (!d.did && dt < 320 && Math.hypot(totalX, totalY) < 14) {
-      tetRotate()
-    } else if (!d.did && totalY < -44 && Math.abs(totalY) > Math.abs(totalX) * 1.2) {
-      tetHardDrop()
-    }
-  }
-  cv.addEventListener('pointerup', end)
-  cv.addEventListener('pointercancel', end)
-  cv.addEventListener('lostpointercapture', cancelDrag)
-  cv.addEventListener('contextmenu', (e) => e.preventDefault())
-})()
-addEventListener('keydown', (e) => {
-  if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return
-  if (!$('p-tetris').classList.contains('active') || !tp) return
-  if (e.key === 'ArrowLeft') { e.preventDefault(); tetMove(-1) }
-  else if (e.key === 'ArrowRight') { e.preventDefault(); tetMove(1) }
-  else if (e.key === 'ArrowUp') { e.preventDefault(); tetRotate() }
-  else if (e.key === 'ArrowDown') { e.preventDefault(); stepTet() }
-  else if (e.key === 'c' || e.key === 'C') tetHold()
-  else if (e.key === 'p' || e.key === 'P') $('tet-pause').click()
-  else if (e.key === ' ') { e.preventDefault(); tetHardDrop() }
-})
 
 // ── Boot ──
 ;(async () => {
@@ -2930,6 +2729,74 @@ export async function handleArcadeRequest(
 			'Cache-Control': 'no-store',
 		})
 		res.end(METALSLUG_CLIENT_JS)
+		return true
+	}
+
+	if (req.method === 'GET' && u.pathname === '/api/arcade/assets/tetris.js') {
+		res.writeHead(200, {
+			'Content-Type': 'application/javascript; charset=utf-8',
+			'Cache-Control': 'no-store',
+		})
+		res.end(TETRIS_CLIENT_JS)
+		return true
+	}
+
+	if (req.method === 'GET' && u.pathname === '/api/arcade/assets/tetris/tracks') {
+		const assetsDir = resolve(new URL('../../assets', import.meta.url).pathname)
+		const tracks: Array<{ name: string; files: string[] }> = []
+		const audioRe = /\.(mp3|wav|ogg|m4a|flac|aac|webm)$/i
+		for (const root of ['stems', 'tetris']) {
+			const dir = join(assetsDir, root)
+			if (!existsSync(dir)) continue
+			const entries = readdirSync(dir).sort()
+			const rootFiles = entries.filter((f) => audioRe.test(f)).map((f) => `${root}/${f}`)
+			if (rootFiles.length) tracks.push({ name: root, files: rootFiles })
+			for (const entry of entries) {
+				const sub = join(dir, entry)
+				try {
+					if (statSync(sub).isDirectory()) {
+						const files = readdirSync(sub)
+							.filter((f) => audioRe.test(f))
+							.sort()
+							.map((f) => `${root}/${entry}/${f}`)
+						if (files.length) tracks.push({ name: entry, files })
+					}
+				} catch {}
+			}
+		}
+		ctx.json(res, 200, { ok: true, tracks })
+		return true
+	}
+
+	if (req.method === 'GET' && u.pathname === '/api/arcade/assets/tetris/file') {
+		const rel = (u.searchParams.get('path') || '').trim()
+		const assetsDir = resolve(new URL('../../assets', import.meta.url).pathname)
+		const full = resolve(assetsDir, rel)
+		const stemsRoot = join(assetsDir, 'stems') + '/'
+		const tetrisRoot = join(assetsDir, 'tetris') + '/'
+		const mimeMap: Record<string, string> = {
+			'.mp3': 'audio/mpeg',
+			'.wav': 'audio/wav',
+			'.ogg': 'audio/ogg',
+			'.m4a': 'audio/mp4',
+			'.flac': 'audio/flac',
+			'.aac': 'audio/aac',
+			'.webm': 'audio/webm',
+		}
+		const ext = extname(full).toLowerCase()
+		const inAllowedDir = full.startsWith(stemsRoot) || full.startsWith(tetrisRoot)
+		if (!rel || !inAllowedDir || !mimeMap[ext] || !existsSync(full)) {
+			res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+			res.end('audio asset not found')
+			return true
+		}
+		const buf = readFileSync(full)
+		res.writeHead(200, {
+			'Content-Type': mimeMap[ext],
+			'Content-Length': buf.length,
+			'Cache-Control': 'public, max-age=3600',
+		})
+		res.end(buf)
 		return true
 	}
 
