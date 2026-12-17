@@ -861,6 +861,14 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 							foundSecretIds: Array.isArray(body.foundSecretIds)
 								? (body.foundSecretIds as string[])
 								: undefined,
+							bossAttack:
+								body.bossAttack && typeof body.bossAttack === 'object'
+									? (body.bossAttack as SyncMetalInput['bossAttack'])
+									: undefined,
+							ambushWaves:
+								body.ambushWaves && typeof body.ambushWaves === 'object'
+									? (body.ambushWaves as Record<string, number>)
+									: undefined,
 							clearedAmbushIds: Array.isArray(body.clearedAmbushIds)
 								? (body.clearedAmbushIds as string[])
 								: undefined,
@@ -2706,6 +2714,11 @@ function getMetalAsset(file: string): Buffer | null {
 	}
 }
 
+/** 互動拼盤頁面 HTML（供本機開發測試入口注入假身分 SDK） */
+export function renderArcadeHtml(): string {
+	return ARCADE_HTML.replace('__WS_ORIGIN__', JSON.stringify(resolveWsOrigin()))
+}
+
 export async function handleArcadeRequest(
 	req: IncomingMessage,
 	res: ServerResponse,
@@ -3969,6 +3982,14 @@ export async function handleArcadeRequest(
 				foundSecretIds: Array.isArray(body.foundSecretIds)
 					? (body.foundSecretIds as string[])
 					: undefined,
+				bossAttack:
+					body.bossAttack && typeof body.bossAttack === 'object'
+						? (body.bossAttack as SyncMetalInput['bossAttack'])
+						: undefined,
+				ambushWaves:
+					body.ambushWaves && typeof body.ambushWaves === 'object'
+						? (body.ambushWaves as Record<string, number>)
+						: undefined,
 				clearedAmbushIds: Array.isArray(body.clearedAmbushIds)
 					? (body.clearedAmbushIds as string[])
 					: undefined,

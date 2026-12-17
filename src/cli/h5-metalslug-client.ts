@@ -26,13 +26,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     jungle: {
       id: 'jungle',
       name: '🌴 M1 叢林瀑布',
-      length: 5600,
-      bossX: 5260,
+      length: 7600,
+      bossX: 7260,
       bossName: 'IRON FORTRESS 鐵壁巨獸',
       bossType: 'fortress',
       bossMaxHp: 160,
       diff: 1.0,
-      tankX: 2560,
+      tankX: 3500,
       skyTop: '#1d4d6b',
       skyMid: '#4c93a8',
       skyBot: '#f3d7a8',
@@ -48,13 +48,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     beach: {
       id: 'beach',
       name: '🏖️ M2 搶灘殘骸',
-      length: 5900,
-      bossX: 5560,
+      length: 8000,
+      bossX: 7660,
       bossName: 'GIANT HERMIT 巨螯裝甲蟹',
       bossType: 'hermit',
       bossMaxHp: 190,
       diff: 1.1,
-      tankX: 2700,
+      tankX: 3700,
       skyTop: '#1e6091',
       skyMid: '#4ea8de',
       skyBot: '#d9f0ff',
@@ -70,13 +70,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     desert: {
       id: 'desert',
       name: '🏜️ M3 沙漠峽谷',
-      length: 6100,
-      bossX: 5760,
+      length: 8300,
+      bossX: 7960,
       bossName: 'SAND SCORPION 沙暴重砲車',
       bossType: 'scorpion',
       bossMaxHp: 210,
       diff: 1.2,
-      tankX: 2820,
+      tankX: 3850,
       skyTop: '#5c1d2e',
       skyMid: '#b84a39',
       skyBot: '#f7b267',
@@ -92,13 +92,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     citadel: {
       id: 'citadel',
       name: '🏚️ M4 廢墟要塞',
-      length: 6400,
-      bossX: 6060,
+      length: 8700,
+      bossX: 8360,
       bossName: 'SKY DREADNOUGHT 赤紅女武神',
       bossType: 'gunship',
       bossMaxHp: 240,
       diff: 1.3,
-      tankX: 2960,
+      tankX: 4050,
       skyTop: '#120e21',
       skyMid: '#3d1e38',
       skyBot: '#a84e39',
@@ -761,6 +761,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   let lastSyncStartMs = 0
   let syncInFlight = false
   let pendingBossDamage = 0
+  let pendingBossAttack = null
   let pendingKilled = new Set()
   let pendingRescued = new Set()
   let pendingBroken = new Set()
@@ -809,6 +810,45 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   // ── 遊戲世界狀態 ──
   let world = null
 
+  // 伏擊戰：觸發／換波／生成（房主與隊友端共用，敵人 id 為確定性）
+  function triggerAmbush(amb) {
+    amb.triggered = true
+    amb.active = true
+    amb.waveIdx = 0
+    world.bannerText = amb.title
+    world.bannerSub = amb.sub
+    world.bannerTimer = 1.6
+    playSfx('start')
+    spawnAmbushWave(amb)
+  }
+  function advanceAmbushWave(amb) {
+    amb.waveIdx++
+    world.bannerText = 'WAVE ' + (amb.waveIdx + 1) + '!'
+    world.bannerSub = '敵方增援抵達！'
+    world.bannerTimer = 1.2
+    spawnAmbushWave(amb)
+  }
+  function spawnAmbushWave(amb) {
+    const wave = (amb.waves && amb.waves[amb.waveIdx]) || []
+    const DEF = { soldier: [3, 250], grenadier: [4, 350], shield: [6, 450], heli: [10, 700], truck: [14, 1000] }
+    for (const sp of wave) {
+      const enId = 'amb_' + amb.id + '_' + amb.spawnIdx++
+      if (world.enemies.some((e) => e.id === enId)) continue
+      const x = sp.s === 'L' ? amb.lockCamX - sp.o : amb.lockCamX + W + sp.o
+      const y = sp.t === 'heli' ? sp.y || 114 : GROUND_Y
+      const hp = sp.hp || DEF[sp.t][0]
+      world.enemies.push({
+        id: enId,
+        type: sp.t, x, y, vx: 0, vy: 0, hp, maxHp: hp, facing: x > world.player.x ? -1 : 1,
+        fireCd: 1.2 + Math.random() * 1.0, aimGlint: 0, flash: 0,
+        anim: Math.random() * 10, phase: Math.random() * 6.28, alive: true,
+        score: sp.sc || DEF[sp.t][1], baseY: y, ambushId: amb.id,
+        targetX: sp.tx ? amb.lockCamX + W - sp.tx : undefined,
+        isMidBoss: Boolean(sp.mb),
+      })
+    }
+  }
+
   function seededRand(seed) {
     let s = seed >>> 0
     return () => {
@@ -829,9 +869,49 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const elevatedSpawns = []
 
     // 分段地形結構：階梯高台（terrace）／高架長橋（bridge）／狙擊平台（platform）輪替出現
+    // 依種子洗牌段型（每輪 bag 打散，避免每關都是 階梯→長橋→高塔 固定輪替）
+    const segBag = []
+    const nextSegMode = () => {
+      if (segBag.length === 0) {
+        const fresh = [0, 1, 2, 3, 4, 5]
+        for (let i = fresh.length - 1; i > 0; i--) {
+          const j = Math.floor(rng() * (i + 1))
+          const t = fresh[i]
+          fresh[i] = fresh[j]
+          fresh[j] = t
+        }
+        segBag.push(...fresh)
+      }
+      return segBag.shift()
+    }
     let segIdx = 0
-    for (let px = 380; px < st.bossX - 440; px += 480) {
-      const mode = segIdx % 3
+    for (let px = 360 + Math.floor(rng() * 80); px < st.bossX - 440; px += 400 + Math.floor(rng() * 180)) {
+      const mode = nextSegMode()
+      if (mode === 3) {
+        // 開闊地：只有零散矮掩體，留給地面混戰
+        if (rng() > 0.4) platforms.push({ x: px + Math.floor(rng() * 120), y: GROUND_Y - 36 - Math.floor(rng() * 16), w: 80 + Math.floor(rng() * 40), h: 14, kind: 'platform' })
+        segIdx++
+        continue
+      }
+      if (mode === 4) {
+        // 之字形跳台：三階交錯往上，頂端有守軍
+        const up = rng() > 0.5
+        for (let k = 0; k < 3; k++) {
+          platforms.push({ x: px + k * 92, y: GROUND_Y - (up ? 44 + k * 38 : 120 - k * 38), w: 84, h: 14, kind: k === 1 ? 'bridge' : 'platform' })
+        }
+        const topK = up ? 2 : 0
+        elevatedSpawns.push({ type: rng() > 0.5 ? 'soldier' : 'grenadier', x: px + topK * 92 + 42, y: GROUND_Y - 120, minX: px + topK * 92 + 12, maxX: px + topK * 92 + 72 })
+        segIdx++
+        continue
+      }
+      if (mode === 5) {
+        // 低空長走道：一條很長的低橋，下方可蹲行穿越
+        const len = 220 + Math.floor(rng() * 120)
+        platforms.push({ x: px, y: GROUND_Y - 56, w: len, h: 14, kind: 'bridge' })
+        elevatedSpawns.push({ type: 'soldier', x: px + len - 50, y: GROUND_Y - 56, minX: px + 30, maxX: px + len - 20 })
+        segIdx++
+        continue
+      }
       if (mode === 0) {
         // 階梯式實心高台（可逐層跳上，高處配置守軍）
         platforms.push({ x: px, y: GROUND_Y - 40, w: 120, h: 14, kind: 'terrace' })
@@ -874,8 +954,20 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
     // 沿路生成戰俘 POW（第一位在 x=320 送重機槍 H；部分高價值 POW 配置於高台）
     const weaponDrops = ['H', 'S', 'R', 'F', 'H', 'S']
+    // 戰俘掉落加權隨機（武器／手雷／勳章／食物／彈藥補給／稀有 1UP；同一關 1UP 最多 1 個）
+    let lifeLeft = 1
+    const rollPowDrop = () => {
+      const r = rng()
+      if (r < 0.34) return ['H', 'S', 'R', 'F'][Math.floor(rng() * 4)]
+      if (r < 0.52) return 'GRENADE'
+      if (r < 0.66) return 'SCORE'
+      if (r < 0.8) return 'FOOD'
+      if (r < 0.92 || lifeLeft <= 0) return 'AMMO'
+      lifeLeft--
+      return 'LIFE'
+    }
     let powIdx = 0
-    for (let x = 320; x < st.bossX - 280; x += 500) {
+    for (let x = 320; x < st.bossX - 280; x += 420 + Math.floor(rng() * 160)) {
       const elevPl = powIdx >= 1 && powIdx % 2 === 1 ? findNearestPlat(x) : null
       pows.push({
         id: 'pow_' + powIdx,
@@ -886,7 +978,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         saluteTimer: 0,
         dropPending: false,
         fleeing: false,
-        drop: weaponDrops[powIdx % weaponDrops.length],
+        drop: powIdx === 0 ? 'H' : rollPowDrop(),
         anim: 0,
       })
       powIdx++
@@ -938,7 +1030,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     if (st.id === 'desert') {
       oilWells.push({
         id: 'oil_0',
-        x: Math.round(1225 + rng() * 35),
+        x: Math.round(st.bossX * 0.24 + rng() * 60),
         y: GROUND_Y,
         hp: 24,
         maxHp: 24,
@@ -948,7 +1040,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       })
       oilWells.push({
         id: 'oil_1',
-        x: Math.round(3625 + rng() * 35),
+        x: Math.round(st.bossX * 0.66 + rng() * 60),
         y: GROUND_Y,
         hp: 24,
         maxHp: 24,
@@ -1088,28 +1180,74 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
 
     // 鎖鏡頭伏擊戰區（Ambush Gates：進場鎖鏡頭、清光敵波解鎖 GO!）
-    const ambushes = [
-      {
-        id: 'amb_1',
-        triggerX: 1680,
-        lockCamX: 1460,
-        title: 'AMBUSH!',
-        sub: '殲滅伏擊小隊！',
-        triggered: false,
-        active: false,
-        cleared: false,
+    // 伏擊劇本：依種子從 5 種劇本抽 3 場（位置也隨機），每場 1–3 波，清完一波才來下一波
+    // 生成規格：t 類型、s 'R' 右側入場／'L' 左側包抄、o 偏移、y 高度（直升機）、hp、sc 分數、mb 中魔王、tx 卡車停點（距右緣）
+    const AMBUSH_SCRIPTS = {
+      armor: {
+        title: 'AMBUSH!', sub: '裝甲運兵車突襲！',
+        waves: [
+          [{ t: 'truck', s: 'R', o: 24, hp: 30, sc: 2500, mb: true, tx: 82 }, { t: 'soldier', s: 'R', o: 8 }, { t: 'shield', s: 'R', o: 60 }],
+          [{ t: 'grenadier', s: 'R', o: 30 }, { t: 'soldier', s: 'L', o: 16 }],
+        ],
       },
-      {
-        id: 'amb_2',
-        triggerX: Math.round((st.tankX || 2560) + 1250),
-        lockCamX: Math.round((st.tankX || 2560) + 1030),
-        title: 'HEAVY ASSAULT!',
-        sub: '突破裝甲防線！',
-        triggered: false,
-        active: false,
-        cleared: false,
+      pincer: {
+        title: 'PINCER ATTACK!', sub: '前後夾擊！背後也有敵人！',
+        waves: [
+          [{ t: 'soldier', s: 'R', o: 8 }, { t: 'soldier', s: 'L', o: 16 }, { t: 'soldier', s: 'R', o: 52 }],
+          [{ t: 'grenadier', s: 'L', o: 20 }, { t: 'shield', s: 'R', o: 20 }, { t: 'soldier', s: 'L', o: 60 }],
+        ],
       },
+      air: {
+        title: 'AIR RAID!', sub: '擊落武裝直升機！',
+        waves: [
+          [{ t: 'heli', s: 'R', o: 10, y: 112 }, { t: 'soldier', s: 'R', o: 30 }],
+          [{ t: 'heli', s: 'R', o: 10, y: 128 }, { t: 'heli', s: 'L', o: 40, y: 100 }],
+        ],
+      },
+      phalanx: {
+        title: 'SHIELD WALL!', sub: '突破盾牌方陣！用手榴彈！',
+        waves: [
+          [{ t: 'shield', s: 'R', o: 8 }, { t: 'shield', s: 'R', o: 44 }, { t: 'grenadier', s: 'R', o: 84 }],
+          [{ t: 'shield', s: 'R', o: 8 }, { t: 'grenadier', s: 'R', o: 50 }, { t: 'grenadier', s: 'L', o: 20 }],
+        ],
+      },
+      convoy: {
+        title: 'HEAVY ASSAULT!', sub: '殲滅三波增援部隊！',
+        waves: [
+          [{ t: 'soldier', s: 'R', o: 8 }, { t: 'soldier', s: 'R', o: 48 }],
+          [{ t: 'truck', s: 'R', o: 20, hp: 14, sc: 1000, tx: 78 }, { t: 'soldier', s: 'L', o: 16 }],
+          [{ t: 'heli', s: 'R', o: 10, y: 114 }, { t: 'grenadier', s: 'R', o: 44 }],
+        ],
+      },
+    }
+    const scriptKeys = Object.keys(AMBUSH_SCRIPTS)
+    for (let i = scriptKeys.length - 1; i > 0; i--) {
+      const j = Math.floor(rng() * (i + 1))
+      const t = scriptKeys[i]
+      scriptKeys[i] = scriptKeys[j]
+      scriptKeys[j] = t
+    }
+    const ambushXs = [
+      Math.round(st.bossX * (0.2 + rng() * 0.08)),
+      Math.round((st.tankX || 3500) + 700 + rng() * 500),
+      Math.round(st.bossX * (0.8 + rng() * 0.05)),
     ]
+    const ambushes = ambushXs.map((tx, i) => {
+      const sc = AMBUSH_SCRIPTS[scriptKeys[i]]
+      return {
+        id: 'amb_' + (i + 1),
+        triggerX: tx,
+        lockCamX: tx - 220,
+        title: sc.title,
+        sub: sc.sub,
+        waves: sc.waves,
+        waveIdx: 0,
+        spawnIdx: 0,
+        triggered: false,
+        active: false,
+        cleared: false,
+      }
+    })
 
     // 關底 BOSS
     const boss = {
@@ -1138,6 +1276,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
     return {
       stageId,
+      seed: seed || 2025,
       stage: st,
       time: 0,
       hitStop: 0,
@@ -1225,7 +1364,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         lives: 5,
         weapon: 'P',
         ammo: 999,
-        grenades: 12,
+        grenades: 6,
         score: 0,
         kills: 0,
         pows: 0,
@@ -1578,6 +1717,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const prevPhase = b.phase
     b.hp = Math.max(0, b.hp - dmg)
     b.flash = 0.09
+    if ((b.weakT || 0) > 0) dmg *= 2
     pendingBossDamage += dmg
     world.player.score += dmg * 20
     if (prevPhase === 1 && b.hp < b.maxHp * 0.5 && b.hp > 0) {
@@ -1712,7 +1852,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       const localAng = world.tank.gunAngle || 0
       const ang = p.facing > 0 ? localAng : Math.PI - localAng
       const vx = Math.cos(ang) * 660
-      const vy = Math.sin(ang) * 660 + (Math.random() - 0.5) * 45
+      const vy = Math.sin(ang) * 660 + (Math.random() - 0.5) * 16
       const pivotX = world.tank.x + p.facing * 6
       const pivotY = world.tank.y - 46
       const mx = pivotX + Math.cos(ang) * 26
@@ -1725,6 +1865,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         type: 'H',
         life: 0.9,
         fromMe: true,
+        tank: true,
       })
       queueShot('bullet', 'H', mx, my, vx, vy)
       world.tank.recoil = Math.max(world.tank.recoil, 0.35)
@@ -2166,44 +2307,20 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     let maxCamX = world.stage.bossX - 240
     const blockingWellCam = world.oilWells && world.oilWells.find((ow) => !ow.destroyed)
     if (blockingWellCam) maxCamX = Math.min(maxCamX, blockingWellCam.x - W + 115)
+    const ambushAuthority = localMode || !roomState || !roomState.hostUid || roomState.hostUid === p.uid
     if (world.ambushes) {
       const leadAmbX = Math.max(p.x, world.cameraX + W * 0.45)
       for (const amb of world.ambushes) {
-        if (!amb.triggered && leadAmbX >= amb.triggerX) {
-          amb.triggered = true
-          amb.active = true
-          world.bannerText = amb.title
-          world.bannerSub = amb.sub
-          world.bannerTimer = 1.6
-          playSfx('start')
-          let ambIdx = 0
-          const spawnAmb = (type, x, y, hp, score, targetX) => {
-            world.enemies.push({
-              id: 'amb_' + amb.id + '_' + (ambIdx++),
-              type, x, y, vx: 0, vy: 0, hp, maxHp: hp, facing: x > p.x ? -1 : 1,
-              fireCd: 0.9 + Math.random() * 0.8, aimGlint: 0, flash: 0,
-              anim: Math.random() * 10, phase: Math.random() * 6.28, alive: true,
-              score, baseY: y, ambushId: amb.id, targetX,
-            })
-          }
-          if (amb.id === 'amb_1') {
-            spawnAmb('truck', amb.lockCamX + W + 24, GROUND_Y, 36, 2500, amb.lockCamX + W - 82)
-            world.enemies[world.enemies.length - 1].isMidBoss = true
-            spawnAmb('soldier', amb.lockCamX + W + 8, GROUND_Y, 3, 250)
-            spawnAmb('grenadier', amb.lockCamX + W + 48, GROUND_Y, 4, 350)
-            spawnAmb('shield', amb.lockCamX + W + 64, GROUND_Y, 6, 450)
-            spawnAmb('soldier', amb.lockCamX - 16, GROUND_Y, 3, 250)
-          } else {
-            spawnAmb('truck', amb.lockCamX + W + 20, GROUND_Y, 14, 1000, amb.lockCamX + W - 78)
-            spawnAmb('heli', amb.lockCamX + W + 10, 114, 10, 700)
-            spawnAmb('grenadier', amb.lockCamX + W + 44, GROUND_Y, 4, 350)
-            spawnAmb('soldier', amb.lockCamX - 16, GROUND_Y, 3, 250)
-          }
-        }
+        // 伏擊觸發／換波／清場只由房主（或單機）判定，隊友端依伺服器 ambushWaves／clearedAmbushIds 跟進
+        if (ambushAuthority && !amb.triggered && leadAmbX >= amb.triggerX) triggerAmbush(amb)
         if (amb.active) {
           maxCamX = Math.min(maxCamX, amb.lockCamX)
           const stillAlive = world.enemies.some((e) => e.alive && (e.ambushId === amb.id || (e.x >= amb.lockCamX + 8 && e.x <= amb.lockCamX + W - 8)))
-          if (!stillAlive) {
+          if (!ambushAuthority) {
+            // 隊友端：不自行換波／清場
+          } else if (!stillAlive && amb.waves && amb.waveIdx < amb.waves.length - 1) {
+            advanceAmbushWave(amb)
+          } else if (!stillAlive) {
             amb.active = false
             amb.cleared = true
             if (!localMode) pendingClearedAmbushes.add(amb.id)
@@ -2306,7 +2423,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           if (!en.alive) continue
           const ew = en.type === 'truck' ? 36 : en.type === 'heli' ? 32 : 16
           const eh = en.type === 'truck' ? 38 : en.type === 'heli' ? 28 : 34
-          if (Math.abs(b.x - en.x) < ew + hitR * 0.5 && b.y >= en.y - eh - hitR * 0.4 && b.y <= en.y + 8) {
+          // 戰車火神砲砲口較高：對地面目標往上放寬判定，水平掃射才打得到步兵
+          const tankReach = b.tank && en.type !== 'heli' ? 26 : 0
+          if (Math.abs(b.x - en.x) < ew + hitR * 0.5 && b.y >= en.y - eh - tankReach - hitR * 0.4 && b.y <= en.y + 8) {
             if (en.type === 'shield' && (b.type === 'P' || b.type === 'H') && Math.sign(b.vx) !== en.facing) {
               spawnSpark(b.x, b.y, '#38bdf8')
               hit = true
@@ -2519,7 +2638,20 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     // 敵人 AI 與射擊（友善街機彈速＋開火前閃光預警；非房主優先跟隨房主敵兵座標）
     const diff = world.stage.diff || 1.0
     const introGrace = world.bannerTimer > 0.6
+    // 全域開火節流：同屏敵彈上限＋兩發之間最短間隔＋只有畫面內、距離夠近的敵人能開火
+    const shotCap = 2 + Object.keys(world.remotes || {}).length
+    let liveShots = world.eBullets.length
+    world.enemyShotGate = Math.max(0, (world.enemyShotGate || 0) - dt)
+    const enemyMayFire = (en) => {
+      const onScreen = en.x > world.cameraX + 8 && en.x < world.cameraX + W - 8
+      if (world.enemyShotGate > 0 || liveShots >= shotCap || !onScreen || Math.abs(en.x - p.x) > W * 0.6) return false
+      world.enemyShotGate = (0.95 + Math.random() * 0.45) / Math.sqrt(diff)
+      liveShots++
+      return true
+    }
     const enemyNowMs = Date.now()
+    // 卡車放兵只由房主（或單機）生成，隊友端由房主快照補上
+    const ambushAuthorityEn = localMode || !roomState || !roomState.hostUid || roomState.hostUid === p.uid
     for (const en of world.enemies) {
       if (!en.alive) continue
       if (en.flash > 0) en.flash = Math.max(0, en.flash - dt)
@@ -2542,7 +2674,12 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         en.aimGlint = 0
       } else {
         en.fireCd -= dt
-        en.aimGlint = en.fireCd <= 0.38 && en.fireCd > 0 ? (0.38 - en.fireCd) / 0.38 : 0
+        // 進入開火預警前先向全域節流預約；沒預約到就延後，不顯示預警閃光（避免舉槍閃光卻沒子彈）
+        if (en.fireCd <= 0.38 && !en.shotReserved) {
+          if (enemyMayFire(en)) en.shotReserved = true
+          else en.fireCd = 0.9 + Math.random() * 0.8
+        }
+        en.aimGlint = en.shotReserved && en.fireCd > 0 ? Math.min(1, (0.38 - en.fireCd) / 0.38) : 0
       }
 
       if (en.type === 'soldier') {
@@ -2555,8 +2692,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
             en.moving = true
           }
         }
-        if (!introGrace && en.fireCd <= 0) {
-          en.fireCd = (2.5 + Math.random() * 1.0) / Math.sqrt(diff)
+        if (!introGrace && en.fireCd <= 0 && en.shotReserved) {
+          en.shotReserved = false
+          en.fireCd = (3.1 + Math.random() * 1.2) / Math.sqrt(diff)
           en.fireAnimTimer = 0.24
           if (!artReady('soldier')) spawnMuzzleFlash(en.x + en.facing * 20, en.y - 26, en.facing > 0 ? 0 : Math.PI, 10, '#fde047')
           world.eBullets.push({ x: en.x + en.facing * 18, y: en.y - 26, vx: en.facing * 115 * diff, vy: 0, r: 4, life: 4, color: '#fbbf24' })
@@ -2571,8 +2709,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
             en.moving = true
           }
         }
-        if (!introGrace && en.fireCd <= 0) {
-          en.fireCd = (2.9 + Math.random() * 1.0) / Math.sqrt(diff)
+        if (!introGrace && en.fireCd <= 0 && en.shotReserved) {
+          en.shotReserved = false
+          en.fireCd = (3.6 + Math.random() * 1.2) / Math.sqrt(diff)
           en.fireAnimTimer = 0.24
           world.eBullets.push({ x: en.x + en.facing * 8, y: en.y - 28, vx: en.facing * 105 * diff, vy: -220, gravity: 460, r: 5, life: 4, color: '#ef4444' })
         }
@@ -2581,8 +2720,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           en.x += en.facing * 36 * dt
           en.moving = true
         }
-        if (!introGrace && en.fireCd <= 0) {
-          en.fireCd = 2.75 / Math.sqrt(diff)
+        if (!introGrace && en.fireCd <= 0 && en.shotReserved) {
+          en.shotReserved = false
+          en.fireCd = (3.3 + Math.random() * 0.8) / Math.sqrt(diff)
           en.fireAnimTimer = 0.24
           if (!artReady('special')) spawnMuzzleFlash(en.x + en.facing * 20, en.y - 24, en.facing > 0 ? 0 : Math.PI, 10, '#fb923c')
           world.eBullets.push({ x: en.x + en.facing * 18, y: en.y - 24, vx: en.facing * 110 * diff, vy: 0, r: 4.5, life: 4, color: '#f97316' })
@@ -2598,8 +2738,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         if (en.hp <= en.maxHp * 0.5 && Math.random() < 0.18) {
           world.particles.push({ x: en.x - en.facing * 12, y: en.y - 24, vx: -en.facing * 18, vy: -28, r: 4, life: 0.45, maxLife: 0.45, color: '#475569', smoke: true, kind: 'smoke' })
         }
-        if (!introGrace && en.fireCd <= 0) {
-          en.fireCd = 2.65 / Math.sqrt(diff)
+        if (!introGrace && en.fireCd <= 0 && en.shotReserved) {
+          en.shotReserved = false
+          en.fireCd = (3.2 + Math.random() * 0.8) / Math.sqrt(diff)
           en.fireAnimTimer = 0.24
           en.recoil = 1.0
           const dx = p.x - en.x
@@ -2617,12 +2758,12 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           }
         } else {
           en.spawnCd = (en.spawnCd === undefined ? 2.5 : en.spawnCd) - dt
-          if (en.spawnCd <= 0) {
+          if (en.spawnCd <= 0 && ambushAuthorityEn) {
             en.spawnCd = en.isMidBoss ? 3.8 : 4.6
             const activeFromTruck = world.enemies.filter((e) => e.alive && e.fromTruckId === en.id).length
             if (activeFromTruck < 2) {
               world.enemies.push({
-                id: 'tr_add_' + Math.floor(world.time * 1000) + '_' + world.enemies.length,
+                id: en.id + '_add_' + (en.addCount = (en.addCount || 0) + 1),
                 type: 'soldier',
                 x: en.x - 26,
                 y: GROUND_Y,
@@ -2644,8 +2785,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         if (en.hp <= en.maxHp * 0.5 && Math.random() < 0.2) {
           world.particles.push({ x: en.x + 8, y: en.y - 44, vx: 10, vy: -32, r: 4.5, life: 0.48, maxLife: 0.48, color: '#334155', smoke: true, kind: 'smoke' })
         }
-        if (!introGrace && en.fireCd <= 0) {
-          en.fireCd = 2.85 / Math.sqrt(diff)
+        if (!introGrace && en.fireCd <= 0 && en.shotReserved) {
+          en.shotReserved = false
+          en.fireCd = (3.4 + Math.random() * 0.8) / Math.sqrt(diff)
           en.fireAnimTimer = 0.24
           en.recoil = 1.0
           spawnMuzzleFlash(en.x + en.facing * 26, en.y - 44, en.facing > 0 ? 0 : Math.PI, 13, '#fb923c')
@@ -2732,21 +2874,74 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         })
       }
       bs.attackTimer -= dt
+      if ((bs.weakT || 0) > 0) {
+        bs.weakT = Math.max(0, bs.weakT - dt)
+        if (Math.random() < 0.5) spawnSpark(bs.x + (Math.random() - 0.5) * 70, bs.y - 40 + (Math.random() - 0.5) * 50, '#fde047')
+      }
       // 攻擊前 0.72 秒開始亮起蓄力預警
       bs.telegraph = bs.attackTimer <= 0.72 && bs.attackTimer > 0 ? Math.min(1, (0.72 - bs.attackTimer) / 0.72) : 0
-      if (bs.attackTimer <= 0) {
-        bs.attackTimer = bs.phase === 2 ? 1.55 : 2.15
-        bs.attackIdx = bs.nextAttack
-        bs.nextAttack = (bs.nextAttack + 1) % 3
+      // Boss 出招由房主（或單機）決定並廣播；隊友端只依伺服器事件重播同一招（同瞄準點、同落石空檔）
+      const bossAuthority = localMode || !roomState || !roomState.hostUid || roomState.hostUid === p.uid
+      let bossEv = null
+      if (bossAuthority && bs.attackTimer <= 0) {
+        // 出招：不連續重複；0–2 專屬招、3 橫掃光束、4 落石雨（二階段）、5 過熱破綻
+        bs.attackCount = (bs.attackCount || 0) + 1
+        const pool = bs.phase === 2 ? [0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 5]
+        let h = Math.floor(Math.random() * pool.length)
+        if (pool[h] === bs.attackIdx) h = (h + 1) % pool.length
+        // 瞄準目標輪流挑存活隊員，不只打房主
+        const cands = [[p.uid, p]].concat(Object.entries(world.remotes || {})).filter((c) => c[1] && c[1].alive)
+        const pick = cands.length ? cands[Math.floor(Math.random() * cands.length)] : [p.uid, p]
+        const tgt = pick[1]
+        bs.seq = (bs.seq || 0) + 1
+        bossEv = { seq: bs.seq, idx: pool[h], tx: Math.round(tgt.x), ty: Math.round(tgt.y), gap: Math.floor(Math.random() * 6), hoverT: bs.hoverT, tu: pick[0] }
+        if (!localMode) pendingBossAttack = bossEv
+      } else if (!bossAuthority && world.remoteBossAttack && world.remoteBossAttack.seq > (bs.seq || 0)) {
+        bossEv = world.remoteBossAttack
+        bs.seq = bossEv.seq
+        bs.hoverT = bossEv.hoverT
+      }
+      if (bossEv) {
+        bs.attackTimer = bs.phase === 2 ? 2.3 : 3.0
+        bs.attackIdx = bossEv.idx
+        const aimX = bossEv.tx
+        const aimY = bossEv.ty
         bs.telegraph = 0
         bs.recoil = 1.0
-        if (bs.type === 'hermit') {
+        if (bs.attackIdx === 3) {
+          // 共通：貼地橫掃光束（跳起來或爬上 Boss 區平台閃避）
+          addFloatText(p.x, p.y - 70, '⚠ 跳起來閃！', '#f43f5e')
+          for (let k = 0; k < 4; k++) {
+            world.eBullets.push({ x: bs.x - 60 + k * 34, y: GROUND_Y - 14, vx: -230, vy: 0, r: 10, life: 5, color: '#f43f5e', isBeam: true })
+          }
+          spawnMuzzleFlash(bs.x - 64, GROUND_Y - 14, Math.PI, 36, '#fda4af')
+          world.shake = Math.max(world.shake, 6)
+          playSfx('shotgun')
+        } else if (bs.attackIdx === 4) {
+          // 共通（二階段）：全場落石雨，留一個安全空檔
+          world.shake = Math.max(world.shake, 8)
+          addFloatText(p.x, p.y - 70, '⚠ 落石！找空檔！', '#fbbf24')
+          const gap = bossEv.gap
+          for (let k = 0; k < 6; k++) {
+            if (k === gap) continue
+            world.eBullets.push({ x: world.stage.bossX - 190 + k * ((W - 100) / 5), y: -40 - k * 18, vx: 0, vy: 30, gravity: 240, r: 9, life: 5, color: '#a8a29e' })
+          }
+          playSfx('rocket')
+        } else if (bs.attackIdx === 5) {
+          // 共通：過熱破綻 —— 3 秒內受到雙倍傷害，並延後下一招
+          bs.weakT = 3.2
+          bs.attackTimer += 1.4
+          bs.recoil = 0
+          addFloatText(bs.x - 20, bs.y - 110, 'OVERHEAT! 弱點 x2', '#fde047')
+          spawnExplosion(bs.x - 10, bs.y - 50, 30, false)
+          playSfx('pickup')
+        } else if (bs.type === 'hermit') {
           if (bs.attackIdx === 0) {
             // M2 巨蟹：彈跳電漿球（落地彈跳 2 次）
             for (let k = 0; k < (bs.phase === 2 ? 3 : 2); k++) {
               world.eBullets.push({ x: bs.x - 46, y: bs.y - 36, vx: (-115 - k * 35) * diff, vy: -165 - k * 30, gravity: 480, bounces: 2, r: 7, life: 5.5, color: '#38bdf8' })
             }
-            spawnMuzzleFlash(bs.x - 52, bs.y - 36, Math.PI, 24, '#38bdf8')
+            spawnMuzzleFlash(bs.x - 52, bs.y - 36, Math.PI, 24, '#f97316')
             playSfx('shotgun')
           } else if (bs.attackIdx === 1) {
             // M2 巨蟹：4 發錯落海灘迫砲彈
@@ -2769,8 +2964,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           if (bs.attackIdx === 0) {
             // M3 沙漠蠍王：5 向扇形破片彈幕
             for (let k = -2; k <= 2; k++) {
-              const dx = p.x - bs.x
-              const dy = (p.y - 22) - (bs.y - 38)
+              const dx = aimX - bs.x
+              const dy = (aimY - 22) - (bs.y - 38)
               const a = Math.atan2(dy, dx) + k * 0.19
               world.eBullets.push({ x: bs.x - 44, y: bs.y - 38, vx: Math.cos(a) * 145 * diff, vy: Math.sin(a) * 145 * diff, r: 5.5, life: 5, color: '#facc15' })
             }
@@ -2780,7 +2975,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
             // M3 沙漠蠍王：溫和追蹤刺針飛彈
             const count = bs.phase === 2 ? 3 : 2
             for (let k = 0; k < count; k++) {
-              world.eBullets.push({ x: bs.x - 16, y: bs.y - 82, vx: -105 - k * 25, vy: -95 + k * 30, homing: true, homingT: 1.8, r: 6.5, life: 5, color: '#f97316' })
+              world.eBullets.push({ x: bs.x - 16, y: bs.y - 82, vx: -105 - k * 25, vy: -95 + k * 30, homing: true, homingT: 1.8, homeUid: bossEv.tu, r: 6.5, life: 5, color: '#f97316' })
             }
             spawnMuzzleFlash(bs.x - 16, bs.y - 82, -Math.PI * 0.75, 24, '#f97316')
             playSfx('rocket')
@@ -2788,7 +2983,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
             // M3 沙漠蠍王：高速連發電磁砲
             world.eBullets.push({ x: bs.x - 56, y: GROUND_Y - 26, vx: -205 * diff, vy: 0, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
             world.eBullets.push({ x: bs.x - 28, y: GROUND_Y - 26, vx: -195 * diff, vy: 0, r: 7, life: 4.5, color: '#7dd3fc', isBeam: true })
-            spawnMuzzleFlash(bs.x - 62, GROUND_Y - 26, Math.PI, 34, '#7dd3fc')
+            spawnMuzzleFlash(bs.x - 62, GROUND_Y - 26, Math.PI, 34, '#fb923c')
             world.shake = Math.max(world.shake, 5)
             playSfx('shotgun')
           }
@@ -2803,8 +2998,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
             playSfx('rocket')
           } else if (bs.attackIdx === 1) {
             // M4 赤紅女武神：4 發斜下火神機砲連射
-            const dx = p.x - bs.x
-            const dy = (p.y - 20) - (bs.y + 10)
+            const dx = aimX - bs.x
+            const dy = (aimY - 20) - (bs.y + 10)
             const baseA = Math.atan2(dy, dx)
             for (let k = -1.5; k <= 1.5; k += 1) {
               const a = baseA + k * 0.16
@@ -2814,20 +3009,20 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
             playSfx('hmg')
           } else {
             // M4 赤紅女武神：雙聯裝追蹤等離子光彈
-            const dx = p.x - (bs.x - 48)
-            const dy = (p.y - 20) - (bs.y + 18)
+            const dx = aimX - (bs.x - 48)
+            const dy = (aimY - 20) - (bs.y + 18)
             const l = Math.hypot(dx, dy) || 1
             world.eBullets.push({ x: bs.x - 48, y: bs.y + 18, vx: (dx / l) * 185 * diff, vy: (dy / l) * 185 * diff, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
             world.eBullets.push({ x: bs.x - 24, y: bs.y + 18, vx: (dx / l) * 175 * diff, vy: (dy / l) * 175 * diff, r: 7, life: 4.5, color: '#7dd3fc', isBeam: true })
-            spawnMuzzleFlash(bs.x - 48, bs.y + 18, Math.atan2(dy, dx), 32, '#7dd3fc')
+            spawnMuzzleFlash(bs.x - 48, bs.y + 18, Math.atan2(dy, dx), 32, '#fb923c')
             world.shake = Math.max(world.shake, 5)
             playSfx('shotgun')
           }
         } else {
           // M1 鐵壁巨獸（5 發扇形雙機砲／迫擊砲＋二階段增援小兵／重砲光束）
           if (bs.attackIdx === 0) {
-            const dx = p.x - bs.x
-            const dy = (p.y - 22) - (bs.y - 34)
+            const dx = aimX - bs.x
+            const dy = (aimY - 22) - (bs.y - 34)
             const baseA = Math.atan2(dy, dx)
             for (let k = -2; k <= 2; k++) {
               const a = baseA + k * 0.18
@@ -2849,9 +3044,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
                 color: '#f97316',
               })
             }
-            if (bs.phase === 2 && world.enemies.filter((e) => e.alive && e.bossAdd).length < 2) {
+            if (bossAuthority && bs.phase === 2 && world.enemies.filter((e) => e.alive && e.bossAdd).length < 2) {
               world.enemies.push({
-                id: 'boss_add_' + Math.floor(world.time * 1000),
+                id: 'boss_add_' + bossEv.seq,
                 type: 'soldier',
                 x: bs.x - 48,
                 y: GROUND_Y,
@@ -2873,9 +3068,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           } else {
             const shotY = GROUND_Y - 26
             world.eBullets.push({ x: bs.x - 56, y: shotY, vx: -175 * diff, vy: 0, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
-            spawnMuzzleFlash(bs.x - 62, shotY, Math.PI, 32, '#7dd3fc')
+            spawnMuzzleFlash(bs.x - 62, shotY, Math.PI, 32, '#fb923c')
             if (world.shockwaves) {
-              world.shockwaves.push({ x: bs.x - 56, y: shotY, r: 6, maxR: 42, life: 0.25, maxLife: 0.25, color: '#7dd3fc' })
+              world.shockwaves.push({ x: bs.x - 56, y: shotY, r: 6, maxR: 42, life: 0.25, maxLife: 0.25, color: '#fb923c' })
             }
             world.shake = Math.max(world.shake, 5)
             playSfx('shotgun')
@@ -2900,11 +3095,14 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
     // 敵人子彈更新與玩家受擊判定
     for (let i = world.eBullets.length - 1; i >= 0; i--) {
+      const ebDt = dt * 0.8 // 敵彈整體慢 20%，弧線形狀不變、更好閃
       const eb = world.eBullets[i]
-      if (eb.homing && (eb.homingT || 0) > 0 && p.alive) {
+      // 追蹤彈追房主指定的同一位隊員（各端一致）；找不到該隊員才退回追本機玩家
+      const homeTgt = eb.homing ? (eb.homeUid && eb.homeUid !== p.uid && world.remotes[eb.homeUid]) || p : null
+      if (eb.homing && (eb.homingT || 0) > 0 && homeTgt && homeTgt.alive) {
         eb.homingT -= dt
-        const tx = p.x - eb.x
-        const ty = (p.y - 18) - eb.y
+        const tx = homeTgt.x - eb.x
+        const ty = (homeTgt.y - 18) - eb.y
         const spd = Math.hypot(eb.vx, eb.vy) || 130
         const curA = Math.atan2(eb.vy, eb.vx)
         const tgtA = Math.atan2(ty, tx)
@@ -2915,9 +3113,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         eb.vx = Math.cos(nextA) * spd
         eb.vy = Math.sin(nextA) * spd
       }
-      eb.x += eb.vx * dt
-      eb.y += eb.vy * dt
-      if (eb.gravity) eb.vy += eb.gravity * dt
+      eb.x += eb.vx * ebDt
+      eb.y += eb.vy * ebDt
+      if (eb.gravity) eb.vy += eb.gravity * ebDt
       if ((eb.bounces || 0) > 0 && eb.y >= GROUND_Y - 4) {
         eb.y = GROUND_Y - 4
         eb.vy = -Math.max(150, Math.abs(eb.vy) * 0.72)
@@ -3298,11 +3496,26 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (p.alive && Math.abs(pk.x - p.x) < 28 && Math.abs(pk.y - p.y) < 34) {
         playSfx('pickup')
         if (pk.kind === 'GRENADE') {
-          p.grenades = Math.min(99, p.grenades + 10)
-          addFloatText(p.x, p.y - 44, '+10 BOMBS!', '#38bdf8')
+          p.grenades = Math.min(10, p.grenades + 5)
+          addFloatText(p.x, p.y - 44, '+5 BOMBS!', '#38bdf8')
         } else if (pk.kind === 'SCORE') {
           p.score += 1500
           addFloatText(p.x, p.y - 44, 'MEDAL +1500', '#fde047')
+        } else if (pk.kind === 'FOOD') {
+          p.score += 800
+          p.invulnTimer = Math.max(p.invulnTimer || 0, 1.2)
+          addFloatText(p.x, p.y - 44, 'RATION +800', '#fb923c')
+        } else if (pk.kind === 'AMMO') {
+          if (p.weapon !== 'P' && WEAPONS[p.weapon]) {
+            p.ammo = Math.min(999, p.ammo + WEAPONS[p.weapon].ammoAdd)
+            addFloatText(p.x, p.y - 44, 'AMMO REFILL!', '#facc15')
+          } else {
+            p.grenades = Math.min(10, p.grenades + 3)
+            addFloatText(p.x, p.y - 44, '+3 BOMBS!', '#38bdf8')
+          }
+        } else if (pk.kind === 'LIFE') {
+          p.lives = Math.min(9, p.lives + 1)
+          addFloatText(p.x, p.y - 44, '1UP!', '#4ade80')
         } else if (pk.kind === 'REPAIR') {
           if (!tk.destroyed && tk.hp < tk.maxHp) {
             tk.hp = Math.min(tk.maxHp, tk.hp + 2)
@@ -4759,8 +4972,11 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           ctx.beginPath()
           ctx.rect(px, pl.y, pl.w, wallH)
           ctx.clip()
-          for (let tx = px; tx < px + pl.w; tx += 128) {
-            ctx.drawImage(ap.img, 1 * ap.cw, 0, ap.cw, ap.ch, tx, pl.y, 128, Math.max(64, wallH))
+          // 依平台寬度均分整數格，避免雪碧圖在平台尾端被切半
+          const tN = Math.max(1, Math.round(pl.w / 128))
+          const tW = pl.w / tN
+          for (let ti = 0; ti < tN; ti++) {
+            ctx.drawImage(ap.img, 1 * ap.cw, 0, ap.cw, ap.ch, px + ti * tW, pl.y, tW + 0.5, Math.max(64, wallH))
           }
           if (sid === 'beach') {
             ctx.fillStyle = 'rgba(224, 179, 107, 0.28)'
@@ -4801,8 +5017,10 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.beginPath()
         ctx.rect(px, clipTop, pl.w, clipH)
         ctx.clip()
-        for (let tx = px; tx < px + pl.w; tx += 128) {
-          ctx.drawImage(ap.img, pCol * ap.cw, 1 * ap.ch, ap.cw, ap.ch, tx, dy, 128, 46)
+        const tN = Math.max(1, Math.round(pl.w / 128))
+        const tW = pl.w / tN
+        for (let ti = 0; ti < tN; ti++) {
+          ctx.drawImage(ap.img, pCol * ap.cw, 1 * ap.ch, ap.cw, ap.ch, px + ti * tW, dy, tW + 0.5, 46)
         }
         ctx.restore()
       } else if (sid === 'jungle') {
@@ -5453,8 +5671,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       const px = Math.round(pk.x - world.cameraX)
       const hover = Math.sin(world.time * 8 + pk.x) * 2
       const py = Math.round(pk.y + hover)
-      const tag = pk.kind === 'GRENADE' ? 'B' : pk.kind === 'SCORE' ? '$' : pk.kind === 'REPAIR' ? 'R+' : pk.kind
-      const tagColor = pk.kind === 'GRENADE' ? '#38bdf8' : pk.kind === 'SCORE' ? '#fde047' : pk.kind === 'REPAIR' ? '#4ade80' : (WEAPONS[pk.kind]?.color || '#fff')
+      const tag = pk.kind === 'GRENADE' ? 'B' : pk.kind === 'SCORE' ? '$' : pk.kind === 'REPAIR' ? 'R+' : pk.kind === 'FOOD' ? '肉' : pk.kind === 'AMMO' ? 'A' : pk.kind === 'LIFE' ? '1UP' : pk.kind
+      const tagColor = pk.kind === 'GRENADE' ? '#38bdf8' : pk.kind === 'SCORE' ? '#fde047' : pk.kind === 'REPAIR' || pk.kind === 'LIFE' ? '#4ade80' : pk.kind === 'FOOD' ? '#fb923c' : pk.kind === 'AMMO' ? '#facc15' : (WEAPONS[pk.kind]?.color || '#fff')
       if (artItems) {
         const col = pk.kind === 'SCORE' ? 3 : pk.kind === 'GRENADE' ? 2 : 1
         drawArt('items', col, 1, px - 13, py - 26, 26, 26, false)
@@ -5673,17 +5891,30 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     for (const eb of world.eBullets) {
       const ex = eb.x - world.cameraX
       if (eb.isBeam) {
-        // Boss 高能青白光砲彈
-        ctx.fillStyle = 'rgba(56, 189, 248, 0.35)'
-        ctx.fillRect(ex - 16, eb.y - eb.r * 1.4, 38, eb.r * 2.8)
-        ctx.fillStyle = '#38bdf8'
+        // Boss 熾熱曳光砲彈：順飛行方向拉長的尾焰＋白黃彈芯（閃爍）
+        const bAng = Math.atan2(eb.vy || 0, eb.vx || -1)
+        const len = 26 + eb.r * 3
+        const th = eb.r * (0.85 + Math.sin(world.time * 55 + eb.x * 0.3) * 0.15)
+        ctx.save()
+        ctx.translate(ex, eb.y)
+        ctx.rotate(bAng)
+        const tail = ctx.createLinearGradient(-len, 0, th, 0)
+        tail.addColorStop(0, 'rgba(185, 28, 28, 0)')
+        tail.addColorStop(0.55, 'rgba(234, 88, 12, 0.6)')
+        tail.addColorStop(1, 'rgba(253, 224, 71, 0.95)')
+        ctx.fillStyle = tail
         ctx.beginPath()
-        ctx.ellipse(ex, eb.y, eb.r * 1.8, eb.r, 0, 0, Math.PI * 2)
+        ctx.moveTo(-len, 0)
+        ctx.lineTo(-th * 0.6, -th)
+        ctx.lineTo(th * 1.3, 0)
+        ctx.lineTo(-th * 0.6, th)
+        ctx.closePath()
         ctx.fill()
-        ctx.fillStyle = '#ffffff'
+        ctx.fillStyle = '#fff7d6'
         ctx.beginPath()
-        ctx.ellipse(ex, eb.y, eb.r * 1.1, eb.r * 0.5, 0, 0, Math.PI * 2)
+        ctx.ellipse(0, 0, th * 1.05, th * 0.42, 0, 0, Math.PI * 2)
         ctx.fill()
+        ctx.restore()
       } else if (artItems) {
         ctx.save()
         ctx.translate(ex, eb.y)
@@ -5982,6 +6213,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (!world || activeRound !== ms.round) {
         activeRound = ms.round
         pendingBossDamage = 0
+        pendingBossAttack = null
         pendingKilled.clear()
         pendingRescued.clear()
         pendingBroken.clear()
@@ -6034,6 +6266,15 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           }
         }
       }
+      // 隊友端跟隨房主的伏擊觸發與波次（敵人 id 為確定性，與房主端一致）
+      if (ms.hostUid && ms.hostUid !== me.uid && ms.ambushWaves && world.ambushes) {
+        for (const amb of world.ambushes) {
+          const w = ms.ambushWaves[amb.id]
+          if (typeof w !== 'number' || amb.cleared) continue
+          if (!amb.triggered) triggerAmbush(amb)
+          while (amb.waveIdx < Math.min(w, (amb.waves || []).length - 1)) advanceAmbushWave(amb)
+        }
+      }
 
       // 同步世界鏡頭與進度（受本機尚未破壞油井與伏擊區上限保護）
       let localCamCap = world.stage.bossX - 240
@@ -6045,7 +6286,25 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         }
       }
       world.serverCamX = Math.max(world.serverCamX || 0, Math.min(ms.cameraX || 0, localCamCap))
-      if (ms.bossActive) world.boss.active = true
+      if (ms.bossActive && !world.boss.active) {
+        // 街機式全隊集合：有人觸發 Boss 戰，落後的隊友直接空降到 Boss 區，和房主同場開打
+        world.boss.active = true
+        const arenaCam = world.stage.bossX - 240
+        if (world.cameraX < arenaCam - 40) {
+          world.cameraX = arenaCam
+          const pl = world.player
+          if (pl.inTank && !world.tank.destroyed) world.tank.x = arenaCam + 90
+          pl.x = Math.max(pl.x, arenaCam + 70)
+          pl.y = GROUND_Y - 80
+          pl.vy = 0
+          pl.invulnTimer = Math.max(pl.invulnTimer || 0, 2)
+          world.bannerText = 'WARNING!'
+          world.bannerSub = '全隊集合！' + world.boss.name
+          world.bannerTimer = 2.4
+          playSfx('start')
+        }
+      }
+      if (ms.bossAttack && typeof ms.bossAttack.seq === 'number') world.remoteBossAttack = ms.bossAttack
       if (typeof ms.bossHp === 'number') {
         world.boss.hp = Math.min(world.boss.hp, ms.bossHp)
       }
@@ -6206,6 +6465,20 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (ms.hostUid && ms.hostUid !== me.uid && Array.isArray(ms.liveEnemies)) {
         const snapMap = new Map()
         for (const sn of ms.liveEnemies) snapMap.set(sn.id, sn)
+        // 房主有、本機沒有的敵人（如卡車放兵）→ 依快照補生成，確保大家看到同一批敵人
+        const knownIds = new Set(world.enemies.map((e) => e.id))
+        const killedSet = new Set(ms.killedIds || [])
+        for (const sn of ms.liveEnemies) {
+          if (knownIds.has(sn.id) || killedSet.has(sn.id) || !sn.type) continue
+          const ambM = /^amb_(amb_\d+)_/.exec(sn.id)
+          world.enemies.push({
+            id: sn.id, type: sn.type, x: sn.x, y: sn.y, vx: 0, vy: 0,
+            hp: sn.hp, maxHp: sn.maxHp || sn.hp, facing: sn.facing,
+            fireCd: 1.5 + Math.random(), aimGlint: 0, flash: 0, anim: 0,
+            phase: Math.random() * 6.28, alive: true, score: 200, baseY: sn.y,
+            ambushId: ambM ? ambM[1] : undefined, enteredAmbush: true,
+          })
+        }
         for (const en of world.enemies) {
           if (!en.alive) continue
           const sn = snapMap.get(en.id)
@@ -6247,6 +6520,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const p = world.player
     const tk = world.tank
     const bossDmg = pendingBossDamage
+    const bossAtk = pendingBossAttack
+    pendingBossAttack = null
     const killed = Array.from(pendingKilled)
     const rescued = Array.from(pendingRescued)
     const broken = Array.from(pendingBroken)
@@ -6279,6 +6554,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         if (en.x < world.cameraX - 60 || en.x > world.cameraX + W + 120) continue
         liveEnemies.push({
           id: en.id,
+          type: en.type,
+          maxHp: en.maxHp,
           x: Math.round(en.x),
           y: Math.round(en.y),
           vx: Math.round(en.vx || 0),
@@ -6324,6 +6601,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       clearedAmbushIds: clearedAmb,
       shots,
       liveEnemies,
+      bossAttack: roomState.hostUid === me.uid && bossAtk ? bossAtk : undefined,
+      ambushWaves: roomState.hostUid === me.uid && world.ambushes ? Object.fromEntries(world.ambushes.filter((a) => a.triggered).map((a) => [a.id, a.waveIdx || 0])) : undefined,
       tank: {
         x: Math.round(tk.x),
         y: Math.round(tk.y),
@@ -6469,6 +6748,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     KeyE: 'tank', ShiftLeft: 'tank', ShiftRight: 'tank',
   }
 
+  const playedStages = new Set()
+
   function isMetalActive() {
     const panel = $('p-metal')
     return Boolean(panel && panel.classList.contains('active'))
@@ -6480,8 +6761,15 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     if (e.code === 'KeyN' && world && world.status === 'victory' && localMode) {
       e.preventDefault()
       const order = ['jungle', 'beach', 'desert', 'citadel']
-      const nextIdx = (order.indexOf(world.stageId) + 1) % order.length
-      const nextStage = order[nextIdx]
+      // 隨機挑下一關（避開剛玩過的，打完一輪才重複）
+      playedStages.add(world.stageId)
+      let pool = order.filter((id) => !playedStages.has(id))
+      if (pool.length === 0) {
+        playedStages.clear()
+        playedStages.add(world.stageId)
+        pool = order.filter((id) => id !== world.stageId)
+      }
+      const nextStage = pool[Math.floor(Math.random() * pool.length)]
       const carryScore = world.player.score
       const carryLives = Math.max(3, world.player.lives)
       selectedStage = nextStage

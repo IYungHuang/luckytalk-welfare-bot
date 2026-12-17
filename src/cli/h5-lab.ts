@@ -10,7 +10,7 @@
 // 之後在 LuckyTalk 桌面版 BOT 詳細頁把主機名加入「允許網域」，在聊天室打：
 //   /h5 https://<你的網域>/
 
-import { randomUUID } from 'node:crypto'
+import { createHmac, randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import {
 	createServer as createHttpServer,
@@ -22,10 +22,31 @@ import { createServer as createHttpsServer } from 'node:https'
 import { pathToFileURL } from 'node:url'
 import { verifyInitData } from './h5-demo.js'
 import { handleTttRequest } from './h5-ttt.js'
-import { attachArcadeWebSocket, handleArcadeRequest } from './h5-arcade.js'
+import { attachArcadeWebSocket, handleArcadeRequest, renderArcadeHtml } from './h5-arcade.js'
 
 const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE)
 const token = process.env.BOT_TOKEN ?? (isProduction ? '' : 'ltbot-dev')
+/** 以本機 BOT_TOKEN 簽一張假身分 initData（僅開發測試用；同 room/message → 同一個拼盤 hub） */
+function signDevInitData(uid: string, name: string): string {
+	const fields: Record<string, string> = {
+		uid,
+		roomId: '1',
+		messageId: '1',
+		authDate: String(Math.floor(Date.now() / 1000)),
+		user: JSON.stringify({ nickName: name }),
+	}
+	const dcs = Object.keys(fields)
+		.sort()
+		.map((k) => `${k}=${fields[k]}`)
+		.join('\n')
+	const secret = createHmac('sha256', 'LTWebAppData').update(token, 'utf8').digest()
+	const hash = createHmac('sha256', secret).update(dcs, 'utf8').digest('hex')
+	return [
+		...Object.entries(fields).map(([k, v]) => `${k}=${encodeURIComponent(v)}`),
+		`hash=${hash}`,
+	].join('&')
+}
+
 const enableH5Lab = process.env.ENABLE_H5_LAB === 'true' || !isProduction
 const botApiBase = (process.env.BOT_API_BASE ?? '').replace(/\/+$/, '')
 const certPath = process.env.CERT
@@ -438,6 +459,39 @@ export async function handleRequest(req: IncomingMessage, res: ServerResponse) {
 
 	if (await handleTttRequest(req, res, u, { token, botApiBase, readBody, json })) return
 	if (await handleArcadeRequest(req, res, u, { token, botApiBase, readBody, json })) return
+
+	// 本機多人測試入口（正式環境關閉）：/dev/arcade?uid=u1&name=玩家1 → 以假身分開互動拼盤，票據自動續簽
+	if (
+		!isProduction &&
+		req.method === 'GET' &&
+		(u.pathname === '/dev/arcade' || u.pathname === '/dev/initdata')
+	) {
+		const uid = (u.searchParams.get('uid') || 'dev1').slice(0, 32)
+		const name = (u.searchParams.get('name') || uid).slice(0, 32)
+		const signed = signDevInitData(uid, name)
+		if (u.pathname === '/dev/initdata') {
+			res.writeHead(200, {
+				'Content-Type': 'text/plain; charset=utf-8',
+				'Cache-Control': 'no-store',
+			})
+			res.end(signed)
+			return
+		}
+		const q = '?uid=' + encodeURIComponent(uid) + '&name=' + encodeURIComponent(name)
+		const shim = `<script>
+if (!location.hash.includes('ltWebAppData=')) history.replaceState(null, '', location.pathname + location.search + '#ltWebAppData=' + encodeURIComponent(${JSON.stringify(signed)}));
+window.LuckyTalkWebApp = {
+  getInitData: () => fetch('/dev/initdata${q}').then((r) => r.text()),
+  getTheme: () => Promise.resolve('light'), onThemeChanged: () => {}, ready: () => Promise.resolve(),
+};
+setInterval(async () => { try { const d = await window.LuckyTalkWebApp.getInitData(); history.replaceState(null, '', location.pathname + location.search + '#ltWebAppData=' + encodeURIComponent(d)); } catch {} }, 120000);
+</script>`
+		const html = renderArcadeHtml()
+		const at = html.indexOf('<script>')
+		res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+		res.end(html.slice(0, at) + shim + html.slice(at))
+		return
+	}
 
 	if (req.method === 'POST' && u.pathname === '/api/verify') {
 		const raw = (await readBody(req)).toString('utf8')

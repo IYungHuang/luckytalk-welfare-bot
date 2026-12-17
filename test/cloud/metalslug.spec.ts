@@ -305,6 +305,173 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		expect(room.liveEnemies).toEqual([{ id: 'en_1', x: 5480, y: 320, vx: -40, facing: -1, hp: 3 }])
 	})
 
+	it('only the host drives ambush waves/clears, and typed enemy snapshots pass through', () => {
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'P1' }, 1000)
+		joinMetalRoom(room, { uid: 'u2', name: 'P2' }, 1001)
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
+		const base = {
+			x: 1600,
+			y: 320,
+			vx: 0,
+			vy: 0,
+			facing: 1 as const,
+			aimY: 0 as const,
+			crouch: false,
+			shooting: false,
+			knife: false,
+			inTank: false,
+			alive: true,
+			invuln: false,
+			lives: 5,
+			weapon: 'P',
+			ammo: 999,
+			grenades: 6,
+			score: 0,
+			kills: 0,
+			pows: 0,
+		}
+		// 隊友（非房主）回報的伏擊狀態一律忽略
+		syncMetalPlayer(
+			room,
+			{ uid: 'u2', name: 'P2' },
+			{ ...base, ambushWaves: { amb_1: 1 }, clearedAmbushIds: ['amb_2'] },
+			3000,
+		)
+		expect(room.ambushWaves).toEqual({})
+		expect(room.clearedAmbushIds).toEqual([])
+		// 房主回報：波次只增不減、非法 id 丟棄
+		syncMetalPlayer(
+			room,
+			{ uid: 'u1', name: 'P1' },
+			{
+				...base,
+				ambushWaves: { amb_1: 1, hack: 3 },
+				liveEnemies: [
+					{
+						id: 'amb_amb_1_4',
+						type: 'truck',
+						maxHp: 30,
+						x: 1700,
+						y: 320,
+						vx: 0,
+						facing: -1,
+						hp: 22,
+					},
+				],
+			},
+			3100,
+		)
+		syncMetalPlayer(
+			room,
+			{ uid: 'u1', name: 'P1' },
+			{ ...base, ambushWaves: { amb_1: 0 }, clearedAmbushIds: ['amb_1'] },
+			3200,
+		)
+		expect(room.ambushWaves).toEqual({ amb_1: 1 })
+		expect(room.clearedAmbushIds).toEqual(['amb_1'])
+		expect(room.liveEnemies[0]).toMatchObject({ id: 'amb_amb_1_4', type: 'truck', maxHp: 30 })
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 4000)
+		expect(room.ambushWaves).toEqual({})
+	})
+
+	it('keeps typed host enemy snapshots for teammates to spawn missing enemies', () => {
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'P1' }, 1000)
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
+		syncMetalPlayer(
+			room,
+			{ uid: 'u1', name: 'P1' },
+			{
+				x: 1600,
+				y: 320,
+				vx: 0,
+				vy: 0,
+				facing: 1,
+				aimY: 0,
+				crouch: false,
+				shooting: false,
+				knife: false,
+				inTank: false,
+				alive: true,
+				invuln: false,
+				lives: 5,
+				weapon: 'P',
+				ammo: 999,
+				grenades: 6,
+				score: 0,
+				kills: 0,
+				pows: 0,
+				liveEnemies: [
+					{
+						id: 'en_3_add_1',
+						type: 'soldier',
+						maxHp: 2,
+						x: 1700,
+						y: 320,
+						vx: 0,
+						facing: -1,
+						hp: 2,
+					},
+				],
+			},
+			3000,
+		)
+		expect(room.liveEnemies).toEqual([
+			{ id: 'en_3_add_1', type: 'soldier', maxHp: 2, x: 1700, y: 320, vx: 0, facing: -1, hp: 2 },
+		])
+	})
+
+	it('only the host broadcasts boss attacks, with monotonic seq', () => {
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'P1' }, 1000)
+		joinMetalRoom(room, { uid: 'u2', name: 'P2' }, 1001)
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
+		const base = {
+			x: 7400,
+			y: 320,
+			vx: 0,
+			vy: 0,
+			facing: 1 as const,
+			aimY: 0 as const,
+			crouch: false,
+			shooting: false,
+			knife: false,
+			inTank: false,
+			alive: true,
+			invuln: false,
+			lives: 5,
+			weapon: 'P',
+			ammo: 999,
+			grenades: 6,
+			score: 0,
+			kills: 0,
+			pows: 0,
+		}
+		syncMetalPlayer(
+			room,
+			{ uid: 'u2', name: 'P2' },
+			{ ...base, bossAttack: { seq: 5, idx: 3, tx: 1, ty: 1, gap: 1, hoverT: 1 } },
+			3000,
+		)
+		expect(room.bossAttack).toBeNull()
+		syncMetalPlayer(
+			room,
+			{ uid: 'u1', name: 'P1' },
+			{ ...base, bossAttack: { seq: 2, idx: 4, tx: 7300, ty: 320, gap: 3, hoverT: 4.5 } },
+			3100,
+		)
+		syncMetalPlayer(
+			room,
+			{ uid: 'u1', name: 'P1' },
+			{ ...base, bossAttack: { seq: 1, idx: 0, tx: 0, ty: 0, gap: 0, hoverT: 0 } },
+			3200,
+		)
+		expect(room.bossAttack).toEqual({ seq: 2, idx: 4, tx: 7300, ty: 320, gap: 3, hoverT: 4.5 })
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 4000)
+		expect(room.bossAttack).toBeNull()
+	})
+
 	it('client JS payload parses cleanly without syntax errors', () => {
 		expect(() => new Function(METALSLUG_CLIENT_JS)).not.toThrow()
 	})
