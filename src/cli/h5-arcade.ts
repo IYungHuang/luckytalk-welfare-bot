@@ -1238,7 +1238,7 @@ const ARCADE_HTML = `<!doctype html>
     .mm-acts{width:158px;height:125px}
     .mm-acts-inner{transform:scale(.855);transform-origin:top left}
   }
-  @media (max-width:899px), (any-pointer:coarse){
+  @media (hover:none) and (pointer:coarse){
     .race-touch,.metal-touch{display:flex}
   }
   /* ── 手機橫向（橫版）沉浸式操控：僅在遊玩中或手動全螢幕時填滿畫面 + 半透明手把疊在左右下角 ── */
