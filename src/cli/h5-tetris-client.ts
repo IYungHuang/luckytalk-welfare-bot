@@ -725,29 +725,57 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       // 4a. [深海星塵] 發光水母群（半透明傘帽＋延遲波浪律動觸手）
       this.biolumeGroup = new THREE.Group()
       this.jellies = []
-      const bellGeo = new THREE.SphereGeometry(0.85, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.58)
+      const bellGeo = new THREE.SphereGeometry(0.88, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.62)
       const tentGeo = new THREE.CylinderGeometry(0.018, 0.002, 2.2, 5, 16, true)
       tentGeo.translate(0, -1.1, 0)
       for (let i = 0; i < 8; i++) {
         const jg = new THREE.Group()
         const jCol = i % 2 === 0 ? 0x22d3ee : 0x60a5fa
-        const bellMat = new THREE.MeshBasicMaterial({
-          color: jCol,
+        const bellMat = new THREE.ShaderMaterial({
           transparent: true,
-          opacity: 0.19,
-          blending: THREE.AdditiveBlending,
-          side: THREE.DoubleSide,
           depthWrite: false,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          uniforms: {
+            uTime: { value: 0 },
+            uContract: { value: 0 },
+            uPhase: { value: i * 1.15 },
+            uCol: { value: new THREE.Color(jCol) },
+          },
+          vertexShader: [
+            'uniform float uTime; uniform float uContract; uniform float uPhase;',
+            'varying float vFrac; varying vec3 vNorm; varying vec3 vView;',
+            'void main(){',
+            '  float frac = clamp((0.88 - position.y) / 1.18, 0.0, 1.0);',
+            '  vFrac = frac;',
+            '  float ang = atan(position.z, position.x);',
+            '  float lobe = sin(ang * 8.0 + uTime * 0.7 + uPhase) * 0.045 * pow(frac, 1.6);',
+            '  float billow = sin(uTime * 1.45 - frac * 2.4 + uPhase) * 0.08 * frac;',
+            '  float radial = 1.0 + lobe + billow - uContract * 0.14 * pow(frac, 1.2);',
+            '  vec3 p = position;',
+            '  p.x *= radial;',
+            '  p.z *= radial;',
+            '  p.y += sin(ang * 8.0 + uTime * 0.7 + uPhase) * 0.03 * pow(frac, 2.0) + uContract * 0.08 * (1.0 - frac);',
+            '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+            '  vNorm = normalize(normalMatrix * normal);',
+            '  vView = normalize(-mv.xyz);',
+            '  gl_Position = projectionMatrix * mv;',
+            '}',
+          ].join('\n'),
+          fragmentShader: [
+            'uniform vec3 uCol; varying float vFrac; varying vec3 vNorm; varying vec3 vView;',
+            'void main(){',
+            '  float fres = pow(1.0 - abs(dot(normalize(vNorm), normalize(vView))), 2.1);',
+            '  float coreGlow = smoothstep(0.55, 0.0, vFrac) * 0.12;',
+            '  float skirtFade = smoothstep(1.0, 0.68, vFrac);',
+            '  float alpha = (0.04 + fres * 0.34 + coreGlow) * skirtFade;',
+            '  vec3 col = mix(uCol, vec3(0.75, 0.96, 1.0), fres * 0.55 + coreGlow);',
+            '  gl_FragColor = vec4(col, alpha);',
+            '}',
+          ].join('\n'),
         })
         const bell = new THREE.Mesh(bellGeo, bellMat)
         jg.add(bell)
-        const rim = new THREE.Mesh(
-          new THREE.TorusGeometry(0.82, 0.025, 8, 32),
-          new THREE.MeshBasicMaterial({ color: 0xa5f3fc, transparent: true, opacity: 0.36, blending: THREE.AdditiveBlending, depthWrite: false })
-        )
-        rim.rotation.x = Math.PI / 2
-        rim.position.y = -0.18
-        jg.add(rim)
         const tentMats = []
         for (let t = 0; t < 6; t++) {
           const ang = (t / 6) * Math.PI * 2
@@ -808,7 +836,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         jg.position.set(jx, jy, jz)
         jg.scale.setScalar(js)
         this.biolumeGroup.add(jg)
-        this.jellies.push({ group: jg, baseY: jg.position.y, phase: i * 1.15, tentMats })
+        this.jellies.push({ group: jg, baseY: jg.position.y, phase: i * 1.15, bellMat, tentMats })
       }
       this.scene.add(this.biolumeGroup)
 
@@ -1085,10 +1113,10 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         for (const j of this.jellies) {
           const bob = Math.sin(t * 0.72 * speedScale + j.phase)
           j.group.position.y = j.baseY + bob * 0.42 + bass * 0.18
-          const sq = 1 + bob * 0.065 + bass * 0.08
-          j.group.scale.y = 0.85 * sq
           j.group.rotation.y += dt * 0.10 * speedScale
           const contract = bob * 0.7 + bass * 0.5
+          j.bellMat.uniforms.uTime.value = t * speedScale
+          j.bellMat.uniforms.uContract.value = contract
           for (const tm of j.tentMats) {
             tm.uniforms.uTime.value = t * speedScale
             tm.uniforms.uContract.value = contract
