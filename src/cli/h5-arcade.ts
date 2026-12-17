@@ -354,6 +354,7 @@ interface ArcadeHub {
 	race: RaceRoomState
 	metal: MetalRoomState
 	wsClients: Set<{ ws: WebSocket; uid: string }>
+	disconnectTimers: Map<string, ReturnType<typeof setTimeout>>
 	lastMetalWsPushAt: number
 	lastRaceWsPushAt: number
 }
@@ -363,9 +364,16 @@ const leaderboard = new LeaderboardStore()
 const ARCADE_COL = 'arcade_hubs'
 const MAX_ARCADE_SSE = 60
 const SSE_MAX_AGE_MS = 15 * 60 * 1000
+const STALE_PLAYER_MS = 60_000
+const processStartedAt = Date.now()
+let disconnectGraceMs = 15_000
 let arcadeBackend: KvBackend | null = null
 const pendingArcadeWrites = new Set<Promise<void>>()
 let activeArcadeSse = 0
+
+export function setArcadeDisconnectGraceMsForTest(ms: number): void {
+	disconnectGraceMs = Math.max(0, ms)
+}
 
 export async function flushArcadePersistence(): Promise<void> {
 	while (pendingArcadeWrites.size > 0) {
@@ -390,6 +398,8 @@ export function closeAllArcadeWs(): void {
 export function closeAllArcadeSse(): void {
 	closeAllArcadeWs()
 	for (const h of hubs.values()) {
+		for (const t of h.disconnectTimers.values()) clearTimeout(t)
+		h.disconnectTimers.clear()
 		for (const s of h.subscribers.keys()) {
 			try {
 				s.end()
@@ -427,6 +437,7 @@ export async function initArcadePersistence(backend: KvBackend): Promise<number>
 			race: newRaceRoom(),
 			metal: newMetalRoom(),
 			wsClients: new Set(),
+			disconnectTimers: new Map(),
 			lastMetalWsPushAt: 0,
 			lastRaceWsPushAt: 0,
 		})
@@ -480,6 +491,7 @@ function getHub(id: string): ArcadeHub {
 			race: newRaceRoom(),
 			metal: newMetalRoom(),
 			wsClients: new Set(),
+			disconnectTimers: new Map(),
 			lastMetalWsPushAt: 0,
 			lastRaceWsPushAt: 0,
 		}
@@ -518,11 +530,135 @@ function countOnline(hub: ArcadeHub, now: number): number {
 	return uids.size
 }
 
+function hasActiveCardSse(hub: ArcadeHub, uid: string): boolean {
+	for (const [s, subUid] of hub.subscribers.entries()) {
+		if (subUid === uid && !s.writableEnded && !s.destroyed) return true
+	}
+	return false
+}
+
+function hasActiveGameConn(gh: ArcadeHub, uid: string): boolean {
+	if (hasActiveCardSse(gh, uid)) return true
+	for (const c of gh.wsClients) {
+		if (c.uid === uid && c.ws.readyState === 1) return true
+	}
+	for (const linked of gh.linkedHubs) {
+		if (hasActiveCardSse(linked, uid)) return true
+	}
+	return false
+}
+
+function cancelDisconnectTimer(gh: ArcadeHub, uid: string): void {
+	const existing = gh.disconnectTimers.get(uid)
+	if (existing) {
+		clearTimeout(existing)
+		gh.disconnectTimers.delete(uid)
+	}
+}
+
+function removePlayerFromGames(gh: ArcadeHub, uid: string): boolean {
+	let changed = false
+	let needPersist = false
+	if (gh.metal.players[uid]) {
+		leaveMetalRoom(gh.metal, uid)
+		changed = true
+	}
+	if (gh.race.players[uid]) {
+		leaveRaceRoom(gh.race, uid)
+		changed = true
+	}
+	if (gh.ttt.players.X?.uid === uid) {
+		gh.ttt.players.X = null
+		changed = true
+		needPersist = true
+	}
+	if (gh.ttt.players.O?.uid === uid) {
+		gh.ttt.players.O = null
+		changed = true
+		needPersist = true
+	}
+	if (gh.oth.players.B?.uid === uid) {
+		gh.oth.players.B = null
+		changed = true
+		needPersist = true
+	}
+	if (gh.oth.players.W?.uid === uid) {
+		gh.oth.players.W = null
+		changed = true
+		needPersist = true
+	}
+	if (gh.rps.players.A?.uid === uid) {
+		gh.rps.players.A = null
+		gh.rps.picks.A = null
+		changed = true
+		needPersist = true
+	}
+	if (gh.rps.players.B?.uid === uid) {
+		gh.rps.players.B = null
+		gh.rps.picks.B = null
+		changed = true
+		needPersist = true
+	}
+	const tetEntry = gh.tetris.board[uid]
+	if (tetEntry?.alive) {
+		tetEntry.alive = false
+		changed = true
+		needPersist = true
+	}
+	if (changed) broadcastGameHub(gh, needPersist)
+	return changed
+}
+
+function scheduleDisconnectCleanup(h: ArcadeHub, gh: ArcadeHub, uid: string): void {
+	if (!hasActiveCardSse(h, uid)) {
+		h.lastSeen.delete(uid)
+	}
+	if (hasActiveGameConn(gh, uid)) return
+	gh.lastSeen.delete(uid)
+	cancelDisconnectTimer(gh, uid)
+	const timer = setTimeout(() => {
+		gh.disconnectTimers.delete(uid)
+		if (hasActiveGameConn(gh, uid)) return
+		const last = gh.lastSeen.get(uid)
+		if (last && Date.now() - last < disconnectGraceMs) return
+		removePlayerFromGames(gh, uid)
+	}, disconnectGraceMs)
+	gh.disconnectTimers.set(uid, timer)
+}
+
+function pruneStaleGamePlayers(gh: ArcadeHub, now: number): void {
+	const candidates = new Map<string, number>()
+	const record = (uid: string | undefined, updatedAt = 0) => {
+		if (!uid) return
+		const seen = gh.lastSeen.get(uid) ?? 0
+		const ts = Math.max(seen, updatedAt) || processStartedAt
+		const prev = candidates.get(uid) ?? 0
+		if (ts > prev) candidates.set(uid, ts)
+	}
+	for (const p of Object.values(gh.metal.players)) record(p.uid, p.updatedAt)
+	for (const r of Object.values(gh.race.players)) record(r.uid, r.updatedAt)
+	record(gh.ttt.players.X?.uid)
+	record(gh.ttt.players.O?.uid)
+	record(gh.oth.players.B?.uid)
+	record(gh.oth.players.W?.uid)
+	record(gh.rps.players.A?.uid)
+	record(gh.rps.players.B?.uid)
+	for (const t of Object.values(gh.tetris.board)) {
+		if (t.alive) record(t.uid, t.updatedAt)
+	}
+	for (const [uid, lastAt] of candidates) {
+		if (!hasActiveGameConn(gh, uid) && now - lastAt > STALE_PLAYER_MS) {
+			removePlayerFromGames(gh, uid)
+		}
+	}
+}
+
 function publicHub(h: ArcadeHub) {
 	const gh = getGameHub(h)
 	const uniqueVoters = new Set<string>()
 	for (const o of h.poll.options) for (const v of o.voters) uniqueVoters.add(v.uid)
 	const now = Date.now()
+	pruneStaleGamePlayers(gh, now)
 	const online = countOnline(h, now)
 	let gameOnline = online
 	if (gh !== h) {
@@ -631,6 +767,7 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 		wss.handleUpgrade(req, socket, head, (ws) => {
 			const client = { ws, uid: player.uid }
 			gh.wsClients.add(client)
+			cancelDisconnectTimer(gh, player.uid)
 			h.lastSeen.set(player.uid, Date.now())
 			gh.lastSeen.set(player.uid, Date.now())
 			try {
@@ -655,6 +792,7 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 					return
 				}
 				const now = Date.now()
+				cancelDisconnectTimer(gh, player.uid)
 				h.lastSeen.set(player.uid, now)
 				gh.lastSeen.set(player.uid, now)
 				if (msg.type === 'ping') {
@@ -803,7 +941,9 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 			})
 
 			const cleanup = () => {
-				gh.wsClients.delete(client)
+				if (gh.wsClients.delete(client)) {
+					scheduleDisconnectCleanup(h, gh, player.uid)
+				}
 			}
 			ws.on('close', cleanup)
 			ws.on('error', cleanup)
@@ -917,6 +1057,7 @@ const ARCADE_HTML = `<!doctype html>
   .banner.show{display:block}
   .row{display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;margin:6px 0}
   .btn{padding:7px 11px;border-radius:9px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);font-size:12px;font-weight:600;cursor:pointer}
+  #nav button.active,.btn.active{background:rgba(59,130,246,.2);color:var(--fg);border-color:var(--pri);box-shadow:0 0 0 1px var(--pri) inset}
   .btn.pri{background:var(--pri);color:#fff;border-color:var(--pri)}
   .btn.warn{border-color:var(--warn);color:var(--warn)}
   .btn.danger{border-color:var(--x);color:var(--x)}
@@ -2430,7 +2571,7 @@ function encodeMini() {
   return s
 }
 function renderMates(ranking) {
-  const others = ranking.filter((x) => x.uid !== me.uid && x.mini)
+  const others = ranking.filter((x) => x.uid !== me.uid && x.mini && x.alive)
   const box = $('tet-mates')
   if (!others.length) {
     const onlineCnt = state ? (state.gameOnline ?? state.online ?? 1) : 1
@@ -2808,6 +2949,7 @@ export async function handleArcadeRequest(
 		const pollUid = (u.searchParams.get('uid') || '').trim().slice(0, 64)
 		if (pollUid) {
 			const now = Date.now()
+			cancelDisconnectTimer(gh, pollUid)
 			h.lastSeen.set(pollUid, now)
 			gh.lastSeen.set(pollUid, now)
 		}
@@ -2850,6 +2992,7 @@ export async function handleArcadeRequest(
 		const sseUid =
 			(u.searchParams.get('uid') || '').trim().slice(0, 64) || `anon-${randomUUID().slice(0, 8)}`
 		const gh = getGameHub(h)
+		cancelDisconnectTimer(gh, sseUid)
 		gh.lastSeen.set(sseUid, Date.now())
 		activeArcadeSse += 1
 		h.subscribers.set(res, sseUid)
@@ -2863,6 +3006,7 @@ export async function handleArcadeRequest(
 			clearTimeout(idleTimer)
 			if (h.subscribers.delete(res)) {
 				activeArcadeSse = Math.max(0, activeArcadeSse - 1)
+				scheduleDisconnectCleanup(h, gh, sseUid)
 				broadcastHub(h, false)
 				if (gh !== h) broadcastGameHub(gh, false)
 			}
@@ -2909,6 +3053,7 @@ export async function handleArcadeRequest(
 	const h = getHub(hubId)
 	const gh = getGameHub(h)
 	const nowSeen = Date.now()
+	cancelDisconnectTimer(gh, player.uid)
 	h.lastSeen.set(player.uid, nowSeen)
 	gh.lastSeen.set(player.uid, nowSeen)
 	if (Number.isInteger(roomId) && roomId > 0) {
@@ -2919,10 +3064,6 @@ export async function handleArcadeRequest(
 	const action = u.pathname.slice('/api/arcade/'.length)
 
 	if (action === 'join') {
-		if (gh.ttt.players.X?.uid !== player.uid && gh.ttt.players.O?.uid !== player.uid) {
-			if (!gh.ttt.players.X) gh.ttt.players.X = player
-			else if (!gh.ttt.players.O) gh.ttt.players.O = player
-		}
 		const initTitle = String(body.title || '')
 			.trim()
 			.slice(0, 50)
