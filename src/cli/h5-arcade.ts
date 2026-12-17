@@ -1110,6 +1110,10 @@ const ARCADE_HTML = `<!doctype html>
   #p-tetris .btn{background:#151c28;color:#e2e8f0;border-color:#263142}
   #p-tetris .btn.pri{background:#2563eb;color:#fff;border-color:#3b82f6}
   #p-tetris .muted{color:#94a3b8}
+  #p-tetris.tet-fs{position:fixed;inset:0;z-index:9999;margin:0;border-radius:0;max-width:none;width:100vw;height:100vh;height:100dvh;overflow:auto;display:flex;flex-direction:column;padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));box-sizing:border-box}
+  #p-tetris.tet-fs .tet-stage{flex:1;display:flex;align-items:center;justify-content:center}
+  #p-tetris.tet-fs #tet-cv{height:min(calc(100dvh - 150px),900px);width:auto}
+  body.tet-fs-lock{overflow:hidden}
   .tet-top{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
   .tet-stage{position:relative;overflow:hidden;border-radius:12px;background:#030816;border:1px solid rgba(56,189,248,.22);padding:14px 10px;margin-top:4px}
   #tet-bg-cv{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:0}
@@ -1451,6 +1455,7 @@ const ARCADE_HTML = `<!doctype html>
         <button class="btn sm" id="tet-world-btn" title="切換 3D 聯覺舞台">🌌 <span id="tet-world-lbl">深海星塵</span></button>
         <button class="btn sm" id="tet-fx-btn" title="切換 Bloom 特效畫質">✨ 高畫質</button>
         <button class="btn sm" id="tet-mute-btn">🔊 音樂</button>
+        <button class="btn sm" id="tet-fs-btn" title="全螢幕（F）" aria-label="全螢幕">⛶ 全螢幕</button>
         <span class="muted" id="tet-lv" style="font-weight:800">Lv.1</span>
       </div>
     </div>
@@ -2746,7 +2751,7 @@ export async function handleArcadeRequest(
 		const tracks: Array<{ name: string; files: string[] }> = []
 		const audioRe = /\.(mp3|wav|ogg|m4a|flac|aac|webm)$/i
 		for (const root of ['stems', 'tetris']) {
-			const dir = join(assetsDir, root)
+			const dir = root === 'stems' ? resolve(assetsDir, '../public/stems') : join(assetsDir, root)
 			if (!existsSync(dir)) continue
 			const entries = readdirSync(dir).sort()
 			const rootFiles = entries.filter((f) => audioRe.test(f)).map((f) => `${root}/${f}`)
@@ -2771,8 +2776,10 @@ export async function handleArcadeRequest(
 	if (req.method === 'GET' && u.pathname === '/api/arcade/assets/tetris/file') {
 		const rel = (u.searchParams.get('path') || '').trim()
 		const assetsDir = resolve(new URL('../../assets', import.meta.url).pathname)
-		const full = resolve(assetsDir, rel)
-		const stemsRoot = join(assetsDir, 'stems') + '/'
+		const full = rel.startsWith('stems/')
+			? resolve(assetsDir, '../public', rel)
+			: resolve(assetsDir, rel)
+		const stemsRoot = resolve(assetsDir, '../public/stems') + '/'
 		const tetrisRoot = join(assetsDir, 'tetris') + '/'
 		const mimeMap: Record<string, string> = {
 			'.mp3': 'audio/mpeg',

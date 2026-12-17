@@ -248,16 +248,18 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     }
 
     async fetchServerTrackList() {
-      try {
-        const r = await fetch('/api/arcade/assets/tetris/tracks')
-        if (!r.ok) return []
-        const d = await r.json()
-        if (!d.ok || !Array.isArray(d.tracks)) return []
-        this.serverTracks = d.tracks
-        return d.tracks
-      } catch {
-        return []
+      // 優先讀 Firebase Hosting 靜態 CDN 歌單，取不到（本機開發）再退回後端 API
+      for (const url of ['/stems/manifest.json', '/api/arcade/assets/tetris/tracks']) {
+        try {
+          const r = await fetch(url)
+          if (!r.ok) continue
+          const d = await r.json()
+          if (!d.ok || !Array.isArray(d.tracks) || !d.tracks.length) continue
+          this.serverTracks = d.tracks
+          return d.tracks
+        } catch {}
       }
+      return []
     }
 
     async loadServerTrack(trackName) {
@@ -287,7 +289,13 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       const labels = ['Drums', 'Bass', 'Harmony', 'Lead']
       await Promise.all(
         ordered.map(async (item, i) => {
-          const resp = await fetch('/api/arcade/assets/tetris/file?path=' + encodeURIComponent(item.path))
+          let resp = null
+          try {
+            resp = await fetch('/' + item.path.split('/').map(encodeURIComponent).join('/'))
+            const ct = resp.headers.get('content-type') || ''
+            if (!resp.ok || !/audio|octet-stream/i.test(ct)) resp = null
+          } catch { resp = null }
+          if (!resp) resp = await fetch('/api/arcade/assets/tetris/file?path=' + encodeURIComponent(item.path))
           if (!resp.ok) return
           const ab = await resp.arrayBuffer()
           bufs[i] = await ctx.decodeAudioData(ab)
@@ -2007,6 +2015,51 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     if (softTimer) { clearInterval(softTimer); softTimer = null }
   }
   window.addEventListener('blur', () => { keysHeld.clear(); clearMoveRepeat(); clearSoftRepeat(); resetters.forEach((f) => f()) })
+
+  // ── 全螢幕：優先原生 Fullscreen API，不支援（如 iPhone Safari / 部分 WebView）時退回 CSS 偽全螢幕 ──
+  function fsElement() {
+    return document.fullscreenElement || document.webkitFullscreenElement || null
+  }
+  function isTetFs() {
+    return !!$('p-tetris')?.classList.contains('tet-fs')
+  }
+  function applyFsState(on) {
+    const panel = $('p-tetris')
+    if (!panel) return
+    panel.classList.toggle('tet-fs', on)
+    document.body.classList.toggle('tet-fs-lock', on)
+    const btn = $('tet-fs-btn')
+    if (btn) btn.textContent = on ? '⛶ 離開全螢幕' : '⛶ 全螢幕'
+  }
+  async function toggleFullscreen() {
+    const panel = $('p-tetris')
+    if (!panel) return
+    if (isTetFs()) {
+      if (fsElement()) {
+        try { await (document.exitFullscreen || document.webkitExitFullscreen).call(document) } catch {}
+      }
+      applyFsState(false)
+      return
+    }
+    applyFsState(true)
+    const req = panel.requestFullscreen || panel.webkitRequestFullscreen
+    if (req) {
+      try {
+        await req.call(panel, { navigationUI: 'hide' })
+        try { await screen.orientation?.lock?.('portrait') } catch {}
+      } catch {}
+    }
+  }
+  const onFsChange = () => { if (!fsElement() && isTetFs()) applyFsState(false) }
+  document.addEventListener('fullscreenchange', onFsChange)
+  document.addEventListener('webkitfullscreenchange', onFsChange)
+  $('tet-fs-btn')?.addEventListener('click', () => { toggleFullscreen() })
+  addEventListener('keydown', (e) => {
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return
+    if (!$('p-tetris')?.classList.contains('active')) return
+    if ((e.key === 'f' || e.key === 'F') && !e.repeat) { e.preventDefault(); toggleFullscreen() }
+    else if (e.key === 'Escape' && isTetFs() && !fsElement()) applyFsState(false)
+  })
 
   addEventListener('keydown', (e) => {
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return
