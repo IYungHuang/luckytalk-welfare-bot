@@ -1041,7 +1041,8 @@ const ARCADE_HTML = `<!doctype html>
   :root[data-theme="dark"]{--bg:#0e1217;--card:#171d26;--fg:#f1f5f9;--muted:#94a3b8;--bd:#283242;--pri:#3b82f6;--x:#f87171;--o:#60a5fa;--win:#34d399;--warn:#fbbf24;--cell:#212936;--felt:#14532d;--felt2:#166534}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   body{margin:0;font:14px/1.45 "PingFang TC","PingFang SC","Noto Sans TC","Hiragino Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);padding:calc(10px + env(safe-area-inset-top)) 10px calc(32px + env(safe-area-inset-bottom))}
-  .shell{max-width:480px;margin:0 auto}
+  .shell{max-width:520px;margin:0 auto}
+  @media (min-width:760px){.shell{max-width:680px}}
   .hdr{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px}
   .hdr h1{font-size:16px;margin:0;white-space:nowrap}
   .hdr-r{display:flex;align-items:center;gap:6px}
@@ -1062,6 +1063,24 @@ const ARCADE_HTML = `<!doctype html>
   .btn.warn{border-color:var(--warn);color:var(--warn)}
   .btn.danger{border-color:var(--x);color:var(--x)}
   .btn.sm{padding:4px 8px;font-size:11px}
+  .btn,.icon-btn{transition:border-color .15s,background-color .15s,filter .15s,transform .12s}
+  .btn:disabled,.icon-btn:disabled{opacity:.55;cursor:not-allowed}
+  :is(.btn,.icon-btn,.rh-ico-btn,button,input,select,textarea):focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+  kbd{display:inline-block;padding:1px 5px;margin:0 1px;font:600 10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;border-radius:4px;border:1px solid var(--bd);border-bottom-width:2px;background:var(--cell);color:var(--fg);vertical-align:1px}
+  #p-race kbd,#p-metal kbd{background:#1e293b;border-color:#334155;color:#e2e8f0}
+  .hint-desk{margin-top:6px;text-align:center;line-height:1.65}
+  .hint-touch{display:none;margin-top:6px;text-align:center;line-height:1.55}
+  @media (hover:hover){
+    .btn:not(:disabled):hover,.icon-btn:not(:disabled):hover{border-color:var(--pri);filter:brightness(1.06);transform:translateY(-0.5px)}
+    .btn.pri:not(:disabled):hover{filter:brightness(1.08)}
+    .btn.danger:not(:disabled):hover{border-color:var(--x);background:rgba(239,68,68,.12)}
+    #p-race .btn:not(:disabled):hover,#p-metal .btn:not(:disabled):hover{border-color:#60a5fa;background:#1e293b}
+  }
+  @media (hover:hover) and (pointer:fine){
+    #p-race .status,#p-metal .status{margin:2px 0 6px}
+    #p-race .row,#p-metal .row{margin:4px 0;gap:5px}
+    #p-race .hist,#p-metal .hist{margin-top:5px;max-height:76px}
+  }
   .pgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
   .pbox{padding:7px 9px;border-radius:10px;border:2px solid var(--bd);background:var(--bg);font-size:12px}
   .pbox.act{border-color:var(--pri)}
@@ -1079,7 +1098,7 @@ const ARCADE_HTML = `<!doctype html>
   .dot{width:26%;height:26%;border-radius:50%;background:rgba(255,255,255,.5)}
   .oth button.last{outline:2px solid #facc15;outline-offset:-2px}
   /* RPS */
-  .rps-picks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+  .rps-picks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:420px;margin:8px auto}
   .rps-picks button{padding:12px 6px;border-radius:12px;border:2px solid var(--bd);background:var(--bg);color:var(--fg);font-size:26px;cursor:pointer}
   .rps-picks button span{display:block;font-size:12px;margin-top:3px}
   .rps-stage{display:flex;justify-content:space-around;align-items:center;padding:12px;background:var(--bg);border-radius:12px;margin:8px 0;font-size:34px}
@@ -1091,7 +1110,7 @@ const ARCADE_HTML = `<!doctype html>
   .tet-side{min-width:165px;flex:1}
   .tet-mini-row{display:flex;gap:6px;margin:6px 0}
   .tet-box{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:5px;text-align:center;flex:1}
-  .tet-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;touch-action:none;user-select:none;-webkit-user-select:none}
+  .tet-pad{display:none;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;touch-action:none;user-select:none;-webkit-user-select:none}
   .tet-pad button{padding:12px 0;min-height:46px;border-radius:10px;border:1px solid var(--bd);background:var(--cell);color:var(--fg);font-size:16px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
   .tet-pad button.held,.tet-pad button:active{filter:brightness(1.15);transform:scale(.96)}
   .bar-bg{height:10px;background:var(--cell);border-radius:999px;overflow:hidden;margin:4px 0 8px}
@@ -1240,6 +1259,9 @@ const ARCADE_HTML = `<!doctype html>
   }
   @media (hover:none) and (pointer:coarse){
     .race-touch,.metal-touch{display:flex}
+    .tet-pad{display:grid}
+    .hint-desk{display:none}
+    .hint-touch{display:block}
   }
   /* ── 手機橫向（橫版）沉浸式操控：僅在遊玩中或手動全螢幕時填滿畫面 + 半透明手把疊在左右下角 ── */
   .console-exit{display:none}
@@ -1438,6 +1460,7 @@ const ARCADE_HTML = `<!doctype html>
         <div id="tet-rank" class="muted">尚無紀錄</div>
       </div>
     </div>
+    <div class="muted hint-desk"><kbd>←</kbd><kbd>→</kbd> 移動・<kbd>↑</kbd> 旋轉・<kbd>↓</kbd> 慢落・<kbd>Space</kbd> 落下・<kbd>C</kbd> Hold・<kbd>P</kbd> 暫停</div>
     <div class="muted" style="margin-top:8px;font-weight:700">隊友／對手即時棋盤</div>
     <div id="tet-mates" class="mates"><span class="muted">等待其他玩家加入…</span></div>
   </section>
@@ -1524,7 +1547,8 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-rlaps="3">3圈</button>
     </div>
     <div id="race-roster" class="hist muted">目前尚無車手，直接點「🏁 3-2-1 開跑！」即可開戰！</div>
-    <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：←/→ 或 A/D 轉向・↑/W 油門・↓/S 煞車・空白鍵/Shift 氮氣・C 換視角<br>手機：左側拖曳轉向・右側油門／煞車／氮氣（橫放或全螢幕更順手）</div>
+    <div class="muted hint-desk"><kbd>←</kbd><kbd>→</kbd>/<kbd>A</kbd><kbd>D</kbd> 轉向・<kbd>↑</kbd>/<kbd>W</kbd> 油門・<kbd>↓</kbd>/<kbd>S</kbd> 煞車・<kbd>Space</kbd>/<kbd>Shift</kbd> 氮氣・<kbd>C</kbd> 換視角</div>
+    <div class="muted hint-touch">手機：左側拖曳轉向・右側油門／煞車／氮氣（橫放或全螢幕更順手）</div>
   </section>
 
   <!-- 11. 🪖 鋼鐵突擊 IRON SLUG（合金彈頭風 2–4 人線上合作） -->
@@ -1570,7 +1594,8 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-mchar="1">🕶️ 菲奧（護目鏡）</button>
     </div>
     <div id="metal-roster" class="hist muted">目前尚無隊員，點「🙋 加入小隊」或直接「🚀 開始任務！」即可出擊（最多 4 人線上合作）！</div>
-    <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：WASD／方向鍵移動與瞄準・J/Z/空白鍵 射擊・F/V 揮刀（近身解救戰俘）・K/X 跳躍・L/C 手榴彈・E/Shift 上下戰車（按住↓+E 戰車自爆衝鋒！）<br>手機：左側搖桿移動／斜上瞄準・右側按住射擊、跳躍、小刀（解救戰俘）、手雷、戰車（橫放或全螢幕更順手）</div>
+    <div class="muted hint-desk"><kbd>WASD</kbd>/<kbd>方向鍵</kbd> 移動瞄準・<kbd>J</kbd><kbd>Z</kbd><kbd>Space</kbd> 射擊・<kbd>K</kbd><kbd>X</kbd> 跳躍・<kbd>F</kbd><kbd>V</kbd> 小刀・<kbd>L</kbd><kbd>C</kbd> 手雷・<kbd>E</kbd><kbd>Shift</kbd> 戰車（<kbd>↓</kbd>+<kbd>E</kbd> 自爆）</div>
+    <div class="muted hint-touch">手機：左側搖桿移動／斜上瞄準・右側按住射擊、跳躍、小刀（解救戰俘）、手雷、戰車（橫放或全螢幕更順手）</div>
   </section>
 
   <!-- 5. 群組投票與活動報名（福委會完整版） -->
@@ -2660,11 +2685,11 @@ function startTet() {
   tTimer = setInterval(stepTet, 560)
   post('tetris/score', { score: 0, linesDelta: 0, mini: encodeMini(), alive: true })
 }
-$('tet-start').onclick = startTet
-$('tet-pause').onclick = () => { if (!tTimer) return; tPaused = !tPaused; $('tet-pause').textContent = tPaused ? '繼續' : '暫停'; drawTet() }
-$('tet-m-coop').onclick = () => post('tetris/mode', { mode: 'coop' })
-$('tet-m-vs').onclick = () => post('tetris/mode', { mode: 'versus' })
-$('tet-goal').onclick = () => post('tetris/goal')
+$('tet-start').onclick = (e) => { e.currentTarget?.blur?.(); startTet() }
+$('tet-pause').onclick = (e) => { e.currentTarget?.blur?.(); if (!tTimer) return; tPaused = !tPaused; $('tet-pause').textContent = tPaused ? '繼續' : '暫停'; drawTet() }
+$('tet-m-coop').onclick = (e) => { e.currentTarget?.blur?.(); post('tetris/mode', { mode: 'coop' }) }
+$('tet-m-vs').onclick = (e) => { e.currentTarget?.blur?.(); post('tetris/mode', { mode: 'versus' }) }
+$('tet-goal').onclick = (e) => { e.currentTarget?.blur?.(); post('tetris/goal') }
 function tetMove(dx) {
   if (tp && !tPaused && !collide(tp.m, tp.x + dx, tp.y)) { tp.x += dx; drawTet() }
 }
@@ -2775,11 +2800,12 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) tetRe
   cv.addEventListener('contextmenu', (e) => e.preventDefault())
 })()
 addEventListener('keydown', (e) => {
+  if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return
   if (!$('p-tetris').classList.contains('active') || !tp) return
-  if (e.key === 'ArrowLeft') tetMove(-1)
-  else if (e.key === 'ArrowRight') tetMove(1)
-  else if (e.key === 'ArrowUp') tetRotate()
-  else if (e.key === 'ArrowDown') stepTet()
+  if (e.key === 'ArrowLeft') { e.preventDefault(); tetMove(-1) }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); tetMove(1) }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); tetRotate() }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); stepTet() }
   else if (e.key === 'c' || e.key === 'C') tetHold()
   else if (e.key === 'p' || e.key === 'P') $('tet-pause').click()
   else if (e.key === ' ') { e.preventDefault(); tetHardDrop() }

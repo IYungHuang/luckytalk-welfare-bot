@@ -6457,6 +6457,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   }
 
   window.addEventListener('keydown', (e) => {
+    if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return
     if (!isMetalActive()) return
     if (e.code === 'KeyN' && world && world.status === 'victory' && localMode) {
       e.preventDefault()
@@ -6610,7 +6611,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   consoleEl.addEventListener('contextmenu', (e) => e.preventDefault())
 
   // 房間動作按鈕
-  const bindBtn = (id, fn) => { const el = $(id); if (el) el.onclick = fn }
+  const bindBtn = (id, fn) => { const el = $(id); if (el) el.onclick = (e) => { el.blur(); return fn(e) } }
   bindBtn('metal-join', async () => {
     const me = api.getMe ? api.getMe() : { uid: 'local' }
     const joined = Boolean(roomState && roomState.players && roomState.players[me.uid])
@@ -6677,6 +6678,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   })
   document.querySelectorAll('[data-mstage]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      btn.blur()
       const stageId = btn.getAttribute('data-mstage')
       if (!stageId || !STAGES[stageId]) return
       selectedStageId = stageId
@@ -6688,6 +6690,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   })
   document.querySelectorAll('[data-mchar]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      btn.blur()
       const slot = Number(btn.getAttribute('data-mchar'))
       if (slot !== 0 && slot !== 1) return
       selectedSlot = slot
