@@ -832,6 +832,14 @@ async function sendToRooms(
 	return { ok: results.some((s) => s >= 200 && s < 300), rooms: [...h.rooms] }
 }
 
+function resolveWsOrigin(): string {
+	const raw = (process.env.WS_ORIGIN ?? '').trim().replace(/\/+$/, '')
+	if (!raw) return ''
+	if (raw.startsWith('https://')) return 'wss://' + raw.slice('https://'.length)
+	if (raw.startsWith('http://')) return 'ws://' + raw.slice('http://'.length)
+	return raw
+}
+
 const ARCADE_HTML = `<!doctype html>
 <html lang="zh-Hant"><head>
 <meta charset="utf-8">
@@ -1642,9 +1650,11 @@ let wsRetryTimer = null
 let wsPingTimer = null
 const wsListeners = new Set()
 
+const WS_ORIGIN_CFG = __WS_ORIGIN__
 function getWsEndpoint() {
   const q = '?hub=' + encodeURIComponent(hubId) + '&initData=' + encodeURIComponent(initData)
-  if (location.hostname.endsWith('.web.app') || location.hostname.endsWith('.firebaseapp.com')) {
+  if (WS_ORIGIN_CFG) return WS_ORIGIN_CFG + '/ws/arcade' + q
+  if (location.hostname === 'hi-friend-9c21a.web.app' || location.hostname === 'hi-friend-9c21a.firebaseapp.com') {
     return 'wss://luckytalk-h5-arcade-680842329921.asia-east1.run.app/ws/arcade' + q
   }
   const proto = location.protocol === 'https:' ? 'wss://' : 'ws://'
@@ -2591,7 +2601,7 @@ export async function handleArcadeRequest(
 ): Promise<boolean> {
 	if (req.method === 'GET' && u.pathname === '/arcade') {
 		res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-		res.end(ARCADE_HTML)
+		res.end(ARCADE_HTML.replace('__WS_ORIGIN__', JSON.stringify(resolveWsOrigin())))
 		return true
 	}
 	if (!u.pathname.startsWith('/api/arcade/')) return false

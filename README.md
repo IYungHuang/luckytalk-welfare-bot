@@ -40,6 +40,18 @@ pnpm typecheck
 | `/selftest`                       | 在聊天室自動執行一輪基礎驗證（含冪等與 `delete`）並回報檢查表                                |
 | `@mention` / 回覆 / 討論串 / 私訊 | §2 `message` update 診斷（回報 `trigger`、`botStreak`；若帶檔案則測 §4.5 下載與 SHA-256）    |
 
+### H5 互動拼盤與福委會指令
+
+| 指令               | 用途                                             |
+| ------------------ | ------------------------------------------------ |
+| `/arcade`          | 開啟 H5 互動拼盤大廳（福委會工具＋多人即時遊戲） |
+| `/order [店名]`    | 發起福委會團購／下午茶點餐                       |
+| `/poll [投票題目]` | 發起 H5 群組投票／活動報名                       |
+| `/wheel`           | 開啟尾牙抽獎機／幸運輪盤                         |
+| `/team [活動名稱]` | 發起活動隨機分組                                 |
+| `/race`            | 開一局偽 3D 房車公路衝刺（1～6 人競速）          |
+| `/rank`            | 查看全群跨局總排行榜與賽季紀錄                   |
+
 ## CLI 自動冒煙測試（接真後端後一鍵驗證）
 
 ```bash
@@ -59,6 +71,7 @@ BASE_URL=https://your-api.example.com BOT_TOKEN=<your-token> \
 本專案提供整合 **BOT Webhook ＋ H5 互動拼盤 ＋ 跨局排行榜** 的單體雲端服務（`src/cli/cloud-server.ts`）與標準 `Dockerfile`，可部署於任何支援 Docker / Node 22 的環境：
 
 - **通用部署規格、環境變數契約與驗收標準**：[`docs/deploy/README.md`](docs/deploy/README.md)（變數範本見 [`.env.example`](.env.example)）
+- **H5 應用設計與開發指南（驗簽、SSE/WebSocket、手機觸控與橫向模式）**：[`docs/h5-guide.md`](docs/h5-guide.md)
 - **Firebase Hosting + Cloud Run + Firestore（一鍵腳本）**：[`docs/deploy/firebase.md`](docs/deploy/firebase.md)（`./scripts/deploy-firebase.sh`）
 - **自建主機 / VPS / 公司內網（Docker Compose + Caddy/Nginx）**：[`docs/deploy/docker.md`](docs/deploy/docker.md)（`docker compose up -d --build`）
 
@@ -119,8 +132,12 @@ curl -s localhost:8787/api/bot/v1/messages/send -H 'Authorization: Bot ltbot-dev
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/contract/types.ts` | 契約型別與錯誤碼                                                                                                                                                                                                 |
 | `src/fake-backend/`     | 假後端：`updates`（§4.2 長輪詢）、`messages`（§4.3 發訊、§10 編輯）、`interactions`（§9.3 觸發、§16.3 select、§9.5 ack）、`commands`（§19.1）、`validate`、`markdown`（§15.2 子集）、`testRoutes`（`/__test/*`） |
-| `src/bot/`              | 投票 BOT：`apiClient`、`poller`、`handlers`、`tally`（計票規則）、`store`（SQLite）、`render`、`editQueue`、`parseCommand`                                                                                       |
-| `test/`                 | 假後端每條規則、計票單元測試、端對端（三人投票）                                                                                                                                                                 |
+| `src/bot/`              | BOT 主體：`apiClient`、`poller`、`webhookServer`、`handlers`、`verifyHandlers`、`tally`（計票規則）、`store`（SQLite）、`render`、`editQueue`、`parseCommand`                                                    |
+| `src/cloud/`            | 雲端持久化與房間狀態：`firestoreStore`、`kvBackend`、`welfare`、`leaderboard`、`racing`、`metalslug`                                                                                                             |
+| `src/cli/`              | 可執行入口：`cloud-server`、`h5-arcade`、`h5-metalslug-client`、`h5-racing-client`、`h5-ttt`、`h5-lab`、`h5-demo`、`fake-backend`、`smoke`                                                                       |
+| `assets/metal/`         | 鋼鐵突擊雪碧圖與背景 PNG（Docker runtime 打包至 `/app/assets`）                                                                                                                                                  |
+| `docs/`                 | H5 開發指南（[`docs/h5-guide.md`](docs/h5-guide.md)）與部署規格（[`docs/deploy/`](docs/deploy/README.md)）                                                                                                       |
+| `test/`                 | 假後端每條規則、計票單元測試、cloud 模組測試、端對端測試                                                                                                                                                         |
 
 ## 與契約的對照與限制
 

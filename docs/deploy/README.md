@@ -2,6 +2,8 @@
 
 本文件同時面向 **後端／維運工程師** 與 **AI 代理（Agent）**，完整定義部署 LuckyTalk 雙向 BOT ＋ H5 互動拼盤統一服務（`src/cli/cloud-server.ts`）所需的系統規格、環境變數契約、反向代理要求與自動驗收標準。
 
+> 若要開發或擴充新的 LuckyTalk H5 互動應用（驗簽、SSE/WebSocket 同步、手機觸控與橫向模式規範），請參考 [H5 應用設計與開發指南](../h5-guide.md)。
+
 ---
 
 ## 1. 平台選型指南
@@ -23,25 +25,29 @@
 1. **Runtime**：Node.js ≥ 22.13 或使用專案根目錄的 `Dockerfile`（編譯入口為 `node dist/cli/cloud-server.js`）。
 2. **監聽位址**：容器監聽 `0.0.0.0:${PORT}`（預設 `8080`）。
 3. **正式 443 HTTPS 網域**：LuckyTalk 契約（§17.1、§18.4）規定 H5 與 Webhook 必須使用可公開解析且具正式憑證的 **443 HTTPS**（不可為 `localhost`、內網 IP 或自簽憑證）。
-4. **單實例部署（`replicas: 1` / `max-instances: 1`）**：H5 互動拼盤使用 SSE 即時廣播給同房玩家，目前須保持單實例以共享即時連線狀態。
-5. **反向代理 SSE 設定**：若前方有 Nginx / Caddy / Load Balancer，對 SSE 路由（`/api/arcade/events`、`/api/ttt/events`）必須**關閉回應緩衝（`proxy_buffering off`）**並將讀取逾時設為至少 `3600s`；對 `/api/**` 與 `/webhook` 不可快取（`Cache-Control: no-store`）。
+4. **單實例部署（`replicas: 1` / `max-instances: 1`）**：H5 互動拼盤使用 SSE（`/api/arcade/events`、`/api/ttt/events`）與 WebSocket（`/ws/arcade`）即時廣播給同房玩家，目前須保持單實例以共享即時連線狀態。
+5. **反向代理 SSE 與 WebSocket 設定**：若前方有 Nginx / Caddy / Load Balancer：
+   - 對 SSE 路由（`/api/arcade/events`、`/api/ttt/events`）必須**關閉回應緩衝（`proxy_buffering off`）**並將讀取逾時設為至少 `3600s`。
+   - 對 WebSocket 路由（`/ws/arcade`）必須轉發 `Upgrade` 與 `Connection "upgrade"` 標頭（若前端網域經由不支援 WS Upgrade 的 CDN／Hosting，如 Firebase Hosting，請設定 `WS_ORIGIN` 指向直連的 `wss://` 服務網址）。
+   - 對 `/api/**` 與 `/webhook` 不可快取（`Cache-Control: no-store`）。
 
 ---
 
 ## 3. 環境變數契約（對齊根目錄 `.env.example`）
 
-| 變數名稱            |       必填       | 機密 | 預設值                              | 取得方式與用途                                                                         |
-| ------------------- | :--------------: | :--: | ----------------------------------- | -------------------------------------------------------------------------------------- |
-| `BOT_TOKEN`         |        ✅        |  是  | 無（生產環境缺失會拒絕啟動）        | LuckyTalk 桌面版 BOT 詳情 →「**API Token**」→ 按「發行」                               |
-| `BOT_API_BASE`      |        ✅        |  否  | 無                                  | LuckyTalk 後端 API 基底網址（如 `https://your-api.example.com`，不含結尾斜線）         |
-| `H5_URL`            |        ✅        |  否  | 無                                  | 本服務對外公開的 443 HTTPS 網址（如 `https://bot.example.com`）                        |
-| `WEBHOOK_SECRET`    | Webhook 模式必填 |  是  | 空（留空則停用 `/webhook`）         | LuckyTalk BOT 詳情 →「**Webhook 推送網址**」套用後彈出的一次性「**Webhook 簽章密鑰**」 |
-| `WEBHOOK_PATH`      |        否        |  否  | `/webhook`                          | Webhook 接收路徑                                                                       |
-| `HOST` / `PORT`     |        否        |  否  | `0.0.0.0` / `8080`                  | HTTP 伺服器監聽位址與連接埠                                                            |
-| `FIRESTORE_ENABLED` |        否        |  否  | Cloud Run 為 `true`，其餘為 `false` | `true` 使用 Cloud Firestore；`false` 使用本機 SQLite                                   |
-| `DB_PATH`           |        否        |  否  | `:memory:`                          | `FIRESTORE_ENABLED=false` 時的 SQLite 路徑，生產環境請設為持久磁碟如 `/data/vote.db`   |
-| `FIRESTORE_PREFIX`  |        否        |  否  | `lt_`                               | Firestore 集合前綴，可用於隔離測試站（`lt_`）與正式站（`lt_prod_`）                    |
-| `ENABLE_H5_LAB`     |        否        |  否  | `false`（生產環境）                 | 正式環境維持 `false`（關閉 `/api/upload`、`/download/*` 等開發測試端點）               |
+| 變數名稱            |       必填       | 機密 | 預設值                              | 取得方式與用途                                                                             |
+| ------------------- | :--------------: | :--: | ----------------------------------- | ------------------------------------------------------------------------------------------ |
+| `BOT_TOKEN`         |        ✅        |  是  | 無（生產環境缺失會拒絕啟動）        | LuckyTalk 桌面版 BOT 詳情 →「**API Token**」→ 按「發行」                                   |
+| `BOT_API_BASE`      |        ✅        |  否  | 無                                  | LuckyTalk 後端 API 基底網址（如 `https://your-api.example.com`，不含結尾斜線）             |
+| `H5_URL`            |        ✅        |  否  | 無                                  | 本服務對外公開的 443 HTTPS 網址（如 `https://bot.example.com`）                            |
+| `WEBHOOK_SECRET`    | Webhook 模式必填 |  是  | 空（留空則停用 `/webhook`）         | LuckyTalk BOT 詳情 →「**Webhook 推送網址**」套用後彈出的一次性「**Webhook 簽章密鑰**」     |
+| `WEBHOOK_PATH`      |        否        |  否  | `/webhook`                          | Webhook 接收路徑                                                                           |
+| `HOST` / `PORT`     |        否        |  否  | `0.0.0.0` / `8080`                  | HTTP 伺服器監聽位址與連接埠                                                                |
+| `FIRESTORE_ENABLED` |        否        |  否  | Cloud Run 為 `true`，其餘為 `false` | `true` 使用 Cloud Firestore；`false` 使用本機 SQLite                                       |
+| `DB_PATH`           |        否        |  否  | `:memory:`                          | `FIRESTORE_ENABLED=false` 時的 SQLite 路徑，生產環境請設為持久磁碟如 `/data/vote.db`       |
+| `FIRESTORE_PREFIX`  |        否        |  否  | `lt_`                               | Firestore 集合前綴，可用於隔離測試站（`lt_`）與正式站（`lt_prod_`）                        |
+| `ENABLE_H5_LAB`     |        否        |  否  | `false`（生產環境）                 | 正式環境維持 `false`（關閉 `/api/upload`、`/download/*` 等開發測試端點）                   |
+| `WS_ORIGIN`         |        否        |  否  | 空（同源 `ws(s)://`）               | 外部 WebSocket 基底網址（如 `wss://...run.app`），用於 Firebase Hosting 等不代理 WS 的環境 |
 
 ---
 
@@ -88,4 +94,5 @@ curl -sS -X POST -d '{}' -o /dev/null -w "POST /webhook (no sig) -> HTTP %{http_
 | H5 頁面顯示 `驗簽失敗`                    | 直接從外部瀏覽器開啟（無簽章）或 `BOT_TOKEN` 與 LuckyTalk 不一致 | 從 LuckyTalk 群組點卡片開啟，並確認 `BOT_TOKEN` 正確                                                |
 | 群組點 H5 按鈕打不開                      | 網域未加入白名單或未走 443 HTTPS                                 | 檢查 BOT 詳情「H5 允許網域」是否為純主機名 `<YOUR_DOMAIN>`                                          |
 | H5 即時對戰畫面不同步／常斷線             | 反向代理開啟了 response buffering 或逾時過短                     | 對 `/api/arcade/events` 與 `/api/ttt/events` 關閉 `proxy_buffering` 並設 `proxy_read_timeout 3600s` |
+| 鋼鐵突擊／賽車 WS 連不上（退回輪詢）      | 反向代理未轉發 WS Upgrade，或自建 Firebase 專案未設 `WS_ORIGIN`  | Nginx 對 `/ws/arcade` 加 `Upgrade`/`Connection "upgrade"`；Firebase Hosting 環境設定 `WS_ORIGIN`    |
 | Webhook 回傳 `503 WEBHOOK_NOT_CONFIGURED` | 未設定 `WEBHOOK_SECRET` 或 `BOT_API_BASE`                        | 補齊這兩個環境變數並重啟容器                                                                        |

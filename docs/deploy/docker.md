@@ -49,7 +49,7 @@ curl -sS http://127.0.0.1:8080/api/health
 
 容器預設僅監聽 `127.0.0.1:8080`，請使用 Caddy 或 Nginx 對外提供正式 443 HTTPS 憑證。
 
-### 選項 A：Caddy（最簡單，自動申請 Let's Encrypt 憑證且原生支援 SSE）
+### 選項 A：Caddy（最簡單，自動申請 Let's Encrypt 憑證且原生支援 SSE 與 WebSocket）
 
 ```caddyfile
 bot.your-domain.com {
@@ -79,6 +79,18 @@ server {
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_buffering off;
         proxy_cache off;
+        proxy_read_timeout 3600s;
+    }
+
+    # WebSocket 即時對戰通道（鋼鐵突擊／GT3 賽車同步）
+    location /ws/arcade {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 3600s;
     }
 
@@ -127,4 +139,4 @@ docker cp luckytalk-bot:/data/vote.db.bak ./vote-backup-$(date +%Y%m%d).db
 1. 連結此 Git repository，建置方式選擇根目錄的 **`Dockerfile`**。
 2. 掛載一個持久磁碟（Volume）到 `/data`。
 3. 在平台環境變數介面填入 `.env.example` 中的變數（`FIRESTORE_ENABLED=false`、`DB_PATH=/data/vote.db`、`H5_URL=https://<平台分配的HTTPS網域>`）。
-4. 確認實例數設為 **1**（確保 SSE 即時對戰連到同一實例），並依 [docs/deploy/README.md §4](./README.md#4-luckytalk-桌面版必要設定清單) 設定 LuckyTalk 桌面版即可。
+4. 確認實例數設為 **1**（確保 SSE 與 WebSocket 即時對戰連到同一實例），並依 [docs/deploy/README.md §4](./README.md#4-luckytalk-桌面版必要設定清單) 設定 LuckyTalk 桌面版即可。
