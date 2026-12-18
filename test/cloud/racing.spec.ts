@@ -191,5 +191,8 @@ describe('racing room engine', () => {
 		expect(RACING_CLIENT_JS).toContain('function applySurface(mat, kind')
 		expect(RACING_CLIENT_JS).toContain('bakeSkyEnvironment(skyMesh.material')
 		expect(RACING_CLIENT_JS).toContain('cutWheelArches(paintMat)')
+		expect(RACING_CLIENT_JS).toContain('splitSidePanels(bodyGeo')
+		expect(RACING_CLIENT_JS).toContain('renderMirror(playerCar)')
+		expect(RACING_CLIENT_JS).toContain('function cabinMat(kind, params')
 	})
 })
