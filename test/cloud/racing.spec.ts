@@ -181,5 +181,10 @@ describe('racing room engine', () => {
 		expect(RACING_CLIENT_JS).toContain('noteFrameForQuality')
 		expect(RACING_CLIENT_JS).toContain('bloomLevels')
 		expect(RACING_CLIENT_JS).toContain('shadowSize')
+		// 效能：對手車合併、場景切塊、名牌貼圖釋放、自動降級不覆寫玩家選擇
+		expect(RACING_CLIENT_JS).toContain('compactOpponentCar(root, bodyTilt')
+		expect(RACING_CLIENT_JS).toContain('chunkInstancedMeshes(trackGroup)')
+		expect(RACING_CLIENT_JS).toContain('labelTex.dispose()')
+		expect(RACING_CLIENT_JS).toContain('localStorage.setItem(QUALITY_AUTO_KEY')
 	})
 })

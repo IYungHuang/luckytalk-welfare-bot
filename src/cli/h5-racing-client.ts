@@ -172,18 +172,22 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
   // ── 畫質三段（高／中／節能）＋跨重載保存與低 FPS 自動降級 ──
   const QUALITY_KEY = 'race.quality'
+  const QUALITY_AUTO_KEY = 'race.quality.auto'
   const QUALITY_LEVELS = ['high', 'medium', 'low']
   const QUALITY_CFG = {
     high: { label: '高', dpr: 2, msaa: 4, bloomLevels: 5, shadowSize: 2048, particleBudget: 1, weather: true, wetLens: true },
     medium: { label: '中', dpr: 1.5, msaa: 2, bloomLevels: 3, shadowSize: 1024, particleBudget: 0.6, weather: true, wetLens: true },
-    low: { label: '節能', dpr: 1, msaa: 0, bloomLevels: 0, shadowSize: 512, particleBudget: 0.25, weather: false, wetLens: false },
+    low: { label: '節能', dpr: 1, msaa: 0, bloomLevels: 0, shadows: false, shadowSize: 512, particleBudget: 0.25, weather: false, wetLens: false },
   }
   const isMobileLike = Boolean(
     (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || window.innerWidth <= 768
   )
   let quality = isMobileLike ? 'medium' : 'high'
   try {
-    const savedQ = localStorage.getItem(QUALITY_KEY)
+    // 自動降級另存並於 7 天後失效：弱機不必每次開啟都重卡一遍，也不會因一次卡頓永久鎖低畫質
+    const auto = JSON.parse(localStorage.getItem(QUALITY_AUTO_KEY) || 'null')
+    const autoQ = auto && Date.now() - auto.at < 7 * 86400000 ? auto.q : null
+    const savedQ = autoQ || localStorage.getItem(QUALITY_KEY)
     if (savedQ && QUALITY_CFG[savedQ]) quality = savedQ
   } catch {}
   let qualityCfg = QUALITY_CFG[quality]
@@ -540,6 +544,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   let fpsCooldownUntil = performance.now() + 5000
   let fpsWindowMs = 0
   let fpsWindowFrames = 0
+  let lastFrameWasLong = false
   function resetFpsSampling(ms = 4500) {
     fpsWindowMs = 0
     fpsWindowFrames = 0
@@ -550,6 +555,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     quality = next
     qualityCfg = QUALITY_CFG[quality]
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qualityCfg.dpr))
+    sunLight.castShadow = qualityCfg.shadows !== false // 節能檔只留車底接觸陰影
     const sh = sunLight.shadow
     if (sh.mapSize.x !== qualityCfg.shadowSize) {
       sh.mapSize.set(qualityCfg.shadowSize, qualityCfg.shadowSize)
@@ -569,7 +575,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     syncRendererSize()
     resetFpsSampling(opts.auto ? 6000 : 4500)
     try {
-      localStorage.setItem(QUALITY_KEY, quality)
+      if (opts.auto) {
+        localStorage.setItem(QUALITY_AUTO_KEY, JSON.stringify({ q: quality, at: Date.now() }))
+      } else if (!opts.silent) {
+        localStorage.removeItem(QUALITY_AUTO_KEY)
+        localStorage.setItem(QUALITY_KEY, quality)
+      }
     } catch {}
     if (!opts.silent) {
       api.toast((opts.auto ? '⚡ 幀率偏低，已自動降為' : '🎨 畫質切換為') + '「' + qualityCfg.label + '」')
@@ -577,10 +588,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
   function noteFrameForQuality(ts, frameMs) {
     if (document.hidden || quality === 'low' || ts < fpsCooldownUntil) return
-    if (frameMs > 180) return
+    // 單次長幀（編譯／切分頁）不計；連續長幀代表裝置真的跑不動，必須計入
+    const isolatedHitch = frameMs > 180 && !lastFrameWasLong
+    lastFrameWasLong = frameMs > 180
+    if (isolatedHitch || frameMs > 2000) return
     fpsWindowMs += frameMs
     fpsWindowFrames++
-    if (fpsWindowFrames < 24 || fpsWindowMs < 1800) return
+    if (fpsWindowMs < 1800 || (fpsWindowFrames < 24 && fpsWindowMs < 4000)) return
     const fps = (fpsWindowFrames * 1000) / fpsWindowMs
     fpsWindowMs = 0
     fpsWindowFrames = 0
@@ -2164,11 +2178,59 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     if (!g) return
     g.traverse((obj) => {
       if (obj.geometry && !(obj.geometry.userData && obj.geometry.userData.shared)) obj.geometry.dispose()
+      if (obj.isInstancedMesh) obj.dispose() // 釋放 instanceMatrix／instanceColor 的 GPU buffer
       if (obj.material) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
-        for (const m of mats) m.dispose()
+        for (const m of mats) if (!m.userData.shared) m.dispose()
       }
     })
+  }
+
+  // ── 大型 InstancedMesh 依空間切塊：整條賽道的樹／建築原本共用一個包圍球，永遠不會被視錐剔除 ──
+  const CHUNK_CELL = 160
+  const CHUNK_MIN_TRIS = 8000
+  function chunkInstancedMeshes(group) {
+    const m4 = new THREE.Matrix4()
+    const col = new THREE.Color()
+    for (const src of group.children.slice()) {
+      if (!src.isInstancedMesh || !src.frustumCulled) continue
+      const geo = src.geometry
+      const tris = (geo.index ? geo.index.count : geo.attributes.position.count) / 3
+      if (tris * src.count < CHUNK_MIN_TRIS) continue
+      // 幾何帶逐實例屬性者（高樓 aBldgStyle）索引無法直接重排，維持原樣
+      if (Object.values(geo.attributes).some((a) => a.isInstancedBufferAttribute)) continue
+      const cells = new Map()
+      for (let i = 0; i < src.count; i++) {
+        src.getMatrixAt(i, m4)
+        const key = Math.floor(m4.elements[12] / CHUNK_CELL) + ',' + Math.floor(m4.elements[14] / CHUNK_CELL)
+        const list = cells.get(key)
+        if (list) list.push(i)
+        else cells.set(key, [i])
+      }
+      if (cells.size < 2) continue
+      for (const ids of cells.values()) {
+        const im = new THREE.InstancedMesh(geo, src.material, ids.length)
+        ids.forEach((id, k) => {
+          src.getMatrixAt(id, m4)
+          im.setMatrixAt(k, m4)
+          if (src.instanceColor) {
+            src.getColorAt(id, col)
+            im.setColorAt(k, col)
+          }
+        })
+        im.castShadow = src.castShadow
+        im.receiveShadow = src.receiveShadow
+        im.renderOrder = src.renderOrder
+        im.position.copy(src.position)
+        im.quaternion.copy(src.quaternion)
+        im.scale.copy(src.scale)
+        im.computeBoundingSphere()
+        im.boundingSphere.radius += 1.5 // 預留樹冠隨風擺動的位移
+        group.add(im)
+      }
+      group.remove(src)
+      src.dispose()
+    }
   }
 
   function build3DTrack(trackId) {
@@ -4657,6 +4719,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const cz = (minZ + maxZ) * 0.5
     const mapScale = 176 / span
 
+    chunkInstancedMeshes(trackGroup)
     scene.add(trackGroup)
     const sPosOut = new THREE.Vector3()
     const sTanOut = new THREE.Vector3()
@@ -5786,6 +5849,122 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
   }
 
+  // ── 對手車零件合併：約 70 個 mesh 依材質收斂，外觀不變、大幅減少 Draw Call ──
+  // 純色 Standard 材質的差異（顏色／粗糙度／金屬度）烘進頂點屬性，全部對手車共用同一材質
+  let carPartsMat = null
+  function getCarPartsMat() {
+    if (carPartsMat) return carPartsMat
+    carPartsMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 })
+    carPartsMat.userData.shared = true
+    carPartsMat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec2 aRoughMetal;\nvarying vec2 vRoughMetal;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoughMetal = aRoughMetal;')
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec2 vRoughMetal;')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vRoughMetal.x;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vRoughMetal.y;')
+    }
+    carPartsMat.customProgramCacheKey = () => 'car-parts'
+    return carPartsMat
+  }
+  function isBakeableCarMat(m) {
+    return Boolean(
+      m.isMeshStandardMaterial && !m.isMeshPhysicalMaterial && !m.transparent && !m.map &&
+      m.side === THREE.FrontSide && m.emissive.getHex() === 0
+    )
+  }
+  function collapseMeshes(container) {
+    const buckets = new Map()
+    const retired = new Set()
+    const visit = (node, parentMat) => {
+      for (const o of node.children) {
+        o.updateMatrix()
+        const rel = new THREE.Matrix4().multiplyMatrices(parentMat, o.matrix)
+        if (o.isMesh) {
+          const bake = isBakeableCarMat(o.material)
+          const key = (bake ? 'parts' : o.material.uuid) + (o.castShadow ? ':s' : '')
+          if (!buckets.has(key)) buckets.set(key, { bake, mat: o.material, cast: o.castShadow, items: [] })
+          buckets.get(key).items.push({ mesh: o, rel })
+        }
+        visit(o, rel)
+      }
+    }
+    visit(container, new THREE.Matrix4())
+    const v = new THREE.Vector3()
+    const nm = new THREE.Matrix3()
+    const merged = []
+    for (const { bake, mat, cast, items } of buckets.values()) {
+      const pos = [], nrm = [], uv = [], col = [], rm = [], idx = []
+      for (const { mesh, rel } of items) {
+        const g = mesh.geometry
+        const { position, normal, uv: gUv, color } = g.attributes
+        const base = pos.length / 3
+        nm.getNormalMatrix(rel)
+        for (let i = 0; i < position.count; i++) {
+          v.fromBufferAttribute(position, i).applyMatrix4(rel)
+          pos.push(v.x, v.y, v.z)
+          v.fromBufferAttribute(normal, i).applyMatrix3(nm).normalize()
+          nrm.push(v.x, v.y, v.z)
+          if (bake) {
+            const c = mesh.material.color
+            const vc = mesh.material.vertexColors && color
+            col.push(c.r * (vc ? color.getX(i) : 1), c.g * (vc ? color.getY(i) : 1), c.b * (vc ? color.getZ(i) : 1))
+            rm.push(mesh.material.roughness, mesh.material.metalness)
+          } else {
+            uv.push(gUv ? gUv.getX(i) : 0, gUv ? gUv.getY(i) : 0)
+          }
+        }
+        const n = g.index ? g.index.count : position.count
+        for (let i = 0; i < n; i++) idx.push(base + (g.index ? g.index.getX(i) : i))
+        if (bake) retired.add(mesh.material)
+      }
+      const geo = new THREE.BufferGeometry()
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
+      if (bake) {
+        geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+        geo.setAttribute('aRoughMetal', new THREE.Float32BufferAttribute(rm, 2))
+      } else {
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+      }
+      geo.setIndex(idx)
+      const out = new THREE.Mesh(geo, bake ? getCarPartsMat() : mat)
+      out.castShadow = cast
+      merged.push(out)
+    }
+    container.traverse((o) => { if (o.isMesh) o.geometry.dispose() })
+    for (const m of retired) m.dispose()
+    container.clear()
+    if (merged.length) container.add(...merged)
+  }
+  // 後輪不轉向且同軸同速 → 兩輪併為一根軸；前輪各自保留轉向樞軸
+  function compactOpponentCar(root, bodyTilt, wheels, frontPivots) {
+    const rearFixed = new THREE.Group()
+    const rearAxle = new THREE.Group()
+    for (const pivot of wheels.map((w) => w.parent)) {
+      if (frontPivots.includes(pivot)) continue
+      const spin = wheels.find((w) => w.parent === pivot)
+      rearAxle.position.set(0, pivot.position.y, pivot.position.z)
+      spin.position.x = pivot.position.x
+      rearAxle.add(spin)
+      rearFixed.add(pivot)
+    }
+    collapseMeshes(bodyTilt)
+    collapseMeshes(rearAxle)
+    collapseMeshes(rearFixed)
+    root.add(rearAxle, rearFixed)
+    const frontSpins = wheels.filter((w) => frontPivots.includes(w.parent))
+    for (const spin of frontSpins) {
+      const pivot = spin.parent
+      pivot.remove(spin)
+      collapseMeshes(pivot)
+      collapseMeshes(spin)
+      pivot.add(spin)
+    }
+    return [...frontSpins, rearAxle]
+  }
+
   function createCarMesh(colorIdx, labelName, withCockpit = false) {
     const col = CAR_COLORS[colorIdx % CAR_COLORS.length]
     const root = new THREE.Group()
@@ -6169,7 +6348,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const caliperMat = new THREE.MeshStandardMaterial({ color: colorIdx === 2 ? '#ef4444' : '#eab308', roughness: 0.28, metalness: 0.45 })
     const brakeDiscMats = []
 
-    const wheels = []
+    let wheels = []
     const frontPivots = []
     const wheelOffsets = [
       [-0.95, 0.36, -1.38, true],
@@ -6189,14 +6368,15 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       spokes.position.x = wx < 0 ? -0.145 : 0.145
       spinGroup.add(tire, swDisk, spokes)
 
-      const discMat = new THREE.MeshStandardMaterial({
+      // 對手車四碟共用材質（熱度永遠同步），讓後軸可合併
+      const discMat = (!withCockpit && brakeDiscMats[0]) || new THREE.MeshStandardMaterial({
         color: '#64748b',
         emissive: '#ff4d12',
         emissiveIntensity: 0,
         metalness: 0.78,
         roughness: 0.32,
       })
-      brakeDiscMats.push(discMat)
+      if (!brakeDiscMats.includes(discMat)) brakeDiscMats.push(discMat)
       const disc = new THREE.Mesh(discGeo, discMat)
       disc.position.x = wx < 0 ? -0.05 : 0.05
       const caliper = new THREE.Mesh(caliperGeo, caliperMat)
@@ -6210,7 +6390,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
     const cockpit = withCockpit ? createCockpitRig(col, paintMat, carbonMat) : null
     if (cockpit) bodyTilt.add(cockpit.group)
+    else wheels = compactOpponentCar(root, bodyTilt, wheels, frontPivots)
 
+    let labelTex = null
     if (labelName) {
       const nc = document.createElement('canvas')
       nc.width = 256
@@ -6227,6 +6409,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       ng.fillText(labelName.slice(0, 12), 132, 33)
       const ntex = new THREE.CanvasTexture(nc)
       ntex.colorSpace = THREE.SRGBColorSpace
+      labelTex = ntex
       const nameSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: ntex, transparent: true }))
       nameSprite.position.set(0, 2.15, 0)
       nameSprite.scale.set(3.2, 0.8, 1)
@@ -6254,8 +6437,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       wheels,
       frontPivots,
       colorIdx,
+      labelName,
       dispose() {
         disposeGroup(root)
+        if (labelTex) labelTex.dispose() // 名牌為每車專屬貼圖，材質 dispose 不會連帶釋放
       },
     }
   }
@@ -6822,7 +7007,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       if (obj.material) {
         const prev = Array.isArray(obj.material) ? obj.material : [obj.material]
         for (const m of prev) {
-          if (m && m !== ghostHoloMat && m.dispose) m.dispose()
+          if (m && m !== ghostHoloMat && !m.userData.shared && m.dispose) m.dispose()
         }
         if (obj.isMesh && obj.geometry && obj.geometry.type === 'PlaneGeometry') {
           obj.visible = false
@@ -6909,14 +7094,6 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     playerCar.dispose()
     playerCar = createCarMesh(colorIdx, null, true)
     scene.add(playerCar.root)
-  }
-
-  function clearOpponentMeshes() {
-    for (const m of opponentMeshes.values()) {
-      scene.remove(m.root)
-      m.dispose()
-    }
-    opponentMeshes.clear()
   }
 
   // ── Web Audio GT3 多諧波引擎聲浪＋風切＋換檔爆音＋路緣石震動音效 ──
@@ -7209,7 +7386,6 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     local.colorIdx = myRec ? myRec.colorIdx : 0
     syncPlayerCarColor(local.colorIdx)
     remoteCars.clear()
-    clearOpponentMeshes()
     const humanCount = Object.keys(race.players || {}).length
     spawnAiPack(race.seed || 1001, humanCount, race.laps || 2)
   }
@@ -8082,12 +8258,6 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const key = order.length + ':' + local.colorIdx
       if (aiCars.length === 0 || local.lobbyAiKey !== key) {
         local.lobbyAiKey = key
-        for (const [uid, mesh] of opponentMeshes.entries()) {
-          if (!String(uid).startsWith('ai_')) continue
-          scene.remove(mesh.root)
-          mesh.dispose()
-          opponentMeshes.delete(uid)
-        }
         spawnAiPack(roomState.seed || 1001, order.length, roomState.laps || 2)
       }
     }
@@ -8221,8 +8391,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const heat = braking ? Math.min(5.0, (speed / MAX_SPEED) * 5.0) : 0.0
       for (const dm of carMesh.brakeDiscMats) dm.emissiveIntensity = heat
     }
+    carMesh.flameMat.visible = Boolean(nitro) // 未噴氮氣時整個略過，不送全透明 Draw Call
     carMesh.flameMat.opacity = nitro ? (0.72 + Math.random() * 0.28) : 0.0
     if (carMesh.flameCoreMat) {
+      carMesh.flameCoreMat.visible = Boolean(nitro)
       carMesh.flameCoreMat.opacity = nitro ? (0.85 + Math.random() * 0.15) : 0.0
     }
     return { pos: carMesh.root.position.clone(), tan: tan.clone(), right: right.clone() }
@@ -8364,6 +8536,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     for (const r of [...remoteCars.values(), ...aiCars]) {
       activeOpponents.add(r.uid)
       let mesh = opponentMeshes.get(r.uid)
+      // 跨局重用車體；只有換色或改名才重建，離場者由下方清理
+      if (mesh && (mesh.colorIdx !== r.colorIdx || mesh.labelName !== r.name)) {
+        scene.remove(mesh.root)
+        mesh.dispose()
+        mesh = null
+      }
       if (!mesh) {
         mesh = createCarMesh(r.colorIdx, r.name, false)
         opponentMeshes.set(r.uid, mesh)
