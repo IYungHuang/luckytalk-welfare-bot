@@ -15,6 +15,7 @@
 | `69b03ce` | **組隊大廳**：角色 `charId` 與玩家編號 `slot` 拆開；準備確認＋3 秒倒數；名牌、腳底光圈、隊友邊緣箭頭 |
 | `5da59a8` | **畫布選人畫面**：大廳 4 張角色卡、點畫布選人、金框＋跑動動畫 |
 | `89d9206` | **角色開局配備**（馬可 H×60／菲奧護甲 1／塔馬 R×15／英里手榴彈 10）、**金幣＋補給站**（擊殺／蛇／勳章／POW／破籠取得，Boss 前 3 選項：護甲+1 15、手榴彈+5 10、H 補滿 20，每人每項限購一次）、**Boss 調整**（血量 ×1.2、一階出招 2.34s／二階 1.49s、過熱破綻 1.26s）、護甲同步（`armor` 欄位、WS/HTTP 兩條路徑、夾 0–3）、補給站雪碧圖 `supply_sheet.png`（`?v=14`） |
+| 本輪（待部署） | **P0–P2 跨遊戲優化**：`httpAssets.ts` ETag／304／br／gzip 與 `?v=` 不可變快取（`firebase.json` 移除 `/api/**` `no-store`）；**鋼鐵突擊**接 `LeaderboardStore`（含單／多人、分關卡最高分）、正式結算面板 `#metal-result`、單人暫停（`Esc`/`P`）／合成 BGM／音量持久化、隊友武器／護甲／倒地 HUD、多人切回 1.5s 保護；**方塊 Effect** DAS/ARR/軟降/Ghost/音量持久化、對戰垃圾行 2.6s 預告條與消行抵銷、背景自動暫停；**GT3 賽車**高／中／節能畫質＋低 FPS 降級、分賽道紀錄與半透明幽靈車重播；**三遊戲共用** `#btn-motion` 降低動態、`#conn-pill` 連線狀態、`readGamepad` 手把與 `haptic` 震動回饋 |
 | Cloud Run | `luckytalk-h5-arcade-00027-vj9`（asia-east1，流量 100%）｜正式站 `https://hi-friend-9c21a.web.app/arcade`，health 回 `ok:true, store:"firestore", webhook:true, commandsRegistered:true` |
 
 ### 0.2 選人畫面與工作區
@@ -58,7 +59,7 @@
 - 單人：`PORT=8090 FIRESTORE_ENABLED=false DB_PATH=<tmp>/dev.db pnpm cloud` → `http://localhost:8090/arcade`（8080 可能被其他程式占用）。未登入時 `metal/join`、`metal/start` 回 401 並自動降級單機，**無法測多人功能**。
 - 多人：`PORT=8091 pnpm h5:lab` → 兩個隔離瀏覽器（或一般＋無痕）開 `http://localhost:8091/dev/arcade?uid=u1&name=A` 與 `?uid=u2&name=B`。背景分頁的遊戲迴圈會暫停、角色原地挨打，截圖時注意。
 - 改 client JS 後要**重啟伺服器**（JS 字串在啟動時 import）；改素材要 bump `ART_SRC` 的 `?v=N`（目前 `v=14`）並把檔名加入 `METAL_ASSET_FILES` 白名單。
-- 自動測試：`pnpm typecheck`、`pnpm test`（目前 19 檔、227 測試通過；`test/cloud/metalslug.spec.ts` 涵蓋配備、`startMetalMission` 重置、護甲同步／夾值與 Boss HP ×1.2）。
+- 自動測試：`pnpm typecheck`、`pnpm test`（目前 20 檔、235 測試通過；涵蓋 `httpAssets`、鋼鐵突擊配備／金幣／P1–P2、賽車畫質／幽靈車／分賽道、方塊設定／抵銷）。
 - 部署：`scripts/deploy-firebase.sh` 是互動式（含隱藏輸入 secret），必須由使用者在一般終端機執行；快速更新程式碼可用 `gcloud run deploy luckytalk-h5-arcade --source . --project hi-friend-9c21a --region asia-east1`。
 - 正式站驗證要點：`/api/health` 四項皆正常、`/api/arcade/assets/metal/supply_sheet.png` 回 200、`/api/arcade/assets/metalslug.js` 含 `補給站`／`COIN` 等新字串，瀏覽器開單機演練確認 HUD 與選人卡新文案。
 
