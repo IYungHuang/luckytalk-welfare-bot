@@ -153,6 +153,19 @@ describe('racing room engine', () => {
 		expect(view.recentMatches[0].summary).toContain('小華')
 	})
 
+	it('places every human on a distinct staggered grid slot at the start', () => {
+		const room = newRaceRoom()
+		for (const uid of ['a', 'b', 'c', 'd']) joinRaceRoom(room, { uid, name: uid }, 1000)
+		startRace(room, { uid: 'a', name: 'a' }, 2000)
+		const grid = Object.values(room.players).map((p) => [p.totalZ, p.x])
+		expect(grid).toEqual([
+			[0, -0.42],
+			[190, 0.42],
+			[380, -0.42],
+			[570, 0.42],
+		])
+	})
+
 	it('racing client JS parses cleanly and exposes quality presets, ghost replay, track records and gamepad/reducedMotion', () => {
 		expect(() => new Function(RACING_CLIENT_JS)).not.toThrow()
 		expect(RACING_CLIENT_JS).not.toContain('serverTimeOffsetMs')

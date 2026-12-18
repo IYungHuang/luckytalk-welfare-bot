@@ -627,6 +627,28 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const a = hash2(ix0, iy0), b = hash2(ix1, iy0), c = hash2(ix0, iy1), d = hash2(ix1, iy1)
     return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy
   }
+  // 看台頂棚：金屬浪板接縫＋採光帶＋前緣紅帶（空拍可見）
+  function getStandRoofTex() {
+    return makeCanvasTex('stand_roof_v1', 128, 1024, (g, w, h) => {
+      g.fillStyle = '#aab2bc'
+      g.fillRect(0, 0, w, h)
+      for (let y = 0; y < h; y += 16) {
+        g.fillStyle = 'rgba(40,50,66,0.30)'
+        g.fillRect(0, y, w, 2)
+        g.fillStyle = 'rgba(255,255,255,0.16)'
+        g.fillRect(0, y + 2, w, 2)
+      }
+      for (let y = 52; y < h; y += 128) {
+        g.fillStyle = '#6f8ca6'
+        g.fillRect(24, y, w - 48, 22)
+      }
+      g.fillStyle = '#c62828'
+      g.fillRect(0, 0, 9, h)
+      g.fillStyle = '#4b5563'
+      g.fillRect(w - 5, 0, 5, h)
+    })
+  }
+
   function getDetailNoiseTex() {
     return makeCanvasTex('shared_detail_fbm_v1', 256, 256, (g, w, h) => {
       const img = g.createImageData(w, h)
@@ -2121,6 +2143,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
 
   let trackGroup = null
+  let terrainTex = null
+  let shoreTex = null
+  const _spSize = new THREE.Vector2()
   let rainSystem = null
   let snowSystem = null
   let leafSystem = null
@@ -2261,7 +2286,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     ))
 
     // 地面基底與海灣動態水面（澳門水塘彎、夕陽海岸、東京灣）
-    const groundColor = theme.night ? '#060a14' : (trackId === 'sunset' ? '#1e3a5f' : '#2a3428')
+    const groundColor = theme.night ? '#060a14' : (trackId === 'sunset' ? '#1e3a5f' : trackId === 'alpine' ? '#b4c2ca' : '#2a3428')
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(3400, 3400),
       new THREE.MeshStandardMaterial({ color: groundColor, roughness: 0.96, metalness: 0.0 })
@@ -2278,6 +2303,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         'varying vec3 vWorld, vWaveN;',
         'varying float vCrest;',
         'uniform float uTime, uWaveAmp;',
+        'uniform vec3 uLake;',
+        'uniform sampler2D uShore;',
+        'uniform vec4 uShoreBox;',
+        'uniform float uBeach;',
         'void addGerstner(vec2 xz, vec2 dir, float wl, float steep, float spd, float fade, inout vec3 disp, inout vec3 tang, inout vec3 binorm, inout float crest) {',
         '  float k = 6.2831853 / wl;',
         '  float c = sqrt(9.81 / k) * spd;',
@@ -2300,11 +2329,18 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         '  vec3 tang = vec3(1.0, 0.0, 0.0);',
         '  vec3 binorm = vec3(0.0, 0.0, 1.0);',
         '  float crest = 0.0;',
+        '  fade *= mix(0.15, 1.0, smoothstep(1.5, 2.2, distance(wp0.xz, uLake.xy) / max(1.0, uLake.z))); // 內陸水塘幾乎無浪',
+        '  // 沙灘：近岸浪高收斂，改由整體水線湧上／退下',
+        '  vec2 vlu = (wp0.xz - uShoreBox.xy) / uShoreBox.zw;',
+        '  float vsh = (vlu.x > 0.0 && vlu.x < 1.0 && vlu.y > 0.0 && vlu.y < 1.0) ? texture2D(uShore, vlu).r : 60.0;',
+        '  float nearB = uBeach * (1.0 - smoothstep(4.0, 46.0, vsh));',
+        '  fade *= 1.0 - 0.93 * nearB;',
         '  addGerstner(wp0.xz, normalize(vec2(0.86, 0.51)), 34.0, 0.22 * uWaveAmp, 0.95, fade, disp, tang, binorm, crest);',
         '  addGerstner(wp0.xz, normalize(vec2(0.42, -0.91)), 19.0, 0.19 * uWaveAmp, 1.15, fade, disp, tang, binorm, crest);',
         '  addGerstner(wp0.xz, normalize(vec2(-0.74, 0.67)), 10.5, 0.15 * uWaveAmp, 1.35, fade, disp, tang, binorm, crest);',
         '  addGerstner(wp0.xz, normalize(vec2(0.95, -0.31)), 5.4, 0.11 * uWaveAmp, 1.65, fade, disp, tang, binorm, crest);',
         '  vec3 wp = wp0.xyz + disp;',
+        '  if (vsh > -30.0) wp.y += nearB * (0.10 + 0.30 * sin(uTime * 0.95 + wp0.x * 0.021 + wp0.z * 0.034));',
         '  vWorld = wp;',
         '  vWaveN = normalize(cross(binorm, tang));',
         '  vCrest = crest;',
@@ -2316,8 +2352,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         'varying float vCrest;',
         'uniform float uTime, uNight, uSunset;',
         'uniform vec3 uSunDir, uSunCol, uFog;',
-        'uniform sampler2D uDetail;',
+        'uniform sampler2D uDetail, uShore;',
+        'uniform vec4 uShoreBox;',
+        'uniform float uShoreClip, uBeach;',
         'void main() {',
+        '  // 離岸距離（公尺，正值為海側）；陸地範圍不畫海面，浪頭再高也不會從低窪地面冒出來',
+        '  vec2 lu = (vWorld.xz - uShoreBox.xy) / uShoreBox.zw;',
+        '  float sh = (lu.x > 0.0 && lu.x < 1.0 && lu.y > 0.0 && lu.y < 1.0) ? texture2D(uShore, lu).r : 60.0;',
+        '  if (sh < uShoreClip) discard;',
         '  vec2 uv1 = vWorld.xz * 0.022 + vec2(uTime * 0.018, -uTime * 0.014);',
         '  vec2 uv2 = vWorld.xz * 0.068 + vec2(-uTime * 0.029, uTime * 0.024);',
         '  vec2 uv3 = vWorld.xz * 0.165 + vec2(uTime * 0.041, uTime * 0.036);',
@@ -2343,6 +2385,18 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         '  float whitecap = smoothstep(0.46, 0.80, vCrest * 1.05 + foamNoise * 0.52) * smoothstep(0.26, 0.55, vCrest);',
         '  vec3 foamCol = uNight > 0.5 ? vec3(0.35, 0.52, 0.72) : (uSunset > 0.5 ? vec3(1.0, 0.85, 0.74) : vec3(0.94, 0.98, 1.0));',
         '  col = mix(col, foamCol, clamp(whitecap * 0.72, 0.0, 0.85));',
+        '  // 岸邊：貼岸翻騰泡沫＋往岸推進的碎浪線（噪聲打散成蕾絲狀）',
+        '  float lace = smoothstep(0.34, 0.62, d2.r * 0.45 + d3.g * 0.55);',
+        '  float surge = 0.5 + 0.5 * sin(uTime * 1.5 + d1.r * 9.0 + (vWorld.x + vWorld.z) * 0.05);',
+        '  float reach = mix(1.6, 3.4, surge) * mix(1.0, 1.7, uBeach);',
+        '  float contact = (1.0 - smoothstep(0.0, reach, sh)) * mix(0.55, 1.0, lace);',
+        '  float bandW = mix(9.0, 24.0, uBeach);',
+        '  float ph = sh / mix(3.4, 7.5, uBeach) + uTime * mix(0.55, 0.34, uBeach) + (d1.g - 0.5) * 1.5;',
+        '  float ridge = fract(ph);',
+        '  float breaker = smoothstep(0.55, 0.93, ridge) * (1.0 - smoothstep(0.95, 1.0, ridge));',
+        '  breaker *= (1.0 - smoothstep(bandW * 0.35, bandW, sh)) * lace * smoothstep(0.30, 0.55, d1.b + 0.12);',
+        '  col = mix(col, shallow * (uNight > 0.5 ? 1.2 : 1.5) + skyRef * 0.12, (1.0 - smoothstep(0.0, bandW, sh)) * 0.38);',
+        '  col = mix(col, foamCol, clamp(contact * 0.92 + breaker * 0.75, 0.0, 0.95));',
         '  float dist = length(cameraPosition - vWorld);',
         '  float fogF = 1.0 - exp(-pow(dist * 0.00105, 2.0));',
         '  col = mix(col, uFog, clamp(fogF, 0.0, 1.0));',
@@ -2358,6 +2412,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         uSunCol: { value: new THREE.Color(theme.night ? '#38bdf8' : theme.sunColor) },
         uFog: { value: new THREE.Color(theme.fogColor) },
         uDetail: { value: detailTex },
+        uLake: { value: new THREE.Vector3(0, 0, 0.001) },
+        uShore: { value: null },
+        uShoreBox: { value: new THREE.Vector4(0, 0, 1, 1) },
+        uShoreClip: { value: trackId === 'sunset' ? -16 : -1.2 },
+        uBeach: { value: trackId === 'sunset' ? 1 : 0 },
       }
       const waterGeo = new THREE.PlaneGeometry(2600, 2600, 160, 160)
       waterGeo.rotateX(-Math.PI / 2)
@@ -2713,14 +2772,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         } else if (trackId === 'sunset') {
           // 夕陽海岸右側：連續地中海濱海度假大街露台
           cityPos.push(p.x + r.x * (halfW + 0.6), p.y - 0.12, p.z + r.z * (halfW + 0.6))
-          cityPos.push(p.x + r.x * (halfW + 86), p.y - 0.2, p.z + r.z * (halfW + 86))
-          cityPos.push(p.x + r.x * (halfW + 88), -12.0, p.z + r.z * (halfW + 88))
+          cityPos.push(p.x + r.x * (halfW + 22), p.y - 0.3, p.z + r.z * (halfW + 22))
+          cityPos.push(p.x + r.x * (halfW + 24), p.y - 4, p.z + r.z * (halfW + 24))
           cityUv.push(0, i * 0.2, 1, i * 0.2, 1.2, i * 0.2)
         } else if (trackId === 'tokyo') {
           // 東京灣右側芝浦港區連續填海街區島
           cityPos.push(p.x + r.x * (halfW + 14), 0.85, p.z + r.z * (halfW + 14))
-          cityPos.push(p.x + r.x * (halfW + 96), 0.85, p.z + r.z * (halfW + 96))
-          cityPos.push(p.x + r.x * (halfW + 98), -12.0, p.z + r.z * (halfW + 98))
+          cityPos.push(p.x + r.x * (halfW + 24), 0.85, p.z + r.z * (halfW + 24))
+          cityPos.push(p.x + r.x * (halfW + 26), -4.0, p.z + r.z * (halfW + 26))
           cityUv.push(0, i * 0.2, 1, i * 0.2, 1.2, i * 0.2)
         }
       } else {
@@ -2813,15 +2872,6 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           beachGeo,
           new THREE.MeshStandardMaterial({ color: '#d6b88e', roughness: 0.95, side: THREE.DoubleSide })
         ))
-      }
-      if (trackId === 'macau') {
-        // 澳門外港對岸遠景半島陸地（讓遠景高樓群成片坐落於半島上，而非浮在海中）
-        const penMesh = new THREE.Mesh(
-          new THREE.CylinderGeometry(240, 265, 16, 28),
-          new THREE.MeshStandardMaterial({ color: '#4c545c', roughness: 0.92 })
-        )
-        penMesh.position.set(160 * theme.worldScale, -7.8, -80 * theme.worldScale)
-        trackGroup.add(penMesh)
       }
       if (trackId === 'tokyo') {
         // 東京灣首都高架橋混凝土箱樑與 T 型橋墩
@@ -3108,6 +3158,34 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     )
     pitMesh.position.set(-halfW - 4.8, 3.3, 18)
     straightGroup.add(pitMesh)
+    // 遠鏡頭可見的屋頂／背面：Pit 屋頂板＋空調機組、看台與 Pit 下方的實體地坪
+    const py = createYard()
+    const concrete = theme.night ? '#2b3446' : '#9aa0a6'
+    const roofCol = theme.night ? '#3b4558' : '#b9bfc6'
+    py.box([halfW + 8.4, -3.1, 18], [15.6, 6, 100], concrete, 0)
+    py.box([-halfW - 8.4, -3.1, 18], [15.6, 6, 100], concrete, 0)
+    py.box([-halfW - 4.8, 6.72, 18], [5.9, 0.26, 78.6], roofCol, 0)
+    py.box([-halfW - 1.95, 6.95, 18], [0.2, 0.5, 78.6], '#dc2626', 0)
+    py.box([-halfW - 7.65, 6.95, 18], [0.2, 0.5, 78.6], '#dc2626', 0)
+    py.box([-halfW - 7.7, 3.3, 18], [0.16, 6.6, 78.2], '#64748b', 0)
+    for (let k = 0; k < 9; k++) {
+      const az = -17 + k * 8.8
+      py.box([-halfW - 5.4, 7.3, az], [1.9, 0.95, 2.6], '#8b939d', 0)
+      py.box([-halfW - 5.4, 7.82, az], [1.5, 0.1, 2.1], '#374151', 0)
+    }
+    // 看台背牆、出入口、各階端面封板
+    py.box([halfW + 10.12, 3.35, 18], [0.3, 6.7, 86.6], roofCol, 0)
+    for (let k = 0; k < 8; k++) {
+      py.box([halfW + 10.3, 1.4, -18 + k * 10.3], [0.12, 2.8, 2.6], '#1f2937', 0)
+      py.box([halfW + 10.3, 5.0, -18 + k * 10.3], [0.12, 1.5, 7.4], k % 2 ? '#dc2626' : '#1d4ed8', 0)
+    }
+    for (let tier = 0; tier < 4; tier++) {
+      const th = 1.7 + tier * 1.4
+      py.box([halfW + 2.5 + tier * 2.1, th * 0.5 - 0.03, 18], [2.3, th - 0.06, 86.4], concrete, 0)
+    }
+    const standShell = new THREE.Mesh(py.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }))
+    standShell.receiveShadow = true
+    straightGroup.add(standShell)
     const pitAwning = new THREE.Mesh(
       new THREE.BoxGeometry(2.6, 0.24, 79),
       new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.45, metalness: 0.3 })
@@ -3135,21 +3213,21 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     straightGroup.add(standRail)
     const aisleMat = new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.88 })
     for (let az = -16; az <= 52; az += 22) {
-      const stair = new THREE.Mesh(new THREE.BoxGeometry(8.6, 5.8, 1.35), aisleMat)
-      stair.position.set(halfW + 5.6, 2.75, az)
+      const stair = new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.6, 1.35), aisleMat)
+      stair.position.set(halfW + 5.5, 3.1, az)
       stair.rotation.z = 0.55
       straightGroup.add(stair)
     }
     const canopyMesh = new THREE.Mesh(
       new THREE.BoxGeometry(11.5, 0.35, 88),
-      new THREE.MeshStandardMaterial({ color: '#cbd5e1', metalness: 0.45, roughness: 0.4 })
+      new THREE.MeshStandardMaterial({ map: getStandRoofTex(), metalness: 0.15, roughness: 0.7 })
     )
     canopyMesh.position.set(halfW + 5.8, 9.2, 18)
     canopyMesh.rotation.z = -0.14
     straightGroup.add(canopyMesh)
     for (let pz = -20; pz <= 56; pz += 19) {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 9.2, 8), pillarMat)
-      col.position.set(halfW + 9.8, 4.6, pz)
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 8.4, 8), pillarMat)
+      col.position.set(halfW + 10.6, 4.2, pz)
       const truss = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.22, 0.24), pillarMat)
       truss.position.set(halfW + 5.8, 8.85, pz)
       truss.rotation.z = -0.14
@@ -3253,6 +3331,266 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     straightGroup.add(flashPoints)
     foliageTimeUniforms.push(flashMat.uniforms.uTime)
 
+    // 9c. 場地地形：賽道內側補成連續陸地（阿爾卑斯含外側山谷），讓遠鏡頭下的建築與樹木都落在地面上
+    const rnd2 = (a, b) => {
+      const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453
+      return v - Math.floor(v)
+    }
+    const isAlp = trackId === 'alpine'
+    const TN = 120
+    let tMinX = Infinity, tMaxX = -Infinity, tMinZ = Infinity, tMaxZ = -Infinity
+    const tPts = []
+    for (let i = 0; i < SAMPLES; i += 2) {
+      const q = samplePts[i]
+      tPts.push(q)
+      tMinX = Math.min(tMinX, q.x); tMaxX = Math.max(tMaxX, q.x)
+      tMinZ = Math.min(tMinZ, q.z); tMaxZ = Math.max(tMaxZ, q.z)
+    }
+    const tMargin = isAlp ? 250 : 30
+    tMinX -= tMargin; tMaxX += tMargin; tMinZ -= tMargin; tMaxZ += tMargin
+    const tW = tMaxX - tMinX, tH = tMaxZ - tMinZ
+    const insideLoop = (x, z) => {
+      let c = false
+      for (let i = 0, j = tPts.length - 1; i < tPts.length; j = i++) {
+        const a = tPts[i], b = tPts[j]
+        if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) c = !c
+      }
+      return c
+    }
+    const tY = new Float32Array((TN + 1) * (TN + 1))
+    const tD = new Float32Array((TN + 1) * (TN + 1))
+    const tIn = new Uint8Array((TN + 1) * (TN + 1))
+    let lakeX = 0, lakeZ = 0, lakeD = 0
+    for (let gz = 0; gz <= TN; gz++) {
+      for (let gx = 0; gx <= TN; gx++) {
+        const x = tMinX + (gx / TN) * tW, z = tMinZ + (gz / TN) * tH
+        const k = gz * (TN + 1) + gx
+        let d2Min = Infinity, ws = 0, ys = 0, cap = Infinity
+        for (let i = 0; i < tPts.length; i++) {
+          const q = tPts[i]
+          const dx = q.x - x, dz = q.z - z
+          const d2 = dx * dx + dz * dz
+          if (d2 < d2Min) d2Min = d2
+          const w = 1 / ((d2 + 25) * (d2 + 25))
+          ws += w; ys += w * q.y
+          // 任何路段旁都壓在路面以下，地形不會冒出賽道
+          const cp = q.y - 1.3 + Math.max(0, Math.sqrt(d2) - halfW - 14) * 0.45
+          if (cp < cap) cap = cp
+        }
+        const d = Math.sqrt(d2Min)
+        const inside = insideLoop(x, z)
+        let y = trackId === 'tokyo' ? 0.5 : ys / ws - 0.8
+        if (isAlp) {
+          const far = smoothStep01(halfW + 20, halfW + 90, d)
+          y += far * (7 * Math.sin(x * 0.021 + 1.3) * Math.cos(z * 0.018) + 3 * Math.sin(x * 0.06 + z * 0.045))
+          if (!inside) y += (-36.5 - y) * smoothStep01(60, 235, d)
+        }
+        y = Math.min(y, cap)
+        if (!isAlp && !inside) y -= 2 + d * 2.5
+        tY[k] = y; tD[k] = d; tIn[k] = inside ? 1 : 0
+        if (inside && d > lakeD) { lakeD = d; lakeX = x; lakeZ = z }
+      }
+    }
+    // 沿海場地內陸保留一座水塘／內港（地形下挖到海平面以下，自然露出水面）
+    const lakeR = isAlp ? 0 : Math.min(62, lakeD * 0.42)
+    const lakeEdge = (x, z) => {
+      const a = Math.atan2(z - lakeZ, x - lakeX)
+      return Math.hypot(x - lakeX, z - lakeZ) / (lakeR * (1 + 0.13 * Math.sin(a * 3 + 0.8) + 0.07 * Math.sin(a * 5)))
+    }
+    if (lakeR > 0) {
+      for (let gz = 0; gz <= TN; gz++) {
+        for (let gx = 0; gx <= TN; gx++) {
+          const k = gz * (TN + 1) + gx
+          if (!tIn[k]) continue
+          const e = lakeEdge(tMinX + (gx / TN) * tW, tMinZ + (gz / TN) * tH)
+          if (e < 1.35) tY[k] += (-7 - tY[k]) * (1 - smoothStep01(0.8, 1.35, e))
+        }
+      }
+    }
+    if (shoreTex) shoreTex.dispose()
+    shoreTex = null
+    if (waterUniforms) {
+      // 離岸距離圖：外側取「離中心線距離 − 海堤／沙灘水線位移」，內側只有水塘為正值
+      const wallOff = halfW + 8.65
+      const shoreOffAt = (i) => {
+        const u = (i % SAMPLES) / SAMPLES
+        if (trackId === 'sunset') return halfW + 8.2 + 22.6 + Math.sin(i * 0.23) * 2.5
+        if (trackId === 'macau' && u >= 0.13 && u <= 0.44) return halfW + 84.5
+        return wallOff
+      }
+      // 起跑看台地坪比海堤更外凸，另以方盒距離計算（區域座標：+x 為賽道左側）
+      const pS0 = curve.getPointAt(0.006)
+      const tS0 = curve.getTangentAt(0.006).normalize()
+      const tLen = Math.hypot(tS0.x, tS0.z) || 1
+      const fwX = tS0.x / tLen, fwZ = tS0.z / tLen
+      const plazaSd = (x, z) => {
+        const dx = x - pS0.x, dz = z - pS0.z
+        const ax = Math.abs(dx * fwZ - dz * fwX - (halfW + 8.4)) - 7.8
+        const az = Math.abs(dx * fwX + dz * fwZ - 18) - 50
+        return Math.hypot(Math.max(ax, 0), Math.max(az, 0)) + Math.min(Math.max(ax, az), 0)
+      }
+      const SN = 224
+      const sMargin = halfW + 84.5 + 45
+      const sx0 = tMinX + tMargin - sMargin, sz0 = tMinZ + tMargin - sMargin
+      const sW = tW - tMargin * 2 + sMargin * 2, sH = tH - tMargin * 2 + sMargin * 2
+      const shoreAt = (x, z) => {
+        let bi = 0, bd = Infinity
+        for (let i = 0; i < SAMPLES; i += 4) {
+          const q = samplePts[i]
+          const d2 = (q.x - x) * (q.x - x) + (q.z - z) * (q.z - z)
+          if (d2 < bd) { bd = d2; bi = i }
+        }
+        let best = Infinity, off = wallOff
+        for (let o = -4; o < 4; o++) {
+          const i0 = (bi + o + SAMPLES) % SAMPLES
+          const a = samplePts[i0], b = samplePts[(i0 + 1) % SAMPLES]
+          const ex = b.x - a.x, ez = b.z - a.z
+          const t = Math.max(0, Math.min(1, ((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez || 1)))
+          const d = Math.hypot(a.x + ex * t - x, a.z + ez * t - z)
+          if (d < best) { best = d; off = shoreOffAt(i0 + (t > 0.5 ? 1 : 0)) }
+        }
+        if (insideLoop(x, z)) {
+          const lk = (1.15 - lakeEdge(x, z)) * lakeR
+          return lk > -1.2 ? lk : -45 - best
+        }
+        return trackId === 'sunset' ? best - off : Math.min(best - off, plazaSd(x, z))
+      }
+      const sArr = new Uint16Array(SN * SN)
+      for (let gz = 0; gz < SN; gz++) {
+        for (let gx = 0; gx < SN; gx++) {
+          sArr[gz * SN + gx] = THREE.DataUtils.toHalfFloat(
+            shoreAt(sx0 + ((gx + 0.5) / SN) * sW, sz0 + ((gz + 0.5) / SN) * sH)
+          )
+        }
+      }
+      shoreTex = new THREE.DataTexture(sArr, SN, SN, THREE.RedFormat, THREE.HalfFloatType)
+      shoreTex.magFilter = THREE.LinearFilter
+      shoreTex.minFilter = THREE.LinearFilter
+      shoreTex.needsUpdate = true
+      waterUniforms.uShore.value = shoreTex
+      waterUniforms.uShoreBox.value.set(sx0, sz0, sW, sH)
+      waterUniforms.uLake.value.set(lakeX, lakeZ, Math.max(0.001, lakeR))
+
+      // 拍岸水花：單一 draw call，軌跡全在著色器計算，起噴時刻對齊主浪波峰
+      const PER = 44
+      const spBase = [], spSeed = [], spNrm = []
+      for (let i = 0; i < SAMPLES; i++) {
+        const q = samplePts[i], r = sampleRights[i]
+        const rl = Math.hypot(r.x, r.z) || 1
+        const nx = -r.x / rl, nz = -r.z / rl
+        const along = (q.x - pS0.x) * fwX + (q.z - pS0.z) * fwZ
+        const nearStart = Math.hypot(q.x - pS0.x, q.z - pS0.z) < 90
+        const off = trackId !== 'sunset' && nearStart && Math.abs(along - 18) < 50 ? halfW + 16.2 : shoreOffAt(i)
+        const x = q.x + nx * (off + 0.5), z = q.z + nz * (off + 0.5)
+        if (insideLoop(x, z) || Math.abs(shoreAt(x, z) - 0.5) > 1.2) continue
+        for (let k = 0; k < PER; k++) {
+          spBase.push(x, -2.2, z)
+          spSeed.push(rnd2(i, 71), rnd2(i * PER + k, 72), rnd2(i * PER + k, 73))
+          spNrm.push(nx, nz)
+        }
+      }
+      const spGeo = new THREE.BufferGeometry()
+      spGeo.setAttribute('position', new THREE.Float32BufferAttribute(spBase, 3))
+      spGeo.setAttribute('aSeed', new THREE.Float32BufferAttribute(spSeed, 3))
+      spGeo.setAttribute('aNrm', new THREE.Float32BufferAttribute(spNrm, 2))
+      const spMat = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uBeach: { value: trackId === 'sunset' ? 1 : 0 },
+          uBudget: { value: qualityCfg.particleBudget },
+          uScale: { value: 600 },
+          uCol: { value: new THREE.Color(theme.night ? '#7f9fc4' : trackId === 'sunset' ? '#ffdcc2' : '#f2f9ff') },
+          uFog: { value: new THREE.Color(theme.fogColor) },
+        },
+        vertexShader: [
+          'attribute vec3 aSeed;',
+          'attribute vec2 aNrm;',
+          'uniform float uTime, uBeach, uBudget, uScale;',
+          'varying float vA, vFog, vSeed, vAge;',
+          'float h1(float n) { return fract(sin(n) * 43758.5453); }',
+          'void main() {',
+          '  // 與海面主浪（波長 34、方向 0.86,0.51）同相位',
+          '  vec2 dir = normalize(vec2(0.86, 0.51));',
+          '  float k = 6.2831853 / 34.0;',
+          '  float c = sqrt(9.81 / k) * 0.95;',
+          '  float cyc = (c * uTime - k * dot(dir, position.xz) + 1.5708) / 6.2831853;',
+          '  // 同一道浪在相鄰數公尺的岸段一起炸開，並非每道浪都夠大',
+          '  float wave = floor(cyc);',
+          '  float patchId = floor(dot(position.xz, vec2(-aNrm.y, aNrm.x)) / 14.0);',
+          '  float power = h1(wave * 12.9 + patchId * 78.2);',
+          '  float facing = 0.45 + 0.55 * max(0.0, dot(-aNrm, dir));',
+          '  power = smoothstep(0.58, 1.0, power) * facing;',
+          '  float age = fract(cyc) - aSeed.y * 0.12;',
+          '  float life = clamp(age / 0.88, 0.0, 1.0);',
+          '  float t = max(0.0, age) * 1.15;',
+          '  float vy = (1.2 + 6.4 * aSeed.z * aSeed.z) * (0.55 + 0.55 * power) * mix(1.0, 0.42, uBeach);',
+          '  vec3 p = position;',
+          '  float side = (aSeed.y - 0.5) * 2.0;',
+          '  p.xz += vec2(-aNrm.y, aNrm.x) * (side * (2.6 + 1.4 * t) + (fract(aSeed.z * 17.3) - 0.5) * 1.6);',
+          '  p.xz += aNrm * ((0.3 + fract(aSeed.z * 31.7) * 2.2) * t + uBeach * 5.0 * aSeed.y);',
+          '  p.y += vy * t - 4.9 * t * t;',
+          '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+          '  float on = step(0.001, power) * step(0.0, age) * step(aSeed.y, uBudget);',
+          '  vA = on * smoothstep(0.0, 0.10, life) * (1.0 - smoothstep(0.35, 1.0, life)) * (0.35 + 0.65 * power);',
+          '  vSeed = aSeed.z; vAge = life;',
+          '  float dist = length(mv.xyz);',
+          '  vFog = 1.0 - exp(-pow(dist * 0.00105, 2.0));',
+          '  // 太近的粒子淡出，避免整片白霧糊住鏡頭',
+          '  vA *= smoothstep(2.0, 6.0, dist);',
+          '  gl_Position = projectionMatrix * mv;',
+          '  gl_PointSize = vA > 0.004 ? min(120.0, (0.42 + 0.85 * life + 0.42 * fract(aSeed.z * 53.1)) * uScale / max(0.5, -mv.z)) : 0.0;',
+          '}',
+        ].join('\n'),
+        fragmentShader: [
+          'uniform vec3 uCol, uFog;',
+          'varying float vA, vFog, vSeed, vAge;',
+          'float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+          'float vn(vec2 p) {',
+          '  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+          '  return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y);',
+          '}',
+          'void main() {',
+          '  if (vA < 0.004) discard;',
+          '  vec2 q = gl_PointCoord - 0.5;',
+          '  float r = length(q) * 2.0;',
+          '  // 碎裂水滴：高頻噪聲切出顆粒，隨時間越散越稀',
+          '  vec2 sq = vec2(q.x * 1.25, q.y * 0.8);',
+          '  float n = vn(sq * 9.0 + vSeed * 37.0) * 0.45 + vn(sq * 24.0 + vSeed * 91.0) * 0.55;',
+          '  float cut = mix(0.40, 0.66, vAge);',
+          '  float body = smoothstep(cut, cut + 0.14, n + (0.5 - r) * 0.22) * (1.0 - smoothstep(0.55, 1.0, r));',
+          '  float mist = (1.0 - smoothstep(0.1, 1.0, r)) * vn(q * 5.0 + vSeed * 13.0);',
+          '  float a = (body * 0.72 + mist * 0.34) * vA;',
+          '  if (a < 0.01) discard;',
+          '  vec3 col = uCol * (0.80 + 0.28 * (0.5 - q.y) + 0.1 * n);',
+          '  gl_FragColor = vec4(mix(col, uFog, vFog), a);',
+          '}',
+        ].join('\n'),
+        transparent: true,
+        depthWrite: false,
+      })
+      const spPoints = new THREE.Points(spGeo, spMat)
+      spPoints.frustumCulled = false
+      spPoints.onBeforeRender = (rend, sc, cam) => {
+        // 點大小換算：世界公尺 → 像素
+        spMat.uniforms.uScale.value = rend.getDrawingBufferSize(_spSize).y * 0.5 * cam.projectionMatrix.elements[5]
+        spMat.uniforms.uBudget.value = qualityCfg.particleBudget
+      }
+      trackGroup.add(spPoints)
+      foliageTimeUniforms.push(spMat.uniforms.uTime)
+    }
+    const terrainAt = (arr, x, z) => {
+      const fx = Math.max(0, Math.min(TN - 0.001, ((x - tMinX) / tW) * TN))
+      const fz = Math.max(0, Math.min(TN - 0.001, ((z - tMinZ) / tH) * TN))
+      const ix = Math.floor(fx), iz = Math.floor(fz), ax = fx - ix, az = fz - iz
+      const k = iz * (TN + 1) + ix
+      return (arr[k] * (1 - ax) + arr[k + 1] * ax) * (1 - az) + (arr[k + TN + 1] * (1 - ax) + arr[k + TN + 2] * ax) * az
+    }
+    const groundY = (x, z) => terrainAt(tY, x, z)
+    const footY = (x, z, hw) => Math.min(
+      groundY(x, z), groundY(x - hw, z - hw), groundY(x + hw, z - hw), groundY(x - hw, z + hw), groundY(x + hw, z + hw)
+    )
+    let towerSpots = []
+
     // 10. 自訂 GLSL 2.5D 室內視差＋三平面微水泥建築群（連續街區接地、退縮量體、一樓騎樓與文字招牌）
     const dummy = new THREE.Object3D()
     const totalBldgs = trackId === 'alpine' ? 0 : 84
@@ -3275,21 +3613,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         return m
       }
       // 地面高度模型（與上方地形網格同公式）；回傳 null 代表該處是海面或無地面
-      const bldgLandY = (u, p, side, d) => {
+      const bldgLandY = (u, p, r, side, d) => {
         const off = d - halfW
         if (off < 0) return null
         if (side > 0) {
-          if (trackId === 'tokyo') return off >= 14 && off <= 96 ? 0.85 : null
-          if (trackId === 'sunset') return off <= 86 ? p.y - 0.12 : null
-          const si = Math.round(u * SAMPLES)
-          const hillMask = smoothStep01(0.135, 0.21, u) * (1 - smoothStep01(0.85, 0.91, u))
-          const ridge = 14 + 7 * Math.sin(si * 0.19) + 4.5 * Math.cos(si * 0.43)
-          const hRise = theme.night ? -4.2 : (-4.2 + hillMask * (ridge + 4.2))
-          let y
-          if (off <= 34) y = (p.y - 0.15) + ((p.y + hRise) - (p.y - 0.15)) * Math.max(0, (off - 0.8) / 33.2)
-          else if (off <= 85) y = (p.y + hRise) + (-35 - (p.y + hRise)) * ((off - 34) / 51)
-          else return null
-          return y >= 0.6 ? y : null
+          const x = p.x + r.x * d, z = p.z + r.z * d
+          if (!insideLoop(x, z) || (lakeR > 0 && lakeEdge(x, z) < 1.4)) return null
+          const gy = groundY(x, z)
+          return gy > -1.9 ? gy : null
         }
         if (trackId === 'macau' && u >= 0.14 && u <= 0.43 && off >= 8.5 && off <= 84) return p.y - 0.16
         return null
@@ -3318,12 +3649,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
             dist += 10
           }
           if (!ok) continue
-          const yNear = bldgLandY(u, p, trySide, dist - width / 2)
-          const yFar = bldgLandY(u, p, trySide, dist + width / 2)
-          const yMid = bldgLandY(u, p, trySide, dist)
+          const yNear = bldgLandY(u, p, r, trySide, dist - width / 2)
+          const yFar = bldgLandY(u, p, r, trySide, dist + width / 2)
+          const yMid = bldgLandY(u, p, r, trySide, dist)
           if (yNear === null || yFar === null || yMid === null) continue
           // 基座取足跡最低點再下沉，斜坡上也不會露出懸空底面
-          placed = { bx, bz, baseDeckY: Math.min(yNear, yFar, yMid) - 0.8 }
+          const yFoot = trySide > 0 ? footY(bx, bz, width * 0.55) : Infinity
+          placed = { bx, bz, baseDeckY: Math.min(yNear, yFar, yMid, yFoot) - 0.5 }
           break
         }
         if (!placed) continue
@@ -3332,6 +3664,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         bldgPlacements.push({ bx, bz, rotY, width, floors, styleId, baseDeckY, seed: (i * 0.37) % 1 })
       }
 
+      towerSpots = bldgPlacements
       // 分組建立 3 種階梯退縮塔樓 InstancedMesh（附帶 aBldgStyle 屬性）
       const buckets = [[], [], []]
       bldgPlacements.forEach((bp, idx) => buckets[bp.styleId].push({ ...bp, idx }))
@@ -3442,6 +3775,211 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       })
       trackGroup.add(podiumInst, roofMechInst, beaconInst)
       if (trackId === 'macau' || trackId === 'tokyo') trackGroup.add(signInst)
+    }
+
+    // 10b. 地形網格＋俯視彩繪貼圖（街廓、公園、水岸／雪原）與內陸低層街區、樹林
+    {
+      const CELL = 36
+      const cx0 = Math.ceil(tMinX / CELL), cx1 = Math.floor(tMaxX / CELL)
+      const cz0 = Math.ceil(tMinZ / CELL), cz1 = Math.floor(tMaxZ / CELL)
+      const isPark = (i, j) => rnd2(i + 3, j + 7) < 0.26
+      const pal = trackId === 'sunset'
+        ? { base: '#b59a74', road: '#6f675f', line: '#d9cbb0', park: '#71793f', shore: '#e2c795', blot: ['#a88c66', '#c2a881', '#8f8a56'] }
+        : trackId === 'tokyo'
+          ? { base: '#2a3244', road: '#171c28', line: '#5b6a86', park: '#1c3a33', shore: '#4a566c', blot: ['#242c3d', '#313a4e', '#20293a'] }
+          : isAlp
+            ? { base: '#dfe8ee', blot: ['#cdd9e2', '#f3f7fa', '#b9c7cf', '#8d9c8c'] }
+            : { base: '#8d9188', road: '#54595f', line: '#d5d8d3', park: '#577a41', shore: '#c9c2ac', blot: ['#80867c', '#999d93', '#6e8157'] }
+      const TS = 1024
+      const tc = document.createElement('canvas')
+      tc.width = TS; tc.height = TS
+      const g = tc.getContext('2d')
+      const X = (x) => ((x - tMinX) / tW) * TS, Z = (z) => ((z - tMinZ) / tH) * TS
+      const px = TS / tW, pz = TS / tH
+      g.fillStyle = pal.base
+      g.fillRect(0, 0, TS, TS)
+      for (let i = 0; i < 900; i++) {
+        g.globalAlpha = 0.10 + rnd2(i, 1) * 0.16
+        g.fillStyle = pal.blot[i % pal.blot.length]
+        g.beginPath()
+        g.ellipse(rnd2(i, 2) * TS, rnd2(i, 3) * TS, 6 + rnd2(i, 4) * 34, 5 + rnd2(i, 5) * 22, rnd2(i, 6) * 3, 0, 7)
+        g.fill()
+      }
+      g.globalAlpha = 1
+      if (!isAlp) {
+        for (let i = cx0 - 1; i <= cx1; i++) {
+          for (let j = cz0 - 1; j <= cz1; j++) {
+            if (!isPark(i, j)) continue
+            g.fillStyle = pal.park
+            g.fillRect(X(i * CELL), Z(j * CELL), CELL * px, CELL * pz)
+          }
+        }
+        const lines = (col, w) => {
+          g.fillStyle = col
+          for (let i = cx0; i <= cx1; i++) g.fillRect(X(i * CELL) - (w * px) / 2, 0, w * px, TS)
+          for (let j = cz0; j <= cz1; j++) g.fillRect(0, Z(j * CELL) - (w * pz) / 2, TS, w * pz)
+        }
+        lines(pal.line, 8.4)
+        lines(pal.road, 6.6)
+        // 水岸步道
+        g.fillStyle = pal.shore
+        g.beginPath()
+        for (let a = 0; a <= 64; a++) {
+          const th = (a / 64) * Math.PI * 2
+          const rr = lakeR * (1 + 0.13 * Math.sin(th * 3 + 0.8) + 0.07 * Math.sin(th * 5)) * 1.36
+          g.lineTo(X(lakeX + Math.cos(th) * rr), Z(lakeZ + Math.sin(th) * rr))
+        }
+        g.fill()
+      }
+      if (terrainTex) terrainTex.dispose()
+      terrainTex = new THREE.CanvasTexture(tc)
+      terrainTex.colorSpace = THREE.SRGBColorSpace
+      terrainTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+
+      const tPos = [], tUv = [], tIdx = []
+      for (let gz = 0; gz <= TN; gz++) {
+        for (let gx = 0; gx <= TN; gx++) {
+          tPos.push(tMinX + (gx / TN) * tW, tY[gz * (TN + 1) + gx], tMinZ + (gz / TN) * tH)
+          tUv.push(gx / TN, 1 - gz / TN)
+          if (gx < TN && gz < TN) {
+            const a = gz * (TN + 1) + gx, b = a + 1, c = a + TN + 1, d = c + 1
+            if (isAlp || tIn[a] || tIn[b] || tIn[c] || tIn[d]) tIdx.push(a, c, b, b, c, d)
+          }
+        }
+      }
+      const tGeo = new THREE.BufferGeometry()
+      tGeo.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3))
+      tGeo.setAttribute('uv', new THREE.Float32BufferAttribute(tUv, 2))
+      tGeo.setIndex(tIdx)
+      tGeo.computeVertexNormals()
+      const terrainMesh = new THREE.Mesh(tGeo, new THREE.MeshStandardMaterial({ map: terrainTex, roughness: 0.95 }))
+      terrainMesh.receiveShadow = true
+      trackGroup.add(terrainMesh)
+
+      // 與賽道、山脊、高樓、水塘保持距離才可落點
+      const spotFree = (x, z, rad) => {
+        if (!isAlp && !insideLoop(x, z)) return false
+        const d = terrainAt(tD, x, z)
+        if (d < halfW + 26 + rad) return false
+        if (!isAlp && lakeEdge(x, z) < 1.4 + rad / Math.max(1, lakeR)) return false
+        if (trackId !== 'tokyo' && d < halfW + 54 + rad) {
+          // 右側山脊地形在此範圍內高於地面
+          let best = 0, bd = Infinity
+          for (let i = 0; i < tPts.length; i++) {
+            const q = (tPts[i].x - x) * (tPts[i].x - x) + (tPts[i].z - z) * (tPts[i].z - z)
+            if (q < bd) { bd = q; best = i }
+          }
+          const bu = (best * 2) / SAMPLES
+          if (isAlp ? insideLoop(x, z) : bu > 0.14 && bu < 0.9) return false
+        }
+        for (const t of towerSpots) {
+          if (Math.hypot(t.bx - x, t.bz - z) < t.width * 0.75 + rad + 2) return false
+        }
+        return true
+      }
+      const houses = [], trees = []
+      if (isAlp) {
+        for (let i = 0; i < 1500 && trees.length < 420; i++) {
+          const x = tMinX + rnd2(i, 11) * tW, z = tMinZ + rnd2(i, 12) * tH
+          if (Math.sin(x * 0.017) + Math.cos(z * 0.021 + 1) + rnd2(i, 13) < 0.5) continue
+          if (terrainAt(tD, x, z) < 190 && spotFree(x, z, 3)) trees.push([x, z, 0.9 + rnd2(i, 14) * 0.9])
+        }
+      } else {
+        for (let i = cx0 - 1; i <= cx1; i++) {
+          for (let j = cz0 - 1; j <= cz1; j++) {
+            const park = isPark(i, j)
+            for (let q = 0; q < (park ? 6 : 4); q++) {
+              const sd = i * 17 + j * 53 + q * 5
+              if (park) {
+                const x = (i + 0.2 + rnd2(sd, 21) * 0.6) * CELL, z = (j + 0.2 + rnd2(sd, 22) * 0.6) * CELL
+                if (spotFree(x, z, 2)) trees.push([x, z, 0.8 + rnd2(sd, 23) * 0.6])
+                continue
+              }
+              const w = 9 + rnd2(sd, 24) * 2.6
+              const x = (i + (q % 2 ? 0.70 : 0.30)) * CELL, z = (j + (q < 2 ? 0.30 : 0.70)) * CELL
+              if (!spotFree(x, z, w * 0.6)) continue
+              const h = trackId === 'sunset' ? 5 + rnd2(sd, 25) * 5 : 6 + rnd2(sd, 25) * 14
+              houses.push({ x, z, w, h, c: rnd2(sd, 26) })
+            }
+          }
+        }
+      }
+      if (trackId === 'macau') {
+        // 外側填海街區平台（u 0.14–0.43）補上低層街屋
+        for (let k = 0; k < 34; k++) {
+          const u = 0.15 + (k / 34) * 0.27
+          const q = curve.getPointAt(u)
+          const r = new THREE.Vector3().crossVectors(curve.getTangentAt(u).normalize(), UP).normalize()
+          for (const off of [58, 74]) {
+            const x = q.x - r.x * (halfW + off), z = q.z - r.z * (halfW + off), w = 9.5
+            if (Math.abs(u - 0.295) < 0.02 || insideLoop(x, z)) continue
+            if (towerSpots.some((t) => Math.hypot(t.bx - x, t.bz - z) < t.width * 0.75 + 8)) continue
+            if (houses.some((o) => Math.hypot(o.x - x, o.z - z) < 14)) continue
+            houses.push({ x, z, w, h: 6 + rnd2(k, off) * 12, c: rnd2(k, off + 1), y: q.y - 0.3 })
+          }
+        }
+      }
+      const d3 = new THREE.Object3D()
+      if (houses.length) {
+        const winTex = makeCanvasTex('lowrise_v1_' + trackId, 128, 128, (c, w, h) => {
+          c.fillStyle = trackId === 'tokyo' ? '#3a4358' : '#f3efe6'
+          c.fillRect(0, 0, w, h)
+          for (let a = 0; a < 5; a++) {
+            for (let b = 0; b < 4; b++) {
+              c.fillStyle = trackId === 'tokyo' ? (rnd2(a, b + 40) < 0.45 ? '#ffdf9a' : '#111827') : '#4b5b6b'
+              c.fillRect(7 + a * 24, 9 + b * 31, 15, 18)
+            }
+          }
+        })
+        const side = new THREE.MeshStandardMaterial({
+          map: winTex, roughness: 0.85,
+          emissive: theme.night ? '#ffffff' : '#000000', emissiveMap: theme.night ? winTex : null, emissiveIntensity: 0.45,
+        })
+        const roof = new THREE.MeshStandardMaterial({ color: trackId === 'sunset' ? '#b5573a' : theme.night ? '#3c465a' : '#b4b0a6', roughness: 0.9 })
+        const hInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), [side, side, roof, roof, side, side], houses.length)
+        const capGeo = trackId === 'sunset' ? new THREE.ConeGeometry(0.78, 1, 4).rotateY(Math.PI / 4) : new THREE.BoxGeometry(0.34, 1, 0.42)
+        const capInst = new THREE.InstancedMesh(capGeo, roof, houses.length)
+        const tints = (trackId === 'sunset' ? ['#fff1dc', '#f4d9b5', '#f2c6a0', '#ffffff'] : theme.night ? ['#ffffff', '#b8c4dd', '#8f9cb8'] : ['#f6e3a8', '#e9c9c0', '#cfe0d4', '#ffffff', '#d6dae0']).map((c) => new THREE.Color(c))
+        houses.forEach((o, k) => {
+          const base = (o.y !== undefined ? o.y : footY(o.x, o.z, o.w * 0.5)) - 0.6
+          const top = (o.y !== undefined ? o.y : groundY(o.x, o.z)) + o.h
+          d3.rotation.set(0, 0, 0)
+          d3.position.set(o.x, (base + top) / 2, o.z)
+          d3.scale.set(o.w, top - base, o.w)
+          d3.updateMatrix()
+          hInst.setMatrixAt(k, d3.matrix)
+          hInst.setColorAt(k, tints[Math.floor(o.c * tints.length)])
+          const ch = trackId === 'sunset' ? 2.6 : 1.8
+          d3.position.set(o.x, top + ch / 2 - 0.02, o.z)
+          d3.scale.set(o.w, ch, o.w)
+          d3.updateMatrix()
+          capInst.setMatrixAt(k, d3.matrix)
+        })
+        trackGroup.add(hInst, capInst)
+      }
+      if (trees.length) {
+        const ty = createYard()
+        const leaf = theme.night ? '#1f4a3c' : trackId === 'sunset' ? '#5d6b32' : '#47702f'
+        if (isAlp) {
+          ty.rod([0, -1, 0], [0, 2, 0], 0.3, '#4a3626', 0.25, 5)
+          ty.rod([0, 1.4, 0], [0, 5.2, 0], 2.2, '#2f4f43', 0.5, 7)
+          ty.rod([0, 3.8, 0], [0, 7.4, 0], 1.6, '#4c6b60', 0.3, 7)
+          ty.rod([0, 6.2, 0], [0, 9.2, 0], 1.0, '#d9e5ea', 0.04, 7)
+        } else {
+          ty.rod([0, -1, 0], [0, 2.4, 0], 0.28, '#5b4632', 0.2, 5)
+          ty.rod([0, 1.9, 0], [0, 3.6, 0], 1.3, leaf, 2.4, 7)
+          ty.rod([0, 3.6, 0], [0, 5.6, 0], 2.4, leaf, 0.9, 7)
+        }
+        const tInst = new THREE.InstancedMesh(ty.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), trees.length)
+        trees.forEach(([x, z, sc], k) => {
+          d3.position.set(x, groundY(x, z) - 0.1, z)
+          d3.rotation.set(0, k * 1.7, 0)
+          d3.scale.setScalar(sc)
+          d3.updateMatrix()
+          tInst.setMatrixAt(k, d3.matrix)
+        })
+        trackGroup.add(tInst)
+      }
     }
 
     // 11. 生態系分流 3D 樹木（澳門板根榕樹 / 夕陽羽葉椰林 / 阿爾卑斯雪松）＋ 樹穴花壇
@@ -3858,7 +4396,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         const r = new THREE.Vector3().crossVectors(curve.getTangentAt(u).normalize(), UP).normalize()
         const side = i % 2 === 0 ? -1 : 1
         const dist = halfW + 4.8 + (i % 4) * 1.4
-        dummy.position.set(p.x + r.x * dist * side, p.y - 0.15, p.z + r.z * dist * side)
+        const rx = p.x + r.x * dist * side, rz = p.z + r.z * dist * side
+        dummy.position.set(rx, side < 0 ? groundY(rx, rz) + 0.2 : p.y - 0.15, rz)
         dummy.scale.set(1.1 + (i % 3) * 0.45, 0.75 + (i % 2) * 0.35, 1.0 + (i % 3) * 0.3)
         dummy.rotation.set(i * 0.4, i * 1.1, i * 0.2)
         dummy.updateMatrix()
@@ -3868,7 +4407,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       // 阿爾卑斯斜頂木屋群
       const cy = createYard()
       cy.box([0, 1.6, 0], [8.5, 3.2, 11], '#78350f', 0.15)
-      cy.box([0, 0.4, 0], [9.0, 1.2, 11.4], '#64748b', 0.1)
+      cy.box([0, -1.6, 0], [9.0, 5.2, 11.4], '#64748b', 0.1)
       cy.box([-2.5, 4.1, 0], [5.4, 0.6, 12.2], '#1e293b', 0.08, [0, 0, 0.48])
       cy.box([2.5, 4.1, 0], [5.4, 0.6, 12.2], '#1e293b', 0.08, [0, 0, -0.48])
       const chaletInst = new THREE.InstancedMesh(
@@ -3877,12 +4416,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         16
       )
       for (let i = 0; i < 16; i++) {
-        const u = (i / 16 + 0.04) % 1
+        const u = 0.06 + (i / 16) * 0.89
         const p = curve.getPointAt(u)
         const t = curve.getTangentAt(u).normalize()
         const r = new THREE.Vector3().crossVectors(t, UP).normalize()
         const dist = halfW + 17 + (i % 3) * 5
-        dummy.position.set(p.x - r.x * dist, p.y - 0.5, p.z - r.z * dist)
+        const hx = p.x - r.x * dist, hz = p.z - r.z * dist
+        dummy.position.set(hx, groundY(hx, hz) + 0.1, hz)
         dummy.scale.set(1, 1, 1)
         dummy.rotation.set(0, Math.atan2(t.x, t.z), 0)
         dummy.updateMatrix()
@@ -5997,7 +6537,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       startedAt: 0,
       finishedAt: 0,
       players: {
-        [d.uid]: { uid: d.uid, name: d.name, colorIdx: 0, totalZ: 0, x: 0, speed: 0, steer: 0, nitro: false, lap: 1, finished: false, finishMs: null },
+        [d.uid]: { uid: d.uid, name: d.name, colorIdx: 0, totalZ: 0, x: -0.42, speed: 0, steer: 0, nitro: false, lap: 1, finished: false, finishMs: null },
       },
       finalStandings: [],
     }
@@ -6373,8 +6913,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     for (let i = 0; i < aiCount; i++) {
       const h = ((seed * (i + 3)) % 97) / 97
       const cIdx = (local.colorIdx + i + 1) % CAR_COLORS.length
-      const startZ = (i + 1) * 190
-      const startX = i % 2 === 0 ? -0.42 : 0.42
+      // 接在真人車手之後的發車格（與伺服器 RACE_GRID_* 一致），不與真人重疊
+      const startZ = (humanCount + i) * 190
+      const startX = (humanCount + i) % 2 === 0 ? -0.42 : 0.42
       list.push({
         uid: 'ai_' + i,
         name: AI_NAMES[i % AI_NAMES.length],
@@ -7338,7 +7879,23 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     return { z: (k * GRID_GAP_Z) % activeTrack.trackLength, x: Math.round(k) % 2 === 0 ? -0.42 : 0.42 }
   }
   function parkCarsOnGrid(myUid) {
-    const remoteIds = [...remoteCars.keys()].filter((id) => id !== myUid).sort()
+    // 依房間名單順序排格（與伺服器起跑順序相同，每位玩家看到的排列一致）
+    const order = Object.keys((roomState && roomState.players) || {})
+    if (!order.includes(myUid)) order.push(myUid)
+    // 大廳先補滿 AI 車隊供展示（真人加入即讓位）；結算階段保留原車隊供成績使用
+    if (roomState.status === 'lobby') {
+      const key = order.length + ':' + local.colorIdx
+      if (aiCars.length === 0 || local.lobbyAiKey !== key) {
+        local.lobbyAiKey = key
+        for (const [uid, mesh] of opponentMeshes.entries()) {
+          if (!String(uid).startsWith('ai_')) continue
+          scene.remove(mesh.root)
+          mesh.dispose()
+          opponentMeshes.delete(uid)
+        }
+        spawnAiPack(roomState.seed || 1001, order.length, roomState.laps || 2)
+      }
+    }
     let k = 0
     const park = (c, slot) => {
       const g = gridSlotPose(slot)
@@ -7346,8 +7903,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       if ('targetZ' in c) { c.targetZ = g.z; c.targetX = g.x }
       c.psi = 0; c.prevPsi = 0; c.speed = 0; c.steer = 0
     }
-    park(local, k++)
-    for (const id of remoteIds) park(remoteCars.get(id), k++)
+    for (const id of order) {
+      const car = id === myUid ? local : remoteCars.get(id)
+      if (car) park(car, k)
+      k++
+    }
     for (const ai of aiCars) park(ai, k++)
     local.gridCount = k
   }
@@ -7480,6 +8040,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   const _wpTip = new THREE.Vector3()
   const _wpPivotUv = { x: 0.84, y: 0.30 }
   const targetFwd = new THREE.Vector3()
+  const _camDir = new THREE.Vector3()
+  const smooth01 = (x) => {
+    const t = Math.max(0, Math.min(1, x))
+    return t * t * (3 - 2 * t)
+  }
 
   function renderFrame(dt) {
     if (!activeTrack) return
@@ -7670,18 +8235,20 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           const a = t * 0.22
           const halfRoad = activeTrack.halfW || 5.5
           camera.position.copy(c).addScaledVector(tan, Math.cos(a) * 16).addScaledVector(rgt, Math.sin(a) * (halfRoad - 1.2))
-          camera.position.y = c.y + 2.8
+          camera.position.y = c.y + 3.8
           camera.lookAt(c.x, c.y + 0.7, c.z)
         } else if (shot === 1) {
-          const sw = Math.sin(t * 0.35) * 2.2
-          camera.position.copy(pTrans.pos).addScaledVector(tan, 6.5).addScaledVector(rgt, 2.4 + sw)
-          camera.position.y = pTrans.pos.y + 0.55
+          // 留在自己車道前方，橫移幅度小於鄰車車身間距
+          const sw = Math.sin(t * 0.35) * 0.9
+          camera.position.copy(pTrans.pos).addScaledVector(pTrans.tan, 5.9).addScaledVector(pTrans.right, sw)
+          camera.position.y += 0.8
           camera.lookAt(pTrans.pos.x, pTrans.pos.y + 0.6, pTrans.pos.z)
         } else {
-          camera.position.copy(c).addScaledVector(tan, -34).addScaledVector(rgt, Math.sin(t * 0.12) * 12)
+          camera.position.copy(c).addScaledVector(tan, -34).addScaledVector(rgt, Math.sin(t * 0.12) * 4)
           camera.position.y = c.y + 22
           camera.lookAt(c.x + tan.x * 45, c.y, c.z + tan.z * 45)
         }
+        local.camLift = 0
         local.showcaseCamPos = camera.position.clone()
         local.showcaseCamQuat = camera.quaternion.clone()
         local.camBlendT = 1
@@ -7740,7 +8307,22 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         local.camBlendT = Math.max(0, local.camBlendT - dt / 1.2)
         const k = local.camBlendT * local.camBlendT * (3 - 2 * local.camBlendT)
         camera.position.lerp(local.showcaseCamPos, k)
+        camera.position.y += Math.sin(Math.PI * k) * 4 // 以弧線越過車隊，不從車身中間穿過
         camera.quaternion.slerp(local.showcaseCamQuat, k)
+      }
+      // 外部鏡頭靠近任何對手車身時平滑抬高，避免穿進車體
+      if (!showcase && camMode < 2) {
+        let want = 0
+        for (const m of opponentMeshes.values()) {
+          m.root.getWorldDirection(_camDir)
+          const dx = camera.position.x - m.root.position.x, dz = camera.position.z - m.root.position.z
+          const along = Math.abs(dx * _camDir.x + dz * _camDir.z)
+          const across = Math.abs(dx * _camDir.z - dz * _camDir.x)
+          const near = (1 - smooth01((along - 2.8) / 2.6)) * (1 - smooth01((across - 1.3) / 0.9))
+          want = Math.max(want, near * (m.root.position.y + 2.5 - camera.position.y))
+        }
+        local.camLift = (local.camLift || 0) + (want - (local.camLift || 0)) * (1 - Math.exp(-dt * (want > (local.camLift || 0) ? 16 : 5)))
+        camera.position.y += local.camLift
       }
     }
 

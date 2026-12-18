@@ -83,6 +83,9 @@ export const RACE_TRACKS: Record<RaceTrackId, RaceTrackMeta> = {
 
 export const RACE_MAX_PLAYERS = 6
 export const RACE_COUNTDOWN_MS = 3200
+/** 發車格前後間距／左右位置（與客戶端 gridSlotPose 對齊；真人先排、AI 接續） */
+export const RACE_GRID_GAP_Z = 190
+export const RACE_GRID_X = 0.42
 export const RACE_MIN_VALID_FINISH_MS = 8000
 
 export interface RaceRacer {
@@ -231,8 +234,8 @@ export function startRace(
 	const racers = Object.values(room.players)
 	// 起跑格錯位排列（前後交錯，第一人稱視野可直接看見隊友）
 	racers.forEach((r, idx) => {
-		r.totalZ = idx * 120
-		r.x = idx % 2 === 0 ? -0.32 : 0.32
+		r.totalZ = idx * RACE_GRID_GAP_Z
+		r.x = idx % 2 === 0 ? -RACE_GRID_X : RACE_GRID_X
 		r.speed = 0
 		r.steer = 0
 		r.nitro = false
