@@ -835,6 +835,7 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 							weapon: typeof body.weapon === 'string' ? body.weapon : 'P',
 							ammo: Number(body.ammo) || 0,
 							grenades: Number(body.grenades) || 0,
+							armor: body.armor !== undefined ? Number(body.armor) : undefined,
 							score: Number(body.score) || 0,
 							kills: Number(body.kills) || 0,
 							pows: Number(body.pows) || 0,
@@ -2691,6 +2692,7 @@ function getThreeAsset(file: 'three.module.js' | 'three.core.js'): string {
 // Only whitelisted file names are ever read from disk.
 const METAL_ASSET_FILES = new Set([
 	'cage_sheet.png',
+	'supply_sheet.png',
 	'p1_sheet.png',
 	'p2_sheet.png',
 	'p3_sheet.png',
@@ -3982,6 +3984,7 @@ export async function handleArcadeRequest(
 				weapon: typeof body.weapon === 'string' ? body.weapon : 'P',
 				ammo: Number(body.ammo) || 0,
 				grenades: Number(body.grenades) || 0,
+				armor: body.armor !== undefined ? Number(body.armor) : undefined,
 				score: Number(body.score) || 0,
 				kills: Number(body.kills) || 0,
 				pows: Number(body.pows) || 0,

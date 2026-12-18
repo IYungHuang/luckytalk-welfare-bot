@@ -5,6 +5,7 @@ import {
 	formatMetalShare,
 	joinMetalRoom,
 	leaveMetalRoom,
+	METAL_CHAR_LOADOUT,
 	METAL_MAX_PLAYERS,
 	METAL_STAGES,
 	METAL_COUNTDOWN_MS,
@@ -51,7 +52,8 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
 
 		expect(room.status).toBe('playing')
-		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.citadel.bossMaxHp * 1.45))
+		// 本輪 Boss 血量 +20%（多人再依人數縮放）
+		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.citadel.bossMaxHp * 1.2 * 1.45))
 
 		// P1 擊殺敵人、解救戰俘並上戰車
 		const r1 = syncMetalPlayer(
@@ -217,11 +219,11 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		joinMetalRoom(room, { uid: 'u2', name: 'P2' }, 1001)
 		joinMetalRoom(room, { uid: 'u3', name: 'P3' }, 1002)
 		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
-		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.desert.bossMaxHp * 1.9))
+		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.desert.bossMaxHp * 1.2 * 1.9))
 
 		joinMetalRoom(room, { uid: 'u4', name: 'P4' }, 2001)
 		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2100)
-		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.desert.bossMaxHp * 2.35))
+		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.desert.bossMaxHp * 1.2 * 2.35))
 
 		syncMetalPlayer(
 			room,
@@ -542,6 +544,79 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		resetMetalToLobby(room)
 		expect(room.launchAt).toBe(0)
 		expect(room.launchForced).toBe(false)
+	})
+
+	it('applies each character starting loadout in startMetalMission and resets it on restart', () => {
+		expect(METAL_CHAR_LOADOUT[0]).toEqual({ weapon: 'H', ammo: 60, grenades: 6, armor: 0 })
+		expect(METAL_CHAR_LOADOUT[1]).toEqual({ weapon: 'P', ammo: 999, grenades: 6, armor: 1 })
+		expect(METAL_CHAR_LOADOUT[2]).toEqual({ weapon: 'R', ammo: 15, grenades: 6, armor: 0 })
+		expect(METAL_CHAR_LOADOUT[3]).toEqual({ weapon: 'P', ammo: 999, grenades: 10, armor: 0 })
+
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: '馬可' }, 1000, 0)
+		joinMetalRoom(room, { uid: 'u2', name: '菲奧' }, 1001, 1)
+		joinMetalRoom(room, { uid: 'u3', name: '塔馬' }, 1002, 2)
+		joinMetalRoom(room, { uid: 'u4', name: '英里' }, 1003, 3)
+		startMetalMission(room, { uid: 'u1', name: '馬可' }, 2000)
+
+		expect(room.players.u1).toMatchObject({ weapon: 'H', ammo: 60, grenades: 6, armor: 0 })
+		expect(room.players.u2).toMatchObject({ weapon: 'P', ammo: 999, grenades: 6, armor: 1 })
+		expect(room.players.u3).toMatchObject({ weapon: 'R', ammo: 15, grenades: 6, armor: 0 })
+		expect(room.players.u4).toMatchObject({ weapon: 'P', ammo: 999, grenades: 10, armor: 0 })
+
+		// 中途用掉裝備後重新開局：回到角色初始配備，不會沿用上一場
+		room.players.u1.weapon = 'P'
+		room.players.u1.ammo = 999
+		room.players.u2.armor = 0
+		room.players.u3.weapon = 'P'
+		room.players.u4.grenades = 2
+		startMetalMission(room, { uid: 'u1', name: '馬可' }, 3000)
+		expect(room.players.u1).toMatchObject({ weapon: 'H', ammo: 60, grenades: 6, armor: 0 })
+		expect(room.players.u2).toMatchObject({ weapon: 'P', ammo: 999, grenades: 6, armor: 1 })
+		expect(room.players.u3).toMatchObject({ weapon: 'R', ammo: 15, grenades: 6, armor: 0 })
+		expect(room.players.u4).toMatchObject({ weapon: 'P', ammo: 999, grenades: 10, armor: 0 })
+
+		// 舊房間資料沒有 charId 時以 slot 當角色套用
+		const legacy = newMetalRoom()
+		joinMetalRoom(legacy, { uid: 'a', name: 'A' }, 1000)
+		joinMetalRoom(legacy, { uid: 'b', name: 'B' }, 1001)
+		delete legacy.players.a.charId
+		delete legacy.players.b.charId
+		startMetalMission(legacy, { uid: 'a', name: 'A' }, 2000)
+		expect(legacy.players.a).toMatchObject({ weapon: 'H', ammo: 60, armor: 0 })
+		expect(legacy.players.b).toMatchObject({ armor: 1, grenades: 6 })
+	})
+
+	it('syncs armor from players but clamps it', () => {
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'P1' }, 1000, 1)
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
+		expect(room.players.u1.armor).toBe(1)
+		const base = {
+			x: 500,
+			y: 320,
+			vx: 0,
+			vy: 0,
+			facing: 1 as const,
+			aimY: 0 as const,
+			crouch: false,
+			shooting: false,
+			knife: false,
+			inTank: false,
+			alive: true,
+			invuln: false,
+			lives: 5,
+			weapon: 'P',
+			ammo: 999,
+			grenades: 6,
+			score: 0,
+			kills: 0,
+			pows: 0,
+		}
+		syncMetalPlayer(room, { uid: 'u1', name: 'P1' }, { ...base, armor: 3 }, 3000)
+		expect(room.players.u1.armor).toBe(3)
+		syncMetalPlayer(room, { uid: 'u1', name: 'P1' }, { ...base, armor: 9 }, 3100)
+		expect(room.players.u1.armor).toBe(3)
 	})
 
 	it('client JS payload parses cleanly without syntax errors', () => {

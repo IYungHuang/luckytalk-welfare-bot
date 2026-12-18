@@ -606,6 +606,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     parachuteCanopy: ['parachute_canopy_sheet.png', 2, 1, 64, 64],
     // 牢籠：欄＝關卡材質（0 竹籠／1 鐵柵／2 鋼牢／3 漂流木），列＝0 完好／1 受損
     cages: ['cage_sheet.png', 4, 2, 64, 80],
+    // 補給站：欄 0 待機／欄 1 靠近亮燈
+    supply: ['supply_sheet.png', 2, 1, 128, 112],
     bg_jungle: ['bg_jungle.png', 1, 1, 640, 360],
     bg_beach: ['bg_beach.png', 1, 1, 640, 360],
     bg_desert: ['bg_desert.png', 1, 1, 640, 360],
@@ -616,7 +618,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const def = ART_SRC[key]
     const rec = { img: new Image(), ready: false, cols: def[1], rows: def[2], cw: def[3], ch: def[4] }
     rec.img.onload = () => { rec.ready = rec.img.naturalWidth > 0 }
-    rec.img.src = '/api/arcade/assets/metal/' + def[0] + '?v=13'
+    rec.img.src = '/api/arcade/assets/metal/' + def[0] + '?v=14'
     ART[key] = rec
   }
   const ART_FLASH = new Map()
@@ -749,6 +751,14 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   // ── 護甲與牢籠 ──
   const ARMOR_MAX = 3
   const CAGE_HP = 6
+  // Boss 出招間隔：本輪整體 -10%，第二階段（半血後）再提高頻率
+  const BOSS_ATTACK_BASE = { 1: 2.6, 2: 1.95 }
+  const BOSS_ATTACK_SHRINK = 0.9
+  const BOSS_PHASE2_BOOST = 0.85
+  function bossAttackInterval(phase) {
+    const base = (phase === 2 ? BOSS_ATTACK_BASE[2] : BOSS_ATTACK_BASE[1]) * BOSS_ATTACK_SHRINK
+    return Math.round((phase === 2 ? base * BOSS_PHASE2_BOOST : base) * 100) / 100
+  }
   // 各關牢籠底座高度（px，依 cage_sheet 繪製尺寸量測）
   const CAGE_BASE_LIFT = { jungle: 0, beach: 6, desert: 11, citadel: 6 }
 
@@ -761,11 +771,32 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     { tag: 'P4', up: '4UP', color: '#facc15', dark: '#713f12' },
   ]
   const CHAR_META = [
-    { name: '馬可', artKey: 'p1', trait: '紅頭巾・突擊手' },
-    { name: '菲奧', artKey: 'p2', trait: '護目鏡・偵察兵' },
-    { name: '塔馬', artKey: 'p3', trait: '墨鏡・重火力' },
-    { name: '英里', artKey: 'p4', trait: '金髮頭帶・爆破手' },
+    { name: '馬可', artKey: 'p1', trait: '紅頭巾・重機槍 H 60' },
+    { name: '菲奧', artKey: 'p2', trait: '護目鏡・開局護甲 +1' },
+    { name: '塔馬', artKey: 'p3', trait: '墨鏡・火箭 R 15' },
+    { name: '英里', artKey: 'p4', trait: '金髮頭帶・手榴彈 10' },
   ]
+  // ── 角色開局配備（與伺服器 startMetalMission 一致）──
+  const START_GRENADES = 6
+  const CHAR_LOADOUT = [
+    { weapon: 'H', ammo: 60, armor: 0, grenades: START_GRENADES }, // 馬可：重機槍 H 60
+    { weapon: 'P', ammo: 999, armor: 1, grenades: START_GRENADES }, // 菲奧：開局 1 層護甲
+    { weapon: 'R', ammo: 15, armor: 0, grenades: START_GRENADES }, // 塔馬：火箭 R 15
+    { weapon: 'P', ammo: 999, armor: 0, grenades: 10 }, // 英里：手榴彈 10（其他人 6）
+  ]
+  // ── 金幣與補給站（單關內有效，各自用自己的錢，每項每人限購一次）──
+  const SUPPLY_ITEMS = [
+    { id: 'armor', label: '護甲 +1', cost: 15 },
+    { id: 'bombs', label: '手榴彈 +5', cost: 10 },
+    { id: 'hmg', label: 'H 補滿', cost: 20 },
+  ]
+  function supplyOptionRects() {
+    const cw = 150
+    const ch = 46
+    const gap = 8
+    const x0 = (W - (cw * 3 + gap * 2)) / 2
+    return SUPPLY_ITEMS.map((it, i) => ({ x: x0 + i * (cw + gap), y: 108, w: cw, h: ch, idx: i }))
+  }
   // 大廳選人卡的畫布座標（640×360）
   function charCardRects() {
     const cw = 136
@@ -1298,20 +1329,21 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
     })
 
-    // 關底 BOSS
+    // 關底 BOSS（血量本輪 +20%；多人時由伺服器傳入已縮放的 bossMaxHp）
+    const resolvedBossMaxHp = bossMaxHp || Math.round(st.bossMaxHp * 1.2)
     const boss = {
       type: st.bossType,
       name: st.bossName,
       x: st.bossX + 180,
       y: st.bossType === 'gunship' ? 118 : GROUND_Y,
-      hp: bossMaxHp || st.bossMaxHp,
-      maxHp: bossMaxHp || st.bossMaxHp,
+      hp: resolvedBossMaxHp,
+      maxHp: resolvedBossMaxHp,
       active: false,
       dead: false,
       flash: 0,
       recoil: 0,
       phase: 1,
-      attackTimer: 2.1,
+      attackTimer: bossAttackInterval(1),
       attackIdx: 0,
       nextAttack: 1,
       telegraph: 0,
@@ -1324,6 +1356,27 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const myRoomPl = !localMode && roomState && roomState.players ? roomState.players[me.uid] : null
     const mySlot = myRoomPl ? myRoomPl.slot : 0
     const myChar = myRoomPl ? charOf(myRoomPl) : selectedChar
+    const loadout = CHAR_LOADOUT[myChar] || CHAR_LOADOUT[0]
+
+    // 補給站：Boss 區前空地（避開平台／木箱／油桶／油井／地雷），靠近跳 3 個選項
+    let supplyX = Math.round(st.bossX - 560)
+    for (let tries = 0; tries < 16; tries++) {
+      const blocked =
+        platforms.some((pl) => supplyX + 74 > pl.x && supplyX - 74 < pl.x + pl.w) ||
+        crates.some((cr) => Math.abs(cr.x - supplyX) < 64) ||
+        barrels.some((br) => Math.abs(br.x - supplyX) < 64) ||
+        pows.some((pw) => Math.abs(pw.x - supplyX) < 56) ||
+        oilWells.some((ow) => Math.abs(ow.x - supplyX) < 80) ||
+        mines.some((mn) => Math.abs(mn.x - supplyX) < 80)
+      if (!blocked) break
+      supplyX -= 64
+    }
+    const supply = {
+      x: Math.max(tankX + 300, Math.round(supplyX)),
+      y: GROUND_Y,
+      near: false,
+      bought: { armor: false, bombs: false, hmg: false },
+    }
 
     return {
       stageId,
@@ -1353,6 +1406,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       shellRng,
       supplyDrops: [],
       supplyTimer: 14,
+      supply,
       ambushes,
       enemies,
       pows,
@@ -1414,11 +1468,12 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         respawnTimer: 0,
         invulnTimer: 2.6,
         lives: 5,
-        armor: 0,
+        armor: loadout.armor,
         armorGlow: 0,
-        weapon: 'P',
-        ammo: 999,
-        grenades: 6,
+        weapon: loadout.weapon,
+        ammo: loadout.ammo,
+        grenades: loadout.grenades,
+        coins: 0,
         score: 0,
         kills: 0,
         pows: 0,
@@ -1657,6 +1712,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       en.alive = false
       world.player.score += en.score
       world.player.kills += 1
+      world.player.coins = (world.player.coins || 0) + 1
       pendingKilled.add(en.id)
       addFloatText(en.x, en.y - 38, '+' + en.score, '#fde047')
       if (isMelee) world.hitStop = Math.max(world.hitStop, 0.028)
@@ -1760,6 +1816,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (!localMode && sn.id) pendingKilled.add(sn.id)
       world.player.score += 250
       world.player.kills += 1
+      world.player.coins = (world.player.coins || 0) + 1
       spawnExplosion(sn.x, sn.y - 6, 16, false)
       addFloatText(sn.x, sn.y - 22, '+250', '#4ade80')
     }
@@ -2157,13 +2214,14 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     p.pows += 1
     p.stagePows = (p.stagePows || 0) + 1
     p.score += fromCage ? 2000 : 1000
+    p.coins = (p.coins || 0) + 5
     const gain = fromCage ? 2 : 1
     const before = p.armor || 0
     p.armor = Math.min(ARMOR_MAX, before + gain)
     p.armorGlow = 1
     pendingRescued.add(pow.id)
     const armorTxt = p.armor > before ? ' ARMOR+' + (p.armor - before) : ''
-    addFloatText(pow.x, pow.y - 46, 'THANK YOU! +' + (fromCage ? 2000 : 1000) + armorTxt, '#4ade80')
+    addFloatText(pow.x, pow.y - 46, 'THANK YOU! +' + (fromCage ? 2000 : 1000) + armorTxt + ' COIN+5', '#4ade80')
     playSfx('pow')
   }
 
@@ -2180,6 +2238,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   function breakCage(pow) {
     pow.cageHp = 0
     pow.cageBroken = true
+    world.player.coins = (world.player.coins || 0) + 10
+    addFloatText(pow.x, pow.y - 68, 'CAGE BROKEN! COIN+10', '#fde047')
     for (let k = 0; k < 10; k++) {
       world.particles.push({
         x: pow.x + (Math.random() - 0.5) * 26,
@@ -2194,6 +2254,44 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
     playSfx('knife')
     rescuePow(pow)
+  }
+
+  // ── 補給站購買（本機金幣，每項每人限購一次）──
+  function supplyItemState(idx) {
+    const p = world.player
+    const sup = world.supply
+    const item = SUPPLY_ITEMS[idx]
+    if (!item || !sup) return { can: false, reason: '' }
+    if (sup.bought[item.id]) return { can: false, reason: '已購買' }
+    if (item.id === 'armor' && (p.armor || 0) >= ARMOR_MAX) return { can: false, reason: '護甲已滿' }
+    if (item.id === 'bombs' && p.grenades >= 10) return { can: false, reason: '手榴彈已滿' }
+    if (item.id === 'hmg' && p.weapon === 'H' && p.ammo >= WEAPONS.H.ammoAdd) return { can: false, reason: 'H 已補滿' }
+    if ((p.coins || 0) < item.cost) return { can: false, reason: '金幣不足' }
+    return { can: true, reason: '可購買' }
+  }
+  function buySupply(idx) {
+    if (!world || !world.supply || !world.supply.near || world.status !== 'playing') return false
+    const p = world.player
+    if (!p.alive) return false
+    const item = SUPPLY_ITEMS[idx]
+    const st = supplyItemState(idx)
+    if (!item || !st.can) return false
+    p.coins -= item.cost
+    if (item.id === 'armor') {
+      p.armor = Math.min(ARMOR_MAX, (p.armor || 0) + 1)
+      p.armorGlow = 1
+      addFloatText(p.x, p.y - 50, '護甲 +1 (-' + item.cost + ')', '#93c5fd')
+    } else if (item.id === 'bombs') {
+      p.grenades = Math.min(10, p.grenades + 5)
+      addFloatText(p.x, p.y - 50, '手榴彈 +5 (-' + item.cost + ')', '#38bdf8')
+    } else if (item.id === 'hmg') {
+      p.weapon = 'H'
+      p.ammo = WEAPONS.H.ammoAdd
+      addFloatText(p.x, p.y - 50, 'H 補滿 (-' + item.cost + ')', '#fb923c')
+    }
+    world.supply.bought[item.id] = true
+    playSfx('pickup')
+    return true
   }
 
   // ── 主更新迴圈（60fps 固定物理步長）──
@@ -2342,6 +2440,12 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       } else {
         tk.vx = 0
       }
+    }
+
+    // 補給站：走近時跳 3 個選項
+    if (world.supply) {
+      const sup = world.supply
+      sup.near = p.alive && world.status === 'playing' && Math.abs(p.x - sup.x) < 56 && p.y >= GROUND_Y - 34
     }
 
     // 遠端駕駛戰車時平滑插值與履帶輪轉動
@@ -3022,7 +3126,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         bs.hoverT = bossEv.hoverT
       }
       if (bossEv) {
-        bs.attackTimer = bs.phase === 2 ? 1.95 : 2.6
+        bs.attackTimer = bossAttackInterval(bs.phase)
         bs.attackIdx = bossEv.idx
         const aimX = bossEv.tx
         const aimY = bossEv.ty
@@ -3050,7 +3154,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         } else if (bs.attackIdx === 5) {
           // 共通：過熱破綻 —— 3 秒內受到雙倍傷害，並延後下一招
           bs.weakT = 3.2
-          bs.attackTimer += 1.4
+          bs.attackTimer += 1.4 * BOSS_ATTACK_SHRINK
           bs.recoil = 0
           addFloatText(bs.x - 20, bs.y - 110, 'OVERHEAT! 弱點 x2', '#fde047')
           spawnExplosion(bs.x - 10, bs.y - 50, 30, false)
@@ -3623,7 +3727,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           addFloatText(p.x, p.y - 44, '+5 BOMBS!', '#38bdf8')
         } else if (pk.kind === 'SCORE') {
           p.score += 1500
-          addFloatText(p.x, p.y - 44, 'MEDAL +1500', '#fde047')
+          p.coins = (p.coins || 0) + 5
+          addFloatText(p.x, p.y - 44, 'MEDAL +1500  COIN+5', '#fde047')
         } else if (pk.kind === 'FOOD') {
           p.score += 800
           p.invulnTimer = Math.max(p.invulnTimer || 0, 1.2)
@@ -5974,6 +6079,63 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.restore()
       }
     }
+    // 補給站（Boss 區前空地：靠近亮燈，可花金幣購買護甲／手榴彈／H 補滿）
+    if (world.supply) {
+      const sup = world.supply
+      const sx = Math.round(sup.x - world.cameraX)
+      if (sx > -96 && sx < W + 96) {
+        ctx.save()
+        ctx.translate(sx, GROUND_Y)
+        if (sup.near) {
+          const glow = ctx.createRadialGradient(0, -4, 4, 0, -4, 86)
+          glow.addColorStop(0, 'rgba(250, 204, 21, 0.30)')
+          glow.addColorStop(1, 'rgba(250, 204, 21, 0)')
+          ctx.fillStyle = glow
+          ctx.beginPath()
+          ctx.ellipse(0, -2, 86, 22, 0, 0, Math.PI * 2)
+          ctx.fill()
+        }
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.34)'
+        ctx.beginPath()
+        ctx.ellipse(0, 0, 60, 9, 0, 0, Math.PI * 2)
+        ctx.fill()
+        const bob = sup.near ? Math.sin(world.time * 5) * 1.5 : 0
+        if (artReady('supply')) {
+          drawArt('supply', sup.near ? 1 : 0, 0, -64, -112 + bob, 128, 112, false)
+        } else {
+          // 程序化降級：軍綠補給攤＋條紋雨棚
+          ctx.fillStyle = '#1e293b'
+          ctx.fillRect(-56, -92, 112, 92)
+          ctx.fillStyle = '#3f4a2a'
+          ctx.fillRect(-52, -88, 104, 88)
+          ctx.fillStyle = '#0f172a'
+          ctx.fillRect(-44, -62, 88, 42)
+          ctx.fillStyle = '#111827'
+          ctx.fillRect(-40, -58, 80, 36)
+          ctx.fillStyle = '#facc15'
+          ctx.fillRect(-27, -112, 54, 12)
+          ctx.fillStyle = '#0f172a'
+          ctx.font = 'bold 9px monospace'
+          ctx.textAlign = 'center'
+          ctx.fillText('SUPPLY', 0, -103)
+          for (let i = 0; i < 6; i++) {
+            ctx.fillStyle = i % 2 === 0 ? '#b45309' : '#f8fafc'
+            ctx.fillRect(-60 + i * 20, -134, 20, 16)
+          }
+          ctx.fillStyle = '#0f172a'
+          ctx.fillRect(-60, -118, 120, 3)
+        }
+        // 名牌與靠近提示
+        const label = sup.near ? '補給站 ▲ 選購中' : '補給站'
+        ctx.font = 'bold 10px monospace'
+        ctx.textAlign = 'center'
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.72)'
+        ctx.fillRect(-40, -148, 80, 15)
+        ctx.fillStyle = sup.near ? '#facc15' : '#e2e8f0'
+        ctx.fillText(label, 0, -137)
+        ctx.restore()
+      }
+    }
     if (world.supplyDrops) {
       for (const sd of world.supplyDrops) {
         const dx = Math.round(sd.x - world.cameraX)
@@ -6395,10 +6557,10 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const p = world.player
     const wDef = WEAPONS[p.weapon] || WEAPONS.P
     ctx.fillStyle = 'rgba(15, 23, 42, 0.78)'
-    ctx.fillRect(8, 8, 236, 46)
+    ctx.fillRect(8, 8, 288, 46)
     ctx.strokeStyle = '#facc15'
     ctx.lineWidth = 1.5
-    ctx.strokeRect(8, 8, 236, 46)
+    ctx.strokeRect(8, 8, 288, 46)
 
     // 武器方形高對比圖標 [H]/[S]/[R]/[F]/[P]
     ctx.fillStyle = '#0f172a'
@@ -6435,6 +6597,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
     ctx.fillStyle = '#facc15'
     ctx.fillText('SCORE ' + String(p.score).padStart(7, '0'), 142, 24)
+    ctx.fillStyle = '#fde047'
+    ctx.fillText('COIN ' + String(p.coins || 0).padStart(2, '0'), 236, 24)
     ctx.fillStyle = '#e2e8f0'
     ctx.fillText('ARMS ' + (p.weapon === 'P' ? '∞' : String(p.ammo).padStart(3, '0')) + '   BOMB ' + String(p.grenades).padStart(2, '0'), 52, 44)
 
@@ -6569,6 +6733,43 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.fillStyle = '#f8fafc'
       ctx.font = 'bold 13px sans-serif'
       ctx.fillText(world.bannerSub, W / 2, H / 2 + 22)
+    }
+
+    // 補給站購買面板（走近 3 選項：數字鍵／點畫布；畫在最上層避免被橫幅蓋住）
+    if (world.supply && world.supply.near && world.status === 'playing') {
+      const ropts = supplyOptionRects()
+      ctx.save()
+      const panelX = ropts[0].x - 10
+      const panelW = ropts[2].x + ropts[2].w - ropts[0].x + 20
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.88)'
+      ctx.fillRect(panelX, 84, panelW, 80)
+      ctx.strokeStyle = '#facc15'
+      ctx.lineWidth = 1.5
+      ctx.strokeRect(panelX + 0.5, 84.5, panelW - 1, 79)
+      ctx.textAlign = 'left'
+      ctx.font = 'bold 10px monospace'
+      ctx.fillStyle = '#facc15'
+      ctx.fillText('補給站 SUPPLY STATION', panelX + 8, 99)
+      ctx.textAlign = 'right'
+      ctx.fillStyle = '#fde047'
+      ctx.fillText('金幣 ' + String(p.coins || 0), panelX + panelW - 8, 99)
+      for (const rc of ropts) {
+        const item = SUPPLY_ITEMS[rc.idx]
+        const st = supplyItemState(rc.idx)
+        ctx.fillStyle = st.can ? 'rgba(30, 41, 59, 0.96)' : 'rgba(30, 41, 59, 0.55)'
+        ctx.fillRect(rc.x, rc.y, rc.w, rc.h)
+        ctx.strokeStyle = st.can ? '#38bdf8' : '#475569'
+        ctx.lineWidth = 1.5
+        ctx.strokeRect(rc.x + 0.5, rc.y + 0.5, rc.w - 1, rc.h - 1)
+        ctx.textAlign = 'left'
+        ctx.font = 'bold 11px monospace'
+        ctx.fillStyle = st.can ? '#f8fafc' : '#64748b'
+        ctx.fillText('[' + (rc.idx + 1) + '] ' + item.label, rc.x + 8, rc.y + 18)
+        ctx.font = 'bold 10px monospace'
+        ctx.fillStyle = st.can ? '#fde047' : '#94a3b8'
+        ctx.fillText('金幣 ' + item.cost + (st.can ? '' : '・' + st.reason), rc.x + 8, rc.y + 36)
+      }
+      ctx.restore()
     }
   }
 
@@ -6966,6 +7167,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       weapon: p.weapon,
       ammo: p.ammo,
       grenades: p.grenades,
+      armor: p.armor || 0,
       score: p.score,
       kills: p.kills,
       pows: p.pows,
@@ -7181,6 +7383,12 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       playSfx('start')
       return
     }
+    // 補給站：靠近時按 1／2／3 購買（各自用自己的金幣，每項限購一次）
+    if (world && world.supply && world.supply.near && /^(Digit|Numpad)[1-3]$/.test(e.code)) {
+      e.preventDefault()
+      buySupply(Number(e.code.slice(-1)) - 1)
+      return
+    }
     const k = keyMap[e.code]
     if (k) {
       e.preventDefault()
@@ -7342,7 +7550,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       localMode = true
       const sid = selectedStageId || (roomState && roomState.stageId) || 'jungle'
       const st = STAGES[sid] || STAGES.jungle
-      world = createWorld(st.id, ((Date.now() + Math.floor(Math.random() * 50000)) % 99991) || 1, st.bossMaxHp)
+      world = createWorld(st.id, ((Date.now() + Math.floor(Math.random() * 50000)) % 99991) || 1)
       playSfx('start')
       updateLobbyUi(roomState || { status: 'lobby', stageId: st.id, players: {} })
       api.toast('已啟動單機演練：' + st.name)
@@ -7423,12 +7631,18 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
       playSfx('pickup')
   }
-  // 大廳畫面上直接點角色卡選人
+  // 大廳畫面上直接點角色卡選人；任務中點補給站選項購買
   cv.addEventListener('click', (e) => {
-    if (world) return
     const rect = cv.getBoundingClientRect()
     const x = ((e.clientX - rect.left) / rect.width) * W
     const y = ((e.clientY - rect.top) / rect.height) * H
+    if (world) {
+      if (world.supply && world.supply.near && world.status === 'playing') {
+        const hit = supplyOptionRects().find((rc) => x >= rc.x && x <= rc.x + rc.w && y >= rc.y && y <= rc.y + rc.h)
+        if (hit && supplyItemState(hit.idx).can) buySupply(hit.idx)
+      }
+      return
+    }
     const hit = charCardRects().findIndex((rc) => x >= rc.x && x <= rc.x + rc.w && y >= rc.y && y <= rc.y + rc.h)
     if (hit >= 0) pickChar(hit)
   })

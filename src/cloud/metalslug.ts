@@ -56,9 +56,30 @@ export const METAL_STAGES: Record<MetalStageId, MetalStageMeta> = {
 export const METAL_MAX_PLAYERS = 4
 export const METAL_START_LIVES = 5
 export const METAL_START_GRENADES = 6
+/** 本輪 Boss 血量倍率（+20%） */
+export const METAL_BOSS_HP_MULT = 1.2
 /** 全員準備或房主強制開始後的倒數（毫秒） */
 export const METAL_COUNTDOWN_MS = 3000
 export type MetalCharId = 0 | 1 | 2 | 3
+
+export interface MetalCharLoadout {
+	weapon: MetalWeaponId
+	ammo: number
+	grenades: number
+	armor: number
+}
+
+/** 角色開局配備（依選人卡定位；子彈打完回手槍由前端處理） */
+export const METAL_CHAR_LOADOUT: Record<MetalCharId, MetalCharLoadout> = {
+	// 馬可：重機槍 H 60 發
+	0: { weapon: 'H', ammo: 60, grenades: METAL_START_GRENADES, armor: 0 },
+	// 菲奧：開局 1 層護甲
+	1: { weapon: 'P', ammo: 999, grenades: METAL_START_GRENADES, armor: 1 },
+	// 塔馬：火箭 R 15 發
+	2: { weapon: 'R', ammo: 15, grenades: METAL_START_GRENADES, armor: 0 },
+	// 英里：手榴彈 10 顆（其他人 6 顆）
+	3: { weapon: 'P', ammo: 999, grenades: 10, armor: 0 },
+}
 
 function toCharId(v: unknown): MetalCharId | undefined {
 	const n = Number(v)
@@ -91,6 +112,7 @@ export interface MetalPlayerState {
 	weapon: MetalWeaponId
 	ammo: number
 	grenades: number
+	armor: number
 	score: number
 	kills: number
 	pows: number
@@ -277,6 +299,7 @@ export function joinMetalRoom(
 		weapon: 'P',
 		ammo: 999,
 		grenades: METAL_START_GRENADES,
+		armor: 0,
 		score: 0,
 		kills: 0,
 		pows: 0,
@@ -325,9 +348,9 @@ export function startMetalMission(
 	}
 	const st = METAL_STAGES[room.stageId] ?? METAL_STAGES.jungle
 	const players = Object.values(room.players).sort((a, b) => a.slot - b.slot)
-	// 多人合作時 Boss 血量隨人數比例提升（1P=1.0, 2P=1.45, 3P=1.90, 4P=2.35）
+	// 多人合作時 Boss 血量隨人數比例提升（1P=1.0, 2P=1.45, 3P=1.90, 4P=2.35），並套用本輪 +20%
 	const scale = 1 + Math.max(0, players.length - 1) * 0.45
-	const bossMaxHp = Math.round(st.bossMaxHp * scale)
+	const bossMaxHp = Math.round(st.bossMaxHp * scale * METAL_BOSS_HP_MULT)
 
 	players.forEach((p, idx) => {
 		p.x = 110 + idx * 42
@@ -344,9 +367,13 @@ export function startMetalMission(
 		p.alive = true
 		p.invuln = true
 		p.lives = METAL_START_LIVES
-		p.weapon = 'P'
-		p.ammo = 999
-		p.grenades = METAL_START_GRENADES
+		// 依角色套用開局配備（舊資料無 charId 時以 slot 當角色）
+		const cid: MetalCharId = toCharId(p.charId) ?? toCharId(p.slot) ?? 0
+		const loadout = METAL_CHAR_LOADOUT[cid]
+		p.weapon = loadout.weapon
+		p.ammo = loadout.ammo
+		p.grenades = loadout.grenades
+		p.armor = loadout.armor
 		p.score = 0
 		p.kills = 0
 		p.pows = 0
@@ -411,6 +438,10 @@ export function resetMetalToLobby(room: MetalRoomState): void {
 		p.ready = false
 		p.alive = true
 		p.lives = METAL_START_LIVES
+		p.weapon = 'P'
+		p.ammo = 999
+		p.grenades = METAL_START_GRENADES
+		p.armor = 0
 		p.score = 0
 		p.kills = 0
 		p.pows = 0
@@ -505,6 +536,7 @@ export interface SyncMetalInput {
 	weapon: string
 	ammo: number
 	grenades: number
+	armor?: number
 	score: number
 	kills: number
 	pows: number
@@ -592,6 +624,9 @@ export function syncMetalPlayer(
 		: 'P'
 	p.ammo = Math.max(0, Math.min(999, Math.floor(Number(input.ammo) || 0)))
 	p.grenades = Math.max(0, Math.min(10, Math.floor(Number(input.grenades) || 0)))
+	if (input.armor !== undefined) {
+		p.armor = Math.max(0, Math.min(3, Math.floor(Number(input.armor) || 0)))
+	}
 	p.score = Math.max(p.score, Math.min(9_999_999, Math.floor(Number(input.score) || 0)))
 	p.kills = Math.max(p.kills, Math.min(9999, Math.floor(Number(input.kills) || 0)))
 	p.pows = Math.max(p.pows, Math.min(99, Math.floor(Number(input.pows) || 0)))
