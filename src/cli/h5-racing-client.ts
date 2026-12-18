@@ -5998,7 +5998,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         for (const m of prev) {
           if (m && m !== ghostHoloMat && m.dispose) m.dispose()
         }
-        if (obj.isMesh) {
+        if (obj.isMesh && obj.geometry && obj.geometry.type === 'PlaneGeometry') {
+          obj.visible = false
+        } else if (obj.isMesh) {
           obj.material = ghostHoloMat
         } else {
           obj.visible = false
