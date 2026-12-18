@@ -188,5 +188,8 @@ describe('racing room engine', () => {
 		expect(RACING_CLIENT_JS).toContain('scanTrackPoints(x, z, tpX')
 		expect(RACING_CLIENT_JS).toContain('if (sceneShadersReady()) hdrPipeline.render')
 		expect(RACING_CLIENT_JS).toContain('localStorage.setItem(QUALITY_AUTO_KEY')
+		expect(RACING_CLIENT_JS).toContain('function applySurface(mat, kind')
+		expect(RACING_CLIENT_JS).toContain('bakeSkyEnvironment(skyMesh.material')
+		expect(RACING_CLIENT_JS).toContain('cutWheelArches(paintMat)')
 	})
 })

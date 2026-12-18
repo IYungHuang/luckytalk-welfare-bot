@@ -177,7 +177,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   const QUALITY_CFG = {
     high: { label: '高', dpr: 2, msaa: 4, bloomLevels: 5, shadowSize: 2048, particleBudget: 1, weather: true, wetLens: true },
     medium: { label: '中', dpr: 1.5, msaa: 2, bloomLevels: 3, shadowSize: 1024, particleBudget: 0.6, weather: true, wetLens: true },
-    low: { label: '節能', dpr: 1, msaa: 0, bloomLevels: 0, shadows: false, shadowSize: 512, particleBudget: 0.25, weather: false, wetLens: false },
+    low: { label: '節能', dpr: 1, msaa: 0, bloomLevels: 0, surface: false, shadows: false, shadowSize: 512, particleBudget: 0.25, weather: false, wetLens: false },
   }
   const isMobileLike = Boolean(
     (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || window.innerWidth <= 768
@@ -477,40 +477,48 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
   const hdrPipeline = createHdrLensPipeline()
 
-  function buildStudioEnvMap() {
-    const pmrem = new THREE.PMREMGenerator(renderer)
+  // ── 逐場地環境光照：以該場地實際的天空＋地面算成預濾波環境圖，反射與間接光才對得上現場 ──
+  let envTarget = null
+  function bakeSkyEnvironment(skyMat, trackId, night) {
     const envScene = new THREE.Scene()
-    const envGeo = new THREE.SphereGeometry(20, 28, 18)
-    const c = document.createElement('canvas')
-    c.width = 512
-    c.height = 256
-    const g = c.getContext('2d')
-    const grad = g.createLinearGradient(0, 0, 0, 256)
-    grad.addColorStop(0.0, '#cfe4fa')
-    grad.addColorStop(0.28, '#ffffff')
-    grad.addColorStop(0.47, '#93c5fd')
-    grad.addColorStop(0.50, '#e2e8f0')
-    grad.addColorStop(0.52, '#242933')
-    grad.addColorStop(1.0, '#090d14')
-    g.fillStyle = grad
-    g.fillRect(0, 0, 512, 256)
-    g.fillStyle = 'rgba(255,255,255,0.98)'
-    g.fillRect(48, 30, 140, 28)
-    g.fillRect(280, 26, 150, 30)
-    g.fillStyle = 'rgba(255,244,224,0.85)'
-    g.fillRect(10, 118, 492, 6)
-    const tex = new THREE.CanvasTexture(c)
-    tex.colorSpace = THREE.SRGBColorSpace
-    const envMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.BackSide })
-    envScene.add(new THREE.Mesh(envGeo, envMat))
-    const rt = pmrem.fromScene(envScene, 0.02)
-    envGeo.dispose()
-    envMat.dispose()
-    tex.dispose()
+    const own = []
+    const add = (geo, mat, y = 0) => {
+      const m = new THREE.Mesh(geo, mat)
+      m.position.y = y
+      envScene.add(m)
+      own.push(geo)
+      return m
+    }
+    const flat = (r, g, b, side = THREE.FrontSide) => {
+      const m = new THREE.MeshBasicMaterial({ side })
+      m.color.setRGB(r, g, b)
+      own.push(m)
+      return m
+    }
+    add(new THREE.SphereGeometry(40, 32, 20), skyMat)
+    const ground = { macau: [0.085, 0.09, 0.1], sunset: [0.12, 0.085, 0.075], tokyo: [0.012, 0.016, 0.028], alpine: [0.3, 0.33, 0.37] }[trackId]
+    add(new THREE.CircleGeometry(39, 40), flat(...ground), -1.1).rotation.x = -Math.PI / 2
+    // 地平線附近的護欄／樹木／建築暗帶，給車身側面一道清楚的明暗交界
+    const belt = { macau: [0.1, 0.12, 0.11], sunset: [0.13, 0.06, 0.06], tokyo: [0.02, 0.026, 0.05], alpine: [0.2, 0.24, 0.27] }[trackId]
+    add(new THREE.CylinderGeometry(30, 30, 4.2, 40, 1, true), flat(...belt, THREE.BackSide), 0.6)
+    if (night) {
+      const cyan = flat(0.5, 4.2, 7.0, THREE.DoubleSide), pink = flat(7.0, 0.7, 3.6, THREE.DoubleSide), warm = flat(1.9, 1.4, 0.75, THREE.DoubleSide)
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2
+        const m = add(new THREE.PlaneGeometry(i % 3 === 2 ? 3.2 : 11, i % 3 === 2 ? 5.5 : 0.55), [cyan, pink, warm][i % 3], i % 3 === 2 ? 7 : 1.6 + (i % 2) * 5.5)
+        m.position.x = Math.cos(a) * 27
+        m.position.z = Math.sin(a) * 27
+        m.lookAt(0, m.position.y, 0)
+      }
+    }
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    const prev = envTarget
+    envTarget = pmrem.fromScene(envScene, night ? 0.06 : 0.01, 0.1, 100)
+    scene.environment = envTarget.texture
     pmrem.dispose()
-    return rt.texture
+    if (prev) prev.dispose()
+    for (const o of own) o.dispose()
   }
-  scene.environment = buildStudioEnvMap()
 
   const hemiLight = new THREE.HemisphereLight('#d4e6f8', '#2b3038', 0.88)
   scene.add(hemiLight)
@@ -566,6 +574,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const shadowsOn = qualityCfg.shadows !== false
     sh.autoUpdate = shadowsOn
     sh.intensity = shadowsOn ? 1 : 0
+    if (raceWeatherReady) surfaceOn.value = qualityCfg.surface === false ? 0 : 1
     if (sh.mapSize.x !== qualityCfg.shadowSize) {
       sh.mapSize.set(qualityCfg.shadowSize, qualityCfg.shadowSize)
       if (sh.map) {
@@ -746,6 +755,266 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const pack = { map: alb.tex, roughnessMap: rgh.tex, bumpMap: bmp.tex, emissiveMap: emi ? emi.tex : null }
     texCache[key] = pack
     return pack
+  }
+
+  // ── 共用表面細節層 ──
+  // 原本每種材質只有一張 2~5 cm/px 的貼圖，近看必糊。這裡以兩張可平鋪的資料貼圖（R=高度、GB=梯度、A=輔助遮罩）
+  // 依世界座標疊加骨料、磨耗、積塵、水膜等物理分層；mipmap 會讓遠處自然收斂，不閃爍
+  function buildTileTexture(n, sample) {
+    const h = new Float32Array(n * n), aux = new Float32Array(n * n), out = [0, 0]
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        sample(x / n, y / n, out)
+        h[y * n + x] = out[0]
+        aux[y * n + x] = out[1]
+      }
+    }
+    const d = new Uint8Array(n * n * 4)
+    const b8 = (v) => Math.max(0, Math.min(255, Math.round(v * 255)))
+    for (let y = 0; y < n; y++) {
+      for (let x = 0; x < n; x++) {
+        const k = y * n + x
+        const gx = h[y * n + ((x + 1) % n)] - h[y * n + ((x + n - 1) % n)]
+        const gy = h[((y + 1) % n) * n + x] - h[((y + n - 1) % n) * n + x]
+        d[k * 4] = b8(h[k])
+        d[k * 4 + 1] = b8(0.502 + gx * 1.6)
+        d[k * 4 + 2] = b8(0.502 + gy * 1.6)
+        d[k * 4 + 3] = b8(aux[k])
+      }
+    }
+    const t = new THREE.DataTexture(d, n, n, THREE.RGBAFormat)
+    t.wrapS = t.wrapT = THREE.RepeatWrapping
+    t.magFilter = THREE.LinearFilter
+    t.minFilter = THREE.LinearMipmapLinearFilter
+    t.generateMipmaps = true
+    t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy())
+    t.needsUpdate = true
+    return t
+  }
+  // 可平鋪 Worley：out = [最近距離, 次近距離, 該格亂數]
+  function tileWorley(u, v, cells, seed, out) {
+    const x = u * cells, y = v * cells
+    const ix = Math.floor(x), iy = Math.floor(y)
+    let f1 = 9, f2 = 9, id = 0
+    for (let j = -1; j <= 1; j++) {
+      for (let i = -1; i <= 1; i++) {
+        const cx = (ix + i + cells) % cells, cy = (iy + j + cells) % cells
+        const dx = ix + i + 0.15 + 0.7 * hash2(cx + seed, cy) - x
+        const dy = iy + j + 0.15 + 0.7 * hash2(cx, cy + seed + 61) - y
+        const d = dx * dx + dy * dy
+        if (d < f1) { f2 = f1; f1 = d; id = hash2(cx + seed + 17, cy + 29) }
+        else if (d < f2) f2 = d
+      }
+    }
+    out[0] = Math.sqrt(f1)
+    out[1] = Math.sqrt(f2)
+    out[2] = id
+  }
+  let surfaceTex = null
+  function getSurfaceTex() {
+    if (surfaceTex) return surfaceTex
+    const w = [0, 0, 0]
+    // A：柏油骨料（大小兩級石子嵌在瀝青裡）
+    const agg = buildTileTexture(512, (u, v, out) => {
+      tileWorley(u, v, 46, 0, w)
+      const big = Math.max(0, 1 - w[0] * 1.55) * (0.45 + 0.55 * w[2])
+      const id = w[2]
+      tileWorley(u, v, 96, 130, w)
+      const small = Math.max(0, 1 - w[0] * 1.5) * (0.3 + 0.5 * w[2])
+      out[0] = Math.min(1, 0.16 + Math.max(big, small * 0.72) * 0.86 + (pnoise2(u * 128, v * 128, 128) - 0.5) * 0.14)
+      out[1] = big > 0.12 ? id : w[2] * 0.6
+    })
+    // B：多頻噪聲＋龜裂
+    const grain = buildTileTexture(512, (u, v, out) => {
+      const n =
+        pnoise2(u * 5, v * 5, 5) * 0.36 + pnoise2(u * 11 + 3, v * 11 + 3, 11) * 0.26 +
+        pnoise2(u * 23, v * 23, 23) * 0.18 + pnoise2(u * 53, v * 53, 53) * 0.12 + pnoise2(u * 113, v * 113, 113) * 0.08
+      const wx = (pnoise2(u * 16, v * 16, 16) - 0.5) * 0.05, wy = (pnoise2(u * 16 + 5, v * 16 + 9, 16) - 0.5) * 0.05
+      tileWorley((u + wx + 1) % 1, (v + wy + 1) % 1, 7, 211, w)
+      out[0] = Math.max(0, Math.min(1, (n - 0.5) * 1.75 + 0.5))
+      out[1] = Math.max(0, 1 - (w[1] - w[0]) * 22)
+    })
+    surfaceTex = { agg, grain }
+    return surfaceTex
+  }
+  const SURFACE_DECL = [
+    'varying vec3 vSfP, vSfN;',
+    'uniform sampler2D uSfA, uSfB;',
+    'uniform vec3 uSfTint;',
+    'uniform float uSfScale, uSfWet, uSfCover, uSfTime, uSfOn;',
+    'vec3 sfTriW(vec3 n) { vec3 w = n * n; w = w * w + 1e-5; return w / (w.x + w.y + w.z); }',
+    'vec4 sfTri(sampler2D t, vec3 p, vec3 w, out vec3 g) {',
+    '  vec4 a = texture2D(t, p.xz), b = texture2D(t, p.zy), c = texture2D(t, p.xy);',
+    '  vec2 da = a.gb - 0.502, db = b.gb - 0.502, dc = c.gb - 0.502;',
+    '  g = 2.0 * (w.y * vec3(da.x, 0.0, da.y) + w.x * vec3(0.0, db.y, db.x) + w.z * vec3(dc.x, dc.y, 0.0));',
+    '  return a * w.y + b * w.x + c * w.z;',
+    '}',
+    'float sfHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+  ].join('\n')
+  const SURFACE_GLSL = {
+    road: [
+      'vec3 sfG = vec3(0.0);',
+      'float sfRoughMul = 1.0, sfRoughMix = 0.0, sfRoughTo = 0.9;',
+      'if (uSfOn > 0.5) {',
+      '  vec2 q = vSfP.xz;',
+      '  float fade = 1.0 - smoothstep(14.0, 70.0, length(vViewPosition));',
+      '  vec4 agg = texture2D(uSfA, q * 0.82);',
+      '  vec4 mid = texture2D(uSfB, q * 0.17 + 0.3);',
+      '  float mac = texture2D(uSfB, q * 0.023).r;',
+      '  float lum = dot(diffuseColor.rgb, vec3(0.33));',
+      '  float paint = smoothstep(0.30, 0.55, lum);',
+      '  float ax = abs(vMapUv.x - 0.5);',
+      '  // 胎膠：兩道行駛帶，沿行進方向拉長的不均勻條痕',
+      '  float streak = texture2D(uSfB, vec2(vMapUv.x * 1.9, vMapUv.y * 0.021)).r;',
+      '  float rb = (ax - 0.19) / 0.085;',
+      '  float rubber = exp(-rb * rb) * smoothstep(0.30, 0.66, streak) * (1.0 - paint);',
+      '  // 裂縫只出現在老化區塊',
+      '  float crack = mid.a * smoothstep(0.56, 0.70, mac);',
+      '  vec3 c = diffuseColor.rgb;',
+      '  c *= mix(1.0, 0.62 + 0.76 * agg.r, 0.45 + 0.55 * fade) * (0.66 + 0.68 * mac) * (0.84 + 0.32 * mid.r);',
+      '  c = mix(c, c * 2.1 + 0.012, smoothstep(0.80, 0.92, agg.a) * 0.55 * fade * (1.0 - paint) * (1.0 - rubber));',
+      '  // 白線磨耗：骨料凸點先磨掉漆',
+      '  float chip = paint * smoothstep(0.50, 0.74, mid.r * 0.62 + agg.r * 0.42);',
+      '  c = mix(c, vec3(0.075, 0.08, 0.09), chip * 0.78);',
+      '  c *= (1.0 - 0.46 * rubber) * (1.0 - 0.62 * crack);',
+      '  float dust = uSfCover * smoothstep(0.34, 0.49, ax + (mid.r - 0.5) * 0.17 + (mac - 0.5) * 0.10);',
+      '  c = mix(c, uSfTint * (0.75 + 0.5 * agg.r), dust * 0.62);',
+      '  // 水膜：先填滿骨料縫隙（變暗、變滑），低窪處成為平滑鏡面',
+      '  float film = uSfWet * smoothstep(0.40, 0.60, mac * 0.62 + mid.r * 0.40 + rubber * 0.10);',
+      '  c *= 1.0 - 0.30 * uSfWet - 0.28 * film;',
+      '  diffuseColor.rgb = c;',
+      '  sfRoughMul = (0.84 + 0.26 * agg.r) * (1.0 - 0.26 * rubber);',
+      '  sfRoughMix = max(dust * 0.7 * (1.0 - film), film);',
+      '  sfRoughTo = mix(0.95, 0.13, film);',
+      '  sfG = vec3(agg.g - 0.502, 0.0, agg.b - 0.502) * 1.25 * fade + vec3(mid.g - 0.502, 0.0, mid.b - 0.502) * 0.34;',
+      '  sfG *= (1.0 - 0.94 * film) * (1.0 - 0.35 * rubber);',
+      '  if (uSfWet > 0.5 && fade > 0.02) {',
+      '    // 雨滴漣漪：每格一圈、相位錯開',
+      '    for (int k = 0; k < 2; k++) {',
+      '      vec2 rp = q * (k == 0 ? 2.3 : 3.4) + float(k) * 7.7;',
+      '      vec2 id = floor(rp);',
+      '      float rnd = sfHash(id + float(k) * 13.0);',
+      '      float age = fract(uSfTime * (0.85 + rnd * 0.5) + rnd * 9.0);',
+      '      vec2 d = fract(rp) - 0.5 - (vec2(rnd, sfHash(id + 4.2)) - 0.5) * 0.4;',
+      '      float r = length(d);',
+      '      float rd = r - age * 0.42;',
+      '      float ring = sin(rd * 62.0) * exp(-rd * rd * 490.0) * (1.0 - age);',
+      '      sfG.xz += d / max(r, 0.02) * ring * 0.16 * film * fade;',
+      '    }',
+      '  }',
+      '}',
+    ].join('\n'),
+    stone: [
+      'vec3 sfG = vec3(0.0);',
+      'float sfRoughMul = 1.0, sfRoughMix = 0.0, sfRoughTo = 0.9;',
+      'if (uSfOn > 0.5) {',
+      '  vec3 w = sfTriW(vSfN), g1, g2;',
+      '  float fade = 1.0 - smoothstep(18.0 / uSfScale, 95.0 / uSfScale, length(vViewPosition));',
+      '  vec4 fine = sfTri(uSfA, vSfP * 0.46 * uSfScale, w, g1);',
+      '  vec4 mid = sfTri(uSfB, vSfP * 0.13 * uSfScale, w, g2);',
+      '  float hz = abs(vSfN.x) > abs(vSfN.z) ? vSfP.z : vSfP.x;',
+      '  float mac = texture2D(uSfB, vec2(hz, vSfP.y) * 0.027 * uSfScale).r;',
+      '  // 由上往下的水漬',
+      '  float leak = smoothstep(0.52, 0.74, texture2D(uSfB, vec2(hz * 0.19, vSfP.y * 0.014)).r) * (1.0 - w.y);',
+      '  vec3 c = diffuseColor.rgb;',
+      '  c *= mix(1.0, 0.60 + 0.80 * fine.r, 0.35 + 0.65 * fade) * (0.58 + 0.84 * mid.r) * (0.70 + 0.60 * mac);',
+      '  c *= (1.0 - 0.40 * leak) * (1.0 - 0.45 * mid.a * smoothstep(0.45, 0.6, mac));',
+      '  // 覆蓋層（苔／草／積雪）依坡度與噪聲附著',
+      '  float cover = uSfCover * smoothstep(0.50, 0.72, abs(vSfN.y) * 0.62 + mid.r * 0.36 + (mac - 0.5) * 0.45 + (fine.r - 0.5) * 0.12);',
+      '  c = mix(c, uSfTint * (0.66 + 0.46 * fine.r + 0.22 * mid.r), cover);',
+      '  diffuseColor.rgb = c;',
+      '  sfRoughMul = (0.88 + 0.22 * fine.r) * (1.0 - 0.28 * leak);',
+      '  sfRoughMix = cover * 0.7;',
+      '  sfG = (g1 * 0.62 * fade + g2 * 0.75) * (1.0 - 0.55 * cover);',
+      '}',
+    ].join('\n'),
+    metal: [
+      'vec3 sfG = vec3(0.0);',
+      'float sfRoughMul = 1.0, sfRoughMix = 0.0, sfRoughTo = 0.9;',
+      'if (uSfOn > 0.5) {',
+      '  vec3 w = sfTriW(vSfN), g1;',
+      '  float fade = 1.0 - smoothstep(12.0, 60.0, length(vViewPosition));',
+      '  vec4 fine = sfTri(uSfB, vSfP * 0.55, w, g1);',
+      '  float hz = abs(vSfN.x) > abs(vSfN.z) ? vSfP.z : vSfP.x;',
+      '  // 擦撞刮痕：沿車行方向極度拉長',
+      '  float scr = texture2D(uSfB, vec2(hz * 0.035, vSfP.y * 1.9)).r;',
+      '  float mac = texture2D(uSfB, vec2(hz * 0.05, vSfP.y * 0.12)).r;',
+      '  float scratch = smoothstep(0.60, 0.72, scr) * smoothstep(0.42, 0.62, mac);',
+      '  float chip = smoothstep(0.735, 0.775, fine.r * 0.66 + mac * 0.40);',
+      '  vec3 c = diffuseColor.rgb * (0.80 + 0.40 * mac) * (0.90 + 0.20 * fine.r);',
+      '  c = mix(c, vec3(0.055, 0.058, 0.065), scratch * 0.55);',
+      '  c = mix(c, mix(vec3(0.30, 0.31, 0.33), vec3(0.21, 0.09, 0.04), smoothstep(0.4, 0.6, fine.a + mac * 0.5)), chip * 0.70 * fade);',
+      '  c = mix(c, uSfTint, uSfCover * smoothstep(0.35, 0.75, mac) * 0.30);',
+      '  diffuseColor.rgb = c;',
+      '  sfRoughMul = 0.72 + 0.50 * mac;',
+      '  sfRoughMix = max(scratch * 0.6, chip * 0.5);',
+      '  sfRoughTo = 0.78;',
+      '  sfG = g1 * 0.16 * fade;',
+      '}',
+    ].join('\n'),
+    ground: [
+      'vec3 sfG = vec3(0.0);',
+      'float sfRoughMul = 1.0, sfRoughMix = 0.0, sfRoughTo = 0.9;',
+      'if (uSfOn > 0.5) {',
+      '  vec2 q = vSfP.xz;',
+      '  float fade = 1.0 - smoothstep(25.0, 130.0, length(vViewPosition));',
+      '  vec4 fine = texture2D(uSfA, q * 0.31);',
+      '  vec4 mid = texture2D(uSfB, q * 0.085);',
+      '  float mac = texture2D(uSfB, q * 0.011 + 0.4).r;',
+      '  float k = 1.0 - 0.72 * uSfCover;',
+      '  diffuseColor.rgb *= mix(vec3(1.0), vec3((0.55 + 0.90 * fine.r) * (0.60 + 0.80 * mid.r) * (0.72 + 0.56 * mac)), k);',
+      '  // 雪面晶粒閃光',
+      '  float sp = step(0.955, texture2D(uSfA, q * 1.7).a) * step(0.55, sfHash(floor(q * 7.0) + floor(normalize(vViewPosition).xy * 24.0)));',
+      '  diffuseColor.rgb += sp * uSfCover * fade * 0.5;',
+      '  sfG = vec3(fine.g - 0.502, 0.0, fine.b - 0.502) * 0.9 * fade * k + vec3(mid.g - 0.502, 0.0, mid.b - 0.502) * 1.5;',
+      '}',
+    ].join('\n'),
+  }
+  const surfaceOn = { value: qualityCfg.surface === false ? 0 : 1 }
+  const surfaceTime = { value: 0 }
+  function applySurface(mat, kind, opts = {}) {
+    const tex = getSurfaceTex()
+    const uni = {
+      uSfA: { value: tex.agg },
+      uSfB: { value: tex.grain },
+      uSfTint: { value: new THREE.Color(opts.tint || '#888888') },
+      uSfScale: { value: opts.scale || 1 },
+      uSfCover: { value: opts.cover || 0 },
+      uSfWet: { value: opts.wet || 0 },
+      uSfTime: surfaceTime,
+      uSfOn: surfaceOn,
+    }
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, uni)
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSfP, vSfN;')
+        .replace('#include <begin_vertex>', [
+          '#include <begin_vertex>',
+          'vec4 sfW = vec4(transformed, 1.0);',
+          'vec3 sfNrm = objectNormal;',
+          '#ifdef USE_INSTANCING',
+          'sfW = instanceMatrix * sfW;',
+          'sfNrm = mat3(instanceMatrix) * sfNrm;',
+          '#endif',
+          'vSfP = (modelMatrix * sfW).xyz;',
+          'vSfN = normalize(mat3(modelMatrix) * sfNrm + vec3(0.0, 1e-5, 0.0));',
+        ].join('\n'))
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\n' + SURFACE_DECL)
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + SURFACE_GLSL[kind])
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(roughnessFactor * sfRoughMul, sfRoughTo, sfRoughMix), 0.04, 1.0);')
+        // 光滑水膜的高光可能超過半浮點上限（65504）變成 Inf，調色後成為黑點
+        .replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(48.0));\n#include <opaque_fragment>')
+        .replace('#include <normal_fragment_maps>', [
+          '#include <normal_fragment_maps>',
+          'vec3 sfNw = (vec4(normal, 0.0) * viewMatrix).xyz;',
+          '// 退化三角形的法線為零，正規化會產生 NaN',
+          'if (!(dot(sfNw, sfNw) > 0.5)) sfNw = vec3(0.0, 1.0, 0.0);',
+          'normal = normalize((viewMatrix * vec4(sfNw - (sfG - sfNw * dot(sfG, sfNw)), 0.0)).xyz);',
+        ].join('\n'))
+    }
+    mat.customProgramCacheKey = () => 'surface-' + kind
+    return mat
   }
 
   function getAsphaltPbr(night) {
@@ -2428,7 +2697,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       uTime: { value: 0 },
       uGlow: { value: 0.5 },
     }
-    trackGroup.add(new THREE.Mesh(
+    const skyMesh = new THREE.Mesh(
       new THREE.SphereGeometry(1150, 36, 22),
       new THREE.ShaderMaterial({
         uniforms: skyUniforms,
@@ -2438,7 +2707,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         depthWrite: false,
         fog: false,
       })
-    ))
+    )
+    trackGroup.add(skyMesh)
+    bakeSkyEnvironment(skyMesh.material, trackId, theme.night)
 
     // 地面基底與海灣動態水面（澳門水塘彎、夕陽海岸、東京灣）
     const groundColor = theme.night ? '#060a14' : (trackId === 'sunset' ? '#1e3a5f' : trackId === 'alpine' ? '#b4c2ca' : '#2a3428')
@@ -2849,15 +3120,21 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const roadPbr = getAsphaltPbr(theme.night)
     const roadMesh = new THREE.Mesh(
       roadGeo,
-      new THREE.MeshStandardMaterial({
-        map: roadPbr.map,
-        roughnessMap: roadPbr.roughnessMap,
-        bumpMap: roadPbr.bumpMap,
-        bumpScale: 0.026,
-        roughness: 1.0,
-        metalness: theme.night ? 0.24 : 0.06,
-        envMapIntensity: theme.night ? 1.85 : 1.05,
-      })
+      applySurface(
+        new THREE.MeshStandardMaterial({
+          map: roadPbr.map,
+          roughnessMap: roadPbr.roughnessMap,
+          roughness: 1.0,
+          metalness: 0.0,
+          envMapIntensity: theme.night ? 1.6 : 1.0,
+        }),
+        'road',
+        {
+          tint: { macau: '#6b6250', sunset: '#b08a5c', tokyo: '#1a2130', alpine: '#dfe9f0' }[trackId],
+          cover: { macau: 0.55, sunset: 0.8, tokyo: 0.2, alpine: 1.0 }[trackId],
+          wet: theme.night ? 1 : 0,
+        }
+      )
     )
     roadMesh.receiveShadow = true
     trackGroup.add(roadMesh)
@@ -2920,14 +3197,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     // 2B. 3D 彎心鋸齒路緣石（Apex Rumble Kerbs，物理震動偵測區）
     const kerbZones = []
     const kerbPbr = getKerbPbr(theme.barrierType)
-    const kerbMat = new THREE.MeshStandardMaterial({
+    const kerbMat = applySurface(new THREE.MeshStandardMaterial({
       map: kerbPbr.map,
       roughnessMap: kerbPbr.roughnessMap,
       bumpMap: kerbPbr.bumpMap,
       bumpScale: 0.03,
       roughness: 0.85,
       side: THREE.DoubleSide,
-    })
+    }), 'metal', { tint: '#4a4a4c', cover: 1 })
     for (const c of def.corners) {
       const uStart = (c.u - 0.028 + 1) % 1
       const uEnd = (c.u + 0.028) % 1
@@ -3041,7 +3318,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const cliffPbr = getCliffRockPbr(trackId === 'alpine')
     trackGroup.add(new THREE.Mesh(
       rhGeo,
-      new THREE.MeshStandardMaterial({
+      applySurface(new THREE.MeshStandardMaterial({
         map: theme.night ? null : cliffPbr.map,
         roughnessMap: theme.night ? null : cliffPbr.roughnessMap,
         bumpMap: theme.night ? null : cliffPbr.bumpMap,
@@ -3049,6 +3326,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         color: theme.night ? '#161b24' : '#ffffff',
         roughness: 0.95,
         side: THREE.DoubleSide,
+      }), 'stone', {
+        scale: 0.6,
+        tint: { macau: '#4a5a2a', sunset: '#6d6a38', tokyo: '#161b24', alpine: '#eef5fa' }[trackId],
+        cover: theme.night ? 0 : 1,
       })
     ))
 
@@ -3134,11 +3415,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     lvGeo.computeVertexNormals()
     trackGroup.add(new THREE.Mesh(
       lvGeo,
-      new THREE.MeshStandardMaterial({
+      applySurface(new THREE.MeshStandardMaterial({
         color: isCoastalUrban ? (theme.night ? '#1e2533' : (trackId === 'sunset' ? '#c8b698' : '#7b8088')) : '#3c5431',
         roughness: 0.92,
         side: THREE.DoubleSide,
-      })
+      }), 'stone', { tint: '#e8f0f5', cover: trackId === 'alpine' ? 1 : 0 })
     ))
 
     const lhGeo = new THREE.BufferGeometry()
@@ -3149,7 +3430,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     trackGroup.add(new THREE.Mesh(
       lhGeo,
       isCoastalUrban
-        ? new THREE.MeshStandardMaterial({
+        ? applySurface(new THREE.MeshStandardMaterial({
             map: seawallStonePbr.map,
             roughnessMap: seawallStonePbr.roughnessMap,
             bumpMap: seawallStonePbr.bumpMap,
@@ -3157,7 +3438,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
             color: theme.night ? '#475569' : '#d6d3cb',
             roughness: 0.92,
             side: THREE.DoubleSide,
-          })
+          }), 'stone')
         : new THREE.MeshStandardMaterial({
             map: getDiamondSlopeTex(),
             color: '#ffffff',
@@ -3172,7 +3453,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       swCopGeo.computeVertexNormals()
       trackGroup.add(new THREE.Mesh(
         swCopGeo,
-        new THREE.MeshStandardMaterial({ color: theme.night ? '#334155' : '#cbd5e1', roughness: 0.78, side: THREE.DoubleSide })
+        applySurface(new THREE.MeshStandardMaterial({ color: theme.night ? '#334155' : '#b4b6b4', roughness: 0.78, side: THREE.DoubleSide }), 'stone')
       ))
 
       const cityGeo = new THREE.BufferGeometry()
@@ -3182,11 +3463,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       cityGeo.computeVertexNormals()
       trackGroup.add(new THREE.Mesh(
         cityGeo,
-        new THREE.MeshStandardMaterial({
+        applySurface(new THREE.MeshStandardMaterial({
           color: theme.night ? '#141a26' : (trackId === 'sunset' ? '#8c8376' : '#575d66'),
           roughness: 0.90,
           side: THREE.DoubleSide,
-        })
+        }), 'stone')
       ))
       if (trackId === 'sunset') {
         const beachGeo = new THREE.BufferGeometry()
@@ -3282,7 +3563,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         barrierMatOpts.emissive = new THREE.Color('#ffffff')
         barrierMatOpts.emissiveIntensity = 3.6
       }
-      const barrier = new THREE.Mesh(bGeo, new THREE.MeshStandardMaterial(barrierMatOpts))
+      const barrier = new THREE.Mesh(bGeo, applySurface(new THREE.MeshStandardMaterial(barrierMatOpts), 'metal', { tint: { macau: '#6f6753', sunset: '#b59468', tokyo: '#10151f', alpine: '#e8f0f5' }[trackId], cover: trackId === 'tokyo' ? 0.3 : 0.8 }))
       barrier.castShadow = true
       barrier.receiveShadow = true
       trackGroup.add(barrier)
@@ -3354,15 +3635,15 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const stonePbr = getStoneWallPbr()
       const wallMesh = new THREE.Mesh(
         wGeo,
-        new THREE.MeshStandardMaterial({
+        applySurface(new THREE.MeshStandardMaterial({
           map: stonePbr.map,
           roughnessMap: stonePbr.roughnessMap,
           bumpMap: stonePbr.bumpMap,
           bumpScale: 0.09,
           roughness: 0.95,
-          metalness: 0.04,
+          metalness: 0.0,
           side: THREE.DoubleSide,
-        })
+        }), 'stone', { tint: trackId === 'alpine' ? '#e6eef4' : '#3d4a26', cover: 0.55 })
       )
       wallMesh.receiveShadow = true
       trackGroup.add(wallMesh)
@@ -3371,13 +3652,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       cGeo.setAttribute('position', new THREE.Float32BufferAttribute(cPos, 3))
       cGeo.setIndex(cIdx)
       cGeo.computeVertexNormals()
-      trackGroup.add(new THREE.Mesh(cGeo, new THREE.MeshStandardMaterial({ color: '#b8b5ab', roughness: 0.82, side: THREE.DoubleSide })))
+      trackGroup.add(new THREE.Mesh(cGeo, applySurface(new THREE.MeshStandardMaterial({ color: '#b8b5ab', roughness: 0.82, side: THREE.DoubleSide }), 'stone')))
 
       // 垂直混凝土壁柱（還原 hi_mountain.png 牆面支撐柱）
       const pilCount = Math.floor((wEnd - wStart) / 14)
       const pilInst = new THREE.InstancedMesh(
         new THREE.BoxGeometry(0.55, wallH + 0.6, 0.55),
-        new THREE.MeshStandardMaterial({ color: '#9c9b93', roughness: 0.85 }),
+        applySurface(new THREE.MeshStandardMaterial({ color: '#9c9b93', roughness: 0.85 }), 'stone'),
         pilCount
       )
       const pDummy = new THREE.Object3D()
@@ -4200,7 +4481,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       tGeo.setAttribute('uv', new THREE.Float32BufferAttribute(tUv, 2))
       tGeo.setIndex(tIdx)
       tGeo.computeVertexNormals()
-      const terrainMesh = new THREE.Mesh(tGeo, new THREE.MeshStandardMaterial({ map: terrainTex, roughness: 0.95 }))
+      const terrainMesh = new THREE.Mesh(tGeo, applySurface(new THREE.MeshStandardMaterial({ map: terrainTex, roughness: 0.95 }), 'ground', { cover: isAlp ? 1 : 0 }))
       terrainMesh.receiveShadow = true
       trackGroup.add(terrainMesh)
 
@@ -4706,30 +4987,41 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     } else if (trackId === 'alpine') {
       // 雙層 360° 3D 鋸齒雪峰阿爾卑斯山脈環 + 16 棟木屋山莊（取代都市摩天樓！）
       const center = new THREE.Vector3(160 * theme.worldScale, 0, -20 * theme.worldScale)
-      for (const [radIn, radOut, baseH, amp1, amp2] of [[480, 680, 65, 65, 30], [680, 980, 115, 90, 45]]) {
-        const ringSegs = 120
-        const rPos = [], rCol = [], rIdx = []
+      // 稜線噪聲：多層絕對值噪聲形成尖銳山脊，山腰沿坡向刻出沖溝
+      const ridged = (x, y) => {
+        let sum = 0, amp = 0.5, f = 1
+        for (let o = 0; o < 4; o++) {
+          sum += (1 - Math.abs(vnoise2(x * f + 40, y * f + 40) * 2 - 1)) * amp
+          amp *= 0.5
+          f *= 2.1
+        }
+        return sum
+      }
+      for (const [radIn, radOut, baseH, amp] of [[480, 700, 30, 125], [690, 1020, 70, 210]]) {
+        const ringSegs = 220, rows = 12
+        const rPos = [], rIdx = []
         for (let i = 0; i <= ringSegs; i++) {
-          const a = (i / ringSegs) * Math.PI * 2
-          const hPeak = baseH + amp1 * Math.abs(Math.sin(a * 6.0 + radIn * 0.01)) + amp2 * Math.cos(a * 13.0)
-          rPos.push(center.x + Math.cos(a) * radIn, -35, center.z + Math.sin(a) * radIn)
-          rPos.push(center.x + Math.cos(a) * ((radIn + radOut) * 0.5), hPeak, center.z + Math.sin(a) * ((radIn + radOut) * 0.5))
-          rPos.push(center.x + Math.cos(a) * radOut, -35, center.z + Math.sin(a) * radOut)
-          rCol.push(0.16, 0.22, 0.26)
-          if (hPeak > 105) rCol.push(0.96, 0.98, 1.0)
-          else rCol.push(0.45, 0.52, 0.58)
-          rCol.push(0.16, 0.22, 0.26)
-          if (i < ringSegs) {
-            const b = i * 3, n = (i + 1) * 3
-            rIdx.push(b, b + 1, n, b + 1, n + 1, n, b + 1, b + 2, n + 1, b + 2, n + 2, n + 1)
+          const a = ((i % ringSegs) / ringSegs) * Math.PI * 2
+          for (let j = 0; j <= rows; j++) {
+            const t = j / rows
+            const rad = radIn + (radOut - radIn) * t
+            const nx = Math.cos(a) * rad * 0.0085, ny = Math.sin(a) * rad * 0.0085
+            const profile = Math.pow(Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.5), 1.25) * (t > 0.8 ? 1 - (t - 0.8) * 2.5 : 1)
+            const h = -35 + profile * (baseH + 35 + amp * Math.pow(ridged(nx, ny), 2.2) * 1.5)
+            rPos.push(center.x + Math.cos(a) * rad, h, center.z + Math.sin(a) * rad)
+            if (i < ringSegs && j < rows) {
+              const p0 = i * (rows + 1) + j, p1 = p0 + rows + 1
+              rIdx.push(p0, p0 + 1, p1, p0 + 1, p1 + 1, p1)
+            }
           }
         }
         const mGeo = new THREE.BufferGeometry()
         mGeo.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3))
-        mGeo.setAttribute('color', new THREE.Float32BufferAttribute(rCol, 3))
         mGeo.setIndex(rIdx)
         mGeo.computeVertexNormals()
-        trackGroup.add(new THREE.Mesh(mGeo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 })))
+        trackGroup.add(new THREE.Mesh(mGeo, applySurface(
+          new THREE.MeshStandardMaterial({ color: '#5d666e', roughness: 0.94 }), 'stone', { scale: 0.09, tint: '#f2f7fb', cover: 1 }
+        )))
       }
       // 阿爾卑斯路肩花崗岩巨石群（消除空曠綠坡）
       const boulderGeo = new THREE.DodecahedronGeometry(1.0, 0)
@@ -5441,7 +5733,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     dduTex.colorSpace = THREE.SRGBColorSpace
     const dduScreen = new THREE.Mesh(
       new THREE.PlaneGeometry(0.165, 0.088),
-      new THREE.MeshStandardMaterial({ map: dduTex, emissiveMap: dduTex, emissive: '#ffffff', emissiveIntensity: 2.0, roughness: 0.22 })
+      new THREE.MeshStandardMaterial({ color: '#1a1d22', map: dduTex, emissiveMap: dduTex, emissive: '#ffffff', emissiveIntensity: 0.85, roughness: 0.22 })
     )
     dduScreen.position.set(DX, 0.806, -0.478)
     dduScreen.rotation.x = -0.14
@@ -5455,7 +5747,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     tabletTex.colorSpace = THREE.SRGBColorSpace
     const tabletScreen = new THREE.Mesh(
       new THREE.PlaneGeometry(0.162, 0.102),
-      new THREE.MeshStandardMaterial({ map: tabletTex, emissiveMap: tabletTex, emissive: '#ffffff', emissiveIntensity: 1.75, roughness: 0.22 })
+      new THREE.MeshStandardMaterial({ color: '#1a1d22', map: tabletTex, emissiveMap: tabletTex, emissive: '#ffffff', emissiveIntensity: 0.85, roughness: 0.22 })
     )
     tabletScreen.position.set(-0.415, 0.768, -0.391)
     tabletScreen.rotation.set(-0.08, 0.36, 0)
@@ -5469,7 +5761,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     tireTex.colorSpace = THREE.SRGBColorSpace
     const tireScreen = new THREE.Mesh(
       new THREE.PlaneGeometry(0.128, 0.064),
-      new THREE.MeshStandardMaterial({ map: tireTex, emissiveMap: tireTex, emissive: '#ffffff', emissiveIntensity: 1.85, roughness: 0.24 })
+      new THREE.MeshStandardMaterial({ color: '#1a1d22', map: tireTex, emissiveMap: tireTex, emissive: '#ffffff', emissiveIntensity: 0.85, roughness: 0.24 })
     )
     tireScreen.position.set(0.02, 0.795, -0.708)
     tireScreen.rotation.x = -0.14
@@ -5482,7 +5774,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     vboxTex.colorSpace = THREE.SRGBColorSpace
     const vboxScreen = new THREE.Mesh(
       new THREE.PlaneGeometry(0.114, 0.044),
-      new THREE.MeshStandardMaterial({ map: vboxTex, emissiveMap: vboxTex, emissive: '#ffffff', emissiveIntensity: 1.9, roughness: 0.25 })
+      new THREE.MeshStandardMaterial({ color: '#1a1d22', map: vboxTex, emissiveMap: vboxTex, emissive: '#ffffff', emissiveIntensity: 0.85, roughness: 0.25 })
     )
     vboxScreen.position.set(0.09, 0.838, -0.715)
     vboxScreen.rotation.set(-0.06, -0.08, 0)
@@ -6057,6 +6349,20 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     return [...frontSpins, rearAxle]
   }
 
+  // 以車身座標挖出四個輪拱（車體為單一放樣曲面，用 discard 比重建拓樸單純）
+  const ARCH_R = 0.4
+  function cutWheelArches(mat) {
+    mat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vCarP;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCarP = position;')
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vCarP;')
+        .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (abs(vCarP.x) > 0.66 && length(vec2(abs(vCarP.z) - 1.38, vCarP.y - 0.36)) < ' + ARCH_R.toFixed(3) + ') discard;')
+    }
+    mat.customProgramCacheKey = () => 'car-body'
+    return mat
+  }
   function createCarMesh(colorIdx, labelName, withCockpit = false) {
     const col = CAR_COLORS[colorIdx % CAR_COLORS.length]
     const root = new THREE.Group()
@@ -6073,7 +6379,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       roughness: 1.0,
       clearcoat: 1.0,
       clearcoatRoughness: 0.04,
-      envMapIntensity: 1.7,
+      envMapIntensity: 1.05,
     })
     const solidRedMat = new THREE.MeshPhysicalMaterial({
       color: col.hex,
@@ -6081,7 +6387,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       roughness: 0.15,
       clearcoat: 1.0,
       clearcoatRoughness: 0.04,
-      envMapIntensity: 1.65,
+      envMapIntensity: 1.05,
     })
     const carbonMat = new THREE.MeshStandardMaterial({ color: '#13161c', roughness: 0.42, metalness: 0.38 })
     const glassMat = new THREE.MeshPhysicalMaterial({
@@ -6154,6 +6460,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       smooth.push(raw[raw.length - 2], raw[raw.length - 1])
       return smooth
     }, -2.32, 2.24, 1.12)
+    cutWheelArches(paintMat)
     const mainBody = new THREE.Mesh(bodyGeo, paintMat)
     mainBody.castShadow = true
     bodyTilt.add(mainBody)
@@ -6219,16 +6526,35 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     bodyTilt.add(interiorPreview)
 
     // 3. 輪拱內襯＋導角前下擾流＋雙層定風翼風刀＋蜂巢進氣網＋葉子板散熱鰭片＋拖車鉤＋8 片擴散器
-    const wellMat = new THREE.MeshBasicMaterial({ color: '#07090d' })
-    const wellGeo = new THREE.BoxGeometry(0.46, 0.56, 0.92)
-    for (const [wx, wy, wz] of [[-0.84, 0.39, -1.38], [0.84, 0.39, -1.38], [-0.86, 0.39, 1.38], [0.86, 0.39, 1.38]]) {
+    // 輪拱內襯只畫背面＝從外側看進去的空腔；車身對應區域由 cutWheelArches 挖開
+    const wellMat = new THREE.MeshBasicMaterial({ color: '#07090d', side: THREE.BackSide })
+    const wellGeo = new THREE.CylinderGeometry(ARCH_R, ARCH_R, 0.40, 28)
+    wellGeo.rotateZ(Math.PI / 2)
+    // 寬體葉子板：包住輪胎上緣的弧形板件
+    const flareShape = new THREE.Shape()
+    // 外緣用長橢圓往前後漸收併入車側，內緣才是貼輪的圓弧
+    flareShape.absellipse(0, 0, 0.62, ARCH_R + 0.03, 0, Math.PI, false, 0)
+    flareShape.lineTo(-0.6, -0.16)
+    flareShape.lineTo(-0.365, -0.16)
+    flareShape.absarc(0, 0, ARCH_R - 0.004, Math.PI + 0.41, -0.41, true)
+    flareShape.lineTo(0.6, -0.16)
+    const flareGeo = new THREE.ExtrudeGeometry(flareShape, { depth: 0.40, curveSegments: 26, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.03, bevelOffset: -0.008, bevelSegments: 5 })
+    flareGeo.rotateY(Math.PI / 2)
+    const flares = new THREE.Group()
+    for (const [side, wz] of [[-1, -1.38], [1, -1.38], [-1, 1.38], [1, 1.38]]) {
       const w = new THREE.Mesh(wellGeo, wellMat)
-      w.position.set(wx, wy, wz)
+      w.position.set(side * 0.86, 0.36, wz)
       bodyTilt.add(w)
+      const fl = new THREE.Mesh(flareGeo, solidRedMat)
+      fl.position.set(side > 0 ? 0.64 : -1.04, 0.36, wz)
+      flares.add(fl)
     }
-    const splitter = new THREE.Mesh(makeRoundedBoxGeo(2.14, 0.075, 4.62, 0.025, 2), carbonMat)
-    splitter.position.set(0, 0.15, -0.02)
-    bodyTilt.add(splitter)
+    // 底板避開四輪：前唇、中段側裙底板、窄中央底板
+    for (const [sw, sl, sz] of [[2.14, 0.48, -2.09], [2.14, 1.78, 0], [1.30, 4.40, 0.02]]) {
+      const plate = new THREE.Mesh(makeRoundedBoxGeo(sw, 0.075, sl, 0.025, 2), carbonMat)
+      plate.position.set(0, sw < 2 ? 0.148 : 0.15, sz)
+      bodyTilt.add(plate)
+    }
 
     const grilleMat = new THREE.MeshStandardMaterial({ map: getGrilleMeshTex(), roughness: 0.6, metalness: 0.5 })
     const frontGrille = new THREE.Mesh(new THREE.BoxGeometry(1.18, 0.18, 0.06), grilleMat)
@@ -6408,7 +6734,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     mirL.position.set(-0.92, 0.84, -0.45)
     const mirR = mirL.clone()
     mirR.position.x = 0.92
-    extMirrors.add(mirL, mirR)
+    extMirrors.add(mirL, mirR, flares)
     bodyTilt.add(extMirrors)
 
     const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.28, 6), carbonMat)
@@ -6416,19 +6742,27 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     bodyTilt.add(ant)
 
     // 4 顆 3D 寬胎（胎壁賽車文字）+ Y 型 10 輻鍛造鋁圈 + 中央單鎖螺母 + 靜止多活塞煞車卡鉗 + 通風碟盤
-    const tireGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.34, 22)
-    tireGeo.rotateZ(Math.PI / 2)
+    // 中空胎體：胎面＋圓肩＋胎壁，中央留空才看得到輪圈、碟盤與卡鉗
+    const lathe = (pts) => {
+      const g = new THREE.LatheGeometry(pts.map(([r, x]) => new THREE.Vector2(r, x)), 36)
+      g.rotateZ(Math.PI / 2)
+      return g
+    }
+    const tireGeo = lathe([[0.232, -0.150], [0.262, -0.166], [0.318, -0.168], [0.346, -0.154], [0.36, -0.126], [0.36, 0.126], [0.346, 0.154], [0.318, 0.168], [0.262, 0.166], [0.232, 0.150]])
+    // 輪圈內筒（法線朝內）
+    const barrelGeo = lathe([[0.236, 0.158], [0.224, 0.146], [0.212, 0.09], [0.208, 0], [0.212, -0.09], [0.224, -0.146], [0.236, -0.158]])
+    const barrelMat = new THREE.MeshStandardMaterial({ color: '#5b626d', metalness: 0.85, roughness: 0.34 })
     const tireMat = new THREE.MeshStandardMaterial({ color: '#11161f', roughness: 0.88 })
-    const sidewallGeo = new THREE.RingGeometry(0.225, 0.356, 22)
+    const sidewallGeo = new THREE.RingGeometry(0.246, 0.334, 36)
     const sidewallMat = new THREE.MeshStandardMaterial({ map: getTireSidewallTex(), roughness: 0.82, side: THREE.DoubleSide })
 
     const ry = createYard()
-    ry.ring([0, 0, 0], 0.215, 0.018, '#cbd5e1', [0, Math.PI * 0.5, 0])
+    ry.ring([0, 0, 0], 0.226, 0.011, '#cbd5e1', [0, Math.PI * 0.5, 0])
     for (let sp = 0; sp < 5; sp++) {
       const a0 = (sp / 5) * Math.PI * 2
       const aL = a0 - 0.16, aR = a0 + 0.16
-      ry.rod([0, Math.cos(a0) * 0.06, Math.sin(a0) * 0.06], [0, Math.cos(aL) * 0.21, Math.sin(aL) * 0.21], 0.015, '#e2e8f0', 0.011, 6)
-      ry.rod([0, Math.cos(a0) * 0.06, Math.sin(a0) * 0.06], [0, Math.cos(aR) * 0.21, Math.sin(aR) * 0.21], 0.015, '#e2e8f0', 0.011, 6)
+      ry.rod([0, Math.cos(a0) * 0.06, Math.sin(a0) * 0.06], [0, Math.cos(aL) * 0.222, Math.sin(aL) * 0.222], 0.021, '#aab2bd', 0.015, 6)
+      ry.rod([0, Math.cos(a0) * 0.06, Math.sin(a0) * 0.06], [0, Math.cos(aR) * 0.222, Math.sin(aR) * 0.222], 0.021, '#aab2bd', 0.015, 6)
     }
     ry.rod([-0.03, 0, 0], [0.03, 0, 0], 0.048, col.hex, 0.048, 8)
     const spokeGeo = ry.finish()
@@ -6443,8 +6777,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     let wheels = []
     const frontPivots = []
     const wheelOffsets = [
-      [-0.95, 0.36, -1.38, true],
-      [ 0.95, 0.36, -1.38, true],
+      [-0.96, 0.36, -1.38, true],
+      [ 0.96, 0.36, -1.38, true],
       [-0.97, 0.36,  1.38, false],
       [ 0.97, 0.36,  1.38, false],
     ]
@@ -6455,10 +6789,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const tire = new THREE.Mesh(tireGeo, tireMat)
       const swDisk = new THREE.Mesh(sidewallGeo, sidewallMat)
       swDisk.rotation.y = wx < 0 ? -Math.PI * 0.5 : Math.PI * 0.5
-      swDisk.position.x = wx < 0 ? -0.172 : 0.172
+      swDisk.position.x = wx < 0 ? -0.1695 : 0.1695
       const spokes = new THREE.Mesh(spokeGeo, spokeMat)
-      spokes.position.x = wx < 0 ? -0.145 : 0.145
-      spinGroup.add(tire, swDisk, spokes)
+      spokes.position.x = wx < 0 ? -0.135 : 0.135
+      spinGroup.add(tire, swDisk, spokes, new THREE.Mesh(barrelGeo, barrelMat))
 
       // 對手車四碟共用材質（熱度永遠同步），讓後軸可合併
       const discMat = (!withCockpit && brakeDiscMats[0]) || new THREE.MeshStandardMaterial({
@@ -8856,6 +9190,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       hemiLight.intensity = activeTrack.theme.hemiInt * (0.95 + 0.10 * skyGlow)
     }
     if (waterUniforms) waterUniforms.uTime.value = tNow
+    surfaceTime.value = tNow % 1000
     for (const tu of foliageTimeUniforms) tu.value = tNow
     const wetAmt = activeTrack.venue === 'tokyo' && qualityCfg.wetLens ? Math.min(1.0, 0.56 + (local.sprayWash || 0) * 0.36) : 0.0
     let wiperRadUv = 0.42
