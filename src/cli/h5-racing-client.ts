@@ -2278,6 +2278,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         { u: 0.83, dir: '↱', name: '警察彎', sev: 2 },
         { u: 0.92, dir: '↰', name: '漁翁彎', sev: 1 },
       ],
+      // 縱斷面疊加：[u, 高度 m]；平緩起伏 → 葡京彎後階梯盲坡 → 山頂 → 壓縮谷 → 陡降髮夾 → 終點前小丘
+      elev: [[0, 0.5], [0.04, 0.5], [0.075, 1.8], [0.125, 8], [0.18, 4], [0.235, 9], [0.285, 12.5], [0.33, 28], [0.348, 27], [0.398, 43], [0.416, 41.5], [0.46, 56], [0.478, 55], [0.515, 64], [0.535, 64.5], [0.578, 51], [0.592, 50.5], [0.622, 56.5], [0.636, 57.5], [0.676, 42.5], [0.724, 24], [0.772, 12.5], [0.8, 12.5], [0.835, 16], [0.885, 5], [0.925, 9.5], [0.975, 0.5]],
     },
     sunset: {
       pts: [
@@ -2541,6 +2543,62 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     out.ys = ys
     out.cap = cap
   }
+  // 縱斷面：保留底曲線的水平線形與 u，只把高度換成 elev 路點的單調三次插值＋輕度平滑（getPointAt/getTangentAt 介面相容）
+  function buildElevCurve(base, wp) {
+    const M = 4096
+    const n = wp.length
+    const xs = wp.map((w) => w[0]), ys = wp.map((w) => w[1])
+    const hOf = (i) => (((xs[(i + 1) % n] - xs[i]) % 1) + 1) % 1 || 1
+    const dd = ys.map((_, i) => (ys[(i + 1) % n] - ys[i]) / hOf(i))
+    const mm = ys.map((_, i) => {
+      const a = dd[(i - 1 + n) % n], b = dd[i]
+      if (a * b <= 0) return 0
+      const h0 = hOf((i - 1 + n) % n), h1 = hOf(i), w1 = 2 * h1 + h0, w2 = h1 + 2 * h0
+      return (w1 + w2) / (w1 / a + w2 / b)
+    })
+    let tab = new Float64Array(M)
+    let k = 0
+    for (let j = 0; j < M; j++) {
+      const u = j / M
+      while (k < n - 1 && xs[k + 1] <= u) k++
+      const hh = hOf(k), t = (u - xs[k]) / hh, t2 = t * t, t3 = t2 * t
+      tab[j] = (2 * t3 - 3 * t2 + 1) * ys[k] + (t3 - 2 * t2 + t) * hh * mm[k] + (-2 * t3 + 3 * t2) * ys[(k + 1) % n] + (t3 - t2) * hh * mm[(k + 1) % n]
+    }
+    for (let p = 0; p < 2; p++) {
+      const nx = new Float64Array(M)
+      for (let i = 0; i < M; i++) {
+        let sum = 0
+        for (let d = -3; d <= 3; d++) sum += tab[(i + d + M) % M]
+        nx[i] = sum / 7
+      }
+      tab = nx
+    }
+    const P = new Float64Array(M * 3), T = new Float64Array(M * 3)
+    for (let j = 0; j < M; j++) {
+      const q = base.getPointAt(j / M)
+      P[j * 3] = q.x; P[j * 3 + 1] = tab[j]; P[j * 3 + 2] = q.z
+    }
+    let len = 0
+    for (let j = 0; j < M; j++) {
+      const a = ((j - 1 + M) % M) * 3, b = ((j + 1) % M) * 3
+      const dx = P[b] - P[a], dy = P[b + 1] - P[a + 1], dz = P[b + 2] - P[a + 2]
+      const l = Math.hypot(dx, dy, dz) || 1
+      T[j * 3] = dx / l; T[j * 3 + 1] = dy / l; T[j * 3 + 2] = dz / l
+      const c = ((j + 1) % M) * 3
+      len += Math.hypot(P[c] - P[j * 3], P[c + 1] - P[j * 3 + 1], P[c + 2] - P[j * 3 + 2])
+    }
+    const lerp3 = (A, u, out) => {
+      u = ((u % 1) + 1) % 1
+      const f = u * M, i = Math.floor(f), a = f - i, j = (i + 1) % M
+      return out.set(A[i * 3] * (1 - a) + A[j * 3] * a, A[i * 3 + 1] * (1 - a) + A[j * 3 + 1] * a, A[i * 3 + 2] * (1 - a) + A[j * 3 + 2] * a)
+    }
+    return {
+      getPointAt: (u) => lerp3(P, u, new THREE.Vector3()),
+      getTangentAt: (u) => lerp3(T, u, new THREE.Vector3()).normalize(),
+      getLength: () => len,
+    }
+  }
+
   function nearestTrackPoint(x, z, px, pz) {
     let best = 0, bd = Infinity
     for (let i = 0; i < px.length; i += 2) {
@@ -2987,8 +3045,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
 
     const pts = def.pts.map((p) => new THREE.Vector3(p[0] * theme.worldScale, p[1] * theme.worldScale, p[2] * theme.worldScale))
-    const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal', 0.5)
-    curve.arcLengthDivisions = 2048
+    const baseCurve = new THREE.CatmullRomCurve3(pts, true, 'centripetal', 0.5)
+    baseCurve.arcLengthDivisions = 2048
+    const curve = def.elev ? buildElevCurve(baseCurve, def.elev) : baseCurve
     const worldLength = curve.getLength()
     const SAMPLES = 520
     const UP = new THREE.Vector3(0, 1, 0)
@@ -3247,13 +3306,18 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)))
       return t * t * (3 - 2 * t)
     }
+    // 澳門縱斷面視野：左側填海街區台地下沉（看得到下方屋頂）、右側擋土牆與山脊在山頂／陡降段放低（開出下望視野）
+    const bumpU = (u, a, b, c, d) => smoothStep01(a, b, u) * (1 - smoothStep01(c, d, u))
+    const isMacauVenue = trackId === 'macau' && !!def.elev
+    const slabDrop = (u) => (isMacauVenue ? 21 * bumpU(u, 0.305, 0.335, 0.405, 0.44) : 0)
+    const openRight = (u) => (isMacauVenue ? Math.max(bumpU(u, 0.45, 0.475, 0.515, 0.54), bumpU(u, 0.628, 0.65, 0.705, 0.73)) : 0)
     for (let i = 0; i <= SAMPLES; i++) {
       const u = (i % SAMPLES) / SAMPLES
       const p = samplePts[i]
       const r = sampleRights[i]
       const hillMask = trackId === 'alpine'
         ? smoothStep01(0.05, 0.11, u) * (1 - smoothStep01(0.90, 0.96, u))
-        : smoothStep01(0.135, 0.21, u) * (1 - smoothStep01(0.85, 0.91, u))
+        : smoothStep01(0.135, 0.21, u) * (1 - smoothStep01(0.85, 0.91, u)) * (1 - 0.95 * openRight(u))
       const organicRidge = 14 + 7 * Math.sin(i * 0.19) + 4.5 * Math.cos(i * 0.43)
       const hRise = theme.night ? -4.2 : (-4.2 + hillMask * (organicRidge + 4.2))
       rhPos.push(p.x + r.x * (halfW + 0.8), p.y - 0.15, p.z + r.z * (halfW + 0.8))
@@ -3327,7 +3391,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         if (trackId === 'macau') {
           // 澳門東望洋左側市區段 (u=0.14..0.44)：連續都市街區柏油與人行道平台
           const inLeftCity = (u >= 0.13 && u <= 0.44) ? 1.0 : 0.0
-          const cY = inLeftCity > 0.5 ? (p.y - 0.16) : -12.0
+          const cY = inLeftCity > 0.5 ? (p.y - 0.16 - slabDrop(u)) : -12.0
           cityPos.push(p.x - r.x * (outerOff + 0.2), cY, p.z - r.z * (outerOff + 0.2))
           cityPos.push(p.x - r.x * (halfW + 84), cY - 0.2, p.z - r.z * (halfW + 84))
           cityPos.push(p.x - r.x * (halfW + 86), -12.0, p.z - r.z * (halfW + 86))
@@ -3567,11 +3631,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const wPos = [], wUv = [], wIdx = []
       const cPos = [], cIdx = []
       const wallOff = halfW + 0.85
-      const wallH = 6.4
+      const wallH0 = 6.4
+      const wallHAt = (i) => wallH0 - 5.0 * openRight(i / SAMPLES)
       for (let i = wStart; i <= wEnd; i++) {
         const idx = i - wStart
         const p = samplePts[i]
         const r = sampleRights[i]
+        const wallH = wallHAt(i)
         wPos.push(p.x + r.x * wallOff, p.y - 0.2, p.z + r.z * wallOff)
         wPos.push(p.x + r.x * wallOff, p.y + wallH, p.z + r.z * wallOff)
         wUv.push(idx * 0.14, 0, idx * 0.14, 1)
@@ -3613,7 +3679,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       // 垂直混凝土壁柱（還原 hi_mountain.png 牆面支撐柱）
       const pilCount = Math.floor((wEnd - wStart) / 14)
       const pilInst = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(0.55, wallH + 0.6, 0.55),
+        new THREE.BoxGeometry(0.55, wallH0 + 0.6, 0.55),
         applySurface(new THREE.MeshStandardMaterial({ color: '#9c9b93', roughness: 0.85 }), 'stone'),
         pilCount
       )
@@ -3622,8 +3688,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         const i = wStart + k * 14
         const p = samplePts[i]
         const r = sampleRights[i]
-        pDummy.position.set(p.x + r.x * (wallOff - 0.15), p.y + wallH * 0.5, p.z + r.z * (wallOff - 0.15))
+        const wh = wallHAt(i)
+        pDummy.position.set(p.x + r.x * (wallOff - 0.15), p.y + wh * 0.5 - 0.1, p.z + r.z * (wallOff - 0.15))
         pDummy.rotation.set(0, Math.atan2(sampleTans[i].x, sampleTans[i].z), 0)
+        pDummy.scale.set(1, (wh + 0.3) / (wallH0 + 0.6), 1)
         pDummy.updateMatrix()
         pilInst.setMatrixAt(k, pDummy.matrix)
       }
@@ -4220,7 +4288,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           const gy = groundY(x, z)
           return gy > -1.9 ? gy : null
         }
-        if (trackId === 'macau' && u >= 0.14 && u <= 0.43 && off >= 8.5 && off <= 84) return p.y - 0.16
+        if (trackId === 'macau' && u >= 0.14 && u <= 0.43 && off >= 8.5 && off <= 84) return p.y - 0.16 - slabDrop(u)
         return null
       }
       for (let i = 0; i < totalBldgs; i++) {
@@ -4256,17 +4324,25 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           const yMid = bldgLandY(u, p, r, trySide, dist)
           if (yNear === null || yFar === null || yMid === null) continue
           // 基座取足跡最低點再下沉，斜坡上也不會露出懸空底面
-          const yFoot = trySide > 0 ? footY(bx, bz, width * 0.55) : Infinity
+          // 左側台地隨縱坡傾斜：取足跡前後端最低點，坡上不會懸空
+          let yFoot = Infinity
+          if (trySide > 0) yFoot = footY(bx, bz, width * 0.55)
+          else if (isMacauVenue) {
+            const hu = (width * 0.62) / worldLength
+            for (const du of [-hu, hu]) yFoot = Math.min(yFoot, curve.getPointAt((u + du + 1) % 1).y - 0.16 - slabDrop((u + du + 1) % 1))
+          }
           placed = { bx, bz, baseDeckY: Math.min(yNear, yFar, yMid, yFoot) - 0.5, side: trySide }
           break
         }
         if (!placed) continue
         const { bx, bz, baseDeckY, side: placedSide } = placed
+        // 台地下沉段的左側樓房降為低矮街屋，讓路面高處看得到屋頂
+        const floorsAt = placedSide < 0 && slabDrop(u) > 4 ? Math.min(floors, 4 + (i % 3)) : floors
         prevStyle = styleId
         prevFacade = facade
         prevCol = colId
         const rotY = Math.atan2(tan.x, tan.z)
-        bldgPlacements.push({ bx, bz, rotY, width, bw, bd, floors, styleId, facade, colId, baseDeckY, side: placedSide, flip: hash2(i, 61) < 0.5 ? Math.PI : 0, seed: hash2(i, 67) })
+        bldgPlacements.push({ bx, bz, rotY, width, bw, bd, floors: floorsAt, styleId, facade, colId, baseDeckY, side: placedSide, flip: hash2(i, 61) < 0.5 ? Math.PI : 0, seed: hash2(i, 67) })
       }
 
       towerSpots = bldgPlacements
@@ -4542,7 +4618,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
             if (Math.abs(u - 0.295) < 0.02 || insideLoop(x, z)) continue
             if (towerSpots.some((t) => Math.hypot(t.bx - x, t.bz - z) < t.width * 0.75 + 8)) continue
             if (houses.some((o) => Math.hypot(o.x - x, o.z - z) < 14)) continue
-            houses.push({ x, z, w, h: 6 + rnd2(k, off) * 12, c: rnd2(k, off + 1), y: q.y - 0.3 })
+            houses.push({ x, z, w, h: 6 + rnd2(k, off) * 12, c: rnd2(k, off + 1), y: q.y - 0.3 - slabDrop(u) })
           }
         }
       }
@@ -4665,6 +4741,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     for (let i = 0; i < 115; i++) {
       const u = (i / 115 + 0.09) % 1
       if (u < 0.09 || u > 0.94) continue
+      // 高處外側（海／街區）留出視野：這幾段不種行道榕
+      if (isMacauVenue && ((u > 0.322 && u < 0.37) || (u > 0.465 && u < 0.535) || (u > 0.6 && u < 0.705))) continue
       avePositions.push({ u, i })
     }
 
@@ -4757,7 +4835,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         const u = 0.14 + (i / ridgeCount) * 0.74
         const hillMask = trackId === 'alpine'
           ? smoothStep01(0.05, 0.11, u) * (1 - smoothStep01(0.90, 0.96, u))
-          : smoothStep01(0.135, 0.21, u) * (1 - smoothStep01(0.85, 0.91, u))
+          : smoothStep01(0.135, 0.21, u) * (1 - smoothStep01(0.85, 0.91, u)) * (1 - 0.95 * openRight(u))
         if (hillMask < 0.25) continue
         const p = curve.getPointAt(u)
         const r = new THREE.Vector3().crossVectors(curve.getTangentAt(u).normalize(), UP).normalize()
@@ -4886,7 +4964,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const tB = curve.getTangentAt(sb.u).normalize()
       const sg = new THREE.Group()
       sg.position.copy(pB)
-      sg.lookAt(pB.clone().add(tB))
+      sg.lookAt(pB.clone().add(new THREE.Vector3(tB.x, 0, tB.z)))
       const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.55, 6.8, 0.55), pillarMat)
       p1.position.set(-halfW - 0.9, 3.4, 0)
       const p2 = p1.clone()
@@ -4916,7 +4994,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           const r = new THREE.Vector3().crossVectors(t, UP).normalize()
           const bg = new THREE.Group()
           bg.position.set(p.x - r.x * (halfW + 0.95), p.y + 1.45, p.z - r.z * (halfW + 0.95))
-          bg.lookAt(bg.position.clone().add(t))
+          bg.lookAt(bg.position.clone().add(new THREE.Vector3(t.x, 0, t.z)))
           const bm = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.72, 0.06), new THREE.MeshStandardMaterial({ map: getBrakeBoardTex(txt), roughness: 0.4 }))
           const bp = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.45, 6), pillarMat)
           bp.position.set(0, -0.72, 0)
@@ -4953,7 +5031,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       })
       const bronzeMat = new THREE.MeshStandardMaterial({ color: '#452b07', metalness: 0.65, roughness: 0.35 })
       const lotusGrp = new THREE.Group()
-      lotusGrp.position.set(lx, -12, lz)
+      lotusGrp.position.set(lx, def.elev ? pL.y - 0.16 - 27 : -12, lz)
       const baseBlock = new THREE.Mesh(makeRoundedBoxGeo(22, 34, 22, 0.8, 2), bronzeMat)
       baseBlock.position.set(0, 17, 0)
       lotusGrp.add(baseBlock)
@@ -5127,7 +5205,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const r = new THREE.Vector3().crossVectors(t, UP).normalize()
       const signGroup = new THREE.Group()
       signGroup.position.set(p.x - r.x * (halfW + 1.1), p.y + 3.4, p.z - r.z * (halfW + 1.1))
-      signGroup.lookAt(signGroup.position.clone().add(t))
+      signGroup.lookAt(signGroup.position.clone().add(new THREE.Vector3(t.x, 0, t.z)))
       const board = new THREE.Mesh(
         new THREE.BoxGeometry(2.2, 1.1, 0.08),
         new THREE.MeshStandardMaterial({ map: getCornerSignTex(c.name), roughness: 0.45 })
