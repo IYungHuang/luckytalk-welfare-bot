@@ -604,6 +604,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     gimmickOilWell: ['gimmick_oilwell_sheet.png', 4, 2, 128, 128],
     gimmickProps: ['gimmick_props_sheet.png', 4, 3, 64, 64],
     parachuteCanopy: ['parachute_canopy_sheet.png', 2, 1, 64, 64],
+    // 牢籠：欄＝關卡材質（0 竹籠／1 鐵柵／2 鋼牢／3 漂流木），列＝0 完好／1 受損
+    cages: ['cage_sheet.png', 4, 2, 64, 80],
     bg_jungle: ['bg_jungle.png', 1, 1, 640, 360],
     bg_beach: ['bg_beach.png', 1, 1, 640, 360],
     bg_desert: ['bg_desert.png', 1, 1, 640, 360],
@@ -614,7 +616,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const def = ART_SRC[key]
     const rec = { img: new Image(), ready: false, cols: def[1], rows: def[2], cw: def[3], ch: def[4] }
     rec.img.onload = () => { rec.ready = rec.img.naturalWidth > 0 }
-    rec.img.src = '/api/arcade/assets/metal/' + def[0] + '?v=10'
+    rec.img.src = '/api/arcade/assets/metal/' + def[0] + '?v=13'
     ART[key] = rec
   }
   const ART_FLASH = new Map()
@@ -743,6 +745,12 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       notes.forEach((n, i) => mkTone('square', n, n, i === 5 ? 0.35 : 0.1, 0.12, i * 0.11))
     }
   }
+
+  // ── 護甲與牢籠 ──
+  const ARMOR_MAX = 3
+  const CAGE_HP = 6
+  // 各關牢籠底座高度（px，依 cage_sheet 繪製尺寸量測）
+  const CAGE_BASE_LIFT = { jungle: 0, beach: 6, desert: 11, citadel: 6 }
 
   // ── 4 人隊員槽位設定 ──
   const SLOT_META = [
@@ -967,9 +975,18 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       return 'LIFE'
     }
     let powIdx = 0
+    let cagedCount = 0
     for (let x = 320; x < st.bossX - 280; x += 420 + Math.floor(rng() * 160)) {
       const elevPl = powIdx >= 1 && powIdx % 2 === 1 ? findNearestPlat(x) : null
+      // 牢籠俘虜：每關 1–2 位（地面），需先打破牢籠，獎勵加倍護甲
+      const cageRoll = rng()
+      const caged = !elevPl && powIdx >= 2 && cagedCount < 2 && (cagedCount === 0 || cageRoll < 0.35)
+      if (caged) cagedCount++
       pows.push({
+        caged,
+        cageHp: caged ? CAGE_HP : 0,
+        cageFlash: 0,
+        cageShake: 0,
         id: 'pow_' + powIdx,
         x: elevPl ? Math.round(elevPl.x + elevPl.w * 0.5) : x,
         y: elevPl ? elevPl.y : GROUND_Y,
@@ -1362,6 +1379,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         respawnTimer: 0,
         invulnTimer: 2.6,
         lives: 5,
+        armor: 0,
+        armorGlow: 0,
         weapon: 'P',
         ammo: 999,
         grenades: 6,
@@ -1755,8 +1774,21 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
       return
     }
+    if ((p.armor || 0) > 0) {
+      // 護甲吸收一次攻擊：短暫無敵＋碎甲特效
+      p.armor -= 1
+      p.armorGlow = 1
+      p.invulnTimer = 1.2
+      world.shake = Math.max(world.shake || 0, 6)
+      playSfx('hurt')
+      spawnSpark(p.x, p.y - 22, '#93c5fd')
+      spawnSpark(p.x + 6, p.y - 14, '#e0f2fe')
+      addFloatText(p.x, p.y - 58, p.armor > 0 ? 'ARMOR ' + p.armor : 'ARMOR BROKEN!', '#93c5fd')
+      return
+    }
     p.alive = false
     p.lives -= 1
+    p.armor = 0
     p.stagePows = 0
     p.weapon = 'P'
     p.ammo = 999
@@ -2077,16 +2109,56 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
   function rescuePow(pow) {
     if (!pow.tied) return
+    if (pow.caged && pow.cageHp > 0) {
+      damageCage(pow, 2)
+      return
+    }
+    const fromCage = Boolean(pow.cageBroken)
     pow.tied = false
     pow.rescued = true
     pow.saluteTimer = 1.05
     pow.dropPending = true
-    world.player.pows += 1
-    world.player.stagePows = (world.player.stagePows || 0) + 1
-    world.player.score += 1000
+    const p = world.player
+    p.pows += 1
+    p.stagePows = (p.stagePows || 0) + 1
+    p.score += fromCage ? 2000 : 1000
+    const gain = fromCage ? 2 : 1
+    const before = p.armor || 0
+    p.armor = Math.min(ARMOR_MAX, before + gain)
+    p.armorGlow = 1
     pendingRescued.add(pow.id)
-    addFloatText(pow.x, pow.y - 46, 'THANK YOU! +1000', '#4ade80')
+    const armorTxt = p.armor > before ? ' ARMOR+' + (p.armor - before) : ''
+    addFloatText(pow.x, pow.y - 46, 'THANK YOU! +' + (fromCage ? 2000 : 1000) + armorTxt, '#4ade80')
     playSfx('pow')
+  }
+
+  // 牢籠：子彈／小刀／爆炸打破後自動解救
+  function damageCage(pow, dmg) {
+    if (!pow.caged || pow.cageHp <= 0 || !pow.tied) return
+    pow.cageHp -= dmg
+    pow.cageFlash = 0.1
+    pow.cageShake = 0.18
+    spawnSpark(pow.x + (Math.random() - 0.5) * 16, pow.y - 22, '#d6b26e')
+    if (pow.cageHp <= 0) breakCage(pow)
+  }
+
+  function breakCage(pow) {
+    pow.cageHp = 0
+    pow.cageBroken = true
+    for (let k = 0; k < 10; k++) {
+      world.particles.push({
+        x: pow.x + (Math.random() - 0.5) * 26,
+        y: pow.y - 10 - Math.random() * 30,
+        vx: (Math.random() - 0.5) * 220,
+        vy: -80 - Math.random() * 160,
+        r: 2 + Math.random() * 2,
+        life: 0.6,
+        maxLife: 0.6,
+        color: k % 2 === 0 ? '#a16207' : '#d6b26e',
+      })
+    }
+    playSfx('knife')
+    rescuePow(pow)
   }
 
   // ── 主更新迴圈（60fps 固定物理步長）──
@@ -2467,6 +2539,16 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           }
         }
       }
+      // 命中牢籠
+      if (!hit) {
+        for (const pow of world.pows) {
+          if (pow.caged && pow.tied && pow.cageHp > 0 && Math.abs(b.x - pow.x) < 18 + hitR * 0.4 && b.y >= pow.y - 44 && b.y <= pow.y + 2) {
+            if (b.fromMe && canHit(b, 'cage_' + pow.id)) damageCage(pow, b.dmg)
+            else if (!b.fromMe) spawnSpark(b.x, b.y, '#d6b26e')
+            if (b.type !== 'S' && b.type !== 'F') { hit = true; break }
+          }
+        }
+      }
       // 命中 M1 叢林天降蛋與蛇
       if (!hit && world.jungleEggs) {
         for (const eg of world.jungleEggs) {
@@ -2605,6 +2687,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
             if (!ow.destroyed && Math.abs(g.x - ow.x) < rad + 20 && g.y >= ow.y - 100) {
               damageOilWell(ow, dmg)
             }
+          }
+          for (const pow of world.pows) {
+            if (pow.caged && pow.tied && pow.cageHp > 0 && Math.hypot(pow.x - g.x, pow.y - 20 - g.y) < rad + 10) damageCage(pow, dmg)
           }
           for (const eg of world.jungleEggs || []) {
             if (eg.alive && Math.hypot(eg.x - g.x, eg.y - 10 - g.y) < rad) damageJungleEgg(eg, dmg)
@@ -3138,8 +3223,11 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
     }
 
+    if (world.player.armorGlow > 0) world.player.armorGlow = Math.max(0, world.player.armorGlow - dt * 2.2)
     // 戰俘解救後：敬禮 → 掏道具 → 奔跑離場
     for (const pow of world.pows) {
+      if (pow.cageFlash > 0) pow.cageFlash = Math.max(0, pow.cageFlash - dt)
+      if (pow.cageShake > 0) pow.cageShake = Math.max(0, pow.cageShake - dt)
       if (pow.rescued) {
         pow.anim += dt * 12
         if (pow.saluteTimer > 0) {
@@ -4360,6 +4448,19 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
     ctx.restore()
 
+    // 護甲光圈（僅本機玩家；層數越多越亮，受擊／獲得時閃亮）
+    if (pl === world.player && (pl.armor || 0) > 0 && pl.alive) {
+      const aA = 0.16 + pl.armor * 0.08 + (pl.armorGlow || 0) * 0.4 + Math.sin(world.time * 5) * 0.04
+      ctx.save()
+      ctx.globalCompositeOperation = 'lighter'
+      ctx.strokeStyle = 'rgba(96, 165, 250, ' + aA.toFixed(3) + ')'
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.ellipse(pl.x - world.cameraX, pl.y - (crouch ? 16 : 24), 17, crouch ? 20 : 28, 0, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.restore()
+    }
+
     // 頭頂 P1–P4 標記
     ctx.fillStyle = '#0f172a'
     ctx.font = 'bold 10px monospace'
@@ -5193,6 +5294,55 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       else ctx.drawImage(br.flash > 0 ? SPR.barrel.flash : SPR.barrel.normal, bx - 14, br.y - 36)
     }
 
+    // 牢籠（在已平移到 POW 腳底的座標系內繪製）
+    function drawCage(pow) {
+      const sid = world.stage.id
+      const pal = sid === 'jungle'
+        ? { bar: '#a16207', hi: '#d6b26e', frame: '#713f12', rope: '#84cc16' }
+        : sid === 'desert'
+          ? { bar: '#78716c', hi: '#d6d3d1', frame: '#44403c', rope: '#b45309' }
+          : { bar: '#475569', hi: '#cbd5e1', frame: '#1e293b', rope: '#64748b' }
+      const shake = pow.cageShake > 0 ? Math.sin(world.time * 90) * 1.6 : 0
+      const dmgRatio = 1 - pow.cageHp / CAGE_HP
+      if (artReady('cages')) {
+        const cCol = sid === 'jungle' ? 0 : sid === 'desert' ? 1 : sid === 'beach' ? 3 : 2
+        const cRow = dmgRatio >= 0.5 ? 1 : 0
+        ctx.save()
+        ctx.translate(shake, 0)
+        // 半透明讓籠內俘虜透出；受擊閃白時全不透明
+        ctx.globalAlpha = pow.cageFlash > 0 ? 1 : 0.85
+        drawArt('cages', cCol, cRow, -26, -65, 52, 65, pow.cageFlash > 0)
+        ctx.restore()
+        return
+      }
+      const cw = 34
+      const ch = 46
+      ctx.save()
+      ctx.translate(shake, 0)
+      const flash = pow.cageFlash > 0
+      // 頂與底框
+      ctx.fillStyle = flash ? '#ffffff' : pal.frame
+      ctx.fillRect(-cw / 2 - 2, -ch - 3, cw + 4, 5)
+      ctx.fillRect(-cw / 2 - 2, -3, cw + 4, 4)
+      // 直條（受損後歪斜）
+      for (let i = 0; i < 6; i++) {
+        const bx = -cw / 2 + 2 + i * ((cw - 4) / 5)
+        const lean = dmgRatio > 0.4 && i % 2 === 1 ? (i - 2.5) * dmgRatio * 1.6 : 0
+        ctx.fillStyle = flash ? '#ffffff' : pal.bar
+        ctx.save()
+        ctx.translate(bx, -ch + 2)
+        ctx.rotate(lean * 0.05)
+        ctx.fillRect(-1.5, 0, 3, ch - 4)
+        ctx.fillStyle = pal.hi
+        ctx.fillRect(-1.5, 0, 1, ch - 4)
+        ctx.restore()
+      }
+      // 中段綁繩
+      ctx.fillStyle = pal.rope
+      ctx.fillRect(-cw / 2, -ch * 0.55, cw, 2)
+      ctx.restore()
+    }
+
     // 戰俘 POW 精靈（綁縛 → 敬禮 → 掏寶 → 狂奔）
     for (const pow of world.pows) {
       const px = Math.round(pow.x - world.cameraX)
@@ -5206,6 +5356,11 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.fill()
       const POW_SZ = [36, 45, 46, 45]
       let powSz = POW_SZ[0]
+      // 籠內俘虜墊到牢籠底座上，不被底座吃掉下半身
+      const inCageNow = pow.caged && pow.tied && pow.cageHp > 0
+      const cageLift = inCageNow && artReady('cages') ? CAGE_BASE_LIFT[world.stage.id] || 0 : 0
+      ctx.save()
+      ctx.translate(0, -cageLift)
       if (artReady('enemies')) {
         let col = 0
         if (!pow.tied) {
@@ -5222,10 +5377,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         }
         ctx.drawImage(pspr, -16, -30)
       }
+      ctx.restore()
+      if (inCageNow) drawCage(pow)
       if (pow.tied) {
-        const powLabelY = artReady('enemies') ? -(powSz + 3) : -34
+        const powLabelY = artReady('enemies') ? -(powSz + 3) - (pow.caged && pow.cageHp > 0 ? 6 : 0) : -34
         const nearPow = Math.abs(world.player.x - pow.x) < 110
-        const powTag = nearPow ? 'POW [F小刀]' : 'POW'
+        const inCage = pow.caged && pow.cageHp > 0
+        const powTag = inCage ? (nearPow ? '牢籠 POW [射擊打破]' : '牢籠 POW') : nearPow ? 'POW [F小刀]' : 'POW'
         ctx.fillStyle = '#0f172a'
         ctx.font = 'bold 9px monospace'
         ctx.textAlign = 'center'
@@ -6094,7 +6252,24 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     ctx.textAlign = 'left'
     ctx.font = 'bold 11px monospace'
     ctx.fillStyle = p.slot === 0 ? '#f87171' : '#38bdf8'
-    ctx.fillText((p.slot === 0 ? '1UP ' : '2UP ') + '❤'.repeat(Math.max(0, p.lives)), 52, 24)
+    const livesTxt = (p.slot === 0 ? '1UP ' : '2UP ') + '❤'.repeat(Math.max(0, p.lives))
+    ctx.fillText(livesTxt, 52, 24)
+    // 護甲格（盾形，空格為暗色）
+    // 放在第二列右側，避開 SCORE
+    const armorX = 206
+    for (let ai = 0; ai < ARMOR_MAX; ai++) {
+      const on = ai < (p.armor || 0)
+      const ax = armorX + ai * 11
+      ctx.fillStyle = on ? (p.armorGlow > 0 && ai === p.armor - 1 ? '#e0f2fe' : '#60a5fa') : 'rgba(148, 163, 184, 0.35)'
+      ctx.beginPath()
+      ctx.moveTo(ax, 35)
+      ctx.lineTo(ax + 8, 35)
+      ctx.lineTo(ax + 8, 40)
+      ctx.lineTo(ax + 4, 45)
+      ctx.lineTo(ax, 40)
+      ctx.closePath()
+      ctx.fill()
+    }
     ctx.fillStyle = '#facc15'
     ctx.fillText('SCORE ' + String(p.score).padStart(7, '0'), 142, 24)
     ctx.fillStyle = '#e2e8f0'
@@ -6320,7 +6495,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       for (const sn of world.jungleSnakes || []) if (sn.alive && kSet.has(sn.id)) sn.alive = false
       const rSet = new Set(ms.rescuedPowIds || [])
       for (const pow of world.pows) {
-        if (pow.tied && rSet.has(pow.id)) { pow.tied = false; pow.rescued = true; pow.saluteTimer = 0 }
+        if (pow.tied && rSet.has(pow.id)) { pow.tied = false; pow.rescued = true; pow.saluteTimer = 0; if (pow.caged && pow.cageHp > 0) { pow.cageHp = 0; pow.cageBroken = true } }
       }
       const bSet = new Set(ms.brokenCrateIds || [])
       for (const cr of world.crates) {

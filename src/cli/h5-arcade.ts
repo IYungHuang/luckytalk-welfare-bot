@@ -2675,6 +2675,7 @@ function getThreeAsset(file: 'three.module.js' | 'three.core.js'): string {
 // Metal Slug sprite sheet / backdrop assets live in the repo's assets/metal folder.
 // Only whitelisted file names are ever read from disk.
 const METAL_ASSET_FILES = new Set([
+	'cage_sheet.png',
 	'p1_sheet.png',
 	'p2_sheet.png',
 	'p3_sheet.png',
