@@ -8122,6 +8122,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const res = await api.post('race/start')
     if (!res || !res.ok) startSoloRace()
   }
+  stage.addEventListener('click', (e) => {
+    if (e.target && e.target.closest && e.target.closest('button, a')) return
+    const wantStart = !roomState || roomState.status === 'lobby' || roomState.status === 'finished'
+    if (wantStart) $('race-start')?.click()
+  })
   $('race-reset').onclick = async (e) => {
     e.currentTarget.blur()
     if (standaloneSolo) { resetSoloLobby(); return }
