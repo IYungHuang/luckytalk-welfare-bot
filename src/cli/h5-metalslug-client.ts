@@ -2639,13 +2639,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const diff = world.stage.diff || 1.0
     const introGrace = world.bannerTimer > 0.6
     // 全域開火節流：同屏敵彈上限＋兩發之間最短間隔＋只有畫面內、距離夠近的敵人能開火
-    const shotCap = 2 + Object.keys(world.remotes || {}).length
+    const shotCap = 3 + Object.keys(world.remotes || {}).length
     let liveShots = world.eBullets.length
     world.enemyShotGate = Math.max(0, (world.enemyShotGate || 0) - dt)
     const enemyMayFire = (en) => {
       const onScreen = en.x > world.cameraX + 8 && en.x < world.cameraX + W - 8
       if (world.enemyShotGate > 0 || liveShots >= shotCap || !onScreen || Math.abs(en.x - p.x) > W * 0.6) return false
-      world.enemyShotGate = (0.95 + Math.random() * 0.45) / Math.sqrt(diff)
+      world.enemyShotGate = (0.65 + Math.random() * 0.35) / Math.sqrt(diff)
       liveShots++
       return true
     }
@@ -2677,7 +2677,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         // 進入開火預警前先向全域節流預約；沒預約到就延後，不顯示預警閃光（避免舉槍閃光卻沒子彈）
         if (en.fireCd <= 0.38 && !en.shotReserved) {
           if (enemyMayFire(en)) en.shotReserved = true
-          else en.fireCd = 0.9 + Math.random() * 0.8
+          else en.fireCd = 0.5 + Math.random() * 0.5
         }
         en.aimGlint = en.shotReserved && en.fireCd > 0 ? Math.min(1, (0.38 - en.fireCd) / 0.38) : 0
       }
@@ -2694,7 +2694,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         }
         if (!introGrace && en.fireCd <= 0 && en.shotReserved) {
           en.shotReserved = false
-          en.fireCd = (3.1 + Math.random() * 1.2) / Math.sqrt(diff)
+          en.fireCd = (2.7 + Math.random() * 1.0) / Math.sqrt(diff)
           en.fireAnimTimer = 0.24
           if (!artReady('soldier')) spawnMuzzleFlash(en.x + en.facing * 20, en.y - 26, en.facing > 0 ? 0 : Math.PI, 10, '#fde047')
           world.eBullets.push({ x: en.x + en.facing * 18, y: en.y - 26, vx: en.facing * 115 * diff, vy: 0, r: 4, life: 4, color: '#fbbf24' })
@@ -2711,7 +2711,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         }
         if (!introGrace && en.fireCd <= 0 && en.shotReserved) {
           en.shotReserved = false
-          en.fireCd = (3.6 + Math.random() * 1.2) / Math.sqrt(diff)
+          en.fireCd = (3.1 + Math.random() * 1.0) / Math.sqrt(diff)
           en.fireAnimTimer = 0.24
           world.eBullets.push({ x: en.x + en.facing * 8, y: en.y - 28, vx: en.facing * 105 * diff, vy: -220, gravity: 460, r: 5, life: 4, color: '#ef4444' })
         }
@@ -2722,7 +2722,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         }
         if (!introGrace && en.fireCd <= 0 && en.shotReserved) {
           en.shotReserved = false
-          en.fireCd = (3.3 + Math.random() * 0.8) / Math.sqrt(diff)
+          en.fireCd = (2.9 + Math.random() * 0.7) / Math.sqrt(diff)
           en.fireAnimTimer = 0.24
           if (!artReady('special')) spawnMuzzleFlash(en.x + en.facing * 20, en.y - 24, en.facing > 0 ? 0 : Math.PI, 10, '#fb923c')
           world.eBullets.push({ x: en.x + en.facing * 18, y: en.y - 24, vx: en.facing * 110 * diff, vy: 0, r: 4.5, life: 4, color: '#f97316' })
@@ -2740,7 +2740,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         }
         if (!introGrace && en.fireCd <= 0 && en.shotReserved) {
           en.shotReserved = false
-          en.fireCd = (3.2 + Math.random() * 0.8) / Math.sqrt(diff)
+          en.fireCd = (2.8 + Math.random() * 0.7) / Math.sqrt(diff)
           en.fireAnimTimer = 0.24
           en.recoil = 1.0
           const dx = p.x - en.x
@@ -2787,7 +2787,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         }
         if (!introGrace && en.fireCd <= 0 && en.shotReserved) {
           en.shotReserved = false
-          en.fireCd = (3.4 + Math.random() * 0.8) / Math.sqrt(diff)
+          en.fireCd = (3.0 + Math.random() * 0.7) / Math.sqrt(diff)
           en.fireAnimTimer = 0.24
           en.recoil = 1.0
           spawnMuzzleFlash(en.x + en.facing * 26, en.y - 44, en.facing > 0 ? 0 : Math.PI, 13, '#fb923c')
@@ -2902,7 +2902,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         bs.hoverT = bossEv.hoverT
       }
       if (bossEv) {
-        bs.attackTimer = bs.phase === 2 ? 2.3 : 3.0
+        bs.attackTimer = bs.phase === 2 ? 1.95 : 2.6
         bs.attackIdx = bossEv.idx
         const aimX = bossEv.tx
         const aimY = bossEv.ty
@@ -3095,7 +3095,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
     // 敵人子彈更新與玩家受擊判定
     for (let i = world.eBullets.length - 1; i >= 0; i--) {
-      const ebDt = dt * 0.8 // 敵彈整體慢 20%，弧線形狀不變、更好閃
+      const ebDt = dt * 0.88 // 敵彈整體慢 12%，弧線形狀不變、更好閃
       const eb = world.eBullets[i]
       // 追蹤彈追房主指定的同一位隊員（各端一致）；找不到該隊員才退回追本機玩家
       const homeTgt = eb.homing ? (eb.homeUid && eb.homeUid !== p.uid && world.remotes[eb.homeUid]) || p : null
@@ -3247,7 +3247,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         }
         if (eg.y >= GROUND_Y) {
           eg.y = GROUND_Y
-          eg.hatchTimer = 0.14
+          eg.hatchTimer = 0.38
           for (let sp = 0; sp < 5; sp++) {
             world.particles.push({
               x: eg.x + (Math.random() - 0.5) * 10,
@@ -5499,7 +5499,11 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.save()
         ctx.translate(ex, eg.y - 12)
         if (eg.hatchTimer > 0) {
-          ctx.scale(1.25, 0.75)
+          // 落地破殼：先壓扁再抖動，讓裂殼圖格停留可見
+          const hp = 1 - eg.hatchTimer / 0.38
+          const squash = Math.max(0, 1 - hp * 4) * 0.22
+          ctx.rotate(Math.sin(world.time * 46) * 0.14 * (1 - hp))
+          ctx.scale(1 + squash, 1 - squash)
         } else {
           ctx.rotate(Math.sin(world.time * 11 + (eg.phase || 0)) * 0.16)
           const sy = 1 + Math.min(0.14, (eg.vy || 0) / 1600)
@@ -5535,10 +5539,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           ctx.scale(1.24, 0.76)
         }
         if (artReady('gimmickProps')) {
-          const sCol = sn.onGround
-            ? (Math.floor(world.time * 8 + sn.phase) % 2 === 0 ? 2 : 3)
-            : (Math.floor(world.time * 10 + sn.phase) % 2 === 0 ? 2 : 3)
-          if (sn.onGround && sCol === 3) ctx.scale(1.06, 0.95)
+          // 空中用盤蛇圖格、落地用爬行圖格；爬行以伸縮＋擺頭做蛇行，不再兩張姿勢互切跳格
+          const sCol = sn.onGround && !(sn.landT > 0) ? 3 : 2
+          if (sn.onGround && sCol === 3) {
+            const wv = Math.sin(world.time * 13 + sn.phase)
+            ctx.scale(1 + wv * 0.07, 1 - wv * 0.05)
+            ctx.rotate(Math.sin(world.time * 6.5 + sn.phase) * 0.04)
+          }
           drawArt('gimmickProps', sCol, 0, -20, -36, 40, 38, sn.flash > 0)
         } else {
           ctx.fillStyle = sn.flash > 0 ? '#ffffff' : '#16a34a'
@@ -6036,7 +6043,6 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.fillStyle = 'rgba(6, 28, 18, 0.34)'
         ctx.fillRect(Math.round(fx), H - 8, 22, 8)
         ctx.fillRect(Math.round(fx + 6), H - 10, 10, 2)
-        ctx.fillRect(Math.round(fx + 60), 0, 14, 18)
       } else if (sid === 'beach') {
         ctx.fillStyle = 'rgba(15, 23, 42, 0.28)'
         ctx.fillRect(Math.round(fx + 8), H - 7, 26, 7)
