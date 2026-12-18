@@ -2278,6 +2278,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         { u: 0.83, dir: '↱', name: '警察彎', sev: 2 },
         { u: 0.92, dir: '↰', name: '漁翁彎', sev: 1 },
       ],
+      // 縱斷面疊加：[u, 高度 m]；平緩起伏 → 葡京彎後階梯盲坡 → 山頂 → 壓縮谷 → 陡降髮夾 → 終點前小丘
+      elev: [[0, 0.5], [0.04, 0.5], [0.075, 1.8], [0.125, 8], [0.18, 4], [0.235, 9], [0.285, 12.5], [0.33, 28], [0.348, 27], [0.398, 43], [0.416, 41.5], [0.46, 56], [0.478, 55], [0.515, 64], [0.535, 64.5], [0.578, 51], [0.592, 50.5], [0.622, 56.5], [0.636, 57.5], [0.676, 42.5], [0.724, 24], [0.772, 12.5], [0.8, 12.5], [0.835, 16], [0.885, 5], [0.925, 9.5], [0.975, 0.5]],
     },
     sunset: {
       pts: [
@@ -2541,6 +2543,62 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     out.ys = ys
     out.cap = cap
   }
+  // 縱斷面：保留底曲線的水平線形與 u，只把高度換成 elev 路點的單調三次插值＋輕度平滑（getPointAt/getTangentAt 介面相容）
+  function buildElevCurve(base, wp) {
+    const M = 4096
+    const n = wp.length
+    const xs = wp.map((w) => w[0]), ys = wp.map((w) => w[1])
+    const hOf = (i) => (((xs[(i + 1) % n] - xs[i]) % 1) + 1) % 1 || 1
+    const dd = ys.map((_, i) => (ys[(i + 1) % n] - ys[i]) / hOf(i))
+    const mm = ys.map((_, i) => {
+      const a = dd[(i - 1 + n) % n], b = dd[i]
+      if (a * b <= 0) return 0
+      const h0 = hOf((i - 1 + n) % n), h1 = hOf(i), w1 = 2 * h1 + h0, w2 = h1 + 2 * h0
+      return (w1 + w2) / (w1 / a + w2 / b)
+    })
+    let tab = new Float64Array(M)
+    let k = 0
+    for (let j = 0; j < M; j++) {
+      const u = j / M
+      while (k < n - 1 && xs[k + 1] <= u) k++
+      const hh = hOf(k), t = (u - xs[k]) / hh, t2 = t * t, t3 = t2 * t
+      tab[j] = (2 * t3 - 3 * t2 + 1) * ys[k] + (t3 - 2 * t2 + t) * hh * mm[k] + (-2 * t3 + 3 * t2) * ys[(k + 1) % n] + (t3 - t2) * hh * mm[(k + 1) % n]
+    }
+    for (let p = 0; p < 2; p++) {
+      const nx = new Float64Array(M)
+      for (let i = 0; i < M; i++) {
+        let sum = 0
+        for (let d = -3; d <= 3; d++) sum += tab[(i + d + M) % M]
+        nx[i] = sum / 7
+      }
+      tab = nx
+    }
+    const P = new Float64Array(M * 3), T = new Float64Array(M * 3)
+    for (let j = 0; j < M; j++) {
+      const q = base.getPointAt(j / M)
+      P[j * 3] = q.x; P[j * 3 + 1] = tab[j]; P[j * 3 + 2] = q.z
+    }
+    let len = 0
+    for (let j = 0; j < M; j++) {
+      const a = ((j - 1 + M) % M) * 3, b = ((j + 1) % M) * 3
+      const dx = P[b] - P[a], dy = P[b + 1] - P[a + 1], dz = P[b + 2] - P[a + 2]
+      const l = Math.hypot(dx, dy, dz) || 1
+      T[j * 3] = dx / l; T[j * 3 + 1] = dy / l; T[j * 3 + 2] = dz / l
+      const c = ((j + 1) % M) * 3
+      len += Math.hypot(P[c] - P[j * 3], P[c + 1] - P[j * 3 + 1], P[c + 2] - P[j * 3 + 2])
+    }
+    const lerp3 = (A, u, out) => {
+      u = ((u % 1) + 1) % 1
+      const f = u * M, i = Math.floor(f), a = f - i, j = (i + 1) % M
+      return out.set(A[i * 3] * (1 - a) + A[j * 3] * a, A[i * 3 + 1] * (1 - a) + A[j * 3 + 1] * a, A[i * 3 + 2] * (1 - a) + A[j * 3 + 2] * a)
+    }
+    return {
+      getPointAt: (u) => lerp3(P, u, new THREE.Vector3()),
+      getTangentAt: (u) => lerp3(T, u, new THREE.Vector3()).normalize(),
+      getLength: () => len,
+    }
+  }
+
   function nearestTrackPoint(x, z, px, pz) {
     let best = 0, bd = Infinity
     for (let i = 0; i < px.length; i += 2) {
@@ -2987,8 +3045,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
 
     const pts = def.pts.map((p) => new THREE.Vector3(p[0] * theme.worldScale, p[1] * theme.worldScale, p[2] * theme.worldScale))
-    const curve = new THREE.CatmullRomCurve3(pts, true, 'centripetal', 0.5)
-    curve.arcLengthDivisions = 2048
+    const baseCurve = new THREE.CatmullRomCurve3(pts, true, 'centripetal', 0.5)
+    baseCurve.arcLengthDivisions = 2048
+    const curve = def.elev ? buildElevCurve(baseCurve, def.elev) : baseCurve
     const worldLength = curve.getLength()
     const SAMPLES = 520
     const UP = new THREE.Vector3(0, 1, 0)
@@ -3034,12 +3093,24 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       lutPitch[i] = Math.asin(Math.max(-0.35, Math.min(0.35, t.y)))
     }
     const dsLut = worldLength / LUT_N
+    const kHalf = 8 / dsLut
+    const kTa = new THREE.Vector3()
+    const kTb = new THREE.Vector3()
+    const tanAt = (f, out) => {
+      const fl = Math.floor(f)
+      const w = f - fl
+      const A = lutTans[(((fl % LUT_N) + LUT_N) % LUT_N)]
+      const B = lutTans[((((fl + 1) % LUT_N) + LUT_N) % LUT_N)]
+      return out.set(A.x + (B.x - A.x) * w, 0, A.z + (B.z - A.z) * w)
+    }
     for (let i = 0; i < LUT_N; i++) {
-      const tPrev = lutTans[(i - 6 + LUT_N) % LUT_N]
-      const tNext = lutTans[(i + 6) % LUT_N]
-      const ang = tPrev.angleTo(tNext)
+      // 取前後各約 8m 的切線（分數索引線性內插），水平夾角除以間距
+      const tPrev = tanAt(i - kHalf, kTa)
+      const tNext = tanAt(i + kHalf, kTb)
+      // 只取水平分量的有號夾角（垂直曲率不外漏進轉向曲率）
       const crossY = tPrev.x * tNext.z - tPrev.z * tNext.x
-      lutKappa[i] = (crossY >= 0 ? ang : -ang) / (12 * dsLut)
+      const dotH = tPrev.x * tNext.x + tPrev.z * tNext.z
+      lutKappa[i] = Math.atan2(crossY, dotH) / (2 * kHalf * dsLut)
     }
     function smoothCircular(arr, passes) {
       let cur = arr
@@ -3052,7 +3123,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       }
       return cur
     }
-    lutKappa = smoothCircular(lutKappa, 3)
+    lutKappa = smoothCircular(lutKappa, 2)
+    // 垂直曲率 d(pitch)/ds（1/m）：正＝谷底壓縮、負＝坡頂；約 11.7m 視窗再平滑
+    let lutVCurv = new Float32Array(LUT_N)
+    const vcW = Math.max(2, Math.round(5.8 / dsLut))
+    for (let i = 0; i < LUT_N; i++) {
+      lutVCurv[i] = (lutPitch[(i + vcW) % LUT_N] - lutPitch[(i - vcW + LUT_N) % LUT_N]) / (2 * vcW * dsLut)
+    }
+    lutVCurv = smoothCircular(lutVCurv, 3)
     lutPitch = smoothCircular(lutPitch, 2)
 
     // 2. 路面 Mesh（+Y 朝上，平滑 FBM 柏油＋AO 暗邊＋清晰白線）
@@ -5167,7 +5245,15 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       sRightOut.lerpVectors(lutRights[i0], lutRights[i1], t).normalize()
       const kappa = lutKappa[i0] + (lutKappa[i1] - lutKappa[i0]) * t
       const roadPitch = lutPitch[i0] + (lutPitch[i1] - lutPitch[i0]) * t
-      return { pos: sPosOut, tan: sTanOut, right: sRightOut, kappa, roadPitch }
+      const vCurv = lutVCurv[i0] + (lutVCurv[i1] - lutVCurv[i0]) * t
+      return { pos: sPosOut, tan: sTanOut, right: sRightOut, kappa, roadPitch, vCurv }
+    }
+    // 只回傳路面高度（不動共用輸出物件，鏡頭取樣用）
+    function roadYAt(uRaw) {
+      const f = (((uRaw % 1) + 1) % 1) * LUT_N
+      const i0 = Math.floor(f) % LUT_N
+      const t = f - Math.floor(f)
+      return lutPts[i0].y + (lutPts[(i0 + 1) % LUT_N].y - lutPts[i0].y) * t
     }
 
     activeTrack = {
@@ -5189,6 +5275,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       SAMPLES,
       LUT_N,
       sampleTrack,
+      roadYAt,
       mapCenter: { x: cx, z: cz, scale: mapScale },
     }
     compileState = 'queued'
@@ -8046,6 +8133,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   const NITRO_ACCEL = 2500
   const BRAKE = -3800
   const DECEL = -850
+  // 街機化重力：沿坡重力縮放、下坡超速上限、上坡高速額外阻力（功率受限）
+  const GRAV_ARC = 9.81 * 3.0
+  const OVERSPEED = 0.06
+  const CLIMB_DRAG = 5.0
 
   let roomState = null
   let standaloneSolo = false
@@ -8225,6 +8316,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     rpm: 1500,
     roll: 0,
     pitch: 0,
+    vLoad: 1,
+    heave: 0,
+    heaveVel: 0,
+    ovCap: 0,
     camShake: 0,
     shakeAmp: 0,
     shakePhase: 0,
@@ -8517,6 +8612,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     local.rollVel = 0
     local.pitch = 0
     local.pitchVel = 0
+    local.vLoad = 1
+    local.heave = 0
+    local.heaveVel = 0
+    local.ovCap = 0
     local.scrapeCd = 0
     local.paddleKickL = 0
     local.paddleKickR = 0
@@ -8851,7 +8950,17 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const uAi = (((ai.totalZ % activeTrack.trackLength) + activeTrack.trackLength) % activeTrack.trackLength) / activeTrack.trackLength
       const trkAhead = activeTrack.sampleTrack((uAi + 0.022) % 1)
       const kappaAhead = trkAhead.kappa
-      let aiTargetMax = Math.min(ai.baseMax, MAX_SPEED * Math.max(0.54, 1.0 - Math.abs(kappaAhead) * 9.5) * (isTokyoWetTrack ? 0.89 : 1.0))
+      const pitchAhead = trkAhead.roadPitch
+      const vcAhead = trkAhead.vCurv
+      // 目前路段坡度（共用輸出物件，立刻讀出數值）
+      const sinAi = Math.sin(activeTrack.sampleTrack(uAi).roadPitch)
+      // 前方下坡彎提早減速；坡頂（輕）彎更慢、谷底（重）略快
+      const aiVMs = ai.speed * metersPerZ
+      const lfAi = Math.max(0.7, Math.min(1.15, 1 + (aiVMs * aiVMs * vcAhead) / GRAV_ARC))
+      const dnAhead = Math.max(0, -Math.sin(pitchAhead))
+      const cornerCut = (Math.abs(kappaAhead) * 9.5 * (1 + 3 * dnAhead)) / lfAi
+      let aiTargetMax = Math.min(ai.baseMax, MAX_SPEED * Math.max(0.54, 1.0 - cornerCut) * (isTokyoWetTrack ? 0.89 : 1.0))
+      if (sinAi > 0) aiTargetMax *= 1 - 0.8 * Math.min(0.2, sinAi)
 
       // AI 主動煞車防追撞＋變道超車避讓（偵測前方 15m 內同道慢車）
       let avoidTarget = 0
@@ -8883,7 +8992,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
       ai.braking = emergencyBrake || ai.speed > aiTargetMax + 90
       const accel = ai.braking ? (aiTargetMax - ai.speed) * (emergencyBrake ? 3.8 : 2.4) : (aiTargetMax - ai.speed) * 1.15
-      ai.speed = Math.max(380, Math.min(ai.baseMax, ai.speed + accel * dt))
+      const aiGrav = (GRAV_ARC * sinAi) / metersPerZ
+      ai.speed = Math.max(380, Math.min(ai.baseMax, ai.speed + (accel - aiGrav) * dt))
       ai.totalZ += ai.speed * dt
 
       ai.avoidX = (ai.avoidX || 0) + (avoidTarget - (ai.avoidX || 0)) * (1 - Math.exp(-dt * 3.8))
@@ -8959,6 +9069,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const spdRatio0 = Math.min(1.3, local.speed / MAX_SPEED)
       const maxSpd = local.nitroActive ? NITRO_MAX_SPEED : MAX_SPEED
       const uCur = (((local.totalZ % activeTrack.trackLength) + activeTrack.trackLength) % activeTrack.trackLength) / activeTrack.trackLength
+      // 路面坡度與垂直曲率 → 垂直載重係數（坡頂輕、谷底重），時間平滑
+      const trk = activeTrack.sampleTrack(uCur)
+      const sinG = Math.sin(trk.roadPitch)
+      const vMs0 = local.speed * metersPerZ
+      const vlT = Math.max(0.55, Math.min(1.4, 1 + (vMs0 * vMs0 * trk.vCurv) / GRAV_ARC))
+      local.vLoad += (vlT - local.vLoad) * (1 - Math.exp(-dt * 9))
+      const vLoad = local.vLoad
       const waterL = sampleSurfaceWater(uCur, local.x - 0.16)
       const waterR = sampleSurfaceWater(uCur, local.x + 0.16)
       const surfaceWater = Math.max(waterL, waterR)
@@ -8977,7 +9094,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           local.absActive = true
           brakeMu *= 0.86 + 0.14 * Math.sin(nowServer * 0.115)
         }
-        local.speed += BRAKE * brakeMu * local.brakePedal * (0.85 + 0.25 * Math.min(1, spdRatio0)) * dt
+        local.speed += BRAKE * brakeMu * vLoad * local.brakePedal * (0.85 + 0.25 * Math.min(1, spdRatio0)) * dt
       } else if (local.throttlePedal > 0.02) {
         let torque = (1.32 - 0.52 * Math.min(1, spdRatio0)) * (local.nitroActive ? NITRO_ACCEL : ACCEL) * local.throttlePedal
         if (isTokyoWetTrack && (local.throttlePedal > 0.72 || local.nitroActive) && (Math.abs(local.steer) > 0.36 || Math.abs(local.psi) > 0.14 || local.onKerb || aquaFactor > 0.15)) {
@@ -8990,6 +9107,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       } else {
         local.speed += (DECEL - 280 * spdRatio0 * spdRatio0) * dt
       }
+      // 沿坡重力：上坡高速加重（功率受限），下坡允許小幅超速
+      local.speed -= ((GRAV_ARC * sinG) / metersPerZ) * (sinG > 0 ? 1 + CLIMB_DRAG * spdRatio0 * spdRatio0 : 1) * dt
+      const ovT = sinG < 0 ? Math.min(1, -sinG / 0.12) * OVERSPEED : 0
+      local.ovCap += (ovT - local.ovCap) * (1 - Math.exp(-dt * (ovT > local.ovCap ? 2.5 : 0.8)))
       if (aquaFactor > 0.05) {
         local.speed = Math.max(0, local.speed - aquaFactor * 740 * dt)
       }
@@ -9009,21 +9130,20 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       local.sprayWash = (local.sprayWash || 0) + (nearSpray - (local.sprayWash || 0)) * (1 - Math.exp(-dt * 4.5))
       if (local.drafting) local.speed += 340 * dt
 
-      local.speed = Math.max(0, Math.min(maxSpd, local.speed))
+      local.speed = Math.max(0, Math.min(local.nitroActive ? maxSpd : MAX_SPEED * (1 + local.ovCap), local.speed))
       const spdRatio = local.speed / MAX_SPEED
       const v = local.speed * metersPerZ
 
-      const u = (((local.totalZ % activeTrack.trackLength) + activeTrack.trackLength) % activeTrack.trackLength) / activeTrack.trackLength
-      const trk = activeTrack.sampleTrack(u)
+      const u = uCur
       const kappa = trk.kappa
 
       // 速度感應轉向＋濕地水漂與磨擦圓（低速靈活髮夾彎，積水區浮動＋左右積水不對稱拉扯）
       let effectiveYaw = 0
       let overLimit = 0
       if (v >= 0.4) {
-        const steerAuthority = (1.75 / (1.0 + spdRatio * spdRatio * 1.45)) * (1.0 - aquaFactor * 0.46)
+        const steerAuthority = (1.75 / (1.0 + spdRatio * spdRatio * 1.45)) * (1.0 - aquaFactor * 0.46) * (0.88 + 0.12 * vLoad)
         const cmdYawRate = local.steer * steerAuthority * Math.min(1, v / 4.5)
-        let maxLatAcc = (2.25 - 0.30 * local.brakePedal) * 9.81 * (isTokyoWetTrack ? (0.86 - aquaFactor * 0.22) : 1.0)
+        let maxLatAcc = (2.25 - 0.30 * local.brakePedal) * 9.81 * vLoad * (isTokyoWetTrack ? (0.86 - aquaFactor * 0.22) : 1.0)
         if (isTokyoWetTrack && local.onKerb) maxLatAcc *= 0.84
         const reqLatAcc = Math.abs(cmdYawRate * v)
         if (reqLatAcc > maxLatAcc) {
@@ -9158,13 +9278,18 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const targetRoll = Math.max(-0.045, Math.min(0.045, -latG * 0.019)) + kerbRipple
       const accelG = Math.max(-1.8, Math.min(1.4, ((local.speed - prevSpd) * metersPerZ) / (Math.max(dt, 1e-4) * 9.81)))
       const absJudder = local.absActive ? Math.sin(nowServer * 0.115) * 0.003 : 0
-      const targetPitch = Math.max(-0.018, Math.min(0.024, -accelG * 0.012)) + local.shiftKick + absJudder
+      const loadD = vLoad - 1
+      const targetPitch = Math.max(-0.018, Math.min(0.024, -accelG * 0.012)) + local.shiftKick + absJudder + loadD * 0.022
+      // 車身升沉：谷底壓縮、坡頂伸展（彈簧阻尼，限幅幾公分）
+      const targetHeave = Math.max(-0.02, Math.min(0.03, -loadD * 0.05))
+      local.heaveVel += ((targetHeave - local.heave) * 200 - local.heaveVel * 22.0) * dt
+      local.heave = Math.max(-0.02, Math.min(0.035, local.heave + local.heaveVel * dt))
       local.latG = latG
       local.accelG = accelG
       local.rollVel = (local.rollVel || 0) + ((targetRoll - local.roll) * 160 - (local.rollVel || 0) * 24.0) * dt
       local.pitchVel = (local.pitchVel || 0) + ((targetPitch - local.pitch) * 160 - (local.pitchVel || 0) * 24.0) * dt
       local.roll = Math.max(-0.11, Math.min(0.11, local.roll + local.rollVel * dt))
-      local.pitch = Math.max(-0.055, Math.min(0.055, local.pitch + local.pitchVel * dt))
+      local.pitch = Math.max(-0.07, Math.min(0.07, local.pitch + local.pitchVel * dt))
 
       updateEngineAudio(ratio, local.nitroActive, true, spdRatio)
 
@@ -9515,7 +9640,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   // ── 3D 物件位置更新與零抖動車身相對角度阻尼追焦鏡頭 ──
   const UP = new THREE.Vector3(0, 1, 0)
   const camFwd = new THREE.Vector3(0, 0, -1)
-  let camSlopeY = 0
+  let camOffY = 0
+  let camLookY = 0
   let camInit = false
 
   function placeCarOnTrack(carMesh, totalZ, xNorm, steer, psi, speed, nitro, braking, roll, pitch, dt) {
@@ -9598,6 +9724,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       renderPitch,
       dt
     )
+    playerCar.bodyTilt.position.y = local.heave
 
     if (pTrans) {
       // 平行光方向與天空太陽方向一致，建築／山脈受光面對得上
@@ -9750,7 +9877,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
     const spdRatio = Math.min(1, local.speed / MAX_SPEED)
     if (pTrans) {
-      const targetFov = camMode === 2 ? 56 : camMode === 3 ? 66 : (50 + spdRatio * 6 + (local.nitroActive ? 4 : 0))
+      const targetFov = camMode === 2 ? 56 : camMode === 3 ? 66 : (50 + spdRatio * 6 + (local.nitroActive ? 4 : 0) + Math.max(-2, Math.min(2.5, (1 - local.vLoad) * 4)))
       camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-dt * 8))
       camera.updateProjectionMatrix()
 
@@ -9813,27 +9940,33 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         targetFwd.addScaledVector(pTrans.right, Math.sin(renderPsi * 0.55)).normalize()
         if (!camInit) {
           camFwd.copy(targetFwd)
-          camSlopeY = pTrans.tan.y
-          camInit = true
         } else {
           camFwd.lerp(targetFwd, 1 - Math.exp(-dt * 9.5)).normalize()
-          camSlopeY += (pTrans.tan.y - camSlopeY) * (1 - Math.exp(-dt * 8.0))
         }
         const distBack = camMode === 0 ? 4.65 : 7.6
         const heightUp = camMode === 0 ? 1.64 : 2.75
         const lookAhead = 11.5
         const lookHeight = 0.88
-
-        camera.position.set(
-          pTrans.pos.x - camFwd.x * distBack + shakeOff,
-          pTrans.pos.y + heightUp - camSlopeY * distBack * 0.65 + shakeOff * 0.4,
-          pTrans.pos.z - camFwd.z * distBack
-        )
-        camera.lookAt(
-          pTrans.pos.x + camFwd.x * lookAhead,
-          pTrans.pos.y + lookHeight + camSlopeY * lookAhead * 0.65,
-          pTrans.pos.z + camFwd.z * lookAhead
-        )
+        // 以實際取樣的車後／前方路面高度定位：爬坡看見路抬升、坡頂遮住後方、下坡展開縱深
+        const uCam = (((renderZ % activeTrack.trackLength) + activeTrack.trackLength) % activeTrack.trackLength) / activeTrack.trackLength
+        const wlCam = activeTrack.worldLength
+        const yBack = activeTrack.roadYAt(uCam - distBack / wlCam)
+        const yAhead = activeTrack.roadYAt(uCam + lookAhead / wlCam)
+        const offT = (yBack - pTrans.pos.y) * 0.95 + heightUp
+        const lookT = (yAhead - pTrans.pos.y) * 0.92 + lookHeight
+        if (!camInit) {
+          camOffY = offT
+          camLookY = lookT
+          camInit = true
+        } else {
+          // 過坡度變化時鏡頭略為遲滯
+          camOffY += (offT - camOffY) * (1 - Math.exp(-dt * 5.5))
+          camLookY += (lookT - camLookY) * (1 - Math.exp(-dt * 6.5))
+        }
+        const loadCue = Math.max(-0.6, Math.min(0.6, 1 - local.vLoad))
+        const camY = Math.max(yBack + 0.9, pTrans.pos.y + camOffY + loadCue * 0.12)
+        camera.position.set(pTrans.pos.x - camFwd.x * distBack + shakeOff, camY + shakeOff * 0.4, pTrans.pos.z - camFwd.z * distBack)
+        camera.lookAt(pTrans.pos.x + camFwd.x * lookAhead, pTrans.pos.y + camLookY, pTrans.pos.z + camFwd.z * lookAhead)
       }
       // 離開展示運鏡（倒數開始）時，約 1.2 秒平順拉回車尾視角
       if (!showcase && local.camBlendT > 0 && local.showcaseCamPos) {
