@@ -7332,6 +7332,26 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
   }
 
+  // 與開賽 AI 起跑間距一致（spawnAiPack：每台 +190），倒數時位置幾乎不跳動
+  const GRID_GAP_Z = 190
+  function gridSlotPose(k) {
+    return { z: (k * GRID_GAP_Z) % activeTrack.trackLength, x: Math.round(k) % 2 === 0 ? -0.42 : 0.42 }
+  }
+  function parkCarsOnGrid(myUid) {
+    const remoteIds = [...remoteCars.keys()].filter((id) => id !== myUid).sort()
+    let k = 0
+    const park = (c, slot) => {
+      const g = gridSlotPose(slot)
+      c.totalZ = g.z; c.prevZ = g.z; c.x = g.x; c.prevX = g.x
+      if ('targetZ' in c) { c.targetZ = g.z; c.targetX = g.x }
+      c.psi = 0; c.prevPsi = 0; c.speed = 0; c.steer = 0
+    }
+    park(local, k++)
+    for (const id of remoteIds) park(remoteCars.get(id), k++)
+    for (const ai of aiCars) park(ai, k++)
+    local.gridCount = k
+  }
+
   function updatePhysics(frameDt) {
     if (!roomState || !activeTrack) return
     updateParticles(frameDt)
@@ -7382,8 +7402,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       for (const ai of aiCars) {
         ai.prevZ = ai.totalZ; ai.prevX = ai.x; ai.prevPsi = ai.psi; ai.prevRoll = ai.roll; ai.prevPitch = ai.pitch || 0
       }
-      local.totalZ = (local.totalZ + 420 * frameDt) % activeTrack.trackLength
-      local.speed = 650
+      // 開賽前：所有車停在發車格（固定錯位），不再自動巡航互相穿模
+      parkCarsOnGrid(me.uid)
+      local.speed = 0
       local.physAlpha = 1
       return
     }
@@ -7636,7 +7657,36 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       camera.updateProjectionMatrix()
 
       const shakeOff = (api.reducedMotion && api.reducedMotion()) ? 0 : (local.shakeAmp > 0.001 ? Math.sin(local.shakePhase) * local.shakeAmp : 0)
-      if (camMode === 2) {
+      const showcase = roomState.status === 'lobby' || roomState.status === 'finished'
+      if (showcase) {
+        // 開賽前展示運鏡：環繞車隊 → 低角度車頭 → 空拍賽道，約 7 秒切一鏡
+        const t = performance.now() * 0.001
+        const shot = Math.floor(t / 7) % 3
+        const mid = gridSlotPose(Math.max(0, ((local.gridCount || 1) - 1) / 2))
+        const ts = activeTrack.sampleTrack(mid.z / activeTrack.trackLength)
+        const c = ts.pos.clone(), tan = ts.tan.clone(), rgt = ts.right.clone()
+        if (shot === 0) {
+          // 沿賽道方向的橢圓軌道：橫向半徑不超出路面，避免鏡頭穿進護欄
+          const a = t * 0.22
+          const halfRoad = activeTrack.halfW || 5.5
+          camera.position.copy(c).addScaledVector(tan, Math.cos(a) * 16).addScaledVector(rgt, Math.sin(a) * (halfRoad - 1.2))
+          camera.position.y = c.y + 2.8
+          camera.lookAt(c.x, c.y + 0.7, c.z)
+        } else if (shot === 1) {
+          const sw = Math.sin(t * 0.35) * 2.2
+          camera.position.copy(pTrans.pos).addScaledVector(tan, 6.5).addScaledVector(rgt, 2.4 + sw)
+          camera.position.y = pTrans.pos.y + 0.55
+          camera.lookAt(pTrans.pos.x, pTrans.pos.y + 0.6, pTrans.pos.z)
+        } else {
+          camera.position.copy(c).addScaledVector(tan, -34).addScaledVector(rgt, Math.sin(t * 0.12) * 12)
+          camera.position.y = c.y + 22
+          camera.lookAt(c.x + tan.x * 45, c.y, c.z + tan.z * 45)
+        }
+        local.showcaseCamPos = camera.position.clone()
+        local.showcaseCamQuat = camera.quaternion.clone()
+        local.camBlendT = 1
+        camInit = false
+      } else if (camMode === 2) {
         playerCar.root.updateMatrixWorld(true)
         const kerbBob = local.onKerb && Math.abs(local.x) > 0.78 && local.speed > 350 ? Math.sin(performance.now() * 0.045) * 0.004 : 0
         const aquaShake = (local.aquaFactor || 0) > 0.18 ? Math.sin(performance.now() * 0.09) * 0.004 * local.aquaFactor : 0
@@ -7684,6 +7734,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           pTrans.pos.y + lookHeight + camSlopeY * lookAhead * 0.65,
           pTrans.pos.z + camFwd.z * lookAhead
         )
+      }
+      // 離開展示運鏡（倒數開始）時，約 1.2 秒平順拉回車尾視角
+      if (!showcase && local.camBlendT > 0 && local.showcaseCamPos) {
+        local.camBlendT = Math.max(0, local.camBlendT - dt / 1.2)
+        const k = local.camBlendT * local.camBlendT * (3 - 2 * local.camBlendT)
+        camera.position.lerp(local.showcaseCamPos, k)
+        camera.quaternion.slerp(local.showcaseCamQuat, k)
       }
     }
 
