@@ -6037,18 +6037,21 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       envMapIntensity: 1.65,
     })
     const carbonMat = new THREE.MeshStandardMaterial({ color: '#13161c', roughness: 0.42, metalness: 0.38 })
+    // 深色煙黑玻璃：外面看不到駕駛艙（保留鏡面反射＋薄膜干涉的「玻璃感」）
     const glassMat = new THREE.MeshPhysicalMaterial({
-      color: '#0b1320',
-      metalness: 0.15,
-      roughness: 0.04,
+      color: '#04070c',
+      metalness: 0.35,
+      roughness: 0.05,
       clearcoat: 1.0,
-      iridescence: 0.42,
-      iridescenceIOR: 1.28,
+      clearcoatRoughness: 0.07,
+      iridescence: 0.35,
+      iridescenceIOR: 1.3,
       iridescenceThicknessMinimum: 110,
       iridescenceThicknessMaximum: 420,
       transparent: true,
-      opacity: 0.66,
-      envMapIntensity: 2.2,
+      opacity: 0.98,
+      envMapIntensity: 2.6,
+      side: THREE.FrontSide,
     })
     const rearGlowTex = getRearGlowTex()
     const rearMat = new THREE.MeshStandardMaterial({
@@ -6132,6 +6135,22 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }, -0.92, 1.56, 0.7)
     const cabinGlass = new THREE.Mesh(glassGeo, glassMat)
     bodyTilt.add(cabinGlass)
+
+    // 座艙後段（駕駛席後方）車體色填充殼：封閉玻璃後段的深色空洞，透出漆面而非虛空
+    const cabinFillerStations = [
+      [ 0.36, 0.762, 0.612, 1.132, 0.472],
+      [ 0.96, 0.792, 0.582, 0.982, 0.442],
+      [ 1.545, 0.802, 0.522, 0.812, 0.402],
+    ]
+    const cabinFillerGeo = buildLoftedMeshWithPlanarUV(cabinFillerStations, (st) => {
+      const [z, ysi, wsi, yr, wrf] = st
+      return [
+        [0, ysi, z], [wsi, ysi, z], [wrf, yr, z], [0, yr + 0.01, z],
+        [-wrf, yr, z], [-wsi, ysi, z], [0, ysi, z],
+      ]
+    }, 0.36, 1.545, 0.7)
+    const cabinFiller = new THREE.Mesh(cabinFillerGeo, paintMat)
+    bodyTilt.add(cabinFiller)
 
     // 車頂紅色頂蓋與黑賽車條紋＋進氣口
     const roofCap = new THREE.Mesh(makeRoundedBoxGeo(0.92, 0.05, 0.76, 0.02, 2), paintMat)
