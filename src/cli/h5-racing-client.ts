@@ -176,7 +176,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   const QUALITY_CFG = {
     high: { label: '高', dpr: 2, msaa: 4, bloomLevels: 5, shadowSize: 2048, particleBudget: 1, weather: true, wetLens: true },
     medium: { label: '中', dpr: 1.5, msaa: 2, bloomLevels: 3, shadowSize: 1024, particleBudget: 0.6, weather: true, wetLens: true },
-    low: { label: '節能', dpr: 1, msaa: 0, bloomLevels: 0, shadowSize: 512, particleBudget: 0.25, weather: false, wetLens: false },
+    // 節能保留輕量天氣粒子（雨絲/雪花/落葉只是 LineSegments+Points），只關掉逐像素濕鏡片
+    low: { label: '節能', dpr: 1, msaa: 0, bloomLevels: 0, shadowSize: 512, particleBudget: 0.25, weather: true, wetLens: false },
   }
   const isMobileLike = Boolean(
     (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || window.innerWidth <= 768
@@ -4481,11 +4482,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       for (const sx of [-halfW - 3.5, halfW + 3.5]) {
         by.box([sx, 28, 0], [2.4, 62, 2.8], '#cbd5e1', 0.2)
         for (let k = 1; k <= 5; k++) {
-          by.rod([sx, 54 - k * 3, 0], [sx, 4, k * 14], 0.14, '#e2e8f0', 0.14, 6)
-          by.rod([sx, 54 - k * 3, 0], [sx, 4, -k * 14], 0.14, '#e2e8f0', 0.14, 6)
+          const ay = 14 + k * 9 // 錨點沿塔身展開（23→59），扇形更自然
+          by.rod([sx, ay, 0], [sx, 4, k * 13], 0.14, '#e2e8f0', 0.14, 6)
+          by.rod([sx, ay, 0], [sx, 4, -k * 13], 0.14, '#e2e8f0', 0.14, 6)
         }
       }
-      by.box([0, 48, 0], [roadW + 9, 2.2, 2.2], '#94a3b8', 0.2)
       bridgeGrp.add(new THREE.Mesh(
         by.finish(),
         new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.6, roughness: 0.35 })
@@ -6309,8 +6310,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       arch.castShadow = true
       bodyTilt.add(arch)
     }
-    const splitter = new THREE.Mesh(makeRoundedBoxGeo(2.06, 0.07, 4.66, 0.025, 2), carbonMat)
-    splitter.position.set(0, 0.125, -0.02)
+    const splitter = new THREE.Mesh(makeRoundedBoxGeo(1.5, 0.065, 4.62, 0.025, 2), carbonMat)
+    splitter.position.set(0, 0.105, -0.02)
     bodyTilt.add(splitter)
 
     const grilleMat = new THREE.MeshStandardMaterial({ map: getGrilleMeshTex(), roughness: 0.6, metalness: 0.5 })
