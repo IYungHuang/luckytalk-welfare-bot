@@ -111,7 +111,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.seqTimer = null
       this.step = 0
       this.bpm = 124
-      this.energy = { bass: 0, mid: 0, high: 0, beat: 0 }
+      this.energy = { bass: 0, mid: 0, high: 0, beat: 0, flux: 0 }
+      this._bassAvg = 0
       this._lastBeatTime = 0
       this._unlocked = false
       this._loadingTracks = new Map()
@@ -135,7 +136,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
 
       this.analyser = ctx.createAnalyser()
       this.analyser.fftSize = 128
-      this.analyser.smoothingTimeConstant = 0.78
+      this.analyser.smoothingTimeConstant = 0.55
       this.freqData = new Uint8Array(this.analyser.frequencyBinCount)
 
       this.masterComp = ctx.createDynamicsCompressor()
@@ -669,6 +670,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         this.energy.mid *= 0.9
         this.energy.high *= 0.9
         this.energy.beat *= 0.85
+        this.energy.flux *= 0.85
         return this.energy
       }
       this.analyser.getByteFrequencyData(this.freqData)
@@ -689,7 +691,15 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.energy.bass = bass
       this.energy.mid = mid
       this.energy.high = high
-      if (bass - prevBass > 0.11 && performance.now() - this._lastBeatTime > 220) {
+      // 去掉長期平均的 bass 起伏（自動增益），讓節奏變化而非絕對音量驅動畫面
+      this._bassAvg += (bass - this._bassAvg) * 0.04
+      const flux = Math.min(1, Math.max(0, (bass - this._bassAvg) * 3.2))
+      this.energy.flux = Math.max(flux, this.energy.flux * 0.82)
+      if (
+        (bass - prevBass > 0.08 || flux > 0.55) &&
+        bass > this._bassAvg &&
+        performance.now() - this._lastBeatTime > 220
+      ) {
         this.energy.beat = 1
         this._lastBeatTime = performance.now()
       } else {
@@ -710,6 +720,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.shake = 0
       this.smoothBass = 0
       this.smoothMid = 0
+      this.kick = 0
+      this.auroraT = 0
       this.inZone = false
       this.ready = false
       this.shockwaves = []
@@ -845,6 +857,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           uniforms: {
             uTime: { value: 0 },
             uContract: { value: 0 },
+            uGlow: { value: 0 },
             uPhase: { value: i * 1.15 },
             uCol: { value: new THREE.Color(jCol) },
           },
@@ -869,13 +882,13 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
             '}',
           ].join('\n'),
           fragmentShader: [
-            'uniform vec3 uCol; varying float vFrac; varying vec3 vNorm; varying vec3 vView;',
+            'uniform vec3 uCol; uniform float uGlow; varying float vFrac; varying vec3 vNorm; varying vec3 vView;',
             'void main(){',
             '  float fres = pow(1.0 - abs(dot(normalize(vNorm), normalize(vView))), 2.1);',
             '  float coreGlow = smoothstep(0.55, 0.0, vFrac) * 0.12;',
             '  float skirtFade = smoothstep(1.0, 0.68, vFrac);',
-            '  float alpha = (0.04 + fres * 0.34 + coreGlow) * skirtFade;',
-            '  vec3 col = mix(uCol, vec3(0.75, 0.96, 1.0), fres * 0.55 + coreGlow);',
+            '  float alpha = (0.04 + fres * (0.34 + uGlow * 0.3) + coreGlow * (1.0 + uGlow * 2.5)) * skirtFade;',
+            '  vec3 col = mix(uCol, vec3(0.75, 0.96, 1.0), fres * 0.55 + coreGlow + uGlow * 0.2);',
             '  gl_FragColor = vec4(col, alpha);',
             '}',
           ].join('\n'),
@@ -1008,7 +1021,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
             'void main(){',
             '  vUv = uv;',
             '  vec3 p = position;',
-            '  p.z += sin(p.x * 0.24 + uTime * 0.9 + uOffset) * (1.8 + uMid * 2.2);',
+            '  p.z += sin(p.x * 0.24 + uTime * 0.9 + uOffset) * (1.8 + uMid * 2.6);',
+            '  p.y += uMid * 0.9 * sin(p.x * 0.3 + uOffset);',
             '  p.y += cos(p.x * 0.16 - uTime * 0.6 + uOffset) * 0.9;',
             '  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);',
             '}',
@@ -1020,7 +1034,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
             '  float hFade = smoothstep(0.0, 0.2, vUv.x) * smoothstep(1.0, 0.8, vUv.x);',
             '  float curtain = 0.5 + 0.5 * sin(vUv.x * 22.0 + uTime * 1.3 + uOffset);',
             '  vec3 col = mix(vec3(0.08, 0.95, 0.62), vec3(0.68, 0.28, 0.98), vUv.y + curtain * 0.35);',
-            '  float alpha = pow(vFade, 1.6) * hFade * (0.28 + curtain * 0.35 + uMid * 0.35);',
+            '  float alpha = pow(vFade, 1.6) * hFade * (0.28 + curtain * 0.35 + uMid * 0.55);',
             '  gl_FragColor = vec4(col, alpha);',
             '}',
           ].join('\n'),
@@ -1181,17 +1195,26 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       const bass = this.smoothBass
       const mid = this.smoothMid
       const beat = energy.beat || 0
+      const flux = Math.min(1, (energy.flux || 0) * 1.1)
+      // 鼓點包絡：瞬間拉滿、快速衰減
+      if (beat > 0.95) this.kick = 1
+      else this.kick *= Math.pow(0.012, dt)
+      const kick = this.kick * 0.66
+      // 水母用的慢包絡：緩升緩降，像隨水流呼吸而非被鼓打
+      const swellTarget = Math.min(1, this.kick * 0.66 + flux * 0.4)
+      this.swell = (this.swell || 0) + (swellTarget - (this.swell || 0)) * Math.min(1, dt * (swellTarget > (this.swell || 0) ? 2.2 : 0.7))
+      const swell = this.swell
       this.pulse *= Math.pow(0.08, dt)
       this.shake *= Math.pow(0.015, dt)
 
       this.skyMat.uniforms.uTime.value = t
-      this.skyMat.uniforms.uBass.value = bass
+      this.skyMat.uniforms.uBass.value = bass * 0.7 + kick * 0.4
 
       // 散景粒子流動
       const pos = this.particles.geometry.attributes.position
       const arr = pos.array
       for (let i = 0; i < arr.length; i += 3) {
-        arr[i + 1] += dt * (0.55 + bass * 2.1) * speedScale
+        arr[i + 1] += dt * (0.55 + bass * 1.2 + flux * 1.6) * speedScale
         arr[i + 2] += dt * (this.worldIdx === 2 ? 4.2 : 0.85) * speedScale
         if (arr[i + 1] > 15) arr[i + 1] = -15
         if (arr[i + 2] > 14) arr[i + 2] = -26
@@ -1199,7 +1222,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       pos.needsUpdate = true
       this.particles.rotation.y += dt * 0.04 * speedScale
       this.pMat.uniforms.uTime.value = t
-      this.pMat.uniforms.uBass.value = bass
+      this.pMat.uniforms.uBass.value = bass * 0.6 + flux * 0.5 + kick * 0.3
       this.pMat.uniforms.uPulse.value = this.pulse
 
       // 起伏海床／霓虹網格
@@ -1209,18 +1232,23 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         const gx = gArr[i]
         const gz = gArr[i + 2]
         const wave = Math.sin(gx * 0.28 + t * 1.4 * speedScale) * Math.cos(gz * 0.28 + t * 1.1 * speedScale)
-        gArr[i + 1] = wave * (0.65 + bass * 1.9 + this.pulse * 0.9)
+        gArr[i + 1] = wave * (0.65 + bass * 1.3 + flux * 1.0 + kick * 0.5 + this.pulse * 0.9)
       }
       gPos.needsUpdate = true
-      this.gridMat.opacity = 0.16 + bass * 0.24 + this.pulse * 0.2
+      this.gridMat.opacity = 0.16 + bass * 0.14 + kick * 0.3 + this.pulse * 0.2
 
       // 專屬世界動畫
       if (this.worldIdx === 0) {
         for (const j of this.jellies) {
           const bob = Math.sin(t * 0.72 * speedScale + j.phase)
-          j.group.position.y = j.baseY + bob * 0.42 + bass * 0.18
+          // 鼓點時傘體急縮推水並上浮，之後慢慢放開
+          // 受激：鼓點時輕微一顫＋發光閃一下（快起、中速退），慢呼吸仍是主調
+          j.twitch = Math.max((j.twitch || 0) * Math.pow(0.03, dt), this.kick)
+          const tw = j.twitch
+          j.group.position.y = j.baseY + bob * 0.4 + swell * 0.22 + tw * 0.14
           j.group.rotation.y += dt * 0.10 * speedScale
-          const contract = bob * 0.7 + bass * 0.5
+          const contract = bob * 0.6 + swell * 0.45 + tw * 1.5
+          j.bellMat.uniforms.uGlow.value = swell * 0.45 + tw * 1.3
           j.bellMat.uniforms.uTime.value = t * speedScale
           j.bellMat.uniforms.uContract.value = contract
           for (const tm of j.tentMats) {
@@ -1234,28 +1262,31 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         for (let i = 0; i < this.bars.length; i++) {
           const bar = this.bars[i]
           const idx = i % 12
-          const h = 0.9 + (idx % 2 === 0 ? bass : mid) * (5.2 - idx * 0.28) + beat * 1.6 + this.pulse * 1.3
+          const h = 0.9 + (idx % 2 === 0 ? bass : mid) * (5.2 - idx * 0.28) + kick * 1.6 + flux * 1.2 + this.pulse * 1.3
           bar.scale.y = Math.max(0.4, h)
           bar.position.y = -4.2 + h * 0.5
         }
       } else if (this.worldIdx === 2) {
+        // 鼓點讓極光簾幕加速翻湧、亮度跳升
+        this.auroraT += dt * (1 + kick * 1.0 + flux * 0.6) * speedScale
         for (const am of this.auroraMats) {
-          am.uniforms.uTime.value = t * speedScale
-          am.uniforms.uMid.value = mid + this.pulse * 0.5
+          am.uniforms.uTime.value = this.auroraT
+          am.uniforms.uMid.value = mid * 0.6 + bass * 0.6 + kick * 1.1 + this.pulse * 0.5
         }
       } else if (this.worldIdx === 3) {
         for (let i = 0; i < this.rings.length; i++) {
           const ring = this.rings[i]
-          const s = 1 + bass * 0.2 + this.pulse * 0.14 + Math.sin(t * 2 + i) * 0.04
+          const s = 1 + bass * 0.15 + flux * 0.35 + kick * (0.3 - i * 0.04) + this.pulse * 0.14 + Math.sin(t * 2 + i) * 0.04
           ring.scale.set(s, s, 1)
           ring.rotation.x = Math.sin(t * 0.4 + i) * 0.35
-          ring.rotation.z = t * (0.16 + i * 0.06) * (i % 2 === 0 ? 1 : -1) * speedScale
+          ring.userData.spin = (ring.userData.spin || 0) + dt * (0.16 + i * 0.06 + kick * 0.6) * speedScale
+          ring.rotation.z = ring.userData.spin * (i % 2 === 0 ? 1 : -1)
         }
         this.coreMesh.rotation.x += dt * 0.3 * speedScale
         this.coreMesh.rotation.y += dt * 0.45 * speedScale
-        const cs = 1 + bass * 0.28 + this.pulse * 0.22
+        const cs = 1 + bass * 0.2 + flux * 0.25 + kick * 0.4 + this.pulse * 0.22
         this.coreMesh.scale.set(cs, cs, cs)
-        this.coreMat.opacity = 0.26 + beat * 0.28 + this.pulse * 0.2
+        this.coreMat.opacity = Math.min(1, 0.22 + kick * 0.6 + flux * 0.2 + this.pulse * 0.2)
       }
 
       // 相機呼吸與平滑微震
@@ -1263,7 +1294,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       const sy = Math.cos(t * 35.0) * this.shake * 0.45
       this.camera.position.x = Math.sin(t * 0.42) * 0.55 + sx
       this.camera.position.y = 1.4 + Math.cos(t * 0.33) * 0.32 + sy
-      this.camera.position.z = 13.5 - bass * 0.7 - this.pulse * 0.45
+      this.camera.position.z = 13.5 - bass * 0.4 - kick * 0.2 - this.pulse * 0.45
       this.camera.lookAt(0, 0.2, -5)
 
       if (this.highQuality) {
