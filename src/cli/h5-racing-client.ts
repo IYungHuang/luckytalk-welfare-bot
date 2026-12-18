@@ -38,7 +38,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     sunset: 420,
     tokyo: 460,
     alpine: 480,
+    macau_pro: 488,
+    sunset_pro: 485,
+    tokyo_pro: 492,
+    alpine_pro: 510,
   }
+  const venueOf = (id) => String(id || 'macau').replace(/_pro$/, '')
 
   const CAR_COLORS = [
     { name: 'APEX 紅隼', hex: '#e63e26', dark: '#2b090e', stripe: '#14171c', glow: '#fb7185' },
@@ -528,9 +533,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
   function refreshWeatherVisibility() {
     if (!raceWeatherReady) return
-    if (rainSystem) rainSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.id === 'tokyo')
-    if (snowSystem) snowSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.id === 'alpine')
-    if (leafSystem) leafSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.id === 'macau')
+    if (rainSystem) rainSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.venue === 'tokyo')
+    if (snowSystem) snowSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.venue === 'alpine')
+    if (leafSystem) leafSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.venue === 'macau')
   }
   let fpsCooldownUntil = performance.now() + 5000
   let fpsWindowMs = 0
@@ -2051,6 +2056,68 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         { u: 0.84, dir: '↰', name: '山谷加速彎', sev: 1 },
       ],
     },
+    macau_pro: {
+      pts: [
+        [0, 0, 80], [0, 0, -140], [28, 0, -290], [150, 1, -355], [265, 2, -295], [270, 6, -165], [205, 16, -75], [280, 26, 15],
+        [245, 29, 125], [145, 23, 145], [195, 14, 225], [145, 10, 275], [95, 7, 215], [60, 5, 285], [10, 3, 250], [-10, 1, 195],
+      ],
+      corners: [
+        { u: 0.12, dir: '↱', name: '水塘彎', sev: 1 },
+        { u: 0.27, dir: '↱', name: '葡京彎', sev: 3 },
+        { u: 0.40, dir: '↰', name: '嚤囉園', sev: 2 },
+        { u: 0.50, dir: '↰', name: '割狗環', sev: 2 },
+        { u: 0.67, dir: '↺', name: '髮夾彎', sev: 3 },
+        { u: 0.77, dir: '↱', name: '警察彎', sev: 2 },
+        { u: 0.81, dir: '↰', name: '漁人碼頭 S 彎', sev: 3 },
+        { u: 0.86, dir: '↱', name: '回馬彎', sev: 2 },
+      ],
+    },
+    sunset_pro: {
+      pts: [
+        [0, 0, 60], [0, 0, -160], [85, 2, -300], [160, 4, -240], [220, 5, -320], [290, 0, -150], [220, 2, -60],
+        [265, 2, 0], [170, 6, 110], [230, 4, 180], [195, 3, 240], [85, 0, 275], [110, 0, 200], [-20, 0, 160],
+      ],
+      corners: [
+        { u: 0.21, dir: '↱', name: '黃金海岸彎', sev: 2 },
+        { u: 0.28, dir: '↰', name: '斷崖 S 彎', sev: 3 },
+        { u: 0.34, dir: '↱', name: '燈塔髮夾', sev: 3 },
+        { u: 0.51, dir: '↰', name: '碼頭急彎', sev: 2 },
+        { u: 0.56, dir: '↱', name: '棕櫚 S 彎', sev: 2 },
+        { u: 0.65, dir: '↰', name: '浪花彎', sev: 2 },
+        { u: 0.80, dir: '↱', name: '海灣迴旋', sev: 3 },
+        { u: 0.86, dir: '↰', name: '終點 S 彎', sev: 2 },
+      ],
+    },
+    tokyo_pro: {
+      pts: [
+        [0, 0, 60], [0, 0, -190], [70, 4, -340], [140, 6, -280], [205, 8, -345], [280, 6, -210], [195, 2, -105],
+        [260, 0, 20], [180, 3, 70], [210, 5, 160], [95, 4, 235], [60, 2, 170], [-15, 0, 150],
+      ],
+      corners: [
+        { u: 0.25, dir: '↱', name: '台場交流道', sev: 2 },
+        { u: 0.31, dir: '↰', name: '彩虹 S 彎', sev: 3 },
+        { u: 0.37, dir: '↱', name: '彩虹大橋彎', sev: 3 },
+        { u: 0.55, dir: '↰', name: '芝浦迴旋', sev: 2 },
+        { u: 0.63, dir: '↱', name: '港區急彎', sev: 3 },
+        { u: 0.70, dir: '↰', name: '汐留 S 彎', sev: 2 },
+        { u: 0.84, dir: '↱', name: '銀座高架彎', sev: 2 },
+        { u: 0.90, dir: '↰', name: '築地彎', sev: 2 },
+      ],
+    },
+    alpine_pro: {
+      pts: [
+        [0, 0, 60], [0, 2, -160], [95, 15, -280], [220, 28, -230], [165, 35, -100], [265, 30, 20], [230, 19, 160],
+        [175, 14, 110], [120, 10, 240], [25, 4, 170],
+      ],
+      corners: [
+        { u: 0.26, dir: '↱', name: '冰川爬坡彎', sev: 2 },
+        { u: 0.35, dir: '↱', name: '雪峰彎', sev: 2 },
+        { u: 0.46, dir: '↰', name: '冰河彎', sev: 2 },
+        { u: 0.67, dir: '↺', name: '雪峰髮夾彎', sev: 3 },
+        { u: 0.72, dir: '↻', name: '松林雙髮夾', sev: 3 },
+        { u: 0.82, dir: '↱', name: '山谷加速彎', sev: 2 },
+      ],
+    },
   }
 
   let trackGroup = null
@@ -2088,9 +2155,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     startLights = []
     foliageTimeUniforms = []
 
+    // 困難版（*_pro）共用同場地的佈景／天氣，只換路線；trackId 之後一律代表場地
+    const fullTrackId = TRACK_DEFS[trackId] ? trackId : 'macau'
+    trackId = venueOf(fullTrackId)
     const theme = TRACK_THEMES[trackId] || TRACK_THEMES.macau
-    const def = TRACK_DEFS[trackId] || TRACK_DEFS.macau
-    const segCount = TRACK_SEGMENTS[trackId] || 460
+    const def = TRACK_DEFS[fullTrackId]
+    const segCount = TRACK_SEGMENTS[fullTrackId] || 460
     const trackLength = segCount * SEGMENT_LENGTH
     const roadW = theme.roadWidth
     const halfW = roadW * 0.5
@@ -3204,6 +3274,26 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         }
         return m
       }
+      // 地面高度模型（與上方地形網格同公式）；回傳 null 代表該處是海面或無地面
+      const bldgLandY = (u, p, side, d) => {
+        const off = d - halfW
+        if (off < 0) return null
+        if (side > 0) {
+          if (trackId === 'tokyo') return off >= 14 && off <= 96 ? 0.85 : null
+          if (trackId === 'sunset') return off <= 86 ? p.y - 0.12 : null
+          const si = Math.round(u * SAMPLES)
+          const hillMask = smoothStep01(0.135, 0.21, u) * (1 - smoothStep01(0.85, 0.91, u))
+          const ridge = 14 + 7 * Math.sin(si * 0.19) + 4.5 * Math.cos(si * 0.43)
+          const hRise = theme.night ? -4.2 : (-4.2 + hillMask * (ridge + 4.2))
+          let y
+          if (off <= 34) y = (p.y - 0.15) + ((p.y + hRise) - (p.y - 0.15)) * Math.max(0, (off - 0.8) / 33.2)
+          else if (off <= 85) y = (p.y + hRise) + (-35 - (p.y + hRise)) * ((off - 34) / 51)
+          else return null
+          return y >= 0.6 ? y : null
+        }
+        if (trackId === 'macau' && u >= 0.14 && u <= 0.43 && off >= 8.5 && off <= 84) return p.y - 0.16
+        return null
+      }
       for (let i = 0; i < totalBldgs; i++) {
         const u = (i / totalBldgs + 0.03) % 1
         const p = curve.getPointAt(u)
@@ -3213,32 +3303,32 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         // 澳門／東京：依賽道區域配置在連續街區平台或遠岸半島上
         let side = (i % 3 === 0 ? 1 : -1)
         if (trackId === 'sunset') side = 1
-        const onStart = (u < 0.07 || u > 0.95)
-        let dist = side < 0
-          ? (halfW + (onStart ? 24 : 20) + (i % 4) * 11.5)
-          : (halfW + 30 + (i % 4) * 12.5)
-        if (trackId === 'macau' && side < 0 && (u < 0.13 || u > 0.45)) {
-          // 外港海灣側推遠至對岸半島天際線，不擋住近景海浪與海堤
-          dist = halfW + 135 + (i % 4) * 18
-        }
         const floors = [11, 16, 22, 18][i % 4]
         const styleId = i % 3
         const width = 15 + (i % 4) * 3.2
-        let bx = p.x + r.x * dist * side
-        let bz = p.z + r.z * dist * side
-        {
-          let guard = 0
-          while (minCurveDist(bx, bz) - width / 2 < halfW + 5 && guard < 8) {
-            dist += 42
-            bx = p.x + r.x * dist * side
-            bz = p.z + r.z * dist * side
-            guard++
+        // 先試偏好側，落在海面／懸空則換另一側；都不行就捨棄（不再有海上或浮空大樓）
+        let placed = null
+        for (const trySide of [side, -side]) {
+          let dist = trySide < 0 ? (halfW + 22 + (i % 4) * 11.5) : (halfW + 20 + (i % 4) * 6)
+          let bx = 0, bz = 0, ok = false
+          for (let guard = 0; guard < 4; guard++) {
+            bx = p.x + r.x * dist * trySide
+            bz = p.z + r.z * dist * trySide
+            if (minCurveDist(bx, bz) - width / 2 >= halfW + 5) { ok = true; break }
+            dist += 10
           }
-          if (minCurveDist(bx, bz) - width / 2 < halfW + 5) continue
+          if (!ok) continue
+          const yNear = bldgLandY(u, p, trySide, dist - width / 2)
+          const yFar = bldgLandY(u, p, trySide, dist + width / 2)
+          const yMid = bldgLandY(u, p, trySide, dist)
+          if (yNear === null || yFar === null || yMid === null) continue
+          // 基座取足跡最低點再下沉，斜坡上也不會露出懸空底面
+          placed = { bx, bz, baseDeckY: Math.min(yNear, yFar, yMid) - 0.8 }
+          break
         }
+        if (!placed) continue
+        const { bx, bz, baseDeckY } = placed
         const rotY = Math.atan2(tan.x, tan.z)
-        // 對岸海側建築基座沉入海面以下（填海堤岸感），避免混凝土平台懸浮於海面
-        const baseDeckY = trackId === 'tokyo' ? 0.85 : (trackId === 'macau' && dist > 100 ? -3.2 : Math.max(0.2, p.y - 0.18))
         bldgPlacements.push({ bx, bz, rotY, width, floors, styleId, baseDeckY, seed: (i * 0.37) % 1 })
       }
 
@@ -3851,7 +3941,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
 
     activeTrack = {
-      id: trackId,
+      id: fullTrackId,
+      venue: trackId,
       theme,
       sunDir: skySunDir.clone(),
       curve,
@@ -6465,7 +6556,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const me = getDriver()
     const players = Object.values(roomState.players || {})
     const joined = Boolean(roomState.players && roomState.players[me.uid])
-    const theme = TRACK_THEMES[roomState.trackId] || TRACK_THEMES.macau
+    const baseTheme = TRACK_THEMES[venueOf(roomState.trackId)] || TRACK_THEMES.macau
+    const theme = /_pro$/.test(roomState.trackId || '') ? { ...baseTheme, name: baseTheme.name + '・困難' } : baseTheme
 
     const stEl = $('race-st')
     if (standaloneSolo) {
@@ -6531,7 +6623,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
 
     document.querySelectorAll('[data-rtrack]').forEach((b) => {
-      b.classList.toggle('pri', b.dataset.rtrack === roomState.trackId)
+      b.classList.toggle('pri', b.dataset.rtrack === venueOf(roomState.trackId))
+    })
+    document.querySelectorAll('[data-rdiff]').forEach((b) => {
+      b.classList.toggle('pri', (b.dataset.rdiff === 'hard') === /_pro$/.test(roomState.trackId || ''))
     })
     document.querySelectorAll('[data-rlaps]').forEach((b) => {
       b.classList.toggle('pri', Number(b.dataset.rlaps) === Number(roomState.laps))
@@ -6654,7 +6749,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
     const metersPerZ = activeTrack.worldLength / activeTrack.trackLength
     const usableHalfW = Math.max(2.6, activeTrack.halfW - 1.25)
-    const isTokyoWetTrack = activeTrack.id === 'tokyo'
+    const isTokyoWetTrack = activeTrack.venue === 'tokyo'
 
     function sampleSurfaceWater(uVal, xNorm) {
       if (!isTokyoWetTrack) return 0
@@ -6774,7 +6869,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       }
       local._prevGpY = Boolean(gp && gp.y)
       const steerInput = Math.max(-1, Math.min(1, ((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) + touchSteer + gpSteer))
-      const steerRate = steerInput !== 0 ? 10.5 : 14.0
+      const steerRate = steerInput !== 0 ? 14.0 : 18.0
       local.steer += (steerInput - local.steer) * (1 - Math.exp(-dt * steerRate))
 
       const brake = keys.down || Boolean(gp && (gp.lt > 0.25 || gp.b))
@@ -6869,7 +6964,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           effectiveYaw = cmdYawRate
         }
       }
-      local.yawRate += (effectiveYaw - local.yawRate) * (1 - Math.exp(-dt * 16))
+      local.yawRate += (effectiveYaw - local.yawRate) * (1 - Math.exp(-dt * 24))
       if (aquaFactor > 0.14) {
         local.yawRate += (waterR - waterL) * spdRatio * 8.5 * dt
         if (Math.random() < 0.45) {
@@ -6879,13 +6974,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         playWaterSplashSynth(aquaFactor)
       }
 
-      const alignRate = -local.psi * (1.55 + (1 - Math.abs(steerInput)) * 1.65)
+      const alignRate = -local.psi * (2.6 + (1 - Math.abs(steerInput)) * 2.4)
       local.psi += (local.yawRate - kappa * v + alignRate) * dt
       local.psi = Math.max(-0.62, Math.min(0.62, local.psi))
 
       let latMeters = local.x * usableHalfW
       latMeters += (v * Math.sin(local.psi) + local.latVel) * dt
-      local.latVel *= Math.exp(-dt * 9.5)
+      local.latVel *= Math.exp(-dt * 14)
       local.x = latMeters / usableHalfW
 
       const actualLatG = Math.abs(local.yawRate * v) / 9.81
@@ -6990,14 +7085,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       // 物理 G 值驅動彈簧阻尼側傾與俯仰（碰撞與 ABS 點煞時可產生真實懸吊晃動）
       const latG = Math.max(-2.4, Math.min(2.4, (local.yawRate * v) / 9.81))
       const kerbRipple = local.onKerb && Math.abs(local.x) > 0.78 && local.speed > 350 ? Math.sin(nowServer * 0.045) * 0.004 : 0
-      const targetRoll = Math.max(-0.085, Math.min(0.085, -latG * 0.036)) + kerbRipple
+      const targetRoll = Math.max(-0.045, Math.min(0.045, -latG * 0.019)) + kerbRipple
       const accelG = Math.max(-1.8, Math.min(1.4, ((local.speed - prevSpd) * metersPerZ) / (Math.max(dt, 1e-4) * 9.81)))
       const absJudder = local.absActive ? Math.sin(nowServer * 0.115) * 0.003 : 0
-      const targetPitch = Math.max(-0.032, Math.min(0.040, -accelG * 0.022)) + local.shiftKick + absJudder
+      const targetPitch = Math.max(-0.018, Math.min(0.024, -accelG * 0.012)) + local.shiftKick + absJudder
       local.latG = latG
       local.accelG = accelG
-      local.rollVel = (local.rollVel || 0) + ((targetRoll - local.roll) * 48 - (local.rollVel || 0) * 10.0) * dt
-      local.pitchVel = (local.pitchVel || 0) + ((targetPitch - local.pitch) * 48 - (local.pitchVel || 0) * 10.5) * dt
+      local.rollVel = (local.rollVel || 0) + ((targetRoll - local.roll) * 160 - (local.rollVel || 0) * 24.0) * dt
+      local.pitchVel = (local.pitchVel || 0) + ((targetPitch - local.pitch) * 160 - (local.pitchVel || 0) * 24.0) * dt
       local.roll = Math.max(-0.11, Math.min(0.11, local.roll + local.rollVel * dt))
       local.pitch = Math.max(-0.055, Math.min(0.055, local.pitch + local.pitchVel * dt))
 
@@ -7417,20 +7512,20 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     if (playerCar.roofScoop) playerCar.roofScoop.visible = !isCockpit
     const WIPER_MAX_ANG = 0.92
     const spdRatio0 = Math.min(1, local.speed / MAX_SPEED)
-    const wiperOmega = activeTrack.id === 'tokyo' ? (4.8 + spdRatio0 * 1.4 + (local.sprayWash || 0) * 1.2) : 0
-    if (activeTrack.id === 'tokyo') {
+    const wiperOmega = activeTrack.venue === 'tokyo' ? (4.8 + spdRatio0 * 1.4 + (local.sprayWash || 0) * 1.2) : 0
+    if (activeTrack.venue === 'tokyo') {
       local.wiperPhase = ((local.wiperPhase || 0) + dt * wiperOmega) % (Math.PI * 2)
     } else {
       local.wiperPhase = 0
     }
-    const wiperAng = activeTrack.id === 'tokyo' ? Math.sin(local.wiperPhase) * WIPER_MAX_ANG : -WIPER_MAX_ANG
+    const wiperAng = activeTrack.venue === 'tokyo' ? Math.sin(local.wiperPhase) * WIPER_MAX_ANG : -WIPER_MAX_ANG
     const cockpitRacers = isCockpit ? getAllRacersForStandings() : null
     if (playerCar.cockpit) {
       playerCar.cockpit.group.visible = isCockpit
       if (isCockpit) {
         playerCar.cockpit.wheelHub.rotation.z = -local.steer * 0.82
         playerCar.cockpit.wiperPivot.rotation.z = -wiperAng
-        playerCar.cockpit.wiperPivot.visible = activeTrack.id === 'tokyo'
+        playerCar.cockpit.wiperPivot.visible = activeTrack.venue === 'tokyo'
         local.paddleKickL = (local.paddleKickL || 0) * Math.exp(-dt * 14)
         local.paddleKickR = (local.paddleKickR || 0) * Math.exp(-dt * 14)
         local.seqKick = (local.seqKick || 0) * Math.exp(-dt * 14)
@@ -7439,7 +7534,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         if (playerCar.cockpit.seqShifter) {
           playerCar.cockpit.seqShifter.rotation.x = local.seqKick * 0.16
         }
-        const showRainGlass = activeTrack.id === 'tokyo'
+        const showRainGlass = activeTrack.venue === 'tokyo'
         playerCar.cockpit.windshieldRainMesh.visible = showRainGlass
         playerCar.cockpit.sideWindowRainMesh.visible = showRainGlass
         if (showRainGlass) {
@@ -7474,14 +7569,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
             rank: myRank,
             racers: cockpitRacers,
             lapElapsedMs: roomState && roomState.status === 'racing' ? Math.max(0, Date.now() + serverOffsetMs - (local.lapStartMs || Date.now())) : 0,
-            isWet: activeTrack.id === 'tokyo',
+            isWet: activeTrack.venue === 'tokyo',
           }
         )
       }
     }
 
     const activeOpponents = new Set()
-    const isTokyoWet = activeTrack.id === 'tokyo' && roomState && roomState.status === 'racing'
+    const isTokyoWet = activeTrack.venue === 'tokyo' && roomState && roomState.status === 'racing'
     if (pTrans && isTokyoWet && local.speed > 750 && Math.random() < 0.55) {
       emitWetRoostSpray(pTrans.pos, pTrans.tan, pTrans.right, Math.min(1, local.speed / MAX_SPEED), isBraking ? 1.0 : 0.25)
     }
@@ -7658,7 +7753,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
     if (waterUniforms) waterUniforms.uTime.value = tNow
     for (const tu of foliageTimeUniforms) tu.value = tNow
-    const wetAmt = activeTrack.id === 'tokyo' && qualityCfg.wetLens ? Math.min(1.0, 0.56 + (local.sprayWash || 0) * 0.36) : 0.0
+    const wetAmt = activeTrack.venue === 'tokyo' && qualityCfg.wetLens ? Math.min(1.0, 0.56 + (local.sprayWash || 0) * 0.36) : 0.0
     let wiperRadUv = 0.42
     if (isCockpit && playerCar.cockpit && playerCar.cockpit.wiperBaseMarker) {
       camera.updateMatrixWorld(true)
@@ -7883,7 +7978,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       ? '🌧️ 前車水霧尾流'
       : local.drafting
       ? '⚡ 尾流吸氣中！'
-      : (activeTrack.id === 'tokyo' ? 'ABS · TC · WET' : 'ABS · TC · AT')
+      : (activeTrack.venue === 'tokyo' ? 'ABS · TC · WET' : 'ABS · TC · AT')
 
     updateMinimap(racers)
 
@@ -8161,7 +8256,18 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   document.querySelectorAll('[data-rtrack]').forEach((b) => {
     b.onclick = async (e) => {
       e.currentTarget.blur()
-      const tid = b.dataset.rtrack
+      const hard = /_pro$/.test((roomState && roomState.trackId) || '')
+      const tid = b.dataset.rtrack + (hard ? '_pro' : '')
+      if (standaloneSolo) { configSoloRoom({ trackId: tid }); return }
+      const res = await api.post('race/config', { trackId: tid })
+      if (!res || !res.ok) configSoloRoom({ trackId: tid })
+    }
+  })
+  document.querySelectorAll('[data-rdiff]').forEach((b) => {
+    b.onclick = async (e) => {
+      e.currentTarget.blur()
+      const venue = venueOf((roomState && roomState.trackId) || currentTrackId)
+      const tid = venue + (b.dataset.rdiff === 'hard' ? '_pro' : '')
       if (standaloneSolo) { configSoloRoom({ trackId: tid }); return }
       const res = await api.post('race/config', { trackId: tid })
       if (!res || !res.ok) configSoloRoom({ trackId: tid })

@@ -1,6 +1,7 @@
 // 偽 3D 房車公路衝刺（Touring Car GP）多人房間引擎與賽道定義
 
-export type RaceTrackId = 'macau' | 'sunset' | 'tokyo' | 'alpine'
+export type RaceTrackId =
+	'macau' | 'sunset' | 'tokyo' | 'alpine' | 'macau_pro' | 'sunset_pro' | 'tokyo_pro' | 'alpine_pro'
 export type RaceStatus = 'lobby' | 'countdown' | 'racing' | 'finished'
 
 export interface RaceTrackMeta {
@@ -43,6 +44,39 @@ export const RACE_TRACKS: Record<RaceTrackId, RaceTrackMeta> = {
 		emoji: '🏔️',
 		subtitle: '高低起伏髮夾彎・技術考驗',
 		segments: 480,
+		segmentLength: 200,
+	},
+	// 困難版：同場地佈景，路線多出髮夾與 S 彎（客戶端 TRACK_DEFS 同名）
+	macau_pro: {
+		id: 'macau_pro',
+		name: '澳門東望洋・困難',
+		emoji: '🏁',
+		subtitle: '加長漁人碼頭 S 彎與回馬彎',
+		segments: 488,
+		segmentLength: 200,
+	},
+	sunset_pro: {
+		id: 'sunset_pro',
+		name: '夕陽海岸公路・困難',
+		emoji: '🌅',
+		subtitle: '斷崖 S 彎・燈塔髮夾・海灣迴旋',
+		segments: 485,
+		segmentLength: 200,
+	},
+	tokyo_pro: {
+		id: 'tokyo_pro',
+		name: '東京灣高速・困難',
+		emoji: '🌃',
+		subtitle: '彩虹 S 彎・港區急彎・濕地連彎',
+		segments: 492,
+		segmentLength: 200,
+	},
+	alpine_pro: {
+		id: 'alpine_pro',
+		name: '阿爾卑斯山道・困難',
+		emoji: '🏔️',
+		subtitle: '松林雙髮夾・高低落差',
+		segments: 510,
 		segmentLength: 200,
 	},
 }

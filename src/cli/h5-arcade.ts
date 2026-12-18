@@ -1683,6 +1683,9 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-rtrack="sunset">🌅 夕陽海岸</button>
       <button class="btn sm" data-rtrack="tokyo">🌃 東京灣</button>
       <button class="btn sm" data-rtrack="alpine">🏔️ 阿爾卑斯</button>
+      <span class="muted" style="margin-left:4px">難度：</span>
+      <button class="btn sm pri" data-rdiff="easy">簡單</button>
+      <button class="btn sm" data-rdiff="hard">困難</button>
       <span class="muted" style="margin-left:4px">圈數：</span>
       <button class="btn sm" data-rlaps="1">1圈</button>
       <button class="btn sm pri" data-rlaps="2">2圈</button>
@@ -2344,7 +2347,7 @@ async function loadLeaderboard() {
     }
     const fmtRaceTracks = (tb) => {
       if (!tb) return ''
-      const names = [['macau','澳門'],['sunset','夕陽'],['tokyo','東京'],['alpine','阿爾卑斯']]
+      const names = [['macau','澳門'],['macau_pro','澳門困難'],['sunset','夕陽'],['sunset_pro','夕陽困難'],['tokyo','東京'],['tokyo_pro','東京困難'],['alpine','阿爾卑斯'],['alpine_pro','阿爾卑斯困難']]
       const parts = names.filter(([id]) => tb[id] && tb[id].bestMs > 0).map(([id, lbl]) => lbl + ':' + (tb[id].bestMs / 1000).toFixed(2) + 's')
       return parts.length ? ' 〔' + parts.join(' · ') + '〕' : ''
     }
