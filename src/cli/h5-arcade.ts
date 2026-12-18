@@ -1303,7 +1303,7 @@ const ARCADE_HTML = `<!doctype html>
   .rt-pedal.brake{grid-column:1;grid-row:2;border-color:#dc2626;background:rgba(220,38,38,.22);color:#fecaca}
   .rt-pedal.nitro{grid-column:1;grid-row:1;border-color:#0284c7;background:rgba(14,165,233,.2);color:#bae6fd}
   .rt-pedal.held,.rt-pedal:active{filter:brightness(1.3);transform:scale(.95);box-shadow:0 1px 0 rgba(0,0,0,.45)}
-  /* ── 鋼鐵突擊 IRON SLUG 樣式（桌機寬版＋手機多點觸控） ── */
+  /* ── 鋼鐵突擊 IRON SQUAD 樣式（桌機寬版＋手機多點觸控） ── */
   #p-metal.card{background:#0b0f17;color:#e2e8f0;border-color:#1e293b}
   #p-metal .btn{background:#151c28;color:#e2e8f0;border-color:#263142}
   #p-metal .btn.pri{background:#d97706;color:#fff;border-color:#f59e0b}
@@ -1693,9 +1693,9 @@ const ARCADE_HTML = `<!doctype html>
     <div class="muted hint-touch">手機：左側拖曳轉向・右側油門／煞車／氮氣（橫放或全螢幕更順手）</div>
   </section>
 
-  <!-- 11. 🪖 鋼鐵突擊 IRON SLUG（合金彈頭風 2–4 人線上合作） -->
+  <!-- 11. 🪖 鋼鐵突擊 IRON SQUAD（2–4 人線上合作） -->
   <section class="panel card" id="p-metal">
-    <div id="metal-st" class="status">🪖 鋼鐵突擊 IRON SLUG・2–4 人群組同房合作</div>
+    <div id="metal-st" class="status">🪖 鋼鐵突擊 IRON SQUAD・2–4 人群組同房合作</div>
     <div id="metal-console" class="metal-console">
     <div id="metal-stage" class="metal-stage">
       <canvas id="metal-cv"></canvas>
@@ -1749,10 +1749,10 @@ const ARCADE_HTML = `<!doctype html>
     </div>
     <div class="row" style="margin-top:4px">
       <span class="muted">角色：</span>
-      <button class="btn sm pri" data-mchar="0">🪖 馬可（紅頭巾）</button>
-      <button class="btn sm" data-mchar="1">🕶️ 菲奧（護目鏡）</button>
-      <button class="btn sm" data-mchar="2">😎 塔馬（墨鏡）</button>
-      <button class="btn sm" data-mchar="3">💣 英里（金髮頭帶）</button>
+      <button class="btn sm pri" data-mchar="0">🪖 赤隼（紅頭巾）</button>
+      <button class="btn sm" data-mchar="1">🕶️ 蒼鏡（護目鏡）</button>
+      <button class="btn sm" data-mchar="2">😎 影狼（墨鏡）</button>
+      <button class="btn sm" data-mchar="3">💣 金雀（金髮頭帶）</button>
     </div>
     <div id="metal-roster" class="hist muted">目前尚無隊員，點「🙋 加入小隊」或直接「🚀 開始任務！」即可出擊（最多 4 人線上合作）！</div>
     <div class="muted hint-desk"><kbd>WASD</kbd>/<kbd>方向鍵</kbd> 移動瞄準・<kbd>J</kbd><kbd>Z</kbd><kbd>Space</kbd> 射擊・<kbd>K</kbd><kbd>X</kbd> 跳躍・<kbd>F</kbd><kbd>V</kbd> 小刀・<kbd>L</kbd><kbd>C</kbd> 手雷・<kbd>E</kbd><kbd>Shift</kbd> 戰車（<kbd>↓</kbd>+<kbd>E</kbd> 自爆）・<kbd>P</kbd>/<kbd>Esc</kbd> 暫停</div>

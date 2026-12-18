@@ -1,4 +1,4 @@
-// 合金彈頭風格 2–4 人線上合作橫向捲軸射擊（IRON SLUG / 鋼鐵突擊）多人房間引擎
+// 2–4 人線上合作橫向捲軸射擊（IRON SQUAD / 鋼鐵突擊）多人房間引擎
 
 export type MetalStageId = 'jungle' | 'beach' | 'desert' | 'citadel'
 export type MetalStatus = 'lobby' | 'playing' | 'victory' | 'gameover'
@@ -71,13 +71,13 @@ export interface MetalCharLoadout {
 
 /** 角色開局配備（依選人卡定位；子彈打完回手槍由前端處理） */
 export const METAL_CHAR_LOADOUT: Record<MetalCharId, MetalCharLoadout> = {
-	// 馬可：重機槍 H 60 發
+	// 赤隼：重機槍 H 60 發
 	0: { weapon: 'H', ammo: 60, grenades: METAL_START_GRENADES, armor: 0 },
-	// 菲奧：開局 1 層護甲
+	// 蒼鏡：開局 1 層護甲
 	1: { weapon: 'P', ammo: 999, grenades: METAL_START_GRENADES, armor: 1 },
-	// 塔馬：火箭 R 15 發
+	// 影狼：火箭 R 15 發
 	2: { weapon: 'R', ammo: 15, grenades: METAL_START_GRENADES, armor: 0 },
-	// 英里：手榴彈 10 顆（其他人 6 顆）
+	// 金雀：手榴彈 10 顆（其他人 6 顆）
 	3: { weapon: 'P', ammo: 999, grenades: 10, armor: 0 },
 }
 
@@ -91,7 +91,7 @@ export interface MetalPlayerState {
 	name: string
 	/** 玩家編號（P1–P4，依加入順序），決定代表色 */
 	slot: 0 | 1 | 2 | 3
-	/** 角色外觀（0 馬可／1 菲奧／2 塔馬／3 英里），可重複；舊資料無此欄時以 slot 代替 */
+	/** 角色外觀（0 赤隼／1 蒼鏡／2 影狼／3 金雀），可重複；舊資料無此欄時以 slot 代替 */
 	charId?: MetalCharId
 	/** 大廳準備狀態 */
 	ready?: boolean
@@ -840,7 +840,7 @@ export function formatMetalShare(room: MetalRoomState): string {
 			? formatMetalDuration((room.finishedAt || Date.now()) - room.startedAt)
 			: '00:00'
 	const lines = [
-		`🪖 **鋼鐵突擊 IRON SLUG** — ${st.emoji} ${st.name}`,
+		`🪖 **鋼鐵突擊 IRON SQUAD** — ${st.emoji} ${st.name}`,
 		`${statusText}（耗時 ${elapsed}）`,
 	]
 	if (players.length === 0) {

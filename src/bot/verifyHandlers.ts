@@ -556,9 +556,9 @@ export class VerifyHandlers {
 			params.set('tab', arg)
 			if (arg === 'metal') {
 				label = '進入鋼鐵突擊'
-				title = '鋼鐵突擊 IRON SLUG'
+				title = '鋼鐵突擊 IRON SQUAD'
 				content =
-					'🪖 鋼鐵突擊 IRON SLUG（2–4 人群組同房合作）：同群任一入口皆進同一個大廳，點擊立即組隊！'
+					'🪖 鋼鐵突擊 IRON SQUAD（2–4 人群組同房合作）：同群任一入口皆進同一個大廳，點擊立即組隊！'
 			}
 		}
 		const qs = params.toString()

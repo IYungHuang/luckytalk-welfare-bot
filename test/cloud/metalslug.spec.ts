@@ -24,10 +24,10 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		const room = newMetalRoom()
 		expect(METAL_MAX_PLAYERS).toBe(4)
 
-		expect(joinMetalRoom(room, { uid: 'u1', name: '馬可' }, 1000)).toBe(true)
-		expect(joinMetalRoom(room, { uid: 'u2', name: '塔瑪' }, 1001)).toBe(true)
-		expect(joinMetalRoom(room, { uid: 'u3', name: '菲歐' }, 1002)).toBe(true)
-		expect(joinMetalRoom(room, { uid: 'u4', name: '英里' }, 1003)).toBe(true)
+		expect(joinMetalRoom(room, { uid: 'u1', name: '赤隼' }, 1000)).toBe(true)
+		expect(joinMetalRoom(room, { uid: 'u2', name: '影狼' }, 1001)).toBe(true)
+		expect(joinMetalRoom(room, { uid: 'u3', name: '蒼鏡' }, 1002)).toBe(true)
+		expect(joinMetalRoom(room, { uid: 'u4', name: '金雀' }, 1003)).toBe(true)
 		expect(joinMetalRoom(room, { uid: 'u5', name: '第五人' }, 1004)).toBe(false)
 
 		expect(room.players.u1.slot).toBe(0)
@@ -553,24 +553,24 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		expect(METAL_CHAR_LOADOUT[3]).toEqual({ weapon: 'P', ammo: 999, grenades: 10, armor: 0 })
 
 		const room = newMetalRoom()
-		joinMetalRoom(room, { uid: 'u1', name: '馬可' }, 1000, 0)
-		joinMetalRoom(room, { uid: 'u2', name: '菲奧' }, 1001, 1)
-		joinMetalRoom(room, { uid: 'u3', name: '塔馬' }, 1002, 2)
-		joinMetalRoom(room, { uid: 'u4', name: '英里' }, 1003, 3)
-		startMetalMission(room, { uid: 'u1', name: '馬可' }, 2000)
+		joinMetalRoom(room, { uid: 'u1', name: '赤隼' }, 1000, 0)
+		joinMetalRoom(room, { uid: 'u2', name: '蒼鏡' }, 1001, 1)
+		joinMetalRoom(room, { uid: 'u3', name: '影狼' }, 1002, 2)
+		joinMetalRoom(room, { uid: 'u4', name: '金雀' }, 1003, 3)
+		startMetalMission(room, { uid: 'u1', name: '赤隼' }, 2000)
 
 		expect(room.players.u1).toMatchObject({ weapon: 'H', ammo: 60, grenades: 6, armor: 0 })
 		expect(room.players.u2).toMatchObject({ weapon: 'P', ammo: 999, grenades: 6, armor: 1 })
 		expect(room.players.u3).toMatchObject({ weapon: 'R', ammo: 15, grenades: 6, armor: 0 })
 		expect(room.players.u4).toMatchObject({ weapon: 'P', ammo: 999, grenades: 10, armor: 0 })
 
-		// 中途用掉裝備後重新開局：回到角色初始配備，不會沿用上一場
+		// 重開局重置護甲與裝備
 		room.players.u1.weapon = 'P'
 		room.players.u1.ammo = 999
 		room.players.u2.armor = 0
 		room.players.u3.weapon = 'P'
 		room.players.u4.grenades = 2
-		startMetalMission(room, { uid: 'u1', name: '馬可' }, 3000)
+		startMetalMission(room, { uid: 'u1', name: '赤隼' }, 3000)
 		expect(room.players.u1).toMatchObject({ weapon: 'H', ammo: 60, grenades: 6, armor: 0 })
 		expect(room.players.u2).toMatchObject({ weapon: 'P', ammo: 999, grenades: 6, armor: 1 })
 		expect(room.players.u3).toMatchObject({ weapon: 'R', ammo: 15, grenades: 6, armor: 0 })
@@ -654,6 +654,10 @@ describe('metalslug 2-4 player co-op room engine', () => {
 
 	it('client JS payload parses cleanly without syntax errors and includes P1/P2 pause/audio/ally/gamepad', () => {
 		expect(() => new Function(METALSLUG_CLIENT_JS)).not.toThrow()
+		for (const oldName of ['馬可', '菲奧', '塔馬', '英里', 'IRON SLUG']) {
+			expect(METALSLUG_CLIENT_JS).not.toContain(oldName)
+		}
+		expect(METALSLUG_CLIENT_JS).toContain('IRON SQUAD')
 		expect(METALSLUG_CLIENT_JS).toContain("METAL_AUDIO_KEY = 'metal.audio'")
 		expect(METALSLUG_CLIENT_JS).toContain('metal-pause')
 		expect(METALSLUG_CLIENT_JS).toContain('metal-bgm-btn')

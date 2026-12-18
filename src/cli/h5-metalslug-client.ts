@@ -1,4 +1,4 @@
-// 合金彈頭風格 2–4 人線上合作橫向捲軸射擊（IRON SLUG / 鋼鐵突擊）前端引擎
+// 2–4 人線上合作橫向捲軸射擊（IRON SQUAD / 鋼鐵突擊）前端引擎
 // 由 /api/arcade/assets/metalslug.js 動態載入，零外部美術依賴，程序化像素風繪製＋Web Audio 復古街機音效
 
 export const METALSLUG_CLIENT_JS = String.raw`(() => {
@@ -803,18 +803,18 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     { tag: 'P4', up: '4UP', color: '#facc15', dark: '#713f12' },
   ]
   const CHAR_META = [
-    { name: '馬可', artKey: 'p1', trait: '紅頭巾・重機槍 H 60' },
-    { name: '菲奧', artKey: 'p2', trait: '護目鏡・開局護甲 +1' },
-    { name: '塔馬', artKey: 'p3', trait: '墨鏡・火箭 R 15' },
-    { name: '英里', artKey: 'p4', trait: '金髮頭帶・手榴彈 10' },
+    { name: '赤隼', artKey: 'p1', trait: '紅頭巾・重機槍 H 60' },
+    { name: '蒼鏡', artKey: 'p2', trait: '護目鏡・開局護甲 +1' },
+    { name: '影狼', artKey: 'p3', trait: '墨鏡・火箭 R 15' },
+    { name: '金雀', artKey: 'p4', trait: '金髮頭帶・手榴彈 10' },
   ]
   // ── 角色開局配備（與伺服器 startMetalMission 一致）──
   const START_GRENADES = 6
   const CHAR_LOADOUT = [
-    { weapon: 'H', ammo: 60, armor: 0, grenades: START_GRENADES }, // 馬可：重機槍 H 60
-    { weapon: 'P', ammo: 999, armor: 1, grenades: START_GRENADES }, // 菲奧：開局 1 層護甲
-    { weapon: 'R', ammo: 15, armor: 0, grenades: START_GRENADES }, // 塔馬：火箭 R 15
-    { weapon: 'P', ammo: 999, armor: 0, grenades: 10 }, // 英里：手榴彈 10（其他人 6）
+    { weapon: 'H', ammo: 60, armor: 0, grenades: START_GRENADES }, // 赤隼：重機槍 H 60
+    { weapon: 'P', ammo: 999, armor: 1, grenades: START_GRENADES }, // 蒼鏡：開局 1 層護甲
+    { weapon: 'R', ammo: 15, armor: 0, grenades: START_GRENADES }, // 影狼：火箭 R 15
+    { weapon: 'P', ammo: 999, armor: 0, grenades: 10 }, // 金雀：手榴彈 10（其他人 6）
   ]
   // ── 金幣與補給站（單關內有效，各自用自己的錢，每項每人限購一次）──
   const SUPPLY_ITEMS = [
@@ -2228,7 +2228,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       p.x = tk.x
       p.y = tk.y
       pendingTankAction = 'board'
-      addFloatText(tk.x, tk.y - 56, 'IRON SLUG READY!', '#38bdf8')
+      addFloatText(tk.x, tk.y - 56, 'IRON TANK READY!', '#38bdf8')
       playSfx('pickup')
     }
   }
@@ -4726,7 +4726,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.translate(0, engineBob)
       drawArt('tankAnim', tCol, 0, -48 - recoilX * 0.35, -72, 96, 72, tk.flash > 0)
     } else if (useArt) {
-      // SV-01 IRON SLUG 手繪雪碧圖（履帶、砲塔與主砲一體成形）
+      // 鋼鐵戰車手繪雪碧圖（履帶、砲塔與主砲一體成形）
       ctx.translate(0, engineBob)
       drawArt('vehicles', 0, 0, -48 - recoilX * 0.35, -72, 96, 72, tk.flash > 0)
     } else {
@@ -4747,7 +4747,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.fill()
       }
 
-      // SV-01 IRON SLUG 像素精靈車身（隨引擎微震）
+      // 鋼鐵戰車像素精靈車身（隨引擎微震）
       ctx.translate(0, engineBob)
       ctx.drawImage(tk.flash > 0 ? SPR.tank.flash : SPR.tank.body, -34, -44)
     }
@@ -4804,9 +4804,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     ctx.font = 'bold 10px monospace'
     if (!tk.driverUid) {
       ctx.fillStyle = '#0f172a'
-      ctx.fillText('▲ IRON SLUG [E上車]', x + 1, y + tagY + 1)
+      ctx.fillText('▲ 鋼鐵戰車 [E上車]', x + 1, y + tagY + 1)
       ctx.fillStyle = '#38bdf8'
-      ctx.fillText('▲ IRON SLUG [E上車]', x, y + tagY)
+      ctx.fillText('▲ 鋼鐵戰車 [E上車]', x, y + tagY)
     } else {
       const barY = useArt ? -80 : -57
       for (let i = 0; i < tk.maxHp; i++) {
@@ -5242,9 +5242,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.textAlign = 'center'
         ctx.font = '900 26px monospace'
         ctx.fillStyle = '#0f172a'
-        ctx.fillText('IRON SLUG 鋼鐵突擊', W / 2 + 2, 40)
+        ctx.fillText('IRON SQUAD 鋼鐵突擊', W / 2 + 2, 40)
         ctx.fillStyle = '#facc15'
-        ctx.fillText('IRON SLUG 鋼鐵突擊', W / 2, 38)
+        ctx.fillText('IRON SQUAD 鋼鐵突擊', W / 2, 38)
       }
       ctx.textAlign = 'center'
       ctx.fillStyle = '#bae6fd'
@@ -7479,7 +7479,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         stEl.textContent = '🪖 鋼鐵突擊・單機演練模式（未連線）'
       } else {
         const tag = ms.status === 'playing' ? '🔥 激戰中' : ms.status === 'victory' ? '🏆 任務完成' : ms.status === 'gameover' ? '💀 任務失敗' : '🪖 大廳待機'
-        stEl.textContent = '🪖 鋼鐵突擊 IRON SLUG・' + st.name + '・' + tag + '（' + players.length + '/4 人）'
+        stEl.textContent = '🪖 鋼鐵突擊 IRON SQUAD・' + st.name + '・' + tag + '（' + players.length + '/4 人）'
       }
     }
     if (rosterEl) {
