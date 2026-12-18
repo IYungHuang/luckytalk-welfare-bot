@@ -5978,20 +5978,31 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   let lapSamples = []
   let lastSampleLapMs = -1
   let ghostMesh = null
+  let ghostHoloMat = null
   function ensureGhostMesh() {
     if (ghostMesh) return ghostMesh
     ghostMesh = createCarMesh(1, 'GHOST', false)
+    if (!ghostHoloMat) {
+      ghostHoloMat = new THREE.MeshLambertMaterial({
+        color: 0x7dd3fc,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 0.45,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      })
+    }
     ghostMesh.root.traverse((obj) => {
       if (obj.material) {
-        const cloneMat = (m) => {
-          const cm = m.clone()
-          cm.transparent = true
-          cm.opacity = 0.34
-          cm.depthWrite = false
-          if (cm.emissive) cm.emissive.setHex(0x38bdf8)
-          return cm
+        const prev = Array.isArray(obj.material) ? obj.material : [obj.material]
+        for (const m of prev) {
+          if (m && m !== ghostHoloMat && m.dispose) m.dispose()
         }
-        obj.material = Array.isArray(obj.material) ? obj.material.map(cloneMat) : cloneMat(obj.material)
+        if (obj.isMesh) {
+          obj.material = ghostHoloMat
+        } else {
+          obj.visible = false
+        }
       }
       obj.castShadow = false
       obj.receiveShadow = false
@@ -8160,6 +8171,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   })
 
   build3DTrack('macau')
+  const prewarmGm = ensureGhostMesh()
+  prewarmGm.root.visible = true
+  try { renderer.compile(scene, camera) } catch {}
+  prewarmGm.root.visible = false
 
   window.__RACE_ON_STATE__ = (st) => {
     if (st && st.race) {
