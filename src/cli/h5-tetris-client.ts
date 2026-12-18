@@ -108,6 +108,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.trackCache = new Map()
       this.playing = false
       this.muted = false
+      this.globalMuted = false
       this.volume = 0.8
       this.seqTimer = null
       this.step = 0
@@ -148,11 +149,11 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.masterComp.release.value = 0.16
 
       this.masterGain = ctx.createGain()
-      this.masterGain.gain.value = this.muted ? 0 : 1.25 * this.volume
+      this.masterGain.gain.value = this.isMuted() ? 0 : 1.25 * this.volume
 
       // 音效專屬空間感匯流排（柔化濾波＋立體聲殘響，清晰且融入音樂）
       this.sfxGain = ctx.createGain()
-      this.sfxGain.gain.value = this.muted ? 0 : 0.88 * this.volume
+      this.sfxGain.gain.value = this.isMuted() ? 0 : 0.88 * this.volume
 
       this.sfxFilter = ctx.createBiquadFilter()
       this.sfxFilter.type = 'lowpass'
@@ -198,16 +199,27 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       return ctx
     }
 
-    setMuted(m) {
-      this.muted = Boolean(m)
+    isMuted() {
+      return Boolean(this.muted || this.globalMuted)
+    }
+    _applyMuteGain() {
       if (!this.ctx) return
       const now = this.ctx.currentTime
-      if (this.masterGain) this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1.25 * this.volume, now, 0.04)
-      if (this.sfxGain) this.sfxGain.gain.setTargetAtTime(this.muted ? 0 : 0.88 * this.volume, now, 0.04)
+      const m = this.isMuted()
+      if (this.masterGain) this.masterGain.gain.setTargetAtTime(m ? 0 : 1.25 * this.volume, now, 0.04)
+      if (this.sfxGain) this.sfxGain.gain.setTargetAtTime(m ? 0 : 0.88 * this.volume, now, 0.04)
+    }
+    setMuted(m) {
+      this.muted = Boolean(m)
+      this._applyMuteGain()
+    }
+    setGlobalMuted(m) {
+      this.globalMuted = Boolean(m)
+      this._applyMuteGain()
     }
     setVolume(v) {
       this.volume = Math.max(0, Math.min(1, Number(v) || 0))
-      if (!this.ctx || this.muted) return
+      if (!this.ctx || this.isMuted()) return
       const now = this.ctx.currentTime
       if (this.masterGain) this.masterGain.gain.setTargetAtTime(1.25 * this.volume, now, 0.04)
       if (this.sfxGain) this.sfxGain.gain.setTargetAtTime(0.88 * this.volume, now, 0.04)
@@ -478,7 +490,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     // 內建 4 軌 WebAudio 合成器（C 小調夢幻電子樂：Drums / Bass / Pad / Arp）
     triggerSynthStep(s) {
       const ctx = this.ctx
-      if (!ctx || this.muted) return
+      if (!ctx || this.isMuted()) return
       const now = ctx.currentTime
       const stepDur = (60 / this.bpm) / 4
 
@@ -580,7 +592,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
 
     // 質感空間系操作音效（柔化濾波＋殘響融合，不搶走原曲風采）
     playSfx(type, param = 0) {
-      if (this.muted) return
+      if (this.isMuted()) return
       const ctx = this.ensureCtx()
       if (!ctx) return
       const now = ctx.currentTime
@@ -2245,6 +2257,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   bg3d.setWorld(worldIdx)
   bg3d.highQuality = tetPrefs.highQuality
   audio.setMuted(tetPrefs.muted)
+  audio.setGlobalMuted(Boolean(api.sfxOn && !api.sfxOn()))
+  if (api.onSfxChange) api.onSfxChange((on) => audio.setGlobalMuted(!on))
   audio.setVolume(tetPrefs.vol)
   syncTetPrefsUi()
 

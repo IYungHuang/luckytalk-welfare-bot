@@ -1978,11 +1978,29 @@ function showToast(msg) {
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => el.classList.remove('show'), 2200)
 }
+const SFX_STORE_KEY = 'arcade.sfxOn'
 let sfxOn = true
+try {
+  const savedSfx = localStorage.getItem(SFX_STORE_KEY)
+  if (savedSfx === '0' || savedSfx === '1') sfxOn = savedSfx === '1'
+} catch {}
 let audioCtx = null
+const sfxListeners = new Set()
+function syncSfxBtn() {
+  const b = $('btn-sfx')
+  if (!b) return
+  b.textContent = sfxOn ? '🔊' : '🔇'
+  b.title = sfxOn ? '全域音效：開（點擊靜音全部遊戲）' : '全域音效：關（點擊恢復音效）'
+}
+syncSfxBtn()
 $('btn-sfx').onclick = () => {
   sfxOn = !sfxOn
-  $('btn-sfx').textContent = sfxOn ? '🔊' : '🔇'
+  try { localStorage.setItem(SFX_STORE_KEY, sfxOn ? '1' : '0') } catch {}
+  syncSfxBtn()
+  for (const fn of sfxListeners) {
+    try { fn(sfxOn) } catch {}
+  }
+  showToast(sfxOn ? '🔊 已開啟全域音效' : '🔇 已靜音全部遊戲')
 }
 const REDUCED_MOTION_KEY = 'arcade.reducedMotion'
 let reducedMotion = false
@@ -2156,6 +2174,9 @@ function ensureArcadeBridge() {
     getMe: () => me,
     getState: () => state,
     sfxOn: () => sfxOn,
+    onSfxChange: (fn) => {
+      if (typeof fn === 'function') sfxListeners.add(fn)
+    },
     reducedMotion: () => reducedMotion,
     getConnState: () => connMode,
     haptic: (ms = 25, strong = 0.35, weak = 0.2) => {
