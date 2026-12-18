@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { RACING_CLIENT_JS } from '../../src/cli/h5-racing-client.js'
 import { MemoryKvBackend } from '../../src/cloud/kvBackend.js'
 import { LeaderboardStore } from '../../src/cloud/leaderboard.js'
 import {
@@ -150,5 +151,21 @@ describe('racing room engine', () => {
 		expect(view.racing[0].raceWins).toBe(1)
 		expect(view.racing[0].totalWins).toBe(1)
 		expect(view.recentMatches[0].summary).toContain('小華')
+	})
+
+	it('racing client JS parses cleanly and exposes quality presets, ghost replay, track records and gamepad/reducedMotion', () => {
+		expect(() => new Function(RACING_CLIENT_JS)).not.toThrow()
+		expect(RACING_CLIENT_JS).toContain("QUALITY_KEY = 'race.quality'")
+		expect(RACING_CLIENT_JS).toContain("RACE_RECORDS_KEY = 'race.records.v1'")
+		expect(RACING_CLIENT_JS).toContain('race-ghost-btn')
+		expect(RACING_CLIENT_JS).toContain('ensureGhostMesh')
+		expect(RACING_CLIENT_JS).toContain('readGamepad')
+		expect(RACING_CLIENT_JS).toContain('reducedMotion')
+		expect(RACING_CLIENT_JS).toContain('three.module.js?v=1')
+		expect(RACING_CLIENT_JS).toContain('pointer: coarse')
+		expect(RACING_CLIENT_JS).toContain('race-quality-btn')
+		expect(RACING_CLIENT_JS).toContain('noteFrameForQuality')
+		expect(RACING_CLIENT_JS).toContain('bloomLevels')
+		expect(RACING_CLIENT_JS).toContain('shadowSize')
 	})
 })

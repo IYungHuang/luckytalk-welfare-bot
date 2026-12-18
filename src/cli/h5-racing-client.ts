@@ -20,7 +20,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
   let THREE
   try {
-    THREE = await import('/api/arcade/assets/three.module.js')
+    THREE = await import('/api/arcade/assets/three.module.js?v=1')
+    if (centerSub) centerSub.textContent = '正在建置 3D 賽道與材質…'
   } catch (err) {
     if (centerOverlay && centerTitle && centerSub) {
       centerOverlay.classList.remove('hidden')
@@ -164,10 +165,29 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     },
   }
 
+  // ── 畫質三段（高／中／節能）＋跨重載保存與低 FPS 自動降級 ──
+  const QUALITY_KEY = 'race.quality'
+  const QUALITY_LEVELS = ['high', 'medium', 'low']
+  const QUALITY_CFG = {
+    high: { label: '高', dpr: 2, msaa: 4, bloomLevels: 5, shadowSize: 2048, particleBudget: 1, weather: true, wetLens: true },
+    medium: { label: '中', dpr: 1.5, msaa: 2, bloomLevels: 3, shadowSize: 1024, particleBudget: 0.6, weather: true, wetLens: true },
+    low: { label: '節能', dpr: 1, msaa: 0, bloomLevels: 0, shadowSize: 512, particleBudget: 0.25, weather: false, wetLens: false },
+  }
+  const isMobileLike = Boolean(
+    (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) || window.innerWidth <= 768
+  )
+  let quality = isMobileLike ? 'medium' : 'high'
+  try {
+    const savedQ = localStorage.getItem(QUALITY_KEY)
+    if (savedQ && QUALITY_CFG[savedQ]) quality = savedQ
+  } catch {}
+  let qualityCfg = QUALITY_CFG[quality]
+  let raceWeatherReady = false
+
   // ── WebGL Renderer 與場景初始化 ──
   let renderer
   try {
-    renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' })
+    renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: quality !== 'low', powerPreference: 'high-performance' })
   } catch (err) {
     if (centerOverlay && centerTitle && centerSub) {
       centerOverlay.classList.remove('hidden')
@@ -176,9 +196,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
     return
   }
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qualityCfg.dpr))
   renderer.shadowMap.enabled = true
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap
+  renderer.shadowMap.type = THREE.PCFShadowMap
   renderer.toneMapping = THREE.NoToneMapping
   renderer.toneMappingExposure = 1.0
   renderer.outputColorSpace = THREE.SRGBColorSpace
@@ -204,7 +224,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
     const isWebGL2 = renderer.capabilities && renderer.capabilities.isWebGL2
     const targetType = isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType
-    const sampleCount = isWebGL2 ? Math.min(4, renderer.capabilities.maxSamples || 0) : 0
+    const sampleCount = isWebGL2 ? Math.min(qualityCfg.msaa || 0, renderer.capabilities.maxSamples || 0) : 0
     let frame
     try {
       frame = new THREE.WebGLRenderTarget(1, 1, { type: targetType, depthBuffer: true, samples: sampleCount })
@@ -235,7 +255,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const finalFrag = [
       'varying vec2 vUv;',
       'uniform sampler2D frame, tight, broad, halo;',
-      'uniform float uTime, uExposure, uWet, uSpeed, uCockpit, uWiperAngle, uWiperPhase, uWiperOmega, uWiperRad, uSpray;',
+      'uniform float uTime, uExposure, uWet, uSpeed, uCockpit, uWiperAngle, uWiperPhase, uWiperOmega, uWiperRad, uSpray, uBloom;',
       'uniform vec2 uSize, uWiperPivot;',
       'float hash(vec2 p) {',
       '  vec3 p3 = fract(p.xyx * 0.1031);',
@@ -349,7 +369,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '    col = mix(col, soft(frame, uv, 3.2), min(0.84, wet.z * 1.55 + wiperRidge * 0.45));',
       '    col = col * (1.0 - 0.12 * wet.z) + vec3(0.10, 0.14, 0.19) * (wet.w + wiperRidge * 0.5);',
       '  }',
-      '  col += soft(tight, uv, 3.5) * 0.14 + soft(broad, uv, 11.0) * 0.22 + soft(halo, uv, 26.0) * 0.26;',
+      '  if (uBloom > 0.01) col += (soft(tight, uv, 3.5) * 0.14 + soft(broad, uv, 11.0) * 0.22 + soft(halo, uv, 26.0) * 0.26) * uBloom;',
       '  col *= uExposure * (1.0 - (0.14 + uSpeed * 0.08) * dot(v, v));',
       '  vec3 c = grade(col);',
       '  c += (hash(gl_FragCoord.xy + fract(uTime) * 173.0) - 0.5) * 0.014;',
@@ -377,11 +397,20 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       uWiperOmega: { value: 9.0 },
       uWiperRad: { value: 0.42 },
       uSpray: { value: 0 },
+      uBloom: { value: 1 },
       uWiperPivot: { value: new THREE.Vector2(0.84, 0.30) },
       uSize: { value: new THREE.Vector2(1, 1) },
     })
 
     return {
+      setQuality(cfg) {
+        const maxS = isWebGL2 ? Math.min(4, renderer.capabilities.maxSamples || 0) : 0
+        const wanted = Math.max(0, Math.min(maxS, cfg.msaa || 0))
+        if (frame.samples !== wanted) {
+          frame.dispose()
+          frame.samples = wanted
+        }
+      },
       resize(w, h) {
         final.material.uniforms.uSize.value.set(w, h)
         frame.setSize(w, h)
@@ -396,26 +425,35 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         renderer.setRenderTarget(frame)
         renderer.render(sc, cam)
         const u = bloom.material.uniforms
-        let from = frame
-        for (const dest of pyramid) {
-          u.size.value.set(from.width, from.height)
-          u.cut.value = from === frame ? 1 : 0
-          u.source.value = from.texture
-          renderer.setRenderTarget(dest)
-          renderer.render(bloom, clipCam)
-          from = dest
+        const levels = Math.max(0, Math.min(pyramid.length, qualityCfg.bloomLevels || 0))
+        if (levels > 0) {
+          let from = frame
+          for (let i = 0; i < levels; i++) {
+            const dest = pyramid[i]
+            u.size.value.set(from.width, from.height)
+            u.cut.value = i === 0 ? 1 : 0
+            u.source.value = from.texture
+            renderer.setRenderTarget(dest)
+            renderer.render(bloom, clipCam)
+            from = dest
+          }
         }
-        final.material.uniforms.uTime.value = timeSec
-        final.material.uniforms.uWet.value = wetAmt
-        final.material.uniforms.uSpeed.value = spdRatio
-        final.material.uniforms.uCockpit.value = isCockpit ? 1.0 : 0.0
-        final.material.uniforms.uWiperAngle.value = wiperAng
-        final.material.uniforms.uWiperPhase.value = wiperPhase
-        final.material.uniforms.uWiperOmega.value = wiperOmega
-        final.material.uniforms.uWiperRad.value = wiperRad
-        final.material.uniforms.uSpray.value = sprayAmt
+        const fu = final.material.uniforms
+        fu.tight.value = levels > 0 ? pyramid[Math.min(1, levels - 1)].texture : frame.texture
+        fu.broad.value = levels > 0 ? pyramid[Math.min(3, levels - 1)].texture : frame.texture
+        fu.halo.value = levels > 0 ? pyramid[levels - 1].texture : frame.texture
+        fu.uBloom.value = levels > 0 ? 1.0 : 0.0
+        fu.uTime.value = timeSec
+        fu.uWet.value = wetAmt
+        fu.uSpeed.value = spdRatio
+        fu.uCockpit.value = isCockpit ? 1.0 : 0.0
+        fu.uWiperAngle.value = wiperAng
+        fu.uWiperPhase.value = wiperPhase
+        fu.uWiperOmega.value = wiperOmega
+        fu.uWiperRad.value = wiperRad
+        fu.uSpray.value = sprayAmt
         if (wiperPivotUv) {
-          final.material.uniforms.uWiperPivot.value.set(wiperPivotUv.x, wiperPivotUv.y)
+          fu.uWiperPivot.value.set(wiperPivotUv.x, wiperPivotUv.y)
         }
         renderer.setRenderTarget(null)
         renderer.render(final, clipCam)
@@ -488,7 +526,62 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     camera.aspect = w / h
     camera.updateProjectionMatrix()
   }
-  syncRendererSize()
+  function refreshWeatherVisibility() {
+    if (!raceWeatherReady) return
+    if (rainSystem) rainSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.id === 'tokyo')
+    if (snowSystem) snowSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.id === 'alpine')
+    if (leafSystem) leafSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.id === 'macau')
+  }
+  let fpsCooldownUntil = performance.now() + 5000
+  let fpsWindowMs = 0
+  let fpsWindowFrames = 0
+  function resetFpsSampling(ms = 4500) {
+    fpsWindowMs = 0
+    fpsWindowFrames = 0
+    fpsCooldownUntil = performance.now() + ms
+  }
+  function applyQuality(next, opts = {}) {
+    if (!QUALITY_CFG[next]) next = 'high'
+    quality = next
+    qualityCfg = QUALITY_CFG[quality]
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qualityCfg.dpr))
+    const sh = sunLight.shadow
+    if (sh.mapSize.x !== qualityCfg.shadowSize) {
+      sh.mapSize.set(qualityCfg.shadowSize, qualityCfg.shadowSize)
+      if (sh.map) {
+        sh.map.dispose()
+        sh.map = null
+      }
+    }
+    hdrPipeline.setQuality(qualityCfg)
+    refreshWeatherVisibility()
+    const btn = $('race-quality-btn')
+    if (btn) {
+      btn.textContent = '🎨 畫質：' + qualityCfg.label
+      btn.classList.toggle('pri', quality === 'high')
+      btn.title = '切換賽車畫質：高／中／節能（目前：' + qualityCfg.label + (opts.auto ? '，自動降級' : '') + '）'
+    }
+    syncRendererSize()
+    resetFpsSampling(opts.auto ? 6000 : 4500)
+    try {
+      localStorage.setItem(QUALITY_KEY, quality)
+    } catch {}
+    if (!opts.silent) {
+      api.toast((opts.auto ? '⚡ 幀率偏低，已自動降為' : '🎨 畫質切換為') + '「' + qualityCfg.label + '」')
+    }
+  }
+  function noteFrameForQuality(ts, frameMs) {
+    if (document.hidden || quality === 'low' || ts < fpsCooldownUntil) return
+    if (frameMs > 180) return
+    fpsWindowMs += frameMs
+    fpsWindowFrames++
+    if (fpsWindowFrames < 24 || fpsWindowMs < 1800) return
+    const fps = (fpsWindowFrames * 1000) / fpsWindowMs
+    fpsWindowMs = 0
+    fpsWindowFrames = 0
+    if (fps < 42) applyQuality(quality === 'high' ? 'medium' : 'low', { auto: true })
+  }
+  applyQuality(quality, { silent: true })
   if (typeof ResizeObserver !== 'undefined') {
     new ResizeObserver(syncRendererSize).observe(stage)
   }
@@ -1973,6 +2066,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   let showRacingLine = true
   let currentTrackId = 'macau'
   let activeTrack = null
+  raceWeatherReady = true
 
   function disposeGroup(g) {
     if (!g) return
@@ -3776,9 +3870,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       sampleTrack,
       mapCenter: { x: cx, z: cz, scale: mapScale },
     }
-    if (rainSystem) rainSystem.visible = (trackId === 'tokyo')
-    if (snowSystem) snowSystem.visible = (trackId === 'alpine')
-    if (leafSystem) leafSystem.visible = (trackId === 'macau')
+    refreshWeatherVisibility()
     buildMinimapSvg()
   }
 
@@ -5615,7 +5707,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   function emitSparks(pos, dirSign, count = 14) {
     sparkFlash = 22
     sparkLight.position.set(pos.x, pos.y + 0.65, pos.z)
-    for (let i = 0; i < count; i++) {
+    const n = Math.max(2, Math.round(count * qualityCfg.particleBudget))
+    for (let i = 0; i < n; i++) {
       const p = sparkPool[sparkCursor]
       sparkCursor = (sparkCursor + 1) % sparkPool.length
       p.mesh.position.set(pos.x, pos.y + 0.45 + Math.random() * 0.35, pos.z)
@@ -5644,6 +5737,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
 
   function spawnFbmPuff(x, y, z, vx, vy, vz, size0, size1, life, r, g, b, baseOp, glow) {
+    if (qualityCfg.particleBudget < 0.99 && Math.random() > qualityCfg.particleBudget) return
     const p = smParticles[smokeCursor]
     smokeCursor = (smokeCursor + 1) % MAX_SMOKE
     p.x = x; p.y = y; p.z = z
@@ -5683,6 +5777,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
 
   function emitWetRoostSpray(pos, tan, right, spdRatio, tailGlow) {
+    if (!qualityCfg.wetLens) return
     for (const side of [-0.88, 0.88]) {
       spawnFbmPuff(
         pos.x + right.x * side - tan.x * 1.65, pos.y + 0.32, pos.z + right.z * side - tan.z * 1.65,
@@ -5858,6 +5953,69 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   let touchSteer = 0
   let autoGas = true
   let camMode = 0
+  const RACE_RECORDS_KEY = 'race.records.v1'
+  const RACE_GHOST_KEY = 'race.ghost'
+  let raceRecords = {}
+  try {
+    const raw = localStorage.getItem(RACE_RECORDS_KEY)
+    if (raw) raceRecords = JSON.parse(raw) || {}
+  } catch {}
+  let ghostEnabled = true
+  try {
+    const gRaw = localStorage.getItem(RACE_GHOST_KEY)
+    if (gRaw === '0') ghostEnabled = false
+  } catch {}
+  function saveRaceRecords() {
+    try { localStorage.setItem(RACE_RECORDS_KEY, JSON.stringify(raceRecords)) } catch {}
+  }
+  function syncGhostBtn() {
+    const btn = $('race-ghost-btn')
+    if (!btn) return
+    btn.textContent = ghostEnabled ? '👻 幽靈車：開' : '👻 幽靈車：關'
+    btn.classList.toggle('pri', ghostEnabled)
+  }
+  syncGhostBtn()
+  let lapSamples = []
+  let lastSampleLapMs = -1
+  let ghostMesh = null
+  function ensureGhostMesh() {
+    if (ghostMesh) return ghostMesh
+    ghostMesh = createCarMesh(1, 'GHOST', false)
+    ghostMesh.root.traverse((obj) => {
+      if (obj.material) {
+        const cloneMat = (m) => {
+          const cm = m.clone()
+          cm.transparent = true
+          cm.opacity = 0.34
+          cm.depthWrite = false
+          if (cm.emissive) cm.emissive.setHex(0x38bdf8)
+          return cm
+        }
+        obj.material = Array.isArray(obj.material) ? obj.material.map(cloneMat) : cloneMat(obj.material)
+      }
+      obj.castShadow = false
+      obj.receiveShadow = false
+    })
+    ghostMesh.root.visible = false
+    scene.add(ghostMesh.root)
+    return ghostMesh
+  }
+  function sampleGhostAt(samples, tMs) {
+    if (!samples || samples.length === 0) return null
+    if (tMs <= samples[0][0]) return { z: samples[0][1], x: samples[0][2] }
+    const last = samples[samples.length - 1]
+    if (tMs >= last[0]) return { z: last[1], x: last[2] }
+    let lo = 0, hi = samples.length - 1
+    while (lo + 1 < hi) {
+      const mid = (lo + hi) >> 1
+      if (samples[mid][0] <= tMs) lo = mid
+      else hi = mid
+    }
+    const a = samples[lo], b = samples[hi]
+    const span = Math.max(1, b[0] - a[0])
+    const f = (tMs - a[0]) / span
+    return { z: a[1] + (b[1] - a[1]) * f, x: a[2] + (b[2] - a[2]) * f }
+  }
 
   const local = {
     totalZ: 0,
@@ -6101,6 +6259,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     emitSparks(pos, dirSign, isScrape ? 5 : 22)
     if (!isScrape) emitCollisionBurstSmoke(pos, intensity)
     playCollisionSynth(intensity, isScrape)
+    if (!isScrape && api.haptic) api.haptic(Math.round(25 + intensity * 45), Math.min(1, intensity), 0.3)
   }
 
   // ── AI 陪跑車隊 ──
@@ -6167,7 +6326,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     local.nitroActive = false
     local.lap = 1
     local.lapStartMs = race.startedAt || Date.now()
-    local.bestLapMs = null
+    const savedRec = raceRecords[race.trackId]
+    local.bestLapMs = savedRec && savedRec.bestLapMs ? savedRec.bestLapMs : null
+    lapSamples = []
+    lastSampleLapMs = -1
     local.finished = false
     local.finishMs = null
     local.drafting = false
@@ -6591,16 +6753,23 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
 
     if (isPlayer && !local.finished) {
-      const steerInput = Math.max(-1, Math.min(1, ((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) + touchSteer))
+      const gp = api.readGamepad && api.readGamepad()
+      const gpSteer = gp ? (Math.abs(gp.lx) > 0.01 ? gp.lx : ((gp.dpadR ? 1 : 0) - (gp.dpadL ? 1 : 0))) : 0
+      if (gp && gp.y && !local._prevGpY) {
+        camMode = (camMode + 1) % 4
+        if (typeof syncCamBtn === 'function') syncCamBtn()
+      }
+      local._prevGpY = Boolean(gp && gp.y)
+      const steerInput = Math.max(-1, Math.min(1, ((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) + touchSteer + gpSteer))
       const steerRate = steerInput !== 0 ? 10.5 : 14.0
       local.steer += (steerInput - local.steer) * (1 - Math.exp(-dt * steerRate))
 
-      const brake = keys.down
-      const gas = !brake && (keys.up || autoGas)
+      const brake = keys.down || Boolean(gp && (gp.lt > 0.25 || gp.b))
+      const gas = !brake && (keys.up || autoGas || Boolean(gp && (gp.rt > 0.25 || gp.a)))
       local.throttlePedal += ((gas ? 1 : 0) - local.throttlePedal) * (1 - Math.exp(-dt * 12))
       local.brakePedal += ((brake ? 1 : 0) - local.brakePedal) * (1 - Math.exp(-dt * 18))
 
-      const wantNitro = keys.nitro && local.nitro > 4
+      const wantNitro = (keys.nitro || Boolean(gp && (gp.x || gp.rb))) && local.nitro > 4
       local.nitroActive = wantNitro && gas
       if (local.nitroActive) {
         local.nitro = Math.max(0, local.nitro - 26 * dt)
@@ -6754,6 +6923,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       }
 
       local.totalZ += local.speed * dt
+      const lapElapsed = Math.max(0, nowServer - local.lapStartMs)
+      if (lapElapsed - lastSampleLapMs >= 100 && lapSamples.length < 900) {
+        lastSampleLapMs = lapElapsed
+        const zInLap = ((local.totalZ % activeTrack.trackLength) + activeTrack.trackLength) % activeTrack.trackLength
+        lapSamples.push([Math.round(lapElapsed), Math.round(zInLap * 10) / 10, Math.round(local.x * 1000) / 1000])
+      }
 
       // 雙迭代全車 2D OBB SAT 剛體碰撞解算（零穿模、牆邊擠壓回彈、真實世界座標火花）
       resolveCarCollisions(dt, isPlayer)
@@ -6763,7 +6938,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         const lapDur = nowServer - local.lapStartMs
         if (lapDur > 3000 && (!local.bestLapMs || lapDur < local.bestLapMs)) {
           local.bestLapMs = lapDur
+          const tid = activeTrack.id
+          const prev = raceRecords[tid] || {}
+          raceRecords[tid] = { ...prev, bestLapMs: lapDur, ghost: lapSamples.slice(0, 900) }
+          saveRaceRecords()
         }
+        lapSamples = []
+        lastSampleLapMs = -1
         local.lapStartMs = nowServer
         local.lap = nextLap
       }
@@ -6814,8 +6995,22 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         local.finished = true
         local.finishMs = Math.max(8000, nowServer - roomState.startedAt)
         const lastLapDur = nowServer - local.lapStartMs
+        const tid = activeTrack.id
+        const prevRec = raceRecords[tid] || {}
+        let recChanged = false
+        if (!prevRec.bestFinishMs || local.finishMs < prevRec.bestFinishMs) {
+          prevRec.bestFinishMs = local.finishMs
+          recChanged = true
+        }
         if (lastLapDur > 3000 && (!local.bestLapMs || lastLapDur < local.bestLapMs)) {
           local.bestLapMs = lastLapDur
+          prevRec.bestLapMs = lastLapDur
+          prevRec.ghost = lapSamples.slice(0, 900)
+          recChanged = true
+        }
+        if (recChanged) {
+          raceRecords[tid] = prevRec
+          saveRaceRecords()
         }
         playTone(1046, 0.35, 'triangle', 0.14)
         if (standaloneSolo) {
@@ -7302,6 +7497,29 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         opponentMeshes.delete(uid)
       }
     }
+    const ghostRec = activeTrack && raceRecords[activeTrack.id]
+    const showGhost = Boolean(
+      ghostEnabled &&
+      roomState &&
+      roomState.status === 'racing' &&
+      !local.finished &&
+      ghostRec &&
+      Array.isArray(ghostRec.ghost) &&
+      ghostRec.ghost.length > 1
+    )
+    if (showGhost) {
+      const gm = ensureGhostMesh()
+      const lapElapsed = Math.max(0, Date.now() + serverTimeOffsetMs - local.lapStartMs)
+      const pt = sampleGhostAt(ghostRec.ghost, lapElapsed)
+      if (pt) {
+        gm.root.visible = true
+        placeCarOnTrack(gm, pt.z, pt.x, 0, 0, 900, false, false, 0, 0, dt)
+      } else {
+        gm.root.visible = false
+      }
+    } else if (ghostMesh) {
+      ghostMesh.root.visible = false
+    }
 
     const spdRatio = Math.min(1, local.speed / MAX_SPEED)
     if (pTrans) {
@@ -7309,7 +7527,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-dt * 8))
       camera.updateProjectionMatrix()
 
-      const shakeOff = local.shakeAmp > 0.001 ? Math.sin(local.shakePhase) * local.shakeAmp : 0
+      const shakeOff = (api.reducedMotion && api.reducedMotion()) ? 0 : (local.shakeAmp > 0.001 ? Math.sin(local.shakePhase) * local.shakeAmp : 0)
       if (camMode === 2) {
         playerCar.root.updateMatrixWorld(true)
         const kerbBob = local.onKerb && Math.abs(local.x) > 0.78 && local.speed > 350 ? Math.sin(performance.now() * 0.045) * 0.004 : 0
@@ -7427,7 +7645,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
     if (waterUniforms) waterUniforms.uTime.value = tNow
     for (const tu of foliageTimeUniforms) tu.value = tNow
-    const wetAmt = activeTrack.id === 'tokyo' ? Math.min(1.0, 0.56 + (local.sprayWash || 0) * 0.36) : 0.0
+    const wetAmt = activeTrack.id === 'tokyo' && qualityCfg.wetLens ? Math.min(1.0, 0.56 + (local.sprayWash || 0) * 0.36) : 0.0
     let wiperRadUv = 0.42
     if (isCockpit && playerCar.cockpit && playerCar.cockpit.wiperBaseMarker) {
       camera.updateMatrixWorld(true)
@@ -7602,7 +7820,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       : 0
     $('rh-time').textContent = formatMs(elapsed)
     const bestEl = $('rh-best')
-    if (bestEl) bestEl.textContent = local.bestLapMs ? ('最佳 ' + formatMs(local.bestLapMs)) : '最佳 --:--'
+    const savedBest = activeTrack && raceRecords[activeTrack.id] && raceRecords[activeTrack.id].bestLapMs
+    const shownBest = local.bestLapMs || savedBest || null
+    if (bestEl) bestEl.textContent = shownBest ? ('最佳 ' + formatMs(shownBest)) : '最佳 --:--'
     $('rh-pos').textContent = 'P' + myRank + ' / ' + racers.length
     $('rh-cond').textContent = activeTrack.theme.cond
 
@@ -7675,12 +7895,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   // ── 主迴圈 ──
   let lastTs = performance.now()
   function loop(ts) {
-    const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000))
+    const rawFrameMs = Math.max(0, ts - lastTs)
+    const dt = Math.min(0.05, Math.max(0.001, rawFrameMs / 1000))
     lastTs = ts
     if (isTabActive()) {
       updatePhysics(dt)
       renderFrame(dt)
       void syncTelemetry(false)
+      noteFrameForQuality(ts, rawFrameMs)
     } else {
       updateEngineAudio(0, false, false)
     }
@@ -7850,6 +8072,23 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       autoGas = !autoGas
       autoGasBtn.textContent = autoGas ? '自動油門：開' : '自動油門：關'
       autoGasBtn.classList.toggle('pri', autoGas)
+    }
+  }
+  const qualityBtn = $('race-quality-btn')
+  if (qualityBtn) {
+    qualityBtn.onclick = (e) => {
+      e.currentTarget.blur()
+      const idx = QUALITY_LEVELS.indexOf(quality)
+      applyQuality(QUALITY_LEVELS[(idx + 1) % QUALITY_LEVELS.length])
+    }
+  }
+  const ghostBtn = $('race-ghost-btn')
+  if (ghostBtn) {
+    ghostBtn.onclick = (e) => {
+      e.currentTarget.blur()
+      ghostEnabled = !ghostEnabled
+      try { localStorage.setItem(RACE_GHOST_KEY, ghostEnabled ? '1' : '0') } catch {}
+      syncGhostBtn()
     }
   }
 
