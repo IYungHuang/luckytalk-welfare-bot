@@ -155,6 +155,7 @@ describe('racing room engine', () => {
 
 	it('racing client JS parses cleanly and exposes quality presets, ghost replay, track records and gamepad/reducedMotion', () => {
 		expect(() => new Function(RACING_CLIENT_JS)).not.toThrow()
+		expect(RACING_CLIENT_JS).not.toContain('serverTimeOffsetMs')
 		expect(RACING_CLIENT_JS).toContain("QUALITY_KEY = 'race.quality'")
 		expect(RACING_CLIENT_JS).toContain("RACE_RECORDS_KEY = 'race.records.v1'")
 		expect(RACING_CLIENT_JS).toContain('race-ghost-btn')

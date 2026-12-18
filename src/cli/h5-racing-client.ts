@@ -7509,7 +7509,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     )
     if (showGhost) {
       const gm = ensureGhostMesh()
-      const lapElapsed = Math.max(0, Date.now() + serverTimeOffsetMs - local.lapStartMs)
+      const lapElapsed = Math.max(0, Date.now() + serverOffsetMs - local.lapStartMs)
       const pt = sampleGhostAt(ghostRec.ghost, lapElapsed)
       if (pt) {
         gm.root.visible = true
@@ -7895,6 +7895,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   // ── 主迴圈 ──
   let lastTs = performance.now()
   function loop(ts) {
+    requestAnimationFrame(loop)
     const rawFrameMs = Math.max(0, ts - lastTs)
     const dt = Math.min(0.05, Math.max(0.001, rawFrameMs / 1000))
     lastTs = ts
@@ -7906,7 +7907,6 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     } else {
       updateEngineAudio(0, false, false)
     }
-    requestAnimationFrame(loop)
   }
   requestAnimationFrame(loop)
 

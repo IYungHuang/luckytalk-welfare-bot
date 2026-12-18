@@ -7325,6 +7325,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
     lastResultKey = ''
     dismissedResultKey = ''
+    setPaused(false)
     updateResultPanel()
     playSfx('start')
   }
@@ -7812,6 +7813,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     if (!r || !r.ok) {
       // 未登入或離線環境自動啟用單機試玩（採用目前所選 4 大關卡）
       localMode = true
+      setPaused(false)
       const sid = selectedStageId || (roomState && roomState.stageId) || 'jungle'
       const st = STAGES[sid] || STAGES.jungle
       world = createWorld(st.id, ((Date.now() + Math.floor(Math.random() * 50000)) % 99991) || 1)
@@ -7834,6 +7836,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
     clearTimeout(resetConfirmTimer)
     resetConfirmPending = false
+    setPaused(false)
     localMode = false
     world = null
     await api.post('metal/reset', {})
@@ -8056,6 +8059,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
   let lastTs = performance.now()
   function loop(ts) {
+    requestAnimationFrame(loop)
     const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000))
     lastTs = ts
     if (isMetalActive()) {
@@ -8071,7 +8075,6 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       render()
       updateResultPanel()
     }
-    requestAnimationFrame(loop)
   }
   requestAnimationFrame(loop)
 })()
