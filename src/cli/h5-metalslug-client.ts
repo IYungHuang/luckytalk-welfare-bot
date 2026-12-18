@@ -761,11 +761,19 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     { tag: 'P4', up: '4UP', color: '#facc15', dark: '#713f12' },
   ]
   const CHAR_META = [
-    { name: '馬可', artKey: 'p1' },
-    { name: '菲奧', artKey: 'p2' },
-    { name: '塔馬', artKey: 'p3' },
-    { name: '英里', artKey: 'p4' },
+    { name: '馬可', artKey: 'p1', trait: '紅頭巾・突擊手' },
+    { name: '菲奧', artKey: 'p2', trait: '護目鏡・偵察兵' },
+    { name: '塔馬', artKey: 'p3', trait: '墨鏡・重火力' },
+    { name: '英里', artKey: 'p4', trait: '金髮頭帶・爆破手' },
   ]
+  // 大廳選人卡的畫布座標（640×360）
+  function charCardRects() {
+    const cw = 136
+    const ch = 150
+    const gap = 12
+    const x0 = (W - (cw * 4 + gap * 3)) / 2
+    return [0, 1, 2, 3].map((c) => ({ x: x0 + c * (cw + gap), y: 104, w: cw, h: ch }))
+  }
   const charOf = (pl) => {
     const c = pl && pl.charId !== undefined && pl.charId !== null ? Number(pl.charId) : pl ? pl.slot : 0
     return c >= 0 && c <= 3 ? c : 0
@@ -5046,40 +5054,18 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
   function render() {
     if (!world) {
-      // 大廳待機畫面（即時預覽所選 4 大關卡場景）
+      // 大廳：選人畫面（4 張角色卡可點選）＋隊員卡＋倒數
       const previewId = (roomState && roomState.stageId) || selectedStageId || 'jungle'
       const previewSt = STAGES[previewId] || STAGES.jungle
       drawBackground(previewSt, 0)
-      ctx.fillStyle = 'rgba(0,0,0,0.44)'
+      ctx.fillStyle = 'rgba(0,0,0,0.5)'
       ctx.fillRect(0, 0, W, H)
-      ctx.textAlign = 'center'
-      ctx.fillStyle = '#0f172a'
-      ctx.font = '900 34px monospace'
-      ctx.fillText('IRON SLUG 鋼鐵突擊', W / 2 + 2, H / 2 - 20)
-      ctx.fillStyle = '#facc15'
-      ctx.fillText('IRON SLUG 鋼鐵突擊', W / 2, H / 2 - 22)
-      ctx.fillStyle = '#bae6fd'
-      ctx.font = 'bold 15px sans-serif'
-      ctx.fillText('目前關卡：' + previewSt.name + '・BOSS：' + previewSt.bossName, W / 2, H / 2 + 8)
-      ctx.fillStyle = '#e2e8f0'
-      ctx.font = 'bold 13px sans-serif'
-      const cdLeft = countdownLeftMs()
-      if (cdLeft > 0 || (roomState && roomState.launchAt && roomState.status !== 'playing')) {
-        const n = Math.max(1, Math.ceil(cdLeft / 1000))
-        const frac = (cdLeft % 1000) / 1000
-        ctx.fillStyle = 'rgba(0,0,0,0.5)'
-        ctx.fillRect(0, H / 2 + 48, W, 70)
-        ctx.font = '900 ' + Math.round(40 + frac * 16) + 'px monospace'
-        ctx.fillStyle = '#facc15'
-        ctx.fillText(cdLeft > 0 ? String(n) : 'GO!', W / 2, H / 2 + 100)
-        ctx.font = 'bold 12px sans-serif'
-        ctx.fillStyle = '#e2e8f0'
-        ctx.fillText('小隊即將空降…', W / 2, H / 2 + 62)
-      } else {
-        ctx.fillText('2–4 人線上合作街機射擊・選好角色後「🙋 加入小隊」，全員準備即出擊', W / 2, H / 2 + 34)
-      }
-      // 大廳隊員卡（代表色＋角色＋準備狀態）
       const lobbyPlayers = roomState && roomState.status !== 'playing' ? Object.values(roomState.players || {}).sort((a, b) => a.slot - b.slot) : []
+      const meUid = (api.getMe ? api.getMe() : { uid: 'local' }).uid
+      const meIn = lobbyPlayers.find((pl) => pl.uid === meUid)
+      const myPick = meIn ? charOf(meIn) : selectedChar
+
+      // 頂部：隊員卡（代表色＋角色＋準備狀態）
       if (lobbyPlayers.length) {
         const cw = 132
         const x0 = W / 2 - (lobbyPlayers.length * (cw + 8) - 8) / 2
@@ -5087,23 +5073,97 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           const sm = SLOT_META[pl.slot] || SLOT_META[0]
           const cm = CHAR_META[charOf(pl)]
           const cx = x0 + i * (cw + 8)
-          const cy = 18
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.82)'
-          ctx.fillRect(cx, cy, cw, 54)
+          const cy = 8
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.85)'
+          ctx.fillRect(cx, cy, cw, 44)
           ctx.fillStyle = sm.color
-          ctx.fillRect(cx, cy, 4, 54)
-          if (artReady(cm.artKey)) drawArt(cm.artKey, 0, 1, cx + 6, cy + 4, 46, 46, false)
+          ctx.fillRect(cx, cy, 4, 44)
+          if (artReady(cm.artKey)) drawArt(cm.artKey, 0, 1, cx + 6, cy + 2, 40, 40, false)
           ctx.textAlign = 'left'
           ctx.font = 'bold 11px monospace'
           ctx.fillStyle = sm.color
-          ctx.fillText(sm.tag + ' ' + cm.name, cx + 54, cy + 17)
+          ctx.fillText(sm.tag + ' ' + cm.name, cx + 48, cy + 14)
           ctx.font = 'bold 10px sans-serif'
           ctx.fillStyle = '#e2e8f0'
-          ctx.fillText(String(pl.name || '').slice(0, 8), cx + 54, cy + 32)
+          ctx.fillText(String(pl.name || '').slice(0, 8), cx + 48, cy + 27)
           ctx.fillStyle = pl.ready ? '#4ade80' : '#94a3b8'
-          ctx.fillText(pl.uid === roomState.hostUid ? '👑 房主' : pl.ready ? '✔ 準備好了' : '… 尚未準備', cx + 54, cy + 47)
+          ctx.fillText(pl.uid === roomState.hostUid ? '👑 房主' : pl.ready ? '✔ 準備好了' : '… 尚未準備', cx + 48, cy + 40)
         })
+      } else {
         ctx.textAlign = 'center'
+        ctx.font = '900 26px monospace'
+        ctx.fillStyle = '#0f172a'
+        ctx.fillText('IRON SLUG 鋼鐵突擊', W / 2 + 2, 40)
+        ctx.fillStyle = '#facc15'
+        ctx.fillText('IRON SLUG 鋼鐵突擊', W / 2, 38)
+      }
+      ctx.textAlign = 'center'
+      ctx.fillStyle = '#bae6fd'
+      ctx.font = 'bold 13px sans-serif'
+      ctx.fillText(previewSt.name + '・BOSS：' + previewSt.bossName, W / 2, 72)
+      ctx.fillStyle = '#facc15'
+      ctx.font = '900 15px sans-serif'
+      ctx.fillText('▼ 選擇角色 SELECT YOUR SOLDIER ▼', W / 2, 94)
+
+      // 角色卡
+      const rects = charCardRects()
+      rects.forEach((rc, c) => {
+        const cm = CHAR_META[c]
+        const picked = c === myPick
+        const pulse = picked ? 0.5 + 0.5 * Math.sin(performance.now() / 180) : 0
+        ctx.fillStyle = picked ? 'rgba(250, 204, 21, 0.18)' : 'rgba(15, 23, 42, 0.78)'
+        ctx.fillRect(rc.x, rc.y, rc.w, rc.h)
+        ctx.lineWidth = picked ? 3 : 1.5
+        ctx.strokeStyle = picked ? 'rgba(250, 204, 21, ' + (0.7 + pulse * 0.3).toFixed(2) + ')' : 'rgba(148, 163, 184, 0.6)'
+        ctx.strokeRect(rc.x + 0.5, rc.y + 0.5, rc.w - 1, rc.h - 1)
+        const portrait = 104
+        const bob = picked ? Math.sin(performance.now() / 220) * 2 : 0
+        if (artReady(cm.artKey)) {
+          drawArt(cm.artKey, picked ? 0 : 0, picked ? 0 : 1, rc.x + (rc.w - portrait) / 2, rc.y + 6 + bob, portrait, portrait, false)
+        }
+        ctx.font = '900 15px sans-serif'
+        ctx.fillStyle = picked ? '#facc15' : '#f1f5f9'
+        ctx.fillText(cm.name, rc.x + rc.w / 2, rc.y + rc.h - 30)
+        ctx.font = 'bold 10px sans-serif'
+        ctx.fillStyle = '#94a3b8'
+        ctx.fillText(cm.trait, rc.x + rc.w / 2, rc.y + rc.h - 16)
+        // 選了這個角色的隊員（代表色圓點）
+        const takers = lobbyPlayers.filter((pl) => charOf(pl) === c)
+        takers.forEach((pl, k) => {
+          const sm = SLOT_META[pl.slot] || SLOT_META[0]
+          const dx = rc.x + 10 + k * 22
+          ctx.fillStyle = sm.color
+          ctx.fillRect(dx, rc.y + 6, 18, 12)
+          ctx.fillStyle = '#0f172a'
+          ctx.font = 'bold 9px monospace'
+          ctx.fillText(sm.tag, dx + 9, rc.y + 15)
+        })
+        if (picked) {
+          ctx.fillStyle = '#facc15'
+          ctx.font = 'bold 10px sans-serif'
+          ctx.fillText('▶ 你', rc.x + rc.w - 18, rc.y + 16)
+        }
+      })
+
+      const cdLeft = countdownLeftMs()
+      if (cdLeft > 0 || (roomState && roomState.launchAt && roomState.status !== 'playing')) {
+        const n = Math.max(1, Math.ceil(cdLeft / 1000))
+        const frac = (cdLeft % 1000) / 1000
+        ctx.fillStyle = 'rgba(0,0,0,0.62)'
+        ctx.fillRect(0, H / 2 - 36, W, 84)
+        ctx.font = 'bold 12px sans-serif'
+        ctx.fillStyle = '#e2e8f0'
+        ctx.fillText('小隊即將空降…', W / 2, H / 2 - 16)
+        ctx.font = '900 ' + Math.round(40 + frac * 16) + 'px monospace'
+        ctx.fillStyle = '#facc15'
+        ctx.fillText(cdLeft > 0 ? String(n) : 'GO!', W / 2, H / 2 + 34)
+      } else {
+        ctx.fillStyle = '#e2e8f0'
+        ctx.font = 'bold 12px sans-serif'
+        const hint = meIn
+          ? (meIn.uid === roomState.hostUid ? '點角色可換人・全員準備或按「🚀 開始任務」出擊' : '點角色可換人・按「✋ 準備好了」等待出擊')
+          : '點角色選人 →「🙋 加入小隊」或「🚀 直接出擊」'
+        ctx.fillText(hint, W / 2, H - 10)
       }
       return
     }
@@ -7347,7 +7407,10 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   document.querySelectorAll('[data-mchar]').forEach((btn) => {
     btn.addEventListener('click', () => {
       btn.blur()
-      const c = Number(btn.getAttribute('data-mchar'))
+      pickChar(Number(btn.getAttribute('data-mchar')))
+    })
+  })
+  function pickChar(c) {
       if (![0, 1, 2, 3].includes(c)) return
       selectedChar = c
       try { localStorage.setItem(CHAR_STORE_KEY, String(c)) } catch {}
@@ -7358,7 +7421,16 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         if (roomState.status === 'playing') api.toast('任務進行中，下一局才會換角色')
         else api.post('metal/char', { charId: c })
       }
-    })
+      playSfx('pickup')
+  }
+  // 大廳畫面上直接點角色卡選人
+  cv.addEventListener('click', (e) => {
+    if (world) return
+    const rect = cv.getBoundingClientRect()
+    const x = ((e.clientX - rect.left) / rect.width) * W
+    const y = ((e.clientY - rect.top) / rect.height) * H
+    const hit = charCardRects().findIndex((rc) => x >= rc.x && x <= rc.x + rc.w && y >= rc.y && y <= rc.y + rc.h)
+    if (hit >= 0) pickChar(hit)
   })
   function syncCharButtons() {
     document.querySelectorAll('[data-mchar]').forEach((b) => {
