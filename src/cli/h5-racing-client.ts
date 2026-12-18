@@ -430,6 +430,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           dest.setSize(pw, ph)
         }
       },
+      // program 變體取決於當下的 render target，必須綁定 HDR frame 才會編到實際使用的版本
+      compile(sc, cam) {
+        renderer.setRenderTarget(frame)
+        renderer.compile(sc, cam)
+        renderer.setRenderTarget(null)
+      },
       render(sc, cam, timeSec, wetAmt, spdRatio, isCockpit = false, wiperAng = -0.82, wiperPhase = 0, wiperOmega = 9.0, wiperPivotUv = null, wiperRad = 0.42, sprayAmt = 0) {
         renderer.setRenderTarget(frame)
         renderer.render(sc, cam)
@@ -555,8 +561,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     quality = next
     qualityCfg = QUALITY_CFG[quality]
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qualityCfg.dpr))
-    sunLight.castShadow = qualityCfg.shadows !== false // 節能檔只留車底接觸陰影
     const sh = sunLight.shadow
+    // 節能檔只留車底接觸陰影。不切 castShadow：燈光組態改變會讓全場 shader 重編而卡頓
+    const shadowsOn = qualityCfg.shadows !== false
+    sh.autoUpdate = shadowsOn
+    sh.intensity = shadowsOn ? 1 : 0
     if (sh.mapSize.x !== qualityCfg.shadowSize) {
       sh.mapSize.set(qualityCfg.shadowSize, qualityCfg.shadowSize)
       if (sh.map) {
@@ -607,9 +616,21 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   window.addEventListener('resize', syncRendererSize)
 
   // ── 確定性平滑 2D Value Noise / FBM 噪點工具（徹底消除顆粒鹽點）──
-  function hash2(ix, iy) {
+  function hash2Raw(ix, iy) {
     const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123
     return n - Math.floor(n)
+  }
+  // 產生貼圖時同一格點會被相鄰像素重複取用上百次，查表避免重算 sin
+  const HASH_N = 512
+  const hashTable = new Float64Array(HASH_N * HASH_N).fill(-1)
+  function hash2(ix, iy) {
+    if (!(ix >= 0 && iy >= 0 && ix < HASH_N && iy < HASH_N && Number.isInteger(ix) && Number.isInteger(iy))) {
+      return hash2Raw(ix, iy)
+    }
+    const k = iy * HASH_N + ix
+    const cached = hashTable[k]
+    if (cached >= 0) return cached
+    return (hashTable[k] = hash2Raw(ix, iy))
   }
   function vnoise2(x, y) {
     const ix = Math.floor(x), iy = Math.floor(y)
@@ -2174,6 +2195,45 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   let activeTrack = null
   raceWeatherReady = true
 
+  // ── Shader program 跨賽道保留：材質 dispose 會連帶刪除 program，換道時就得全部重編 ──
+  // ShaderMaterial 的 program 以原始碼登錄編號比對，每種原始碼留一份材質才能沿用編號
+  const shaderKeepers = new Map()
+  function keepShaderSource(m) {
+    if (!m.isShaderMaterial) return false
+    const key = m.vertexShader + m.fragmentShader
+    const kept = shaderKeepers.get(key)
+    if (kept) return kept === m // 同一材質可能掛在多個 mesh 上，走訪到第二次時仍要保留
+    shaderKeepers.set(key, m)
+    for (const u of Object.values(m.uniforms)) if (u.value && u.value.isTexture) u.value = null
+    return true
+  }
+  const pinnedPrograms = new WeakSet()
+  function pinPrograms() {
+    for (const p of renderer.info.programs) {
+      if (pinnedPrograms.has(p)) continue
+      pinnedPrograms.add(p)
+      p.usedTimes++
+    }
+  }
+  // 換道後先在背景平行編譯 shader，期間保留上一張畫面並顯示載入提示，避免主執行緒卡死
+  let compileState = 'idle'
+  let compileDeadline = 0
+  function sceneShadersReady() {
+    if (compileState === 'idle') return true
+    if (compileState === 'queued') {
+      try {
+        hdrPipeline.compile(scene, camera)
+      } catch {}
+      compileState = 'compiling'
+      compileDeadline = performance.now() + 4000
+    }
+    if (performance.now() < compileDeadline && !renderer.info.programs.every((p) => p.isReady())) return false
+    compileState = 'idle'
+    pinPrograms()
+    resetFpsSampling()
+    return true
+  }
+
   function disposeGroup(g) {
     if (!g) return
     g.traverse((obj) => {
@@ -2181,7 +2241,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       if (obj.isInstancedMesh) obj.dispose() // 釋放 instanceMatrix／instanceColor 的 GPU buffer
       if (obj.material) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
-        for (const m of mats) if (!m.userData.shared) m.dispose()
+        for (const m of mats) if (!m.userData.shared && !keepShaderSource(m)) m.dispose()
       }
     })
   }
@@ -2231,6 +2291,39 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       group.remove(src)
       src.dispose()
     }
+  }
+
+  // ── 地形格點掃描 ──
+  // 刻意獨立於 build3DTrack 之外：該函式過大，JIT 不會優化其中的迴圈，留在裡面會慢一個量級
+  const trackScan = { d2Min: 0, ws: 0, ys: 0, cap: 0 }
+  function scanTrackPoints(x, z, px, py, pz, halfW, out) {
+    let d2Min = Infinity, ws = 0, ys = 0, cap = Infinity
+    for (let i = 0; i < px.length; i++) {
+      const qy = py[i]
+      const dx = px[i] - x, dz = pz[i] - z
+      const d2 = dx * dx + dz * dz
+      if (d2 < d2Min) d2Min = d2
+      const w = 1 / ((d2 + 25) * (d2 + 25))
+      ws += w
+      ys += w * qy
+      // 任何路段旁都壓在路面以下，地形不會冒出賽道
+      const over = Math.sqrt(d2) - halfW - 14
+      const cp = over > 0 ? qy - 1.3 + over * 0.45 : qy - 1.3
+      if (cp < cap) cap = cp
+    }
+    out.d2Min = d2Min
+    out.ws = ws
+    out.ys = ys
+    out.cap = cap
+  }
+  function nearestTrackPoint(x, z, px, pz) {
+    let best = 0, bd = Infinity
+    for (let i = 0; i < px.length; i += 2) {
+      const dx = px[i] - x, dz = pz[i] - z
+      const d2 = dx * dx + dz * dz
+      if (d2 < bd) { bd = d2; best = i }
+    }
+    return best
   }
 
   function build3DTrack(trackId) {
@@ -3582,12 +3675,25 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const tMargin = isAlp ? 250 : 30
     tMinX -= tMargin; tMaxX += tMargin; tMinZ -= tMargin; tMaxZ += tMargin
     const tW = tMaxX - tMinX, tH = tMaxZ - tMinZ
+    const tCount = tPts.length
+    const tpX = Float64Array.from(tPts, (q) => q.x)
+    const tpY = Float64Array.from(tPts, (q) => q.y)
+    const tpZ = Float64Array.from(tPts, (q) => q.z)
+    // 掃描線：同一 z 的邊界交點只算一次，逐列掃格點時每格只剩幾次比較
+    const rowCross = new Float64Array(tCount)
+    let rowZ = NaN, rowN = 0
     const insideLoop = (x, z) => {
-      let c = false
-      for (let i = 0, j = tPts.length - 1; i < tPts.length; j = i++) {
-        const a = tPts[i], b = tPts[j]
-        if ((a.z > z) !== (b.z > z) && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) c = !c
+      if (z !== rowZ) {
+        rowZ = z
+        rowN = 0
+        for (let i = 0, j = tCount - 1; i < tCount; j = i++) {
+          if ((tpZ[i] > z) !== (tpZ[j] > z)) {
+            rowCross[rowN++] = ((tpX[j] - tpX[i]) * (z - tpZ[i])) / (tpZ[j] - tpZ[i]) + tpX[i]
+          }
+        }
       }
+      let c = false
+      for (let i = 0; i < rowN; i++) if (x < rowCross[i]) c = !c
       return c
     }
     const tY = new Float32Array((TN + 1) * (TN + 1))
@@ -3598,18 +3704,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       for (let gx = 0; gx <= TN; gx++) {
         const x = tMinX + (gx / TN) * tW, z = tMinZ + (gz / TN) * tH
         const k = gz * (TN + 1) + gx
-        let d2Min = Infinity, ws = 0, ys = 0, cap = Infinity
-        for (let i = 0; i < tPts.length; i++) {
-          const q = tPts[i]
-          const dx = q.x - x, dz = q.z - z
-          const d2 = dx * dx + dz * dz
-          if (d2 < d2Min) d2Min = d2
-          const w = 1 / ((d2 + 25) * (d2 + 25))
-          ws += w; ys += w * q.y
-          // 任何路段旁都壓在路面以下，地形不會冒出賽道
-          const cp = q.y - 1.3 + Math.max(0, Math.sqrt(d2) - halfW - 14) * 0.45
-          if (cp < cap) cap = cp
-        }
+        scanTrackPoints(x, z, tpX, tpY, tpZ, halfW, trackScan)
+        const { d2Min, ws, ys, cap } = trackScan
         const d = Math.sqrt(d2Min)
         const inside = insideLoop(x, z)
         let y = trackId === 'tokyo' ? 0.5 : ys / ws - 0.8
@@ -3667,12 +3763,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const sx0 = tMinX + tMargin - sMargin, sz0 = tMinZ + tMargin - sMargin
       const sW = tW - tMargin * 2 + sMargin * 2, sH = tH - tMargin * 2 + sMargin * 2
       const shoreAt = (x, z) => {
-        let bi = 0, bd = Infinity
-        for (let i = 0; i < SAMPLES; i += 4) {
-          const q = samplePts[i]
-          const d2 = (q.x - x) * (q.x - x) + (q.z - z) * (q.z - z)
-          if (d2 < bd) { bd = d2; bi = i }
-        }
+        const bi = nearestTrackPoint(x, z, tpX, tpZ) * 2 // tp* 為 samplePts 每 2 點取 1
         let best = Infinity, off = wallOff
         for (let o = -4; o < 4; o++) {
           const i0 = (bi + o + SAMPLES) % SAMPLES
@@ -4759,6 +4850,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       sampleTrack,
       mapCenter: { x: cx, z: cz, scale: mapScale },
     }
+    compileState = 'queued'
     refreshWeatherVisibility()
     buildMinimapSvg()
   }
@@ -8781,7 +8873,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       _wpPivotUv.y = py0
       wiperRadUv = Math.max(0.18, Math.hypot(px1 - px0, py1 - py0) * 1.06)
     }
-    hdrPipeline.render(scene, camera, tNow, wetAmt, spdRatio, isCockpit, wiperAng, local.wiperPhase || 0, Math.max(0.1, wiperOmega), _wpPivotUv, wiperRadUv, local.sprayWash || 0)
+    if (sceneShadersReady()) hdrPipeline.render(scene, camera, tNow, wetAmt, spdRatio, isCockpit, wiperAng, local.wiperPhase || 0, Math.max(0.1, wiperOmega), _wpPivotUv, wiperRadUv, local.sprayWash || 0)
     captureRecorderFrame()
     updateHudOverlay()
   }
@@ -8999,6 +9091,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       centerOverlay.classList.remove('hidden')
       centerTitle.innerHTML = '<span class="rh-cd-num" style="color:' + (rem === 1 ? '#22c55e' : '#facc15') + '">' + rem + '</span>'
       centerSub.textContent = '準備彈射起步！'
+    } else if (compileState !== 'idle') {
+      centerOverlay.classList.remove('hidden')
+      centerTitle.textContent = '⏳ 載入賽道中…'
+      centerSub.textContent = activeTrack.theme.name
     } else if (roomState.status === 'lobby') {
       centerOverlay.classList.remove('hidden')
       centerTitle.textContent = activeTrack.theme.bannerText
@@ -9296,10 +9392,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   })
 
   build3DTrack('macau')
-  const prewarmGm = ensureGhostMesh()
-  prewarmGm.root.visible = true
-  try { renderer.compile(scene, camera) } catch {}
-  prewarmGm.root.visible = false
+  ensureGhostMesh() // 先建好，讓首次背景編譯一併涵蓋幽靈車材質
 
   window.__RACE_ON_STATE__ = (st) => {
     if (st && st.race) {

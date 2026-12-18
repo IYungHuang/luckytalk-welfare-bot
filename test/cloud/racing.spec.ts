@@ -185,6 +185,8 @@ describe('racing room engine', () => {
 		expect(RACING_CLIENT_JS).toContain('compactOpponentCar(root, bodyTilt')
 		expect(RACING_CLIENT_JS).toContain('chunkInstancedMeshes(trackGroup)')
 		expect(RACING_CLIENT_JS).toContain('labelTex.dispose()')
+		expect(RACING_CLIENT_JS).toContain('scanTrackPoints(x, z, tpX')
+		expect(RACING_CLIENT_JS).toContain('if (sceneShadersReady()) hdrPipeline.render')
 		expect(RACING_CLIENT_JS).toContain('localStorage.setItem(QUALITY_AUTO_KEY')
 	})
 })
