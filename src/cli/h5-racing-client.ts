@@ -1540,9 +1540,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   function createBuildingShaderMaterial(theme, skySunDir) {
     const detailTex = getDetailNoiseTex()
     const bldgVert = [
-      'attribute vec2 aBldgStyle;',
+      'attribute vec4 aBldgStyle;',
+      'attribute vec3 aBldgCol;',
+      'varying vec3 vWallCol;',
       'varying vec3 vWorld, vLocalM, vNormalW, vAxis, vBldgSize;',
-      'varying vec2 vStyle;',
+      'varying vec4 vStyle;',
       'void main() {',
       '  mat4 inst = instanceMatrix;',
       '  vec3 sz = vec3(length(inst[0].xyz), length(inst[1].xyz), length(inst[2].xyz));',
@@ -1550,6 +1552,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  vLocalM = position * sz;',
       '  vAxis = normal;',
       '  vStyle = aBldgStyle;',
+      '  vWallCol = aBldgCol;',
       '  vec4 wp = modelMatrix * inst * vec4(position, 1.0);',
       '  vWorld = wp.xyz;',
       '  vNormalW = normalize(mat3(modelMatrix) * mat3(inst) * normal);',
@@ -1558,8 +1561,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     ].join('\n')
     const bldgFrag = [
       'varying vec3 vWorld, vLocalM, vNormalW, vAxis, vBldgSize;',
-      'varying vec2 vStyle;',
-      'uniform float uNight, uSunset;',
+      'varying vec4 vStyle;',
+      'varying vec3 vWallCol;',
+      'uniform float uNight;',
       'uniform vec3 uSunDir, uSunCol, uSkyCol, uFog;',
       'uniform sampler2D uDetail;',
       'float h12(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
@@ -1571,6 +1575,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  vec3 viewDir = normalize(cameraPosition - vWorld);',
       '  float styleId = floor(vStyle.x + 0.5);',
       '  float seed = vStyle.y;',
+      '  float facade = floor(vStyle.z + 0.5);',
+      '  float curtain = step(0.5, facade) * step(facade, 1.5);',
+      '  float ribbon = step(1.5, facade) * step(facade, 2.5);',
+      '  float balcony = step(2.5, facade) * step(facade, 3.5);',
+      '  float fins = step(3.5, facade);',
       '  // Tri-planar FBM patina + screen-space derivative micro-bump',
       '  vec2 triUv = ax.x > ax.z ? vLocalM.zy : vLocalM.xy;',
       '  if (ax.y > 0.67) triUv = vLocalM.xz;',
@@ -1583,28 +1592,32 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  float relief = 0.045 * patina + 0.018 * bead;',
       '  vec3 pert = (dFdx(relief) * r1 + dFdy(relief) * r2) / max(1e-6, abs(det));',
       '  vec3 nBump = normalize(nW - sign(det) * clamp(pert, vec3(-0.22), vec3(0.22)));',
-      '  // Style concrete palette',
-      '  vec3 wallCol = styleId < 0.5 ? vec3(0.58, 0.50, 0.41) : styleId < 1.5 ? vec3(0.24, 0.29, 0.36) : styleId < 2.5 ? vec3(0.52, 0.49, 0.44) : styleId < 3.5 ? vec3(0.34, 0.38, 0.44) : vec3(0.62, 0.54, 0.46);',
-      '  if (uNight > 0.5) wallCol *= 0.36;',
-      '  else if (uSunset > 0.5) wallCol *= vec3(1.06, 0.92, 0.86);',
+      '  // 牆色逐棟指定；立面：0 公寓窗 1 玻璃帷幕 2 水平帶窗 3 陽台 4 直向鰭片',
+      '  vec3 wallCol = vWallCol;',
       '  wallCol *= (0.72 + patina * 0.46) * (1.0 - max(0.0, 0.62 - streak) * 0.28);',
       '  float isRoof = step(0.67, ax.y);',
       '  float uM = ax.x > ax.z ? (vLocalM.z + vBldgSize.z * 0.5) : (vLocalM.x + vBldgSize.x * 0.5);',
       '  float vM = vLocalM.y + vBldgSize.y * 0.5;',
-      '  float bayW = styleId > 0.5 && styleId < 1.5 ? 2.75 : 3.35;',
+      '  float bayW = (3.0 + seed * 0.9) - curtain * 1.5 + ribbon * 2.6 + balcony * 1.1 - fins * 1.5;',
       '  float flH = 3.25;',
       '  float fl = floor(vM / flH);',
       '  float by = floor(uM / bayW);',
       '  float fx = fract(uM / bayW);',
       '  float fy = fract(vM / flH);',
-      '  float marginX = styleId > 0.5 && styleId < 1.5 ? 0.08 : 0.16;',
-      '  float marginBot = styleId > 0.5 && styleId < 1.5 ? 0.12 : 0.22;',
-      '  float marginTop = styleId > 0.5 && styleId < 1.5 ? 0.90 : 0.86;',
+      '  float marginX = 0.17 - curtain * 0.13 - ribbon * 0.155 - balcony * 0.03 + fins * 0.07;',
+      '  float marginBot = 0.26 - curtain * 0.16 + ribbon * 0.12 + balcony * 0.08 - fins * 0.21;',
+      '  float marginTop = 0.84 + curtain * 0.13 + fins * 0.13;',
       '  float inWin = (1.0 - isRoof) * step(marginX, fx) * step(fx, 1.0 - marginX) * step(marginBot, fy) * step(fy, marginTop);',
       '  // Recessed window sill & spandrel AO',
       '  float sillAo = 1.0 - 0.35 * (1.0 - isRoof) * exp(-abs(fy - marginBot) * 14.0);',
       '  float slabBand = smoothstep(0.0, 0.06, fy) * (1.0 - smoothstep(0.06, 0.12, fy));',
       '  wallCol = mix(wallCol, wallCol * 0.68, slabBand * (1.0 - isRoof) * 0.55);',
+      '  // 陽台：欄板較亮、上緣扶手、板下陰影',
+      '  float rail = balcony * (1.0 - isRoof) * step(0.07, fx) * step(fx, 0.93) * step(fy, 0.30);',
+      '  wallCol = mix(wallCol, wallCol * (0.80 + 0.45 * step(0.25, fy)), rail);',
+      '  sillAo *= 1.0 - 0.45 * balcony * (1.0 - isRoof) * smoothstep(0.80, 1.0, fy);',
+      '  // 鰭片：窗間牆凸出的明暗面',
+      '  wallCol *= 1.0 + fins * (1.0 - isRoof) * (fx < 0.12 ? 0.22 : fx > 0.88 ? -0.28 : 0.0);',
       '  // Diffuse + GGX concrete specular',
       '  vec3 hVec = normalize(uSunDir + viewDir);',
       '  float nl = max(0.0, dot(nBump, uSunDir));',
@@ -1612,7 +1625,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  float rough = clamp(0.68 + patina * 0.24 - bead * 0.18, 0.35, 0.94);',
       '  float a2 = sq(rough * rough);',
       '  float D = a2 / (3.14159 * sq((nh * a2 - nh) * nh + 1.0) + 1e-5);',
-      '  vec3 diffLit = wallCol * (uSkyCol * (0.28 + 0.14 * nBump.y) + uSunCol * nl * 0.72) * sillAo + uSunCol * D * 0.04 * nl;',
+      '  // 天空補光降低飽和，避免夕陽陰影面整片變洋紅',
+      '  vec3 skyFill = mix(vec3(dot(uSkyCol, vec3(0.3, 0.59, 0.11))) * vec3(1.12, 0.98, 1.0), uSkyCol, uNight > 0.5 ? 1.0 : 0.35);',
+      '  vec3 diffLit = wallCol * (skyFill * (0.28 + 0.14 * nBump.y) + uSunCol * nl * 0.72) * sillAo + uSunCol * D * 0.04 * nl;',
       '  vec3 finalCol = diffLit;',
       '  if (inWin > 0.5) {',
       '    // 2.5D Ray-Box Interior Mapping behind window pane',
@@ -1634,19 +1649,21 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '    vec3 roomBase = mix(vec3(0.08, 0.11, 0.16), vec3(0.24, 0.22, 0.19), rSeed);',
       '    if (isCeil > 0.5) {',
       '      float cLight = smoothstep(0.45, 0.15, abs(hitP.x)) * smoothstep(0.85, 0.3, abs(hitP.z - 0.55));',
-      '      vec3 bulbCol = styleId > 0.5 && styleId < 1.5 ? vec3(0.70, 0.90, 1.0) : vec3(1.0, 0.86, 0.62);',
+      '      vec3 bulbCol = curtain > 0.5 ? vec3(0.70, 0.90, 1.0) : vec3(1.0, 0.86, 0.62);',
       '      roomBase = mix(roomBase * 0.8, bulbCol * (1.2 + uNight * 2.2), cLight * (0.35 + litRoom * 0.85));',
       '    } else if (isFloor > 0.5) {',
       '      roomBase *= 0.45;',
       '    } else if (isBack > 0.5) {',
       '      roomBase *= (0.75 + 0.3 * litRoom);',
-      '      if (litRoom > 0.5 && uNight > 0.5) roomBase += (styleId > 0.5 && styleId < 1.5 ? vec3(0.28, 0.58, 0.88) : vec3(0.95, 0.72, 0.32)) * 1.15;',
+      '      if (litRoom > 0.5 && uNight > 0.5) roomBase += (curtain > 0.5 ? vec3(0.28, 0.58, 0.88) : vec3(0.95, 0.72, 0.32)) * 1.15;',
       '    } else {',
       '      roomBase *= (0.62 + 0.25 * litRoom);',
       '    }',
+      '    // 逐棟玻璃色調：藍灰、綠、茶色',
+      '    roomBase *= mix(vec3(0.82, 1.0, 1.16), seed < 0.5 ? vec3(0.86, 1.10, 0.98) : vec3(1.16, 1.0, 0.82), step(0.4, fract(seed * 5.3)));',
       '    // Venetian blind drop at random per-room height',
       '    float blindDrop = 0.25 + 0.55 * fract(rSeed * 7.13);',
-      '    float blindMask = step(1.0 - blindDrop, roomUv.y) * step(0.35, fract(rSeed * 3.7));',
+      '    float blindMask = step(1.0 - blindDrop, roomUv.y) * step(0.62, fract(rSeed * 3.7)) * (1.0 - curtain * 0.7);',
       '    float slats = 0.75 + 0.25 * sin(roomUv.y * 42.0);',
       '    roomBase = mix(roomBase, vec3(0.55, 0.56, 0.58) * slats * (0.45 + 0.45 * (1.0 - uNight)), blindMask * 0.78);',
       '    // Exterior Fresnel sky + sun reflection on glass pane',
@@ -1664,7 +1681,6 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     return new THREE.ShaderMaterial({
       uniforms: {
         uNight: { value: theme.night ? 1.0 : 0.0 },
-        uSunset: { value: theme.fogColor === '#c2595b' ? 1.0 : 0.0 },
         uSunDir: { value: skySunDir },
         uSunCol: { value: new THREE.Color(theme.night ? '#7dd3fc' : theme.sunColor) },
         uSkyCol: { value: new THREE.Color(theme.hemiSky) },
@@ -1677,6 +1693,16 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     })
   }
 
+  // 各樓型最高屋面：[頂面 Y, 寬, 深, 偏移 X, 偏移 Z]（正規化），屋頂設備據此對位
+  const BLDG_ROOFS = [
+    [0.5, 0.84, 0.84, 0, 0],
+    [0.5, 0.88, 0.88, 0, 0],
+    [0.5, 0.58, 0.64, 0, 0],
+    [0.49, 0.4, 0.4, 0, 0],
+    [0.5, 0.56, 0.64, -0.2, -0.14],
+    [0.44, 1.0, 0.6, 0, 0.08],
+    [0.5, 0.42, 0.8, -0.27, -0.04],
+  ]
   const bldgTowerGeoCache = []
   function getBuildingTowerGeos() {
     if (bldgTowerGeoCache.length > 0) return bldgTowerGeoCache
@@ -1707,14 +1733,25 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     s3.box([0,  0.45, 0], [0.40, 0.08, 0.40], '#ffffff', 0)
     s3.rod([0, 0.49, 0], [0, 0.66, 0], 0.028, '#ffffff', 0.028, 6)
 
-    // s4 L 形錯落板樓：錯位體量＋側翼退台
+    // s4 L 形錯落板樓：主樓到頂、側翼退台
     const s4 = createYard()
-    s4.box([0.10, -0.24, 0.10], [0.80, 0.52, 0.80], '#ffffff', 0)
-    s4.box([-0.20, 0.02, -0.14], [0.72, 0.26, 0.76], '#ffffff', 0)
-    s4.box([-0.20, 0.24, -0.14], [0.48, 0.14, 0.52], '#ffffff', 0)
-    s4.box([0.42, -0.02, 0.30], [0.30, 0.18, 0.42], '#ffffff', 0)
+    s4.box([-0.20, 0, -0.14], [0.56, 1.0, 0.64], '#ffffff', 0)
+    s4.box([0.12, -0.20, 0.10], [0.76, 0.60, 0.80], '#ffffff', 0)
+    s4.box([0.30, 0.16, 0.16], [0.36, 0.14, 0.52], '#ffffff', 0)
 
-    for (const y of [s0, s1, s2, s3, s4]) {
+    // s5 板樓：薄長主體＋凸出的電梯核
+    const s5 = createYard()
+    s5.box([0, -0.03, 0.08], [1.0, 0.94, 0.60], '#ffffff', 0)
+    s5.box([-0.18, 0, -0.30], [0.34, 1.0, 0.36], '#ffffff', 0)
+
+    // s6 雙塔：共用裙樓，一高一低，中段空橋
+    const s6 = createYard()
+    s6.box([0, -0.37, 0], [1.0, 0.26, 1.0], '#ffffff', 0)
+    s6.box([-0.27, 0.12, -0.04], [0.42, 0.76, 0.80], '#ffffff', 0)
+    s6.box([0.27, 0.02, 0.06], [0.42, 0.56, 0.76], '#ffffff', 0)
+    s6.box([0, 0.06, 0], [0.16, 0.05, 0.24], '#ffffff', 0)
+
+    for (const y of [s0, s1, s2, s3, s4, s5, s6]) {
       const g = y.finish()
       g.userData.shared = true
       bldgTowerGeoCache.push(g)
@@ -1810,7 +1847,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
 
   function getPineBoughCutoutTex() {
-    return makeCanvasTex('bot_pine_bough_v1', 512, 512, (g, w, h) => {
+    return makeCanvasTex('bot_pine_bough_v2', 512, 512, (g, w, h) => {
       g.clearRect(0, 0, w, h)
       // 雲杉主枝與分枝骨架
       g.strokeStyle = '#473020'
@@ -1826,16 +1863,19 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       for (const [ax, ay, bx, by] of branches) {
         g.beginPath(); g.moveTo(ax * w, ay * h); g.lineTo(bx * w, by * h); g.stroke()
       }
-      // 260 束細密針葉 + 上緣微積雪/霜
-      for (let i = 0; i < 260; i++) {
-        const b = branches[i % branches.length]
+      // 細密針葉：沿主枝與分枝兩側長出，上緣帶霜雪
+      const limbs = [...branches, [0.5, 0.94, 0.5, 0.06], [0.5, 0.72, 0.5, 0.06]]
+      for (let i = 0; i < 1500; i++) {
+        const b = limbs[i % limbs.length]
         const t = hash2(i, 2.1)
-        const bx = (b[0] + (b[2] - b[0]) * t) * w + (hash2(i, 3.3) - 0.5) * 34
-        const by = (b[1] + (b[3] - b[1]) * t) * h + (hash2(i, 4.7) - 0.5) * 28
-        const ang = Math.atan2(b[3] - b[1], b[2] - b[0]) + (hash2(i, 6.1) - 0.5) * 1.35
-        const len = 18 + hash2(i, 8.3) * 20
-        g.strokeStyle = i % 7 === 0 ? '#dbeafe' : (i % 3 === 0 ? '#12361c' : (i % 2 === 0 ? '#1c4d28' : '#256032'))
-        g.lineWidth = i % 7 === 0 ? 4.2 : 2.6
+        const bx = (b[0] + (b[2] - b[0]) * t) * w + (hash2(i, 3.3) - 0.5) * 22
+        const by = (b[1] + (b[3] - b[1]) * t) * h + (hash2(i, 4.7) - 0.5) * 22
+        const side = i % 2 ? 1 : -1
+        const ang = Math.atan2((b[3] - b[1]) * h, (b[2] - b[0]) * w) + side * (0.35 + hash2(i, 6.1) * 0.7)
+        const len = 26 + hash2(i, 8.3) * 26
+        const frost = i > 1200 && i % 3 === 0
+        g.strokeStyle = frost ? '#dbeafe' : ['#12361c', '#1c4d28', '#256032', '#173f24'][i % 4]
+        g.lineWidth = frost ? 3.6 : 4.6
         g.beginPath()
         g.moveTo(bx, by)
         g.lineTo(bx + Math.cos(ang) * len, by + Math.sin(ang) * len)
@@ -2009,35 +2049,40 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
 
     if (propType === 'pine') {
-      // 阿爾卑斯高山雲杉：板根樹幹 + 9 層 76 片針葉樹枝 Alpha-Cutout 卡牌
+      // 阿爾卑斯高山雲杉：板根樹幹 + 13 層下垂針葉枝卡牌，樹幹外包深綠內芯避免從枝縫外露
       const ty = createYard()
       for (let r = 0; r < 4; r++) {
         const ra = (r / 4) * Math.PI * 2 + 0.3
         ty.rod([Math.cos(ra) * 0.55, -0.35, Math.sin(ra) * 0.55], [0, 0.75, 0], 0.15, '#4b3324', 0.11, 6)
       }
-      ty.rod([0, -0.4, 0], [0, 9.2, 0], 0.34, '#563928', 0.06, 8)
+      ty.rod([0, -0.4, 0], [0, 8.6, 0], 0.30, '#563928', 0.03, 8)
+      ty.rod([0, 1.25, 0], [0, 8.9, 0], 0.62, '#1d3d26', 0.04, 8)
 
-      const tiers = [
-        [1.75, 2.55, 11, 0.42], [2.65, 2.35, 10, 0.50], [3.55, 2.10, 10, 0.58],
-        [4.45, 1.85,  9, 0.66], [5.35, 1.55,  8, 0.74], [6.25, 1.25,  8, 0.82],
-        [7.10, 0.95,  7, 0.88], [7.95, 0.68,  7, 0.94], [8.75, 0.42,  6, 1.00],
-      ]
-      tiers.forEach((tr, ti) => {
-        const [yBase, rad, count, ao] = tr
+      const TIERS = 13
+      for (let ti = 0; ti < TIERS; ti++) {
+        const f = ti / (TIERS - 1)
+        const yBase = 1.55 + f * 7.1
+        const rad = 2.75 * Math.pow(1 - f, 0.85) + 0.42
+        const count = Math.round(9 - f * 4)
         for (let k = 0; k < count; k++) {
-          const ang = (k / count) * Math.PI * 2 + ti * 0.55
+          const ang = (k / count) * Math.PI * 2 + ti * 0.83
           const dx = Math.cos(ang), dz = Math.sin(ang)
-          const cx = dx * rad * 0.52, cz = dz * rad * 0.52
-          const cy = yBase - 0.15
-          const cardW = rad * 1.15, cardH = rad * 1.05
+          const len = rad * (0.9 + 0.2 * hash2(ti * 11 + k, 5))
+          // 仰角超過 90° 即下垂；上下交錯，側看與俯看都有厚度
+          const pitch = (k % 2 ? 2.15 : 1.72) - f * 0.35
+          const cx = dx * len * 0.5 * Math.sin(pitch), cz = dz * len * 0.5 * Math.sin(pitch)
           const nLen = Math.hypot(dx, 0.55, dz)
           appendLeafCard(
             posArr, uvArr, smArr, colArr, windArr, idxArr,
-            cx, cy, cz, -ang + Math.PI * 0.5, 0.72, cardW, cardH,
-            dx / nLen, 0.55 / nLen, dz / nLen, ao, 0.35 + (ti / 9) * 0.65
+            cx, yBase + Math.cos(pitch) * len * 0.5 + 0.1, cz, -ang + Math.PI * 0.5, pitch, Math.max(0.7, len * 0.95), len,
+            dx / nLen, 0.55 / nLen, dz / nLen, 0.55 + f * 0.45, 0.35 + f * 0.65
           )
         }
-      })
+      }
+      // 樹頂：交叉直立的小枝蓋住主幹末端
+      for (let k = 0; k < 3; k++) {
+        appendLeafCard(posArr, uvArr, smArr, colArr, windArr, idxArr, 0, 9.0, 0, (k * Math.PI) / 3, 0, 0.75, 1.6, 0, 1, 0, 1, 1)
+      }
       const crownGeo = new THREE.BufferGeometry()
       crownGeo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3))
       crownGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2))
@@ -4138,6 +4183,19 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const bldgShaderMat = createBuildingShaderMaterial(theme, skySunDir)
       const towerGeos = getBuildingTowerGeos()
       const bldgPlacements = []
+      const wallPal = (trackId === 'sunset'
+        ? ['#f3dcc0', '#e8b08c', '#f5efe4', '#d98f74', '#b9cdc4', '#e6c987']
+        : trackId === 'tokyo'
+          ? ['#39414f', '#2c3646', '#4a4a55', '#544a48', '#2f424c', '#5a606c']
+          : ['#d8c9a8', '#b9bdbe', '#c98f72', '#e6dfd0', '#8fa3a8', '#dcb98a', '#9a8f84']
+      ).map((c) => new THREE.Color(c))
+      const [minFl, maxFl] = trackId === 'sunset' ? [6, 19] : trackId === 'tokyo' ? [12, 34] : [8, 30]
+      let prevStyle = -1, prevFacade = -1, prevCol = -1
+      // 隨機挑選但不與前一棟相同，避免相鄰樓房長得一樣
+      const pick = (n, h, prev) => {
+        const v = Math.floor(h * n) % n
+        return v === prev ? (v + 1) % n : v
+      }
       // 建築碰撞保護：髮夾彎折返時「對岸半島」遠推建築可能落進另一段路面中央，
       // 放置後量測到中心線最小距離，違反者沿徑向繼續外推，仍無法騰清則捨棄
       const clearSamples = []
@@ -4166,7 +4224,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         return null
       }
       for (let i = 0; i < totalBldgs; i++) {
-        const u = (i / totalBldgs + 0.03) % 1
+        const u = ((i + (hash2(i, 31) - 0.5) * 0.7) / totalBldgs + 0.03) % 1
         const p = curve.getPointAt(u)
         const tan = curve.getTangentAt(u).normalize()
         const r = new THREE.Vector3().crossVectors(tan, UP).normalize()
@@ -4174,9 +4232,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         // 澳門／東京：依賽道區域配置在連續街區平台或遠岸半島上
         let side = (i % 3 === 0 ? 1 : -1)
         if (trackId === 'sunset') side = 1
-        const floors = [11, 16, 22, 18][i % 4]
-        const styleId = i % 5
-        const width = 15 + (i % 4) * 3.2
+        const floors = Math.round(minFl + (maxFl - minFl) * Math.pow(hash2(i, 37), 1.5))
+        const styleId = pick(7, hash2(i, 41), prevStyle)
+        const facade = pick(5, hash2(i, 43), prevFacade)
+        const colId = pick(wallPal.length, hash2(i, 47), prevCol)
+        const bw = 14 + hash2(i, 53) * 11
+        const bd = 14 + hash2(i, 59) * 11
+        const width = Math.max(bw, bd)
         // 先試偏好側，落在海面／懸空則換另一側；都不行就捨棄（不再有海上或浮空大樓）
         let placed = null
         for (const trySide of [side, -side]) {
@@ -4195,35 +4257,40 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           if (yNear === null || yFar === null || yMid === null) continue
           // 基座取足跡最低點再下沉，斜坡上也不會露出懸空底面
           const yFoot = trySide > 0 ? footY(bx, bz, width * 0.55) : Infinity
-          placed = { bx, bz, baseDeckY: Math.min(yNear, yFar, yMid, yFoot) - 0.5 }
+          placed = { bx, bz, baseDeckY: Math.min(yNear, yFar, yMid, yFoot) - 0.5, side: trySide }
           break
         }
         if (!placed) continue
-        const { bx, bz, baseDeckY } = placed
+        const { bx, bz, baseDeckY, side: placedSide } = placed
+        prevStyle = styleId
+        prevFacade = facade
+        prevCol = colId
         const rotY = Math.atan2(tan.x, tan.z)
-        bldgPlacements.push({ bx, bz, rotY, width, floors, styleId, baseDeckY, seed: (i * 0.37) % 1 })
+        bldgPlacements.push({ bx, bz, rotY, width, bw, bd, floors, styleId, facade, colId, baseDeckY, side: placedSide, flip: hash2(i, 61) < 0.5 ? Math.PI : 0, seed: hash2(i, 67) })
       }
 
       towerSpots = bldgPlacements
-      // 分組建立 5 種退縮剪影塔樓 InstancedMesh（附帶 aBldgStyle 屬性）
-      const buckets = [[], [], [], [], []]
+      // 分組建立 7 種退縮剪影塔樓 InstancedMesh（附帶 aBldgStyle 屬性）
+      const buckets = towerGeos.map(() => [])
       bldgPlacements.forEach((bp, idx) => buckets[bp.styleId].push({ ...bp, idx }))
       buckets.forEach((list, sIdx) => {
         if (list.length === 0) return
         const im = new THREE.InstancedMesh(towerGeos[sIdx], bldgShaderMat, list.length)
-        const metaArr = new Float32Array(list.length * 2)
+        const metaArr = new Float32Array(list.length * 4)
+        const colArr = new Float32Array(list.length * 3)
         list.forEach((bp, k) => {
           const towerH = bp.floors * 3.25
           const podiumH = 6.2
           dummy.position.set(bp.bx, bp.baseDeckY + podiumH + towerH * 0.5, bp.bz)
-          dummy.scale.set(bp.width, towerH, bp.width)
-          dummy.rotation.set(0, bp.rotY, 0)
+          dummy.scale.set(bp.bw, towerH, bp.bd)
+          dummy.rotation.set(0, bp.rotY + bp.flip, 0)
           dummy.updateMatrix()
           im.setMatrixAt(k, dummy.matrix)
-          metaArr[k * 2] = bp.styleId
-          metaArr[k * 2 + 1] = bp.seed
+          metaArr.set([bp.styleId, bp.seed, bp.facade, 0], k * 4)
+          wallPal[bp.colId].toArray(colArr, k * 3)
         })
-        im.geometry.setAttribute('aBldgStyle', new THREE.InstancedBufferAttribute(metaArr, 2))
+        im.geometry.setAttribute('aBldgStyle', new THREE.InstancedBufferAttribute(metaArr, 4))
+        im.geometry.setAttribute('aBldgCol', new THREE.InstancedBufferAttribute(colArr, 3))
         trackGroup.add(im)
       })
 
@@ -4270,51 +4337,71 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         }),
         bldgCount
       )
-      const signTex = getStreetSignTex(trackId === 'tokyo' ? '湾岸GP' : '澳門大賽', theme.night ? '#0f172a' : '#991b1b', theme.night ? '#38bdf8' : '#fef08a')
-      const signInst = new THREE.InstancedMesh(
-        new THREE.BoxGeometry(0.42, 7.2, 1.85),
-        new THREE.MeshStandardMaterial({
-          map: signTex,
-          emissiveMap: theme.night ? signTex : null,
-          emissive: theme.night ? '#ffffff' : '#000000',
-          emissiveIntensity: theme.night ? 2.4 : 0,
-          roughness: 0.4,
-        }),
-        bldgCount
-      )
+      const signNames = trackId === 'tokyo' ? ['湾岸GP', '電気街', '珈琲館', '居酒屋'] : ['澳門大賽', '茶餐廳', '海景酒樓', '手信']
+      const signCols = theme.night
+        ? [['#0f172a', '#38bdf8'], ['#2a0f24', '#f472b6'], ['#1f1408', '#fbbf24'], ['#0d2018', '#4ade80']]
+        : [['#991b1b', '#fef08a'], ['#14532d', '#fefce8'], ['#1e3a5f', '#f8fafc'], ['#b45309', '#fff7ed']]
+      const signGeo = new THREE.BoxGeometry(0.42, 7.2, 1.85)
+      const hasSigns = trackId === 'macau' || trackId === 'tokyo'
+      const signLists = signNames.map(() => [])
 
       bldgPlacements.forEach((bp, i) => {
         const podiumH = 6.2
         const towerH = bp.floors * 3.25
         const towerTopY = bp.baseDeckY + podiumH + towerH
         dummy.position.set(bp.bx, bp.baseDeckY, bp.bz)
-        dummy.scale.set(bp.width + 1.4, podiumH, bp.width + 1.4)
+        dummy.scale.set(bp.bw + 1.4, podiumH, bp.bd + 1.4)
         dummy.rotation.set(0, bp.rotY, 0)
         dummy.updateMatrix()
         podiumInst.setMatrixAt(i, dummy.matrix)
 
-        const roofScale = bp.styleId === 2 ? 0.58 : 0.84
-        dummy.position.set(bp.bx, towerTopY, bp.bz)
-        dummy.scale.set(bp.width * roofScale, 1.0, bp.width * roofScale)
+        const [rfY, rfW, rfD, rfX, rfZ] = BLDG_ROOFS[bp.styleId]
+        const mechH = 0.7 + bp.seed * 0.6
+        const roofY = towerTopY - (0.5 - rfY) * towerH
+        const ry2 = bp.rotY + bp.flip
+        const cosF = Math.cos(ry2), sinF = Math.sin(ry2)
+        const atRoof = (lx, y, lz) => dummy.position.set(bp.bx + lx * cosF + lz * sinF, y, bp.bz - lx * sinF + lz * cosF)
+        atRoof(rfX * bp.bw, roofY, rfZ * bp.bd)
+        dummy.rotation.set(0, ry2, 0)
+        dummy.scale.set(bp.bw * rfW * 0.98, mechH, bp.bd * rfD * 0.98)
         dummy.updateMatrix()
         roofMechInst.setMatrixAt(i, dummy.matrix)
 
-        const cosR = Math.cos(bp.rotY), sinR = Math.sin(bp.rotY)
-        const bOffX = -0.14 * bp.width * roofScale
-        const bOffZ = -0.12 * bp.width * roofScale
-        dummy.position.set(bp.bx + bOffX * cosR + bOffZ * sinR, towerTopY + 9.3, bp.bz - bOffX * sinR + bOffZ * cosR)
-        dummy.scale.set(1, 1, 1)
+        // 航空警示燈只裝在較高的樓
+        atRoof((rfX - 0.14 * rfW) * bp.bw, roofY + 9.3 * mechH, (rfZ - 0.12 * rfD) * bp.bd)
+        dummy.scale.setScalar(bp.floors >= 16 ? 1 : 0.0001)
         dummy.updateMatrix()
         beaconInst.setMatrixAt(i, dummy.matrix)
 
-        const sOff = bp.width * 0.54
-        dummy.position.set(bp.bx + sOff * cosR, bp.baseDeckY + podiumH + 5.8, bp.bz - sOff * sinR)
+        if (!hasSigns || hash2(i, 71) > 0.7) return
+        // 招牌掛在面向賽道的立面，避開頂部退縮段
+        const cosR = Math.cos(bp.rotY), sinR = Math.sin(bp.rotY)
+        const sOff = bp.bw * 0.54 * bp.side
+        const sAlong = (hash2(i, 73) - 0.5) * 0.4 * bp.bd
+        dummy.position.set(bp.bx + sOff * cosR + sAlong * sinR, bp.baseDeckY + podiumH + 5.8, bp.bz - sOff * sinR + sAlong * cosR)
+        dummy.rotation.set(0, bp.rotY, 0)
         dummy.scale.set(1, 1, 1)
         dummy.updateMatrix()
-        signInst.setMatrixAt(i, dummy.matrix)
+        signLists[Math.floor(hash2(i, 79) * signLists.length) % signLists.length].push(dummy.matrix.clone())
+      })
+      signLists.forEach((list, k) => {
+        if (!list.length) return
+        const signTex = getStreetSignTex(signNames[k], signCols[k][0], signCols[k][1])
+        const signInst = new THREE.InstancedMesh(
+          signGeo,
+          new THREE.MeshStandardMaterial({
+            map: signTex,
+            emissiveMap: theme.night ? signTex : null,
+            emissive: theme.night ? '#ffffff' : '#000000',
+            emissiveIntensity: theme.night ? 2.4 : 0,
+            roughness: 0.4,
+          }),
+          list.length
+        )
+        list.forEach((m, j) => signInst.setMatrixAt(j, m))
+        trackGroup.add(signInst)
       })
       trackGroup.add(podiumInst, roofMechInst, beaconInst)
-      if (trackId === 'macau' || trackId === 'tokyo') trackGroup.add(signInst)
     }
 
     // 10b. 地形網格＋俯視彩繪貼圖（街廓、公園、水岸／雪原）與內陸低層街區、樹林
@@ -4535,13 +4622,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           const top = (o.y !== undefined ? o.y : groundY(o.x, o.z)) + o.h
           d3.rotation.set(0, 0, 0)
           d3.position.set(o.x, (base + top) / 2, o.z)
-          d3.scale.set(o.w, top - base, o.w)
+          const depth = o.w * (0.72 + 0.28 * ((o.c * 7.3) % 1))
+          d3.scale.set(o.w, top - base, depth)
           d3.updateMatrix()
           hInst.setMatrixAt(k, d3.matrix)
           hInst.setColorAt(k, tints[Math.floor(o.c * tints.length)])
           const ch = trackId === 'sunset' ? 2.6 : 1.8
           d3.position.set(o.x, top + ch / 2 - 0.02, o.z)
-          d3.scale.set(o.w, ch, o.w)
+          d3.scale.set(o.w, ch, depth)
           d3.updateMatrix()
           capInst.setMatrixAt(k, d3.matrix)
         })

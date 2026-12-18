@@ -194,5 +194,8 @@ describe('racing room engine', () => {
 		expect(RACING_CLIENT_JS).toContain('splitSidePanels(bodyGeo')
 		expect(RACING_CLIENT_JS).toContain('renderMirror(playerCar)')
 		expect(RACING_CLIENT_JS).toContain('function cabinMat(kind, params')
+		expect(RACING_CLIENT_JS).toContain('attribute vec3 aBldgCol;')
+		expect(RACING_CLIENT_JS).toContain('BLDG_ROOFS[bp.styleId]')
+		expect(RACING_CLIENT_JS).toContain("'bot_pine_bough_v2'")
 	})
 })
