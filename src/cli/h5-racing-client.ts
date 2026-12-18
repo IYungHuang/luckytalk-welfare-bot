@@ -2297,6 +2297,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     trackGroup.add(ground)
 
     waterUniforms = null
+    let openSpray = null
     if (trackId === 'macau' || trackId === 'sunset' || trackId === 'tokyo') {
       const detailTex = getDetailNoiseTex()
       // 5 道湧浪（波長、陡度、方向）：頂點位移與逐像素法線共用；角頻率採深水色散 ω=√(gk)
@@ -2317,6 +2318,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         'uniform vec4 uShoreBox;',
         'uniform vec3 uLake;',
         'uniform float uBeach, uTime, uWaveAmp;',
+        '// 波峰線緩慢彎曲，避免規律的格狀交會',
+        'vec2 bend(vec2 p) {',
+        '  return p + vec2(7.5 * sin(p.y * 0.019 + 1.7 * sin(p.x * 0.007)) + 2.6 * sin(p.y * 0.061 + p.x * 0.023), 7.5 * sin(p.x * 0.017 + 2.1 + 1.4 * sin(p.y * 0.009)) + 2.6 * sin(p.x * 0.053 - p.y * 0.031));',
+        '}',
         'float shoreDist(vec2 xz) {',
         '  vec2 l = (xz - uShoreBox.xy) / uShoreBox.zw;',
         '  return (l.x > 0.0 && l.x < 1.0 && l.y > 0.0 && l.y < 1.0) ? texture2D(uShore, l).r : 60.0;',
@@ -2327,8 +2332,28 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         '  return lake * (1.0 - 0.93 * uBeach * (1.0 - smoothstep(4.0, 46.0, sd))) * uWaveAmp;',
         '}',
       ].join('\n')
+      // 浪峰交會強度：把各道浪的擠壓量疊成 2×2 張量，兩個方向同時被擠壓（小特徵值也大）才會高
+      const crossGlsl = [
+        'vec3 gTen;',
+        'void squeeze(vec2 xz, vec2 d, float k, float w, float st, float t) {',
+        '  float s = st * sin(k * dot(d, xz) - w * t);',
+        '  gTen += s * vec3(d.x * d.x, d.y * d.y, d.x * d.y);',
+        '}',
+        'float crossing(vec2 xz, float t) {',
+        '  gTen = vec3(0.0);',
+        '  // 浪群：大浪成組出現，其餘海面相對平靜',
+        '  vec2 gp = xz - vec2(2.6, 1.6) * t;',
+        '  float grp = sin(gp.x * 0.031 + 1.9 * sin(gp.y * 0.017)) * sin(gp.y * 0.038 + 1.6 * sin(gp.x * 0.013 + 2.0)) + 0.45 * sin(gp.x * 0.083 + gp.y * 0.057 + 2.2 * sin(gp.y * 0.029));',
+        '  xz = bend(xz);',
+        swellGlsl('squeeze').replace(/\);/g, ', t);'),
+        '  float m = 0.5 * (gTen.x + gTen.y);',
+        '  float r = length(vec2(0.5 * (gTen.x - gTen.y), gTen.z));',
+        '  return ((m + r) * 0.5 + (m - r) * 1.6) * (0.98 + 0.36 * grp);',
+        '}',
+      ].join('\n')
       const waterVert = [
         shoreGlsl,
+        crossGlsl,
         'varying vec3 vWorld;',
         'varying vec2 vXZ;',
         'varying float vCrest;',
@@ -2348,8 +2373,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         '  vec2 xz = position.xz + cameraPosition.xz;',
         '  float sd = shoreDist(xz);',
         '  gAmp = calm(xz, sd); gStep = 0.3 + rad * 0.052; gDisp = vec3(0.0); gCrest = 0.0;',
-        swellGlsl('swell'),
+        swellGlsl('swell').replace(/\(xz,/g, '(bend(xz),'),
         '  vec3 wp = vec3(xz.x, modelMatrix[3].y, xz.y) + gDisp;',
+        '  // 交會點擠成尖峰',
+        '  wp.y += 0.55 * smoothstep(0.09, 0.21, crossing(xz, uTime) * gAmp) * (1.0 - smoothstep(1.5, 5.0, gStep));',
         '  float nearB = uBeach * (1.0 - smoothstep(4.0, 46.0, sd));',
         '  if (sd > -30.0) wp.y += nearB * (0.10 + 0.30 * sin(uTime * 0.95 + xz.x * 0.021 + xz.y * 0.034));',
         '  vWorld = wp; vXZ = xz; vCrest = gCrest;',
@@ -2358,6 +2385,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       ].join('\n')
       const waterFrag = [
         shoreGlsl,
+        crossGlsl,
         'varying vec3 vWorld;',
         'varying vec2 vXZ;',
         'varying float vCrest;',
@@ -2379,7 +2407,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         '  gPix = dist * 0.0016 / max(0.10, sqrt(max(view.y, 0.0)));',
         '  float amp = calm(vXZ, sh);',
         '  gSlope = vec2(0.0);',
-        swellGlsl('swell').replace(/\(xz,/g, '(vXZ,'),
+        '  vec2 bXZ = bend(vXZ);',
+        swellGlsl('swell').replace(/\(xz,/g, '(bXZ,'),
         '  gSlope *= amp;',
         '  // 風浪碎波：尖峰波形＋逐層扭曲，方向散佈在風向兩側',
         '  float gust = texture2D(uDetail, vXZ * 0.0035 + uTime * 0.0015).r;',
@@ -2437,18 +2466,25 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         '  vec3 d1 = texture2D(uDetail, vXZ * 0.022 + vec2(uTime * 0.006, -uTime * 0.005)).rgb;',
         '  float lace = smoothstep(0.34, 0.62, d2.r * 0.45 + d3.g * 0.55);',
         '  vec3 foamCol = uNight > 0.5 ? vec3(0.16, 0.24, 0.34) : (uSunset > 0.5 ? vec3(0.95, 0.74, 0.60) : vec3(0.80, 0.86, 0.89));',
-        '  // 白浪：只在陣風區的最高浪峰零星破碎，沿浪峰拉成細絲',
         '  vec2 along = vec2(dot(vXZ, vec2(-0.51, 0.86)), dot(vXZ, vec2(0.86, 0.51)));',
-        '  float streak = texture2D(uDetail, along * vec2(0.055, 0.21) + uTime * 0.006).g;',
-        '  float spot = texture2D(uDetail, vXZ * 0.011 - uTime * 0.004).b;',
-        '  float cap = smoothstep(0.55, 1.15, vCrest + (gust - 0.5) * 0.8) * smoothstep(0.50, 0.66, spot) * smoothstep(0.48, 0.66, streak * 0.55 + d3.r * 0.45);',
+        '  // 白浪：浪峰交會處破碎；往回取樣前幾秒，留下逐漸散開的殘沫',
+        '  float f0 = smoothstep(0.105, 0.165, crossing(vXZ, uTime) * amp + (gust - 0.5) * 0.05);',
+        '  float trail = 0.0;',
+        '  if (gPix < 1.2) {',
+        '    trail = max(trail, 0.72 * smoothstep(0.110, 0.170, crossing(vXZ, uTime - 0.55) * amp + (gust - 0.5) * 0.05));',
+        '    trail = max(trail, 0.50 * smoothstep(0.115, 0.175, crossing(vXZ, uTime - 1.20) * amp + (gust - 0.5) * 0.05));',
+        '    trail = max(trail, 0.32 * smoothstep(0.120, 0.180, crossing(vXZ, uTime - 2.00) * amp + (gust - 0.5) * 0.05));',
+        '  }',
+        '  float fine = texture2D(uDetail, along * vec2(0.34, 0.80) + uTime * 0.01).g * 0.40 + texture2D(uDetail, along.yx * vec2(1.35, 1.05)).r * 0.28 + d3.r * 0.32;',
+        '  // 新沫厚實、殘沫鏤空：門檻隨強度降低',
+        '  float cap = max(f0 * smoothstep(0.60 - 0.13 * f0, 0.74 - 0.10 * f0, fine), smoothstep(0.02, 0.5, trail) * smoothstep(0.63 - 0.20 * trail, 0.73 - 0.14 * trail, fine) * 0.75);',
         '  float surge = 0.5 + 0.5 * sin(uTime * 1.2 + d1.r * 9.0 + (vWorld.x + vWorld.z) * 0.05);',
         '  float reach = mix(1.4, 3.2, surge) * mix(1.0, 1.7, uBeach);',
         '  float contact = (1.0 - smoothstep(0.0, reach, sh)) * mix(0.50, 1.0, lace);',
         '  float ridge = fract(sh / mix(3.4, 7.5, uBeach) + uTime * mix(0.40, 0.28, uBeach) + (d1.g - 0.5) * 1.5);',
         '  float breaker = smoothstep(0.55, 0.93, ridge) * (1.0 - smoothstep(0.95, 1.0, ridge));',
         '  breaker *= (1.0 - smoothstep(bandW * 0.35, bandW, sh)) * lace * smoothstep(0.30, 0.55, d1.b + 0.12);',
-        '  col = mix(col, foamCol, clamp(cap * 0.62 + contact * 0.92 + breaker * 0.75, 0.0, 0.95));',
+        '  col = mix(col, foamCol, clamp(cap * 0.85 + contact * 0.92 + breaker * 0.75, 0.0, 0.95));',
         '  float fogF = 1.0 - exp(-pow(dist * 0.00088, 2.0));',
         '  col = mix(col, uFog, clamp(fogF, 0.0, 1.0));',
         '  gl_FragColor = vec4(col, 1.0);',
@@ -2500,6 +2536,71 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       )
       waterMesh.position.y = -2.35
       waterMesh.frustumCulled = false // 頂點在著色器中跟隨相機
+
+      // 交會水花：相機周圍的世界座標格點，各格在自己的週期起點檢查是否剛好交會，是才噴
+      const OG = 46, OPER = 18, ocell = [], oseed = []
+      for (let k = 0; k < OPER; k++) {
+        for (let i = 0; i < OG * OG; i++) {
+          ocell.push(i % OG, 0, Math.floor(i / OG))
+          oseed.push((k + 0.5) / OPER, Math.random(), Math.random())
+        }
+      }
+      const oGeo = new THREE.BufferGeometry()
+      oGeo.setAttribute('position', new THREE.Float32BufferAttribute(ocell, 3))
+      oGeo.setAttribute('aSeed', new THREE.Float32BufferAttribute(oseed, 3))
+      openSpray = {
+        geo: oGeo,
+        count: OG * OG * OPER,
+        vertexShader: [
+          shoreGlsl,
+          crossGlsl,
+          'attribute vec3 aSeed;',
+          'uniform float uScale;',
+          'varying float vA, vFog, vSeed, vAge;',
+          'vec2 gD; float gH, gA;',
+          'void swell(vec2 xz, vec2 d, float k, float w, float st) {',
+          '  float ph = k * dot(d, xz) - w * uTime;',
+          '  gD += d * (st * gA / k) * cos(ph); gH += (st * gA / k) * sin(ph);',
+          '}',
+          'float h1(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
+          'void main() {',
+          '  const float G = ' + OG.toFixed(1) + ';',
+          '  const float CELL = 4.4;',
+          '  // 格點固定在世界座標，隨相機環繞取用',
+          '  vec2 base = floor(cameraPosition.xz / CELL);',
+          '  vec2 id = base + mod(position.xz - base, G) - G * 0.5;',
+          '  id += G * step(id, base - G * 0.5) - G * step(base + G * 0.5, id);',
+          '  const float CYC = 1.5;',
+          '  float ck = uTime / CYC + h1(mod(id, 97.0));',
+          '  float age = fract(ck) * CYC - aSeed.x * 0.18;',
+          '  float t0 = uTime - fract(ck) * CYC;',
+          '  vec2 xz = (id + 0.5 + 0.8 * (vec2(h1(mod(id, 89.0) + floor(ck)), h1(mod(id, 83.0) - floor(ck))) - 0.5)) * CELL;',
+          '  float sd = shoreDist(xz);',
+          '  gA = calm(xz, sd);',
+          '  float power = smoothstep(0.120, 0.19, crossing(xz, t0) * gA) * step(3.0, sd);',
+          '  gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0;',
+          '  vA = 0.0; vFog = 0.0; vSeed = aSeed.y; vAge = 0.0;',
+          '  if (power > 0.001 && age > 0.0) {',
+          '    gD = vec2(0.0); gH = 0.0;',
+          swellGlsl('swell').replace(/\(xz,/g, '(bend(xz),'),
+          '    float th = aSeed.y * 6.2831853;',
+          '    float life = clamp(age / 1.05, 0.0, 1.0);',
+          '    float up = (0.9 + 3.3 * aSeed.z * aSeed.z) * (0.6 + 0.6 * power);',
+          '    vec3 p = vec3(xz.x + gD.x, -2.15 + gH + 0.3 * power, xz.y + gD.y);',
+          '    // 往四周炸開，並被風帶往下風處',
+          '    p.xz += vec2(cos(th), sin(th)) * (0.9 * fract(aSeed.y * 13.7) + (0.6 + 1.3 * fract(aSeed.z * 7.3)) * age) + vec2(-0.51, 0.86) * (fract(aSeed.y * 29.1) - 0.5) * 3.6 + vec2(0.86, 0.51) * age * 1.9;',
+          '    p.y += up * age - 4.9 * age * age;',
+          '    vec4 mv = viewMatrix * vec4(p, 1.0);',
+          '    float dist = length(mv.xyz);',
+          '    vA = power * smoothstep(0.0, 0.08, life) * (1.0 - smoothstep(0.4, 1.0, life)) * smoothstep(2.0, 6.0, dist) * (1.0 - smoothstep(75.0, 100.0, dist));',
+          '    vFog = 1.0 - exp(-pow(dist * 0.00088, 2.0));',
+          '    vAge = life;',
+          '    gl_Position = projectionMatrix * mv;',
+          '    gl_PointSize = min(90.0, (0.22 + 0.60 * life + 0.26 * aSeed.y) * uScale / max(0.5, -mv.z));',
+          '  }',
+          '}',
+        ].join('\n'),
+      }
       trackGroup.add(waterMesh)
     }
 
@@ -3577,13 +3678,17 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           'attribute vec2 aNrm;',
           'uniform float uTime, uBeach, uBudget, uScale;',
           'varying float vA, vFog, vSeed, vAge;',
+          '// 波峰線緩慢彎曲，避免規律的格狀交會',
+          'vec2 bend(vec2 p) {',
+          '  return p + vec2(7.5 * sin(p.y * 0.019 + 1.7 * sin(p.x * 0.007)) + 2.6 * sin(p.y * 0.061 + p.x * 0.023), 7.5 * sin(p.x * 0.017 + 2.1 + 1.4 * sin(p.y * 0.009)) + 2.6 * sin(p.x * 0.053 - p.y * 0.031));',
+          '}',
           'float h1(float n) { return fract(sin(n) * 43758.5453); }',
           'void main() {',
           '  // 與海面第二道湧浪（波長 38、方向 0.62,0.78）同相位',
           '  vec2 dir = normalize(vec2(0.62, 0.78));',
           '  float k = 6.2831853 / 38.0;',
           '  float c = sqrt(9.81 * k);',
-          '  float cyc = (c * uTime - k * dot(dir, position.xz) + 1.5708) / 6.2831853;',
+          '  float cyc = (c * uTime - k * dot(dir, bend(position.xz)) + 1.5708) / 6.2831853;',
           '  // 同一道浪在相鄰數公尺的岸段一起炸開，並非每道浪都夠大',
           '  float wave = floor(cyc);',
           '  float patchId = floor(dot(position.xz, vec2(-aNrm.y, aNrm.x)) / 14.0);',
@@ -3647,6 +3752,26 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       }
       trackGroup.add(spPoints)
       foliageTimeUniforms.push(spMat.uniforms.uTime)
+
+      if (openSpray) {
+        const oMat = new THREE.ShaderMaterial({
+          uniforms: {
+            ...waterUniforms,
+            uScale: spMat.uniforms.uScale,
+            uCol: spMat.uniforms.uCol,
+          },
+          vertexShader: openSpray.vertexShader,
+          fragmentShader: spMat.fragmentShader,
+          transparent: true,
+          depthWrite: false,
+        })
+        const oPoints = new THREE.Points(openSpray.geo, oMat)
+        oPoints.frustumCulled = false
+        oPoints.onBeforeRender = () => {
+          openSpray.geo.setDrawRange(0, Math.floor(openSpray.count * qualityCfg.particleBudget))
+        }
+        trackGroup.add(oPoints)
+      }
     }
     const terrainAt = (arr, x, z) => {
       const fx = Math.max(0, Math.min(TN - 0.001, ((x - tMinX) / tW) * TN))
