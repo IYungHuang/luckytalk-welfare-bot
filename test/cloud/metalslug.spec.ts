@@ -7,10 +7,15 @@ import {
 	leaveMetalRoom,
 	METAL_MAX_PLAYERS,
 	METAL_STAGES,
+	METAL_COUNTDOWN_MS,
 	newMetalRoom,
+	requestMetalStart,
 	resetMetalToLobby,
+	setMetalChar,
+	setMetalReady,
 	startMetalMission,
 	syncMetalPlayer,
+	tickMetalLaunch,
 } from '../../src/cloud/metalslug.js'
 
 describe('metalslug 2-4 player co-op room engine', () => {
@@ -470,6 +475,73 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		expect(room.bossAttack).toEqual({ seq: 2, idx: 4, tx: 7300, ty: 320, gap: 3, hoverT: 4.5 })
 		startMetalMission(room, { uid: 'u1', name: 'P1' }, 4000)
 		expect(room.bossAttack).toBeNull()
+	})
+
+	it('lets players pick characters independently of slot, duplicates allowed, lobby only', () => {
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'A' }, 1000, 2)
+		joinMetalRoom(room, { uid: 'u2', name: 'B' }, 1001, 2)
+		joinMetalRoom(room, { uid: 'u3', name: 'C' }, 1002)
+		expect(room.players.u1.slot).toBe(0)
+		expect(room.players.u1.charId).toBe(2)
+		expect(room.players.u2.slot).toBe(1)
+		expect(room.players.u2.charId).toBe(2)
+		expect(room.players.u3.charId).toBe(2) // 未指定時預設 = slot
+		expect(setMetalChar(room, 'u1', 3)).toBe(true)
+		expect(room.players.u1.charId).toBe(3)
+		expect(setMetalChar(room, 'u1', 9)).toBe(false)
+		expect(setMetalChar(room, 'nobody', 1)).toBe(false)
+		startMetalMission(room, { uid: 'u1', name: 'A' }, 2000)
+		expect(setMetalChar(room, 'u1', 0)).toBe(false)
+		expect(room.players.u1.charId).toBe(3)
+	})
+
+	it('starts solo immediately, counts down when all ready, and launches exactly once', () => {
+		const solo = newMetalRoom()
+		expect(requestMetalStart(solo, { uid: 's1', name: 'S' }, 1000, 1)).toBe('started')
+		expect(solo.status).toBe('playing')
+		expect(solo.players.s1.charId).toBe(1)
+
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'A' }, 1000)
+		joinMetalRoom(room, { uid: 'u2', name: 'B' }, 1001)
+		setMetalReady(room, 'u1', true, 2000)
+		expect(room.launchAt).toBe(0)
+		// 非房主按開始 = 準備；此時全員準備 → 倒數
+		expect(requestMetalStart(room, { uid: 'u2', name: 'B' }, 2100)).toBe('countdown')
+		expect(room.launchAt).toBe(2100 + METAL_COUNTDOWN_MS)
+		// 非強制倒數中有人取消準備 → 中止
+		setMetalReady(room, 'u1', false, 2500)
+		expect(room.launchAt).toBe(0)
+		setMetalReady(room, 'u1', true, 3000)
+		expect(tickMetalLaunch(room, 3000 + METAL_COUNTDOWN_MS - 1)).toBe(false)
+		expect(room.status).toBe('lobby')
+		const roundBefore = room.round
+		expect(tickMetalLaunch(room, 3000 + METAL_COUNTDOWN_MS)).toBe(true)
+		expect(room.status).toBe('playing')
+		expect(room.round).toBe(roundBefore + 1)
+		const seed = room.seed
+		// 再次 tick 不會重複開局
+		expect(tickMetalLaunch(room, 9_999_999)).toBe(false)
+		expect(room.round).toBe(roundBefore + 1)
+		expect(room.seed).toBe(seed)
+		expect(room.players.u1.ready).toBe(false)
+		expect(room.launchAt).toBe(0)
+	})
+
+	it('host can force a countdown that survives a teammate un-readying; full-room spectators cannot start', () => {
+		const room = newMetalRoom()
+		for (const u of ['u1', 'u2', 'u3', 'u4']) joinMetalRoom(room, { uid: u, name: u }, 1000)
+		expect(requestMetalStart(room, { uid: 'u5', name: 'spy' }, 1500)).toBe('ready')
+		expect(room.launchAt).toBe(0)
+		expect(requestMetalStart(room, { uid: 'u1', name: 'u1' }, 2000)).toBe('countdown')
+		expect(room.launchForced).toBe(true)
+		setMetalReady(room, 'u2', true, 2100)
+		setMetalReady(room, 'u2', false, 2200)
+		expect(room.launchAt).toBe(2000 + METAL_COUNTDOWN_MS)
+		resetMetalToLobby(room)
+		expect(room.launchAt).toBe(0)
+		expect(room.launchForced).toBe(false)
 	})
 
 	it('client JS payload parses cleanly without syntax errors', () => {

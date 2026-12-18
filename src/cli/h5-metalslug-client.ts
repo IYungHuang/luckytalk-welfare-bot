@@ -753,17 +753,41 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   const CAGE_BASE_LIFT = { jungle: 0, beach: 6, desert: 11, citadel: 6 }
 
   // ── 4 人隊員槽位設定 ──
+  // 玩家編號（依加入順序）決定代表色；角色外觀另由 charId 決定，可重複
   const SLOT_META = [
-    { tag: 'P1', up: '1UP', color: '#f87171', label: 'P1 馬可', artKey: 'p1', filter: 'none' },
-    { tag: 'P2', up: '2UP', color: '#38bdf8', label: 'P2 菲奧', artKey: 'p2', filter: 'none' },
-    { tag: 'P3', up: '3UP', color: '#4ade80', label: 'P3 塔馬', artKey: 'p3', filter: 'none' },
-    { tag: 'P4', up: '4UP', color: '#facc15', label: 'P4 英里', artKey: 'p4', filter: 'none' },
+    { tag: 'P1', up: '1UP', color: '#f87171', dark: '#7f1d1d' },
+    { tag: 'P2', up: '2UP', color: '#38bdf8', dark: '#0c4a6e' },
+    { tag: 'P3', up: '3UP', color: '#4ade80', dark: '#14532d' },
+    { tag: 'P4', up: '4UP', color: '#facc15', dark: '#713f12' },
   ]
+  const CHAR_META = [
+    { name: '馬可', artKey: 'p1' },
+    { name: '菲奧', artKey: 'p2' },
+    { name: '塔馬', artKey: 'p3' },
+    { name: '英里', artKey: 'p4' },
+  ]
+  const charOf = (pl) => {
+    const c = pl && pl.charId !== undefined && pl.charId !== null ? Number(pl.charId) : pl ? pl.slot : 0
+    return c >= 0 && c <= 3 ? c : 0
+  }
+  const CHAR_STORE_KEY = 'metal.charId'
+  let selectedChar = 0
+  try {
+    const saved = Number(localStorage.getItem(CHAR_STORE_KEY))
+    if ([0, 1, 2, 3].includes(saved)) selectedChar = saved
+  } catch {}
+  // 開局倒數：看到新的 launchAt 時以本機時間起算 3 秒（避免裝置時鐘誤差）
+  const COUNTDOWN_MS = 3000
+  let seenLaunchAt = 0
+  let localLaunchDeadline = 0
+  function countdownLeftMs() {
+    if (!roomState || roomState.status === 'playing' || !roomState.launchAt) return 0
+    return Math.max(0, localLaunchDeadline - Date.now())
+  }
 
   // ── 房間與連線狀態 ──
   let roomState = null
   let selectedStageId = 'jungle'
-  let selectedSlot = 0
   let localMode = false // 單機即時試玩 fallback
   let activeRound = 0
   let lastSyncStartMs = 0
@@ -1289,7 +1313,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
     const tankX = st.tankX || 1440
     const me = api.getMe ? api.getMe() : { uid: 'local', name: 'P1' }
-    const mySlot = !localMode && roomState && roomState.players && roomState.players[me.uid] ? roomState.players[me.uid].slot : selectedSlot
+    const myRoomPl = !localMode && roomState && roomState.players ? roomState.players[me.uid] : null
+    const mySlot = myRoomPl ? myRoomPl.slot : 0
+    const myChar = myRoomPl ? charOf(myRoomPl) : selectedChar
 
     return {
       stageId,
@@ -1360,6 +1386,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         uid: me.uid,
         name: me.name || 'COMMANDO',
         slot: mySlot,
+        charId: myChar,
         x: 110 + mySlot * 50,
         y: GROUND_Y,
         vx: 0,
@@ -4234,6 +4261,18 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const airH = Math.max(0, floor.y - pl.y)
     const shScale = Math.max(0.45, 1 - airH / 220)
     drawClippedShadow(Math.round(pl.x - world.cameraX), floor, 13 * shScale, 3.5 * shScale, 0.38 * shScale)
+    // 腳底玩家代表色光圈（同角色時靠顏色分辨；只在多人時顯示）
+    if (Object.keys(world.remotes || {}).length > 0) {
+      const ringMeta = SLOT_META[pl.slot] || SLOT_META[0]
+      ctx.save()
+      ctx.globalAlpha = 0.55 * shScale + (isRemote ? 0 : 0.15)
+      ctx.strokeStyle = ringMeta.color
+      ctx.lineWidth = isRemote ? 1.5 : 2.2
+      ctx.beginPath()
+      ctx.ellipse(Math.round(pl.x - world.cameraX), Math.round(floor.y), 16 * shScale, 4.5 * shScale, 0, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.restore()
+    }
 
     ctx.save()
     ctx.translate(Math.round(pl.x - world.cameraX), Math.round(pl.y))
@@ -4243,7 +4282,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     ctx.scale(f * (1 + squash * 0.14), 1 - squash * 0.14)
 
     const meta = SLOT_META[pl.slot] || SLOT_META[0]
-    const artKey = meta.artKey || 'p1'
+    const artKey = CHAR_META[charOf(pl)].artKey
     const isMale = artKey === 'p1' || artKey === 'p3'
     const set = isMale ? SPR.p1 : SPR.p2
     const onGnd = pl.onGround !== undefined ? Boolean(pl.onGround) : Math.abs(pl.y - floor.y) < 8
@@ -4461,15 +4500,37 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.restore()
     }
 
-    // 頭頂 P1–P4 標記
-    ctx.fillStyle = '#0f172a'
-    ctx.font = 'bold 10px monospace'
+    // 頭頂名牌：玩家代表色底＋白字＋指向角色的小三角；自己標 YOU
+    const isMe = !isRemote
+    const nm = (pl.name || '').slice(0, 8)
+    const label = meta.tag + ' ' + (isMe && Object.keys(world.remotes || {}).length > 0 ? 'YOU' : nm)
+    const labelY = useArt ? (crouch ? -52 : -66) : (crouch ? -38 : -49)
+    const lx = Math.round(pl.x - world.cameraX)
+    const ly = Math.round(pl.y + labelY)
+    ctx.font = (isMe ? 'bold 10px' : 'bold 9px') + ' monospace'
     ctx.textAlign = 'center'
-    const label = meta.tag + ' ' + (pl.name || '').slice(0, 10)
-    const labelY = useArt ? (crouch ? -50 : -64) : (crouch ? -36 : -47)
-    ctx.fillText(label, pl.x - world.cameraX + 1, pl.y + labelY + 1)
+    const tw = Math.ceil(ctx.measureText(label).width) + 8
+    const th = isMe ? 13 : 12
+    ctx.save()
+    ctx.globalAlpha = isRemote ? 0.88 : 0.95
+    ctx.fillStyle = meta.dark
+    ctx.fillRect(lx - tw / 2, ly - th + 3, tw, th)
     ctx.fillStyle = meta.color
-    ctx.fillText(label, pl.x - world.cameraX, pl.y + labelY)
+    ctx.fillRect(lx - tw / 2, ly - th + 3, 3, th)
+    if (isMe) {
+      ctx.strokeStyle = meta.color
+      ctx.lineWidth = 1
+      ctx.strokeRect(lx - tw / 2 + 0.5, ly - th + 3.5, tw - 1, th - 1)
+    }
+    ctx.beginPath()
+    ctx.moveTo(lx - 3, ly + 3)
+    ctx.lineTo(lx + 3, ly + 3)
+    ctx.lineTo(lx, ly + 7)
+    ctx.closePath()
+    ctx.fill()
+    ctx.fillStyle = '#ffffff'
+    ctx.fillText(label, lx + 1, ly)
+    ctx.restore()
   }
 
   function drawTank(tk) {
@@ -5002,7 +5063,48 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.fillText('目前關卡：' + previewSt.name + '・BOSS：' + previewSt.bossName, W / 2, H / 2 + 8)
       ctx.fillStyle = '#e2e8f0'
       ctx.font = 'bold 13px sans-serif'
-      ctx.fillText('2–4 人線上合作街機射擊・點擊下方「🚀 開始任務！」立即空降', W / 2, H / 2 + 34)
+      const cdLeft = countdownLeftMs()
+      if (cdLeft > 0 || (roomState && roomState.launchAt && roomState.status !== 'playing')) {
+        const n = Math.max(1, Math.ceil(cdLeft / 1000))
+        const frac = (cdLeft % 1000) / 1000
+        ctx.fillStyle = 'rgba(0,0,0,0.5)'
+        ctx.fillRect(0, H / 2 + 48, W, 70)
+        ctx.font = '900 ' + Math.round(40 + frac * 16) + 'px monospace'
+        ctx.fillStyle = '#facc15'
+        ctx.fillText(cdLeft > 0 ? String(n) : 'GO!', W / 2, H / 2 + 100)
+        ctx.font = 'bold 12px sans-serif'
+        ctx.fillStyle = '#e2e8f0'
+        ctx.fillText('小隊即將空降…', W / 2, H / 2 + 62)
+      } else {
+        ctx.fillText('2–4 人線上合作街機射擊・選好角色後「🙋 加入小隊」，全員準備即出擊', W / 2, H / 2 + 34)
+      }
+      // 大廳隊員卡（代表色＋角色＋準備狀態）
+      const lobbyPlayers = roomState && roomState.status !== 'playing' ? Object.values(roomState.players || {}).sort((a, b) => a.slot - b.slot) : []
+      if (lobbyPlayers.length) {
+        const cw = 132
+        const x0 = W / 2 - (lobbyPlayers.length * (cw + 8) - 8) / 2
+        lobbyPlayers.forEach((pl, i) => {
+          const sm = SLOT_META[pl.slot] || SLOT_META[0]
+          const cm = CHAR_META[charOf(pl)]
+          const cx = x0 + i * (cw + 8)
+          const cy = 18
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.82)'
+          ctx.fillRect(cx, cy, cw, 54)
+          ctx.fillStyle = sm.color
+          ctx.fillRect(cx, cy, 4, 54)
+          if (artReady(cm.artKey)) drawArt(cm.artKey, 0, 1, cx + 6, cy + 4, 46, 46, false)
+          ctx.textAlign = 'left'
+          ctx.font = 'bold 11px monospace'
+          ctx.fillStyle = sm.color
+          ctx.fillText(sm.tag + ' ' + cm.name, cx + 54, cy + 17)
+          ctx.font = 'bold 10px sans-serif'
+          ctx.fillStyle = '#e2e8f0'
+          ctx.fillText(String(pl.name || '').slice(0, 8), cx + 54, cy + 32)
+          ctx.fillStyle = pl.ready ? '#4ade80' : '#94a3b8'
+          ctx.fillText(pl.uid === roomState.hostUid ? '👑 房主' : pl.ready ? '✔ 準備好了' : '… 尚未準備', cx + 54, cy + 47)
+        })
+        ctx.textAlign = 'center'
+      }
       return
     }
 
@@ -6251,8 +6353,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
     ctx.textAlign = 'left'
     ctx.font = 'bold 11px monospace'
-    ctx.fillStyle = p.slot === 0 ? '#f87171' : '#38bdf8'
-    const livesTxt = (p.slot === 0 ? '1UP ' : '2UP ') + '❤'.repeat(Math.max(0, p.lives))
+    const myMeta = SLOT_META[p.slot] || SLOT_META[0]
+    ctx.fillStyle = myMeta.color
+    const livesTxt = myMeta.up + ' ' + '❤'.repeat(Math.max(0, p.lives))
     ctx.fillText(livesTxt, 52, 24)
     // 護甲格（盾形，空格為暗色）
     // 放在第二列右側，避開 SCORE
@@ -6286,6 +6389,34 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.fillStyle = i < world.tank.hp ? '#4ade80' : '#334155'
         ctx.fillRect(48 + i * 26, 61, 22, 8)
       }
+    }
+
+    // 隊友在畫面外：左右邊緣代表色箭頭＋距離
+    for (const r of Object.values(world.remotes)) {
+      if (!r.alive && !(r.lives > 0)) continue
+      const rx = r.x - world.cameraX
+      if (rx >= -6 && rx <= W + 6) continue
+      const left = rx < 0
+      const rMeta = SLOT_META[r.slot] || SLOT_META[1]
+      const ay = Math.max(70, Math.min(GROUND_Y - 20, (r.y || GROUND_Y) - 26))
+      const ax = left ? 10 : W - 10
+      const dist = Math.round(Math.abs(left ? rx : rx - W) / 10)
+      const bob = Math.sin(world.time * 6) * 2
+      ctx.save()
+      ctx.translate(ax + (left ? bob : -bob), ay)
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.75)'
+      ctx.fillRect(left ? 6 : -46, -9, 40, 18)
+      ctx.fillStyle = rMeta.color
+      ctx.beginPath()
+      ctx.moveTo(left ? -2 : 2, 0)
+      ctx.lineTo(left ? 8 : -8, -8)
+      ctx.lineTo(left ? 8 : -8, 8)
+      ctx.closePath()
+      ctx.fill()
+      ctx.font = 'bold 9px monospace'
+      ctx.textAlign = 'center'
+      ctx.fillText(rMeta.tag + ' ' + dist + 'm', left ? 26 : -26, 3)
+      ctx.restore()
     }
 
     // 隊友狀態 HUD（右上角，支援最多 3 名隊友）
@@ -6385,6 +6516,14 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   function applyServerState(ms) {
     if (!ms) return
     roomState = ms
+    if (ms.launchAt && ms.launchAt !== seenLaunchAt) {
+      seenLaunchAt = ms.launchAt
+      localLaunchDeadline = Date.now() + COUNTDOWN_MS
+      playSfx('pow')
+    } else if (!ms.launchAt) {
+      seenLaunchAt = 0
+      localLaunchDeadline = 0
+    }
     updateLobbyUi(ms)
 
     const me = api.getMe ? api.getMe() : { uid: 'local' }
@@ -6552,6 +6691,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       for (const pl of Object.values(ms.players || {})) {
         if (pl.uid === me.uid) {
           world.player.slot = pl.slot
+          world.player.charId = charOf(pl)
           continue
         }
         activeRemoteUids.add(pl.uid)
@@ -6576,6 +6716,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           rm.weapon = pl.weapon
           rm.score = pl.score
           rm.slot = pl.slot
+          rm.charId = charOf(pl)
           rm.name = pl.name
           rm.invulnTimer = pl.invuln ? 1 : 0
           if (pl.knife) rm.knifeTimer = 0.15
@@ -6833,7 +6974,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const players = Object.values(ms.players || {}).sort((a, b) => a.slot - b.slot)
     const myPlayer = ms.players && ms.players[me.uid]
     const joined = Boolean(myPlayer)
-    const key = ms.status + '|' + ms.stageId + '|' + (ms.hostUid || '') + '|' + me.uid + '|' + (localMode ? 1 : 0) + '|' + players.map((p) => p.uid + ':' + p.slot + ':' + (p.score || 0) + ':' + (p.kills || 0) + ':' + (p.pows || 0)).join(',')
+    const key = ms.status + '|' + ms.stageId + '|' + (ms.hostUid || '') + '|' + me.uid + '|' + (localMode ? 1 : 0) + '|' + players.map((p) => p.uid + ':' + p.slot + ':' + charOf(p) + ':' + (p.ready ? 1 : 0) + ':' + (p.score || 0) + ':' + (p.kills || 0) + ':' + (p.pows || 0)).join(',') + '|' + (ms.launchAt || 0)
     const nowMs = Date.now()
     if (key === lastLobbyKey) return
     if (ms.status === 'playing' && lastLobbyKey.startsWith('playing|' + ms.stageId + '|') && nowMs - lastLobbyDomMs < 1000 && players.length === lastLobbyKey.split('|')[5].split(',').filter(Boolean).length) {
@@ -6856,11 +6997,19 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (players.length === 0) {
         rosterEl.innerHTML = '目前尚無隊員，點「🙋 加入小隊」或直接「🚀 直接出擊」即可出擊（最多 4 人群組同房合作）！'
       } else {
+        const charCount = {}
+        players.forEach((p) => { const c = charOf(p); charCount[c] = (charCount[c] || 0) + 1 })
+        const inLobby = ms.status !== 'playing'
         rosterEl.innerHTML = players.map((p) => {
           const sMeta = SLOT_META[p.slot] || SLOT_META[0]
-          const badge = '<b style="color:' + sMeta.color + '">[' + sMeta.label + ']</b>'
+          const cMeta = CHAR_META[charOf(p)]
+          const dot = '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + sMeta.color + ';margin-right:4px;vertical-align:middle"></span>'
+          const badge = dot + '<b style="color:' + sMeta.color + '">' + sMeta.tag + '</b> ' + cMeta.name + (charCount[charOf(p)] > 1 ? '<span class="muted">（同角色，看顏色）</span>' : '')
           const tags = (p.uid === ms.hostUid ? ' 👑' : '') + (p.uid === me.uid ? ' (你)' : '')
-          return badge + ' ' + String(p.name || '').replace(/[<>&]/g, '') + tags + ' — ' + (p.score || 0).toLocaleString() + ' 分（擊殺 ' + (p.kills || 0) + ' / 戰俘 ' + (p.pows || 0) + '）'
+          const tail = inLobby
+            ? (p.uid === ms.hostUid ? ' — 房主' : p.ready ? ' — ✔ 準備好了' : ' — … 尚未準備')
+            : ' — ' + (p.score || 0).toLocaleString() + ' 分（擊殺 ' + (p.kills || 0) + ' / 戰俘 ' + (p.pows || 0) + '）'
+          return badge + '・' + String(p.name || '').replace(/[<>&]/g, '') + tags + tail
         }).join('<br>')
       }
     }
@@ -6895,10 +7044,21 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         startBtn.disabled = false
         joinBtn.disabled = false
         if (joined) {
-          joinBtn.textContent = '✅ 已在隊中 (P' + ((myPlayer.slot || 0) + 1) + ')（點退出）'
+          joinBtn.textContent = '🚪 退出小隊（P' + ((myPlayer.slot || 0) + 1) + '）'
           joinBtn.classList.remove('pri')
-          startBtn.textContent = '🚀 開始任務 (' + players.length + '/4)'
-          startBtn.classList.add('pri')
+          const isHost = ms.hostUid === me.uid
+          if (ms.launchAt) {
+            startBtn.textContent = '⏳ 倒數中…'
+            startBtn.classList.add('pri')
+            startBtn.disabled = isHost
+          } else if (isHost || players.length <= 1) {
+            const readyN = players.filter((p) => p.ready || p.uid === ms.hostUid).length
+            startBtn.textContent = players.length <= 1 ? '🚀 開始任務' : '🚀 開始任務（' + readyN + '/' + players.length + ' 準備）'
+            startBtn.classList.add('pri')
+          } else {
+            startBtn.textContent = myPlayer.ready ? '↩️ 取消準備' : '✋ 準備好了'
+            startBtn.classList.toggle('pri', !myPlayer.ready)
+          }
         } else {
           joinBtn.textContent = '🙋 加入小隊'
           joinBtn.classList.add('pri')
@@ -7102,12 +7262,21 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   bindBtn('metal-join', async () => {
     const me = api.getMe ? api.getMe() : { uid: 'local' }
     const joined = Boolean(roomState && roomState.players && roomState.players[me.uid])
-    const r = await api.post(joined ? 'metal/leave' : 'metal/join', {})
+    const r = await api.post(joined ? 'metal/leave' : 'metal/join', { charId: selectedChar })
     if (r && !r.ok && r.error) api.toast(r.error)
   })
   bindBtn('metal-start', async () => {
     if (roomState && roomState.status === 'playing') return
-    const r = await api.post('metal/start', {})
+    const me = api.getMe ? api.getMe() : { uid: 'local' }
+    const mine = roomState && roomState.players ? roomState.players[me.uid] : null
+    const nPlayers = roomState && roomState.players ? Object.keys(roomState.players).length : 0
+    if (!localMode && mine && roomState.hostUid !== me.uid && nPlayers > 1) {
+      // 非房主：切換準備
+      const rr = await api.post('metal/ready', { ready: !mine.ready })
+      if (rr && !rr.ok && rr.error) api.toast(rr.error)
+      return
+    }
+    const r = await api.post('metal/start', { charId: selectedChar })
     if (!r || !r.ok) {
       // 未登入或離線環境自動啟用單機試玩（採用目前所選 4 大關卡）
       localMode = true
@@ -7178,15 +7347,32 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   document.querySelectorAll('[data-mchar]').forEach((btn) => {
     btn.addEventListener('click', () => {
       btn.blur()
-      const slot = Number(btn.getAttribute('data-mchar'))
-      if (![0, 1, 2, 3].includes(slot)) return
-      selectedSlot = slot
-      document.querySelectorAll('[data-mchar]').forEach((b) => {
-        b.classList.toggle('pri', Number(b.getAttribute('data-mchar')) === slot)
-      })
-      if (world && world.player) world.player.slot = slot
+      const c = Number(btn.getAttribute('data-mchar'))
+      if (![0, 1, 2, 3].includes(c)) return
+      selectedChar = c
+      try { localStorage.setItem(CHAR_STORE_KEY, String(c)) } catch {}
+      syncCharButtons()
+      if (world && world.player && (localMode || !roomState || roomState.status !== 'playing')) world.player.charId = c
+      const me = api.getMe ? api.getMe() : { uid: 'local' }
+      if (!localMode && roomState && roomState.players && roomState.players[me.uid]) {
+        if (roomState.status === 'playing') api.toast('任務進行中，下一局才會換角色')
+        else api.post('metal/char', { charId: c })
+      }
     })
   })
+  function syncCharButtons() {
+    document.querySelectorAll('[data-mchar]').forEach((b) => {
+      b.classList.toggle('pri', Number(b.getAttribute('data-mchar')) === selectedChar)
+    })
+  }
+  syncCharButtons()
+  // 倒數期間每 250ms 刷新大廳按鈕文字
+  setInterval(() => {
+    if (!roomState || !roomState.launchAt || roomState.status === 'playing') return
+    const startBtn = $('metal-start')
+    const left = countdownLeftMs()
+    if (startBtn) startBtn.textContent = left > 0 ? '⏳ ' + Math.ceil(left / 1000) + ' 秒後出擊' : '🚀 出擊！'
+  }, 250)
 
   // ── 註冊 SSE + WebSocket 回呼與啟動主迴圈 ──
   window.__METAL_ON_STATE__ = applyServerState

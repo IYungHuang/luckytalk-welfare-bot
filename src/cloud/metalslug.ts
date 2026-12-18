@@ -56,11 +56,24 @@ export const METAL_STAGES: Record<MetalStageId, MetalStageMeta> = {
 export const METAL_MAX_PLAYERS = 4
 export const METAL_START_LIVES = 5
 export const METAL_START_GRENADES = 6
+/** 全員準備或房主強制開始後的倒數（毫秒） */
+export const METAL_COUNTDOWN_MS = 3000
+export type MetalCharId = 0 | 1 | 2 | 3
+
+function toCharId(v: unknown): MetalCharId | undefined {
+	const n = Number(v)
+	return n === 0 || n === 1 || n === 2 || n === 3 ? n : undefined
+}
 
 export interface MetalPlayerState {
 	uid: string
 	name: string
-	slot: 0 | 1 | 2 | 3 // 0 = P1 (馬可), 1 = P2 (菲奧), 2 = P3 (塔馬), 3 = P4 (英里)
+	/** 玩家編號（P1–P4，依加入順序），決定代表色 */
+	slot: 0 | 1 | 2 | 3
+	/** 角色外觀（0 馬可／1 菲奧／2 塔馬／3 英里），可重複；舊資料無此欄時以 slot 代替 */
+	charId?: MetalCharId
+	/** 大廳準備狀態 */
+	ready?: boolean
 	x: number
 	y: number
 	vx: number
@@ -137,6 +150,10 @@ export interface MetalRoomState {
 	status: MetalStatus
 	stageId: MetalStageId
 	round: number
+	/** 倒數結束時間（0＝未倒數） */
+	launchAt?: number
+	/** 倒數是否由房主強制發起（強制倒數不因有人取消準備而中止） */
+	launchForced?: boolean
 	seed: number
 	hostUid: string | null
 	startedAt: number
@@ -188,6 +205,8 @@ export function newMetalRoom(round = 1): MetalRoomState {
 		status: 'lobby',
 		stageId,
 		round,
+		launchAt: 0,
+		launchForced: false,
 		seed: 2025,
 		hostUid: null,
 		startedAt: 0,
@@ -218,10 +237,13 @@ export function joinMetalRoom(
 	room: MetalRoomState,
 	player: { uid: string; name: string },
 	now = Date.now(),
+	charId?: unknown,
 ): boolean {
+	const wantChar = toCharId(charId)
 	const existing = room.players[player.uid]
 	if (existing) {
 		existing.name = player.name
+		if (wantChar !== undefined && room.status !== 'playing') existing.charId = wantChar
 		existing.updatedAt = now
 		if (!room.hostUid) room.hostUid = player.uid
 		return true
@@ -236,6 +258,8 @@ export function joinMetalRoom(
 		uid: player.uid,
 		name: player.name,
 		slot,
+		charId: wantChar ?? slot,
+		ready: false,
 		x: 110 + slot * 42,
 		y: 320,
 		vx: 0,
@@ -268,6 +292,10 @@ export function leaveMetalRoom(room: MetalRoomState, uid: string): void {
 	}
 	delete room.players[uid]
 	const remaining = Object.keys(room.players)
+	if (remaining.length === 0) {
+		room.launchAt = 0
+		room.launchForced = false
+	}
 	if (room.hostUid === uid) {
 		room.hostUid = remaining[0] ?? null
 	}
@@ -325,6 +353,9 @@ export function startMetalMission(
 		p.updatedAt = now
 	})
 
+	for (const p of players) p.ready = false
+	room.launchAt = 0
+	room.launchForced = false
 	room.round += 1
 	room.seed = (now % 999983) + 31
 	room.status = 'playing'
@@ -353,6 +384,8 @@ export function startMetalMission(
 export function resetMetalToLobby(room: MetalRoomState): void {
 	const st = METAL_STAGES[room.stageId] ?? METAL_STAGES.jungle
 	room.status = 'lobby'
+	room.launchAt = 0
+	room.launchForced = false
 	room.startedAt = 0
 	room.finishedAt = 0
 	room.cameraX = 0
@@ -375,12 +408,83 @@ export function resetMetalToLobby(room: MetalRoomState): void {
 	room.tank = newMetalTank(room.stageId)
 	for (const p of Object.values(room.players)) {
 		p.inTank = false
+		p.ready = false
 		p.alive = true
 		p.lives = METAL_START_LIVES
 		p.score = 0
 		p.kills = 0
 		p.pows = 0
 	}
+}
+
+/** 換角色（僅大廳／結算時可換，可與隊友重複） */
+export function setMetalChar(room: MetalRoomState, uid: string, charId: unknown): boolean {
+	const p = room.players[uid]
+	const c = toCharId(charId)
+	if (!p || c === undefined || room.status === 'playing') return false
+	p.charId = c
+	return true
+}
+
+/** 切換準備；全員準備即開始倒數，非強制倒數中有人取消則中止 */
+export function setMetalReady(
+	room: MetalRoomState,
+	uid: string,
+	ready: boolean,
+	now = Date.now(),
+): boolean {
+	const p = room.players[uid]
+	if (!p || room.status === 'playing') return false
+	p.ready = ready
+	const list = Object.values(room.players)
+	if (ready && !room.launchAt && list.length > 0 && list.every((x) => x.ready)) {
+		room.launchAt = now + METAL_COUNTDOWN_MS
+		room.launchForced = false
+	} else if (!ready && room.launchAt && !room.launchForced) {
+		room.launchAt = 0
+	}
+	return true
+}
+
+/**
+ * 「開始任務」：單人直接開局；房主強制倒數；其他隊員視同按下準備。
+ * 回傳 'started'（已開局）、'countdown'（倒數中）或 'ready'（已準備，等待他人）。
+ */
+export function requestMetalStart(
+	room: MetalRoomState,
+	starter: { uid: string; name: string },
+	now = Date.now(),
+	charId?: unknown,
+): 'started' | 'countdown' | 'ready' {
+	if (room.status === 'playing') return 'started'
+	if (!room.players[starter.uid]) joinMetalRoom(room, starter, now, charId)
+	// 小隊已滿而加不進來的旁觀者不能發動開局
+	if (!room.players[starter.uid]) return room.launchAt ? 'countdown' : 'ready'
+	if (Object.keys(room.players).length <= 1) {
+		startMetalMission(room, starter, now)
+		return 'started'
+	}
+	if (room.hostUid === starter.uid) {
+		if (!room.launchAt) room.launchAt = now + METAL_COUNTDOWN_MS
+		room.launchForced = true
+		return 'countdown'
+	}
+	setMetalReady(room, starter.uid, true, now)
+	return room.launchAt ? 'countdown' : 'ready'
+}
+
+/** 倒數到期才開局；可重複呼叫（冪等），只有第一次會真的開局 */
+export function tickMetalLaunch(room: MetalRoomState, now = Date.now()): boolean {
+	if (room.status === 'playing' || !room.launchAt || now < room.launchAt) return false
+	const hostUid = room.hostUid && room.players[room.hostUid] ? room.hostUid : Object.keys(room.players)[0]
+	if (!hostUid) {
+		room.launchAt = 0
+		room.launchForced = false
+		return false
+	}
+	const host = room.players[hostUid]!
+	startMetalMission(room, { uid: host.uid, name: host.name }, now)
+	return true
 }
 
 export interface SyncMetalInput {

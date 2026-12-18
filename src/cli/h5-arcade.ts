@@ -21,9 +21,12 @@ import {
 	joinMetalRoom,
 	leaveMetalRoom,
 	newMetalRoom,
+	requestMetalStart,
 	resetMetalToLobby,
-	startMetalMission,
+	setMetalChar,
+	setMetalReady,
 	syncMetalPlayer,
+	tickMetalLaunch,
 	type MetalRoomState,
 	type SyncMetalInput,
 } from '../cloud/metalslug.js'
@@ -982,6 +985,18 @@ function broadcastHub(h: ArcadeHub, persist = true) {
 		pushWs(h, { type: 'state', serverNow: Date.now(), metal: h.metal, race: h.race })
 	}
 	pushSse(h)
+}
+
+/** 倒數到期時由伺服器開局（tickMetalLaunch 冪等，重複排程也只開一次） */
+function scheduleMetalLaunch(gh: ArcadeHub) {
+	const at = gh.metal.launchAt || 0
+	if (!at) return
+	setTimeout(
+		() => {
+			if (tickMetalLaunch(gh.metal)) broadcastGameHub(gh)
+		},
+		Math.max(0, at - Date.now()) + 30,
+	)
 }
 
 function broadcastGameHub(gh: ArcadeHub, persist = true) {
@@ -3893,8 +3908,9 @@ export async function handleArcadeRequest(
 	}
 
 	// ── 11. Iron Slug (鋼鐵突擊 2–4 人線上合作) ──
+	if (action.startsWith('metal/') && tickMetalLaunch(gh.metal)) broadcastGameHub(gh, false)
 	if (action === 'metal/join') {
-		const ok = joinMetalRoom(gh.metal, player)
+		const ok = joinMetalRoom(gh.metal, player, Date.now(), body.charId)
 		broadcastGameHub(gh, false)
 		return (
 			ctx.json(res, ok ? 200 : 400, {
@@ -3918,9 +3934,21 @@ export async function handleArcadeRequest(
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'metal/start') {
-		startMetalMission(gh.metal, player)
+		const phase = requestMetalStart(gh.metal, player, Date.now(), body.charId)
+		if (phase === 'countdown') scheduleMetalLaunch(gh)
 		broadcastGameHub(gh, false)
-		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
+		return (ctx.json(res, 200, { ok: true, phase, state: publicHub(h) }), true)
+	}
+	if (action === 'metal/char') {
+		const ok = setMetalChar(gh.metal, player.uid, body.charId)
+		broadcastGameHub(gh, false)
+		return (ctx.json(res, ok ? 200 : 400, { ok, state: publicHub(h) }), true)
+	}
+	if (action === 'metal/ready') {
+		const ok = setMetalReady(gh.metal, player.uid, body.ready !== false)
+		if (gh.metal.launchAt) scheduleMetalLaunch(gh)
+		broadcastGameHub(gh, false)
+		return (ctx.json(res, ok ? 200 : 400, { ok, state: publicHub(h) }), true)
 	}
 	if (action === 'metal/reset') {
 		resetMetalToLobby(gh.metal)
