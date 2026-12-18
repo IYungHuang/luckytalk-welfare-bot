@@ -619,7 +619,47 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		expect(room.players.u1.armor).toBe(3)
 	})
 
-	it('client JS payload parses cleanly without syntax errors', () => {
+	it('syncs player coins monotonically and clamps them', () => {
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'P1' }, 1000)
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
+		const base = {
+			x: 120,
+			y: 320,
+			vx: 0,
+			vy: 0,
+			facing: 1 as const,
+			aimY: 0 as const,
+			crouch: false,
+			shooting: false,
+			knife: false,
+			inTank: false,
+			alive: true,
+			invuln: false,
+			lives: 5,
+			weapon: 'P',
+			ammo: 999,
+			grenades: 6,
+			score: 0,
+			kills: 0,
+			pows: 0,
+		}
+		syncMetalPlayer(room, { uid: 'u1', name: 'P1' }, { ...base, coins: 15 }, 3000)
+		expect(room.players.u1.coins).toBe(15)
+		syncMetalPlayer(room, { uid: 'u1', name: 'P1' }, { ...base, coins: 9 }, 3100)
+		expect(room.players.u1.coins).toBe(15)
+		syncMetalPlayer(room, { uid: 'u1', name: 'P1' }, { ...base, coins: 9999 }, 3200)
+		expect(room.players.u1.coins).toBe(999)
+	})
+
+	it('client JS payload parses cleanly without syntax errors and includes P1/P2 pause/audio/ally/gamepad', () => {
 		expect(() => new Function(METALSLUG_CLIENT_JS)).not.toThrow()
+		expect(METALSLUG_CLIENT_JS).toContain("METAL_AUDIO_KEY = 'metal.audio'")
+		expect(METALSLUG_CLIENT_JS).toContain('metal-pause')
+		expect(METALSLUG_CLIENT_JS).toContain('metal-bgm-btn')
+		expect(METALSLUG_CLIENT_JS).toContain('metal-vol')
+		expect(METALSLUG_CLIENT_JS).toContain('DOWN')
+		expect(METALSLUG_CLIENT_JS).toContain('readGamepad')
+		expect(METALSLUG_CLIENT_JS).toContain('reducedMotion')
 	})
 })

@@ -113,6 +113,8 @@ export interface MetalPlayerState {
 	ammo: number
 	grenades: number
 	armor: number
+	/** 本局拾取／結算用金幣（僅供結算面板顯示，同步可不帶） */
+	coins?: number
 	score: number
 	kills: number
 	pows: number
@@ -172,6 +174,8 @@ export interface MetalRoomState {
 	status: MetalStatus
 	stageId: MetalStageId
 	round: number
+	/** 已寫入排行榜的局號（避免同局重複累計） */
+	recordedRound?: number
 	/** 倒數結束時間（0＝未倒數） */
 	launchAt?: number
 	/** 倒數是否由房主強制發起（強制倒數不因有人取消準備而中止） */
@@ -227,6 +231,7 @@ export function newMetalRoom(round = 1): MetalRoomState {
 		status: 'lobby',
 		stageId,
 		round,
+		recordedRound: 0,
 		launchAt: 0,
 		launchForced: false,
 		seed: 2025,
@@ -300,6 +305,7 @@ export function joinMetalRoom(
 		ammo: 999,
 		grenades: METAL_START_GRENADES,
 		armor: 0,
+		coins: 0,
 		score: 0,
 		kills: 0,
 		pows: 0,
@@ -374,6 +380,7 @@ export function startMetalMission(
 		p.ammo = loadout.ammo
 		p.grenades = loadout.grenades
 		p.armor = loadout.armor
+		p.coins = 0
 		p.score = 0
 		p.kills = 0
 		p.pows = 0
@@ -442,6 +449,7 @@ export function resetMetalToLobby(room: MetalRoomState): void {
 		p.ammo = 999
 		p.grenades = METAL_START_GRENADES
 		p.armor = 0
+		p.coins = 0
 		p.score = 0
 		p.kills = 0
 		p.pows = 0
@@ -507,7 +515,8 @@ export function requestMetalStart(
 /** 倒數到期才開局；可重複呼叫（冪等），只有第一次會真的開局 */
 export function tickMetalLaunch(room: MetalRoomState, now = Date.now()): boolean {
 	if (room.status === 'playing' || !room.launchAt || now < room.launchAt) return false
-	const hostUid = room.hostUid && room.players[room.hostUid] ? room.hostUid : Object.keys(room.players)[0]
+	const hostUid =
+		room.hostUid && room.players[room.hostUid] ? room.hostUid : Object.keys(room.players)[0]
 	if (!hostUid) {
 		room.launchAt = 0
 		room.launchForced = false
@@ -537,6 +546,7 @@ export interface SyncMetalInput {
 	ammo: number
 	grenades: number
 	armor?: number
+	coins?: number
 	score: number
 	kills: number
 	pows: number
@@ -627,6 +637,8 @@ export function syncMetalPlayer(
 	if (input.armor !== undefined) {
 		p.armor = Math.max(0, Math.min(3, Math.floor(Number(input.armor) || 0)))
 	}
+	if (input.coins !== undefined)
+		p.coins = Math.max(p.coins ?? 0, Math.min(999, Math.floor(Number(input.coins) || 0)))
 	p.score = Math.max(p.score, Math.min(9_999_999, Math.floor(Number(input.score) || 0)))
 	p.kills = Math.max(p.kills, Math.min(9999, Math.floor(Number(input.kills) || 0)))
 	p.pows = Math.max(p.pows, Math.min(99, Math.floor(Number(input.pows) || 0)))

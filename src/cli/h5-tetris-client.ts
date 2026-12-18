@@ -108,6 +108,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.trackCache = new Map()
       this.playing = false
       this.muted = false
+      this.volume = 0.8
       this.seqTimer = null
       this.step = 0
       this.bpm = 124
@@ -147,11 +148,11 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.masterComp.release.value = 0.16
 
       this.masterGain = ctx.createGain()
-      this.masterGain.gain.value = this.muted ? 0 : 1.25
+      this.masterGain.gain.value = this.muted ? 0 : 1.25 * this.volume
 
       // 音效專屬空間感匯流排（柔化濾波＋立體聲殘響，清晰且融入音樂）
       this.sfxGain = ctx.createGain()
-      this.sfxGain.gain.value = this.muted ? 0 : 0.88
+      this.sfxGain.gain.value = this.muted ? 0 : 0.88 * this.volume
 
       this.sfxFilter = ctx.createBiquadFilter()
       this.sfxFilter.type = 'lowpass'
@@ -201,8 +202,15 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.muted = Boolean(m)
       if (!this.ctx) return
       const now = this.ctx.currentTime
-      if (this.masterGain) this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1.25, now, 0.04)
-      if (this.sfxGain) this.sfxGain.gain.setTargetAtTime(this.muted ? 0 : 0.88, now, 0.04)
+      if (this.masterGain) this.masterGain.gain.setTargetAtTime(this.muted ? 0 : 1.25 * this.volume, now, 0.04)
+      if (this.sfxGain) this.sfxGain.gain.setTargetAtTime(this.muted ? 0 : 0.88 * this.volume, now, 0.04)
+    }
+    setVolume(v) {
+      this.volume = Math.max(0, Math.min(1, Number(v) || 0))
+      if (!this.ctx || this.muted) return
+      const now = this.ctx.currentTime
+      if (this.masterGain) this.masterGain.gain.setTargetAtTime(1.25 * this.volume, now, 0.04)
+      if (this.sfxGain) this.sfxGain.gain.setTargetAtTime(0.88 * this.volume, now, 0.04)
     }
 
     // 依檔名自動分類 4 軌角色（Drums / Bass / Harmony / Lead）
@@ -288,7 +296,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
               const ct = resp.headers.get('content-type') || ''
               if (!resp.ok || !/audio|octet-stream/i.test(ct)) resp = null
             } catch { resp = null }
-            if (!resp) resp = await fetch('/api/arcade/assets/tetris/file?path=' + encodeURIComponent(item.path))
+            if (!resp) resp = await fetch('/api/arcade/assets/tetris/file?v=1&path=' + encodeURIComponent(item.path))
             if (!resp.ok) return
             const ab = await resp.arrayBuffer()
             bufs[i] = await ctx.decodeAudioData(ab)
@@ -1394,6 +1402,27 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   let currentLockDelay = 0.54
   let bgWaveSpeed = 0.85
 
+  const TETRIS_PREFS_KEY = 'tetris.prefs.v1'
+  let tetPrefs = { das: 135, arr: 35, sdf: 45, ghost: true, muted: false, vol: 0.8, highQuality: true, worldIdx: 0 }
+  try {
+    const raw = localStorage.getItem(TETRIS_PREFS_KEY)
+    if (raw) {
+      const p = JSON.parse(raw)
+      if (typeof p.das === 'number') tetPrefs.das = Math.max(70, Math.min(220, Math.round(p.das)))
+      if (typeof p.arr === 'number') tetPrefs.arr = Math.max(0, Math.min(80, Math.round(p.arr)))
+      if (typeof p.sdf === 'number') tetPrefs.sdf = Math.max(15, Math.min(80, Math.round(p.sdf)))
+      if (typeof p.ghost === 'boolean') tetPrefs.ghost = p.ghost
+      if (typeof p.muted === 'boolean') tetPrefs.muted = p.muted
+      if (typeof p.vol === 'number') tetPrefs.vol = Math.max(0, Math.min(1, p.vol))
+      if (typeof p.highQuality === 'boolean') tetPrefs.highQuality = p.highQuality
+      if (typeof p.worldIdx === 'number') tetPrefs.worldIdx = Math.max(0, Math.min(WORLDS.length - 1, Math.floor(p.worldIdx)))
+    }
+  } catch {}
+  function saveTetPrefs() {
+    try { localStorage.setItem(TETRIS_PREFS_KEY, JSON.stringify(tetPrefs)) } catch {}
+  }
+  const pendingGarbage = []
+
   function computeWave(totalLines) {
     const stage = Math.floor(totalLines / 15)
     const stageLine = totalLines % 15
@@ -1508,6 +1537,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   }
 
   function spawnSparks(gx, gy, color, count = 12) {
+    if (api.reducedMotion && api.reducedMotion()) return
     for (let i = 0; i < count; i++) {
       const ang = Math.random() * Math.PI * 2
       const spd = 60 + Math.random() * 200
@@ -1704,16 +1734,29 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       bg3d.triggerPulse(0.45 + cleared * 0.28, 0.08 + cleared * 0.07)
       if (!inZone) {
         lines += cleared
+        let remainOffset = cleared
+        let offsetCount = 0
+        while (remainOffset > 0 && pendingGarbage.length > 0) {
+          const head = pendingGarbage[0]
+          const cut = Math.min(remainOffset, head.lines)
+          head.lines -= cut
+          remainOffset -= cut
+          offsetCount += cut
+          if (head.lines <= 0) pendingGarbage.shift()
+        }
+        const netCleared = Math.max(0, cleared - offsetCount)
         const basePts = [0, 100, 300, 500, 800][cleared] || cleared * 250
         const comboBonus = combo > 0 ? combo * 50 * level : 0
         score += basePts * level + comboBonus
         zoneMeter = Math.min(100, zoneMeter + [0, 14, 28, 45, 68][cleared])
         const names = ['', 'SINGLE', 'DOUBLE', 'TRIPLE', 'TETRIS!']
-        if (cleared >= 2 || combo >= 2) {
+        if (offsetCount > 0) {
+          showCallout('🛡 OFFSET -' + offsetCount)
+        } else if (cleared >= 2 || combo >= 2) {
           showCallout((names[cleared] || cleared + ' LINES') + (combo > 0 ? ' · ' + (combo + 1) + 'x COMBO' : ''))
         }
         syncWaveProgression(true)
-        api.post('tetris/score', { score, linesDelta: cleared, mini: encodeMini(), alive: true })
+        api.post('tetris/score', { score, linesDelta: cleared, attackLines: netCleared, mini: encodeMini(), alive: true })
       } else {
         showCallout('ZONE +' + zoneLines + ' LINES')
       }
@@ -1856,6 +1899,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     zoneLines = 0
     paused = false
     running = true
+    pendingGarbage.length = 0
     sparks.length = 0
     beams.length = 0
     bg3d.setWorld(worldIdx)
@@ -1956,20 +2000,41 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
 
     // 影子與當前方塊
     if (cur && running) {
-      const gy = ghostY()
-      cur.m.forEach((r, dy) => r.forEach((v, dx) => {
-        if (v && gy + dy >= 0) drawBlock(cur.x + dx, gy + dy, cur.c, 1, true)
-      }))
+      if (tetPrefs.ghost) {
+        const gy = ghostY()
+        cur.m.forEach((r, dy) => r.forEach((v, dx) => {
+          if (v && gy + dy >= 0) drawBlock(cur.x + dx, gy + dy, cur.c, 1, true)
+        }))
+      }
       cur.m.forEach((r, dy) => r.forEach((v, dx) => {
         if (v && cur.y + dy >= 0) drawBlock(cur.x + dx, cur.y + dy, cur.c, 1, false)
       }))
+    }
+    // 左側對戰垃圾行預告條（高度對應待落行數＋倒數秒數）
+    if (pendingGarbage.length > 0) {
+      const totalG = pendingGarbage.reduce((acc, g) => acc + g.lines, 0)
+      const minT = Math.max(0, Math.min(...pendingGarbage.map((g) => g.timer)))
+      const barH = Math.min(H - 8, totalG * CELL)
+      const pulse = minT < 0.9 ? (0.55 + 0.45 * Math.sin(performance.now() * 0.02)) : 0.85
+      ctx.save()
+      ctx.fillStyle = 'rgba(239, 68, 68, ' + pulse.toFixed(2) + ')'
+      ctx.fillRect(0, H - barH, 6, barH)
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.86)'
+      ctx.fillRect(8, H - Math.max(22, barH), 44, 18)
+      ctx.fillStyle = '#fca5a5'
+      ctx.font = 'bold 10px monospace'
+      ctx.textAlign = 'left'
+      ctx.fillText('+' + totalG + ' ' + minT.toFixed(1) + 's', 11, H - Math.max(22, barH) + 13)
+      ctx.restore()
     }
 
     // 消行白閃
     if (clearFlash > 0) {
       clearFlash = Math.max(0, clearFlash - dt)
-      ctx.fillStyle = 'rgba(255,255,255,' + (clearFlash * 1.2).toFixed(3) + ')'
-      ctx.fillRect(0, 0, W, H)
+      if (!(api.reducedMotion && api.reducedMotion())) {
+        ctx.fillStyle = 'rgba(255,255,255,' + (clearFlash * 1.2).toFixed(3) + ')'
+        ctx.fillRect(0, 0, W, H)
+      }
     }
 
     // 圓形柔光粒子＋光絲拖尾（無任何方形顆粒）
@@ -2054,6 +2119,47 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   if (ro) ro.observe(stageEl)
   syncBgSize()
 
+  let gpTetPrev = { a: false, b: false, x: false, y: false, lb: false, rb: false, up: false, start: false, dir: 0 }
+  let gpMoveNextAt = 0
+  let gpSoftNextAt = 0
+  function pollTetGamepad(ts) {
+    const gp = api.readGamepad && api.readGamepad()
+    if (!gp) {
+      gpTetPrev.dir = 0
+      gpTetPrev.start = false
+      return
+    }
+    if (gp.start && !gpTetPrev.start && running) $('tet-pause')?.click()
+    gpTetPrev.start = gp.start
+    if (!running || paused || !cur) return
+    const dir = (gp.dpadL || gp.lx < -0.45) ? -1 : (gp.dpadR || gp.lx > 0.45) ? 1 : 0
+    if (dir !== 0) {
+      if (dir !== gpTetPrev.dir) {
+        moveX(dir)
+        gpMoveNextAt = ts + tetPrefs.das
+      } else if (ts >= gpMoveNextAt) {
+        moveX(dir)
+        gpMoveNextAt = ts + Math.max(10, tetPrefs.arr)
+      }
+    }
+    gpTetPrev.dir = dir
+    if (gp.dpadD || gp.ly > 0.5) {
+      if (ts >= gpSoftNextAt) {
+        softDrop()
+        gpSoftNextAt = ts + tetPrefs.sdf
+      }
+    } else {
+      gpSoftNextAt = 0
+    }
+    if (gp.a && !gpTetPrev.a) rotatePiece(1)
+    if (gp.b && !gpTetPrev.b) rotatePiece(-1)
+    if ((gp.x || gp.dpadU) && !(gpTetPrev.x || gpTetPrev.up)) hardDrop()
+    if ((gp.lb || gp.rb) && !(gpTetPrev.lb || gpTetPrev.rb)) holdSwap()
+    if ((gp.y || gp.rt > 0.5) && !gpTetPrev.y) enterZone()
+    gpTetPrev.a = gp.a; gpTetPrev.b = gp.b; gpTetPrev.x = gp.x; gpTetPrev.up = gp.dpadU
+    gpTetPrev.lb = gp.lb; gpTetPrev.rb = gp.rb; gpTetPrev.y = gp.y || gp.rt > 0.5
+  }
+
   function loop(ts) {
     requestAnimationFrame(loop)
     if (!lastTs) lastTs = ts
@@ -2063,6 +2169,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     const panelActive = $('p-tetris')?.classList.contains('active')
     if (!panelActive) return
 
+    pollTetGamepad(ts)
     const energy = audio.sampleEnergy()
 
     if (running && !paused && cur) {
@@ -2091,6 +2198,15 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       if (inZone && $('tet-zone-fill')) {
         $('tet-zone-fill').style.width = Math.max(0, Math.round((zoneTimer / ZONE_DURATION) * 100)) + '%'
       }
+      if (!inZone && pendingGarbage.length > 0) {
+        for (let i = pendingGarbage.length - 1; i >= 0; i--) {
+          pendingGarbage[i].timer -= dt
+          if (pendingGarbage[i].timer <= 0) {
+            const g = pendingGarbage.splice(i, 1)[0]
+            addGarbageLines(g.lines)
+          }
+        }
+      }
     }
 
     bg3d.render(ts / 1000, dt, energy, inZone, bgWaveSpeed)
@@ -2109,9 +2225,34 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     else audio.startMusic()
   }
   if ($('tet-zone-btn')) $('tet-zone-btn').onclick = (e) => { e.currentTarget?.blur?.(); enterZone() }
+  function syncTetPrefsUi() {
+    if ($('tet-fx-btn')) $('tet-fx-btn').textContent = bg3d.highQuality ? '✨ 高畫質' : '⚡ 節能'
+    if ($('tet-mute-btn')) $('tet-mute-btn').textContent = audio.muted ? '🔇 靜音' : '🔊 音樂'
+    if ($('tet-das')) $('tet-das').value = String(tetPrefs.das)
+    if ($('tet-das-v')) $('tet-das-v').textContent = tetPrefs.das + 'ms'
+    if ($('tet-arr')) $('tet-arr').value = String(tetPrefs.arr)
+    if ($('tet-arr-v')) $('tet-arr-v').textContent = tetPrefs.arr + 'ms'
+    if ($('tet-sdf')) $('tet-sdf').value = String(tetPrefs.sdf)
+    if ($('tet-sdf-v')) $('tet-sdf-v').textContent = tetPrefs.sdf + 'ms'
+    if ($('tet-ghost-btn')) {
+      $('tet-ghost-btn').textContent = tetPrefs.ghost ? '👻 Ghost：開' : '👻 Ghost：關'
+      $('tet-ghost-btn').classList.toggle('pri', tetPrefs.ghost)
+    }
+    if ($('tet-vol')) $('tet-vol').value = String(Math.round(tetPrefs.vol * 100))
+    if ($('tet-vol-v')) $('tet-vol-v').textContent = Math.round(tetPrefs.vol * 100) + '%'
+  }
+  worldIdx = tetPrefs.worldIdx
+  bg3d.setWorld(worldIdx)
+  bg3d.highQuality = tetPrefs.highQuality
+  audio.setMuted(tetPrefs.muted)
+  audio.setVolume(tetPrefs.vol)
+  syncTetPrefsUi()
+
   if ($('tet-world-btn')) $('tet-world-btn').onclick = (e) => {
     e.currentTarget?.blur?.()
     worldIdx = (worldIdx + 1) % WORLDS.length
+    tetPrefs.worldIdx = worldIdx
+    saveTetPrefs()
     bg3d.setWorld(worldIdx)
     updateHud()
     showCallout('STAGE: ' + WORLDS[worldIdx].name)
@@ -2119,12 +2260,46 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   if ($('tet-fx-btn')) $('tet-fx-btn').onclick = (e) => {
     e.currentTarget?.blur?.()
     bg3d.highQuality = !bg3d.highQuality
-    e.currentTarget.textContent = bg3d.highQuality ? '✨ 高畫質' : '⚡ 節能'
+    tetPrefs.highQuality = bg3d.highQuality
+    saveTetPrefs()
+    syncTetPrefsUi()
   }
   if ($('tet-mute-btn')) $('tet-mute-btn').onclick = (e) => {
     e.currentTarget?.blur?.()
     audio.setMuted(!audio.muted)
-    e.currentTarget.textContent = audio.muted ? '🔇 靜音' : '🔊 音樂'
+    tetPrefs.muted = audio.muted
+    saveTetPrefs()
+    syncTetPrefsUi()
+  }
+  if ($('tet-cfg-btn')) $('tet-cfg-btn').onclick = (e) => {
+    e.currentTarget?.blur?.()
+    const bar = $('tet-cfg-bar')
+    if (bar) {
+      bar.classList.toggle('hidden')
+      e.currentTarget.classList.toggle('pri', !bar.classList.contains('hidden'))
+    }
+  }
+  if ($('tet-das')) $('tet-das').oninput = (e) => {
+    tetPrefs.das = Math.max(70, Math.min(220, Number(e.target.value) || 135))
+    saveTetPrefs(); syncTetPrefsUi()
+  }
+  if ($('tet-arr')) $('tet-arr').oninput = (e) => {
+    tetPrefs.arr = Math.max(0, Math.min(80, Number(e.target.value) || 0))
+    saveTetPrefs(); syncTetPrefsUi()
+  }
+  if ($('tet-sdf')) $('tet-sdf').oninput = (e) => {
+    tetPrefs.sdf = Math.max(15, Math.min(80, Number(e.target.value) || 45))
+    saveTetPrefs(); syncTetPrefsUi()
+  }
+  if ($('tet-ghost-btn')) $('tet-ghost-btn').onclick = (e) => {
+    e.currentTarget?.blur?.()
+    tetPrefs.ghost = !tetPrefs.ghost
+    saveTetPrefs(); syncTetPrefsUi()
+  }
+  if ($('tet-vol')) $('tet-vol').oninput = (e) => {
+    tetPrefs.vol = Math.max(0, Math.min(1, Number(e.target.value) / 100))
+    audio.setVolume(tetPrefs.vol)
+    saveTetPrefs(); syncTetPrefsUi()
   }
   if ($('tet-load-btn') && $('tet-file-in')) {
     $('tet-load-btn').onclick = () => $('tet-file-in').click()
@@ -2225,6 +2400,13 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     if (softTimer) { clearInterval(softTimer); softTimer = null }
   }
   window.addEventListener('blur', () => { keysHeld.clear(); clearMoveRepeat(); clearSoftRepeat(); resetters.forEach((f) => f()) })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden && running && !paused) {
+      paused = true
+      if ($('tet-pause')) $('tet-pause').textContent = '繼續'
+      audio.stopMusic()
+    }
+  })
 
   // ── 全螢幕：優先原生 Fullscreen API，不支援（如 iPhone Safari / 部分 WebView）時退回 CSS 偽全螢幕 ──
   function fsElement() {
@@ -2282,15 +2464,15 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       moveX(dir)
       clearMoveRepeat()
       dasTimer = setTimeout(() => {
-        arrTimer = setInterval(() => moveX(dir), 35)
-      }, 135)
+        arrTimer = setInterval(() => moveX(dir), Math.max(10, tetPrefs.arr))
+      }, tetPrefs.das)
     } else if (e.key === 'ArrowDown') {
       e.preventDefault()
       if (keysHeld.has('ArrowDown')) return
       keysHeld.add('ArrowDown')
       softDrop()
       clearSoftRepeat()
-      softTimer = setInterval(softDrop, 45)
+      softTimer = setInterval(softDrop, tetPrefs.sdf)
     } else if (e.repeat) {
       return
     } else if (e.key === 'ArrowUp' || e.key === 'x' || e.key === 'X') { e.preventDefault(); rotatePiece(1) }
@@ -2314,8 +2496,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   window.__TETRIS_ON_STATE__ = (te, meUid) => {
     if (!te) return
     if (te.mode === 'versus' && te.lastGarbage && te.lastGarbage.fromUid !== meUid && running && !paused) {
-      addGarbageLines(te.lastGarbage.lines)
-      api.toast('⚔️ ' + te.lastGarbage.fromName + ' 送了 ' + te.lastGarbage.lines + ' 行垃圾行！')
+      pendingGarbage.push({ lines: te.lastGarbage.lines, timer: 2.6, fromName: te.lastGarbage.fromName })
+      api.toast('⚔️ ' + te.lastGarbage.fromName + ' 來襲 ' + te.lastGarbage.lines + ' 行（2.6s 後落下，消行可抵銷！）')
     }
   }
 

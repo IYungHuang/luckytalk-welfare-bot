@@ -17,7 +17,9 @@ import type { KvBackend } from '../cloud/kvBackend.js'
 import { LeaderboardStore } from '../cloud/leaderboard.js'
 import {
 	configureMetalRoom,
+	formatMetalDuration,
 	formatMetalShare,
+	METAL_STAGES,
 	joinMetalRoom,
 	leaveMetalRoom,
 	newMetalRoom,
@@ -61,6 +63,7 @@ import {
 	type TeamState,
 } from '../cloud/welfare.js'
 import { verifyInitData } from './h5-demo.js'
+import { createStaticAsset, sendStaticAsset, type StaticAsset } from './httpAssets.js'
 import { METALSLUG_CLIENT_JS } from './h5-metalslug-client.js'
 import { RACING_CLIENT_JS } from './h5-racing-client.js'
 import { TETRIS_CLIENT_JS } from './h5-tetris-client.js'
@@ -514,6 +517,35 @@ function getGameHub(h: ArcadeHub): ArcadeHub {
 	return gh
 }
 
+/** 鋼鐵突擊通關時寫入跨局排行榜（同一局只記一次，WS／HTTP 共用） */
+function recordMetalIfFinished(gh: ArcadeHub): boolean {
+	if (gh.metal.recordedRound === gh.metal.round) return false
+	gh.metal.recordedRound = gh.metal.round
+	if (gh.metal.status !== 'victory') return false
+	const st = METAL_STAGES[gh.metal.stageId] ?? METAL_STAGES.jungle
+	const players = Object.values(gh.metal.players)
+		.map((p) => ({
+			player: { uid: p.uid, name: p.name },
+			score: p.score,
+			kills: p.kills,
+			pows: p.pows,
+		}))
+		.sort((a, b) => b.score - a.score)
+	const top = players[0]
+	const elapsed = formatMetalDuration((gh.metal.finishedAt || Date.now()) - gh.metal.startedAt)
+	leaderboard.recordMetal(gh.rooms, {
+		stageId: gh.metal.stageId,
+		stageName: st.name,
+		durationMs: Math.max(0, (gh.metal.finishedAt || Date.now()) - gh.metal.startedAt),
+		multiPlayer: players.length > 1,
+		players,
+		summary: `🪖 鋼鐵突擊（${st.name}）：🏆 小隊通關・耗時 ${elapsed}${
+			top ? `・最高分 ${top.score}（${top.player.name}）` : ''
+		}`,
+	})
+	return true
+}
+
 function collectOnlineUids(hub: ArcadeHub, now: number, out: Set<string>): void {
 	for (const [s, uid] of hub.subscribers.entries()) {
 		if (s.writableEnded || s.destroyed) {
@@ -836,6 +868,7 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 							ammo: Number(body.ammo) || 0,
 							grenades: Number(body.grenades) || 0,
 							armor: body.armor !== undefined ? Number(body.armor) : undefined,
+							coins: body.coins !== undefined ? Number(body.coins) : undefined,
 							score: Number(body.score) || 0,
 							kills: Number(body.kills) || 0,
 							pows: Number(body.pows) || 0,
@@ -899,6 +932,7 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						now,
 					)
 					if (justFinished) {
+						recordMetalIfFinished(gh)
 						broadcastGameHub(gh, false)
 					}
 					const hasUrgent =
@@ -935,6 +969,7 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						const track = RACE_TRACKS[gh.race.trackId] ?? RACE_TRACKS.sunset
 						const top = gh.race.finalStandings[0]
 						leaderboard.recordRace(gh.rooms, {
+							trackId: gh.race.trackId,
 							trackName: track.name,
 							results: gh.race.finalStandings.map((s) => ({
 								player: { uid: s.uid, name: s.name },
@@ -1275,6 +1310,26 @@ const ARCADE_HTML = `<!doctype html>
   #p-metal .hist{background:#111722;border-color:#1e293b;color:#cbd5e1}
   #p-metal .muted{color:#94a3b8}
   .metal-stage{position:relative;width:100%;aspect-ratio:16/9;background:#090d16;border:2px solid #334155;border-radius:10px;overflow:hidden;user-select:none;-webkit-user-select:none}
+  .metal-result{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;padding:10px;background:radial-gradient(circle at 50% 35%,rgba(15,23,42,.72),rgba(2,6,23,.9));backdrop-filter:blur(3px);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0;overflow:auto}
+  .metal-result.hidden{display:none}
+  .metal-blur-hint{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:4;background:rgba(15,23,42,.92);border:1px solid #f59e0b;color:#fde68a;font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px;pointer-events:none;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.45)}
+  .metal-blur-hint.hidden{display:none}
+  .tet-cfg-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 6px;padding:6px 10px;background:rgba(15,23,42,.06);border:1px solid rgba(148,163,184,.35);border-radius:8px;font-size:12px}
+  .tet-cfg-bar.hidden{display:none}
+  .tet-cfg-bar label{display:inline-flex;align-items:center;gap:4px}
+  .tet-cfg-bar input[type=range]{width:66px;vertical-align:middle}
+  .metal-result-card{width:min(560px,96%);max-height:100%;overflow:auto;background:rgba(15,23,42,.94);border:2px solid #facc15;border-radius:12px;padding:12px 14px;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+  .metal-result-title{font-size:20px;font-weight:900;color:#facc15;letter-spacing:.03em;margin-bottom:2px}
+  .metal-result-title.fail{color:#f87171}
+  .metal-result-sub{font-size:11px;color:#94a3b8;margin-bottom:8px}
+  .metal-result-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px}
+  .metal-result-stat{background:rgba(30,41,59,.75);border:1px solid #334155;border-radius:8px;padding:6px 8px}
+  .metal-result-stat small{display:block;font-size:9px;color:#94a3b8;letter-spacing:.04em}
+  .metal-result-stat b{font-size:16px;color:#fde047}
+  .metal-result-rows{font-size:11px;line-height:1.55;background:rgba(2,6,23,.55);border:1px solid #1e293b;border-radius:8px;padding:6px 8px;margin-bottom:8px;max-height:120px;overflow:auto}
+  .metal-result-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+  .metal-result-actions .btn{font-family:ui-sans-serif,system-ui,-apple-system,sans-serif}
+  @media (max-width:640px){.metal-result-title{font-size:16px}.metal-result-stats{grid-template-columns:repeat(2,1fr)}.metal-result-stat b{font-size:14px}.metal-result-card{padding:9px 10px}.metal-result-actions .btn{padding:6px 9px;font-size:12px}}
   #metal-cv{width:100%;height:100%;display:block;image-rendering:pixelated;touch-action:none}
   .metal-touch{display:none;justify-content:space-between;align-items:flex-end;gap:10px;margin-top:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(180deg,#111827,#0b0f17);border:1px solid #1e293b;border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:contain}
   .mm-stick{position:relative;width:clamp(88px,24vw,112px);height:clamp(88px,24vw,112px);border-radius:50%;background:radial-gradient(circle at 50% 42%,rgba(51,65,85,.65),rgba(15,23,42,.82));border:2px solid rgba(148,163,184,.45);box-shadow:inset 0 5px 16px rgba(0,0,0,.55);touch-action:none;flex:0 0 auto}
@@ -1370,7 +1425,9 @@ const ARCADE_HTML = `<!doctype html>
     <h1>互動拼盤</h1>
     <div class="hdr-r">
       <button class="btn sm" data-t="rank">🏆 排行</button>
+      <button id="btn-motion" class="icon-btn" title="降低動態效果（減少震動、閃光與粒子）">✨</button>
       <button id="btn-sfx" class="icon-btn" title="音效">🔊</button>
+      <span id="conn-pill" class="pill" style="display:none" title="同步連線狀態"></span>
       <span id="me-pill" class="pill">連線中…</span>
     </div>
   </div>
@@ -1479,9 +1536,17 @@ const ARCADE_HTML = `<!doctype html>
         <button class="btn sm" id="tet-world-btn" title="切換 3D 聯覺舞台">🌌 <span id="tet-world-lbl">深海星塵</span></button>
         <button class="btn sm" id="tet-fx-btn" title="切換 Bloom 特效畫質">✨ 高畫質</button>
         <button class="btn sm" id="tet-mute-btn">🔊 音樂</button>
+        <button class="btn sm" id="tet-cfg-btn" title="調整 DAS／ARR／軟降與音量">⚙️ 手感</button>
         <button class="btn sm" id="tet-fs-btn" title="全螢幕（F）" aria-label="全螢幕">⛶ 全螢幕</button>
         <span class="muted" id="tet-lv" style="font-weight:800">SPD 1 · 緩流</span>
       </div>
+    </div>
+    <div id="tet-cfg-bar" class="tet-cfg-bar hidden">
+      <label>DAS <input type="range" id="tet-das" min="70" max="220" step="5" value="135"><span id="tet-das-v">135ms</span></label>
+      <label>ARR <input type="range" id="tet-arr" min="0" max="80" step="5" value="35"><span id="tet-arr-v">35ms</span></label>
+      <label>軟降 <input type="range" id="tet-sdf" min="15" max="80" step="5" value="45"><span id="tet-sdf-v">45ms</span></label>
+      <button class="btn sm pri" id="tet-ghost-btn">👻 Ghost：開</button>
+      <label>音量 <input type="range" id="tet-vol" min="0" max="100" step="5" value="80"><span id="tet-vol-v">80%</span></label>
     </div>
     <div class="status" id="tet-coop-st" style="margin:2px 0 4px">合作目標：0 / 10 行</div>
     <div class="bar-bg"><div id="tet-bar" class="bar-fg" style="width:0%"></div></div>
@@ -1607,6 +1672,8 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn pri" id="race-start">🏁 3-2-1 開跑！</button>
       <button class="btn" id="race-join">🙋 加入車隊</button>
       <button class="btn sm pri" id="rc-autogas">自動油門：開</button>
+      <button class="btn sm" id="race-quality-btn" title="切換賽車畫質：高／中／節能（低 FPS 會自動降級）">🎨 畫質：高</button>
+      <button class="btn sm pri" id="race-ghost-btn" title="顯示個人最佳單圈幽靈車">👻 幽靈車：開</button>
       <button class="btn sm" id="race-reset">回大廳</button>
       <button class="btn sm" id="race-share">📣 公佈戰報</button>
     </div>
@@ -1632,6 +1699,19 @@ const ARCADE_HTML = `<!doctype html>
     <div id="metal-console" class="metal-console">
     <div id="metal-stage" class="metal-stage">
       <canvas id="metal-cv"></canvas>
+      <div id="metal-blur-hint" class="metal-blur-hint hidden"></div>
+      <div id="metal-pause" class="metal-result hidden" role="dialog" aria-label="遊戲暫停">
+        <div class="metal-result-card" style="max-width:380px;text-align:center">
+          <div class="metal-result-title">⏸️ 遊戲暫停</div>
+          <div class="metal-result-sub">按 Esc 或 P 可隨時恢復戰鬥</div>
+          <div class="metal-result-actions">
+            <button class="btn pri sm" data-mpause="resume">▶ 繼續戰鬥</button>
+            <button class="btn sm" data-mpause="restart">↻ 重新開始</button>
+            <button class="btn sm" data-mpause="lobby">🚪 返回大廳</button>
+          </div>
+        </div>
+      </div>
+      <div id="metal-result" class="metal-result hidden" role="dialog" aria-label="任務結算"></div>
     </div>
     <div id="metal-touch" class="metal-touch">
       <div id="mp-stick" class="mm-stick" aria-label="移動與瞄準搖桿">
@@ -1652,6 +1732,10 @@ const ARCADE_HTML = `<!doctype html>
     <div class="row" style="margin-top:8px">
       <button class="btn pri" id="metal-start">🚀 開始任務！</button>
       <button class="btn" id="metal-join">🙋 加入小隊</button>
+      <button class="btn sm" id="metal-pause-btn">⏸ 暫停</button>
+      <button class="btn sm pri" id="metal-bgm-btn">🎵 BGM：開</button>
+      <button class="btn sm pri" id="metal-sfx-btn">🔊 音效：開</button>
+      <label class="muted" style="font-size:12px;display:inline-flex;align-items:center;gap:4px">音量<input type="range" id="metal-vol" min="0" max="100" step="5" value="70" style="width:74px;vertical-align:middle" aria-label="鋼鐵突擊音量"></label>
       <button class="btn sm" id="metal-fs">⛶ 全螢幕</button>
       <button class="btn sm" id="metal-reset">回大廳</button>
       <button class="btn sm" id="metal-share">📣 公佈戰報</button>
@@ -1671,7 +1755,7 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-mchar="3">💣 英里（金髮頭帶）</button>
     </div>
     <div id="metal-roster" class="hist muted">目前尚無隊員，點「🙋 加入小隊」或直接「🚀 開始任務！」即可出擊（最多 4 人線上合作）！</div>
-    <div class="muted hint-desk"><kbd>WASD</kbd>/<kbd>方向鍵</kbd> 移動瞄準・<kbd>J</kbd><kbd>Z</kbd><kbd>Space</kbd> 射擊・<kbd>K</kbd><kbd>X</kbd> 跳躍・<kbd>F</kbd><kbd>V</kbd> 小刀・<kbd>L</kbd><kbd>C</kbd> 手雷・<kbd>E</kbd><kbd>Shift</kbd> 戰車（<kbd>↓</kbd>+<kbd>E</kbd> 自爆）</div>
+    <div class="muted hint-desk"><kbd>WASD</kbd>/<kbd>方向鍵</kbd> 移動瞄準・<kbd>J</kbd><kbd>Z</kbd><kbd>Space</kbd> 射擊・<kbd>K</kbd><kbd>X</kbd> 跳躍・<kbd>F</kbd><kbd>V</kbd> 小刀・<kbd>L</kbd><kbd>C</kbd> 手雷・<kbd>E</kbd><kbd>Shift</kbd> 戰車（<kbd>↓</kbd>+<kbd>E</kbd> 自爆）・<kbd>P</kbd>/<kbd>Esc</kbd> 暫停</div>
     <div class="muted hint-touch">手機：左側搖桿移動／斜上瞄準・右側按住射擊、跳躍、小刀（解救戰俘）、手雷、戰車（橫放或全螢幕更順手）</div>
   </section>
 
@@ -1862,6 +1946,8 @@ const ARCADE_HTML = `<!doctype html>
     <div id="rank-tetris" class="hist muted">尚無方塊紀錄</div>
     <div class="muted" style="margin:10px 0 4px;font-weight:700">🏎️ 本季城市競速最速榜</div>
     <div id="rank-racing" class="hist muted">尚無完賽紀錄</div>
+    <div class="muted" style="margin:10px 0 4px;font-weight:700">🪖 本季鋼鐵突擊最高分</div>
+    <div id="rank-metal" class="hist muted">尚無通關紀錄</div>
     <div class="muted" style="margin:10px 0 4px;font-weight:700">📜 近期對戰紀錄</div>
     <div id="rank-recent" class="hist muted">尚無對戰紀錄</div>
     <div class="muted" style="margin:10px 0 4px;font-weight:700">🏛️ 歷屆賽季冠軍</div>
@@ -1897,6 +1983,28 @@ let audioCtx = null
 $('btn-sfx').onclick = () => {
   sfxOn = !sfxOn
   $('btn-sfx').textContent = sfxOn ? '🔊' : '🔇'
+}
+const REDUCED_MOTION_KEY = 'arcade.reducedMotion'
+let reducedMotion = false
+try {
+  const rm = localStorage.getItem(REDUCED_MOTION_KEY)
+  if (rm === '1' || rm === '0') reducedMotion = rm === '1'
+  else if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) reducedMotion = true
+} catch {}
+function syncMotionBtn() {
+  const bm = $('btn-motion')
+  if (!bm) return
+  bm.textContent = reducedMotion ? '🫧' : '✨'
+  bm.title = reducedMotion ? '降低動態效果：開（點擊恢復標準動態）' : '降低動態效果：關（點擊減少震動與閃光）'
+}
+syncMotionBtn()
+if ($('btn-motion')) {
+  $('btn-motion').onclick = () => {
+    reducedMotion = !reducedMotion
+    try { localStorage.setItem(REDUCED_MOTION_KEY, reducedMotion ? '1' : '0') } catch {}
+    syncMotionBtn()
+    showToast(reducedMotion ? '🫧 已開啟降低動態效果' : '✨ 已恢復標準動態效果')
+  }
 }
 function beep(freq = 520, dur = 0.06, type = 'sine') {
   if (!sfxOn) return
@@ -1986,6 +2094,24 @@ function getWsEndpoint() {
   return proto + location.host + '/ws/arcade' + q
 }
 
+let connMode = 'local'
+function updateConnPill(mode) {
+  connMode = mode
+  const cp = $('conn-pill')
+  if (!cp) return
+  if (mode === 'local' || !hubId || !initData) {
+    cp.style.display = 'none'
+    return
+  }
+  cp.style.display = ''
+  if (mode === 'ws') cp.textContent = '🟢 即時'
+  else if (mode === 'http') cp.textContent = '🟡 重連中'
+  else cp.textContent = '🔴 離線'
+}
+window.addEventListener('online', () => { if (hubId && initData) updateConnPill(arcadeWsOpen ? 'ws' : 'http') })
+window.addEventListener('offline', () => { if (hubId && initData) updateConnPill('offline') })
+window.addEventListener('gamepadconnected', () => showToast('🎮 已偵測到手把連線！'))
+
 function connectArcadeWs() {
   if (!hubId || !initData) return
   if (arcadeWs && (arcadeWs.readyState === 0 || arcadeWs.readyState === 1)) return
@@ -1995,6 +2121,7 @@ function connectArcadeWs() {
     ws.onopen = () => {
       arcadeWsOpen = true
       wsRetryMs = 1000
+      updateConnPill('ws')
       if (wsPingTimer) clearInterval(wsPingTimer)
       wsPingTimer = setInterval(() => {
         if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping' }))
@@ -2008,6 +2135,7 @@ function connectArcadeWs() {
     }
     const onDown = () => {
       arcadeWsOpen = false
+      updateConnPill(navigator.onLine === false ? 'offline' : 'http')
       if (wsPingTimer) { clearInterval(wsPingTimer); wsPingTimer = null }
       if (wsRetryTimer) clearTimeout(wsRetryTimer)
       wsRetryTimer = setTimeout(() => {
@@ -2028,6 +2156,44 @@ function ensureArcadeBridge() {
     getMe: () => me,
     getState: () => state,
     sfxOn: () => sfxOn,
+    reducedMotion: () => reducedMotion,
+    getConnState: () => connMode,
+    haptic: (ms = 25, strong = 0.35, weak = 0.2) => {
+      if (reducedMotion) return
+      try { if (navigator.vibrate) navigator.vibrate(ms) } catch {}
+      try {
+        const pads = navigator.getGamepads ? navigator.getGamepads() : []
+        for (const gp of pads) {
+          if (gp && gp.vibrationActuator && gp.vibrationActuator.playEffect) {
+            gp.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {})
+            break
+          }
+        }
+      } catch {}
+    },
+    readGamepad: () => {
+      try {
+        const pads = navigator.getGamepads ? navigator.getGamepads() : []
+        for (const gp of pads) {
+          if (!gp || !gp.connected) continue
+          const ax = (i) => {
+            const v = gp.axes && gp.axes[i] ? gp.axes[i] : 0
+            return Math.abs(v) < 0.25 ? 0 : v
+          }
+          const btn = (i) => Boolean(gp.buttons && gp.buttons[i] && gp.buttons[i].pressed)
+          const val = (i) => (gp.buttons && gp.buttons[i] ? gp.buttons[i].value || (gp.buttons[i].pressed ? 1 : 0) : 0)
+          return {
+            connected: true,
+            lx: ax(0), ly: ax(1),
+            dpadL: btn(14), dpadR: btn(15), dpadU: btn(12), dpadD: btn(13),
+            a: btn(0), b: btn(1), x: btn(2), y: btn(3),
+            lb: btn(4), rb: btn(5), lt: val(6), rt: val(7),
+            select: btn(8), start: btn(9),
+          }
+        }
+      } catch {}
+      return null
+    },
     getAudioCtx: () => {
       try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); return audioCtx } catch { return null }
     },
@@ -2052,8 +2218,22 @@ function ensureRaceScript() {
   if (raceScriptLoaded) return
   raceScriptLoaded = true
   ensureArcadeBridge()
+  const c = $('rh-center'), ct = $('rh-center-title'), cs = $('rh-center-sub')
+  if (c && ct && cs) {
+    c.classList.remove('hidden')
+    ct.textContent = '⏳ 載入 3D 賽道中…'
+    cs.textContent = '首次進入需載入引擎與材質，請稍候'
+  }
   const sc = document.createElement('script')
-  sc.src = '/api/arcade/assets/racing.js'
+  sc.src = '/api/arcade/assets/racing.js?v=__RACING_VER__'
+  sc.onerror = () => {
+    raceScriptLoaded = false
+    if (c && ct && cs) {
+      c.classList.remove('hidden')
+      ct.textContent = '⚠️ 3D 賽道載入失敗'
+      cs.textContent = '請重新整理或切換分頁重試'
+    }
+  }
   document.body.appendChild(sc)
 }
 let metalScriptLoaded = false
@@ -2062,7 +2242,7 @@ function ensureMetalScript() {
   metalScriptLoaded = true
   ensureArcadeBridge()
   const sc = document.createElement('script')
-  sc.src = '/api/arcade/assets/metalslug.js'
+  sc.src = '/api/arcade/assets/metalslug.js?v=__METALSLUG_VER__'
   document.body.appendChild(sc)
 }
 let tetrisScriptLoaded = false
@@ -2071,7 +2251,7 @@ function ensureTetrisScript() {
   tetrisScriptLoaded = true
   ensureArcadeBridge()
   const sc = document.createElement('script')
-  sc.src = '/api/arcade/assets/tetris.js'
+  sc.src = '/api/arcade/assets/tetris.js?v=__TETRIS_VER__'
   document.body.appendChild(sc)
 }
 function updateHeaderPill() {
@@ -2141,14 +2321,33 @@ async function loadLeaderboard() {
       const s = ms / 1000, m = Math.floor(s / 60), sec = Math.floor(s % 60), cs = Math.floor((ms % 1000) / 10)
       return String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0') + '.' + String(cs).padStart(2, '0')
     }
+    const fmtRaceTracks = (tb) => {
+      if (!tb) return ''
+      const names = [['macau','澳門'],['sunset','夕陽'],['tokyo','東京'],['alpine','阿爾卑斯']]
+      const parts = names.filter(([id]) => tb[id] && tb[id].bestMs > 0).map(([id, lbl]) => lbl + ':' + (tb[id].bestMs / 1000).toFixed(2) + 's')
+      return parts.length ? ' 〔' + parts.join(' · ') + '〕' : ''
+    }
     $('rank-racing').innerHTML = (lb.racing && lb.racing.length)
-      ? lb.racing.map((p, i) => (medals[i] || (i + 1) + '.') + ' <b>' + esc(p.name) + '</b>：最速 <b>' + fmtRaceMs(p.raceBestMs) + '</b>' + (p.raceBestTrack ? '（' + esc(p.raceBestTrack) + '）' : '') + ' · 冠軍 ' + (p.raceWins || 0) + ' 次').join('<br>')
+      ? lb.racing.map((p, i) => (medals[i] || (i + 1) + '.') + ' <b>' + esc(p.name) + '</b>：最速 <b>' + fmtRaceMs(p.raceBestMs) + '</b>' + (p.raceBestTrack ? '（' + esc(p.raceBestTrack) + '）' : '') + ' · 冠軍 ' + (p.raceWins || 0) + ' 次' + fmtRaceTracks(p.raceTrackBest)).join('<br>')
       : '尚無完賽紀錄（跑完一場城市競速即自動寫入最速榜！）'
+    const fmtDur = (ms) => {
+      const sec = Math.floor((ms || 0) / 1000)
+      return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0')
+    }
+    const fmtMetalStages = (sb) => {
+      if (!sb) return ''
+      const names = [['jungle','M1'],['beach','M2'],['desert','M3'],['citadel','M4']]
+      const parts = names.filter(([id]) => (sb[id] || 0) > 0).map(([id, lbl]) => lbl + ':' + Number(sb[id]).toLocaleString())
+      return parts.length ? ' 〔' + parts.join(' · ') + '〕' : ''
+    }
+    $('rank-metal').innerHTML = (lb.metal && lb.metal.length)
+      ? lb.metal.map((p, i) => (medals[i] || (i + 1) + '.') + ' <b>' + esc(p.name) + '</b>：最高 <b>' + (p.metalBestScore || 0).toLocaleString() + '</b> 分（通關 ' + (p.metalClears || 0) + ' 次・單人 ' + (p.metalSoloClears || 0) + '／多人 ' + (p.metalMultiClears || 0) + (p.metalBestMs ? '・最快 ' + fmtDur(p.metalBestMs) + (p.metalBestStage ? '（' + esc(p.metalBestStage) + '）' : '') : '') + '）' + fmtMetalStages(p.metalStageBest)).join('<br>')
+      : '尚無通關紀錄（與隊友通關鋼鐵突擊即自動寫入！）'
     $('rank-recent').innerHTML = lb.recentMatches.length
       ? lb.recentMatches.map((m) => esc(m.summary)).join('<br>')
       : '尚無對戰紀錄'
     $('rank-seasons').innerHTML = (lb.seasonHistory && lb.seasonHistory.length)
-      ? lb.seasonHistory.map((sh) => '第 ' + sh.season + ' 季：對戰冠軍 ' + esc(sh.topOverall[0]?.name || '無') + ' / 方塊冠軍 ' + esc(sh.topTetris[0]?.name || '無')).join('<br>')
+      ? lb.seasonHistory.map((sh) => '第 ' + sh.season + ' 季：對戰冠軍 ' + esc(sh.topOverall[0]?.name || '無') + ' / 方塊冠軍 ' + esc(sh.topTetris[0]?.name || '無') + (sh.topMetal && sh.topMetal.length ? ' / 鋼鐵冠軍 ' + esc(sh.topMetal[0].name) + '（' + (sh.topMetal[0].metalBestScore || 0).toLocaleString() + '分）' : '')).join('<br>')
       : '尚無歷史賽季'
   } catch {}
 }
@@ -2164,6 +2363,14 @@ $('rank-copy').onclick = async () => {
   if (lb.tetris.length) {
     lines.push('【俄羅斯方塊最高分】')
     lb.tetris.forEach((p, i) => lines.push((i + 1) + '. ' + p.name + '：' + p.tetrisBestScore + '分'))
+  }
+  if (lb.racing && lb.racing.length) {
+    lines.push('【城市競速最速】')
+    lb.racing.forEach((p, i) => lines.push((i + 1) + '. ' + p.name + '：' + (p.raceBestMs / 1000).toFixed(2) + '秒'))
+  }
+  if (lb.metal && lb.metal.length) {
+    lines.push('【鋼鐵突擊最高分】')
+    lb.metal.forEach((p, i) => lines.push((i + 1) + '. ' + p.name + '：' + p.metalBestScore + '分（通關' + (p.metalClears || 0) + '次）'))
   }
   try { await navigator.clipboard.writeText(lines.join('\\n')); showToast('已複製排行榜名單！') } catch { showToast('複製失敗') }
 }
@@ -2676,16 +2883,51 @@ $('tet-goal').onclick = (e) => { e.currentTarget?.blur?.(); post('tetris/goal') 
 </script>
 </body></html>`
 
-const threeAssetCache = new Map<string, string>()
-function getThreeAsset(file: 'three.module.js' | 'three.core.js'): string {
+const CLIENT_ASSETS = {
+	racing: createStaticAsset(RACING_CLIENT_JS),
+	metalslug: createStaticAsset(METALSLUG_CLIENT_JS),
+	tetris: createStaticAsset(TETRIS_CLIENT_JS),
+}
+const threeAssetCache = new Map<string, StaticAsset>()
+function getThreeAsset(file: 'three.module.js' | 'three.core.js'): StaticAsset {
 	const cached = threeAssetCache.get(file)
 	if (cached) return cached
 	const content = readFileSync(
 		new URL(`../../node_modules/three/build/${file}`, import.meta.url),
 		'utf8',
 	)
-	threeAssetCache.set(file, content)
-	return content
+	const asset = createStaticAsset(content)
+	threeAssetCache.set(file, asset)
+	return asset
+}
+const metalStaticAssetCache = new Map<string, StaticAsset>()
+function getMetalStaticAsset(file: string): StaticAsset | null {
+	const cached = metalStaticAssetCache.get(file)
+	if (cached) return cached
+	const buf = getMetalAsset(file)
+	if (!buf) return null
+	const asset = createStaticAsset(buf)
+	metalStaticAssetCache.set(file, asset)
+	return asset
+}
+const audioStaticAssetCache = new Map<string, StaticAsset>()
+function getAudioStaticAsset(fullPath: string): StaticAsset {
+	const cached = audioStaticAssetCache.get(fullPath)
+	if (cached) return cached
+	const asset = createStaticAsset(readFileSync(fullPath))
+	audioStaticAssetCache.set(fullPath, asset)
+	return asset
+}
+let arcadeHtmlAsset: StaticAsset | null = null
+function getArcadeHtmlAsset(): StaticAsset {
+	if (!arcadeHtmlAsset) arcadeHtmlAsset = createStaticAsset(renderArcadeHtml())
+	return arcadeHtmlAsset
+}
+/** 帶版本查詢字串（?v=）的靜態資產可長期 immutable；未帶版本者短 TTL + ETag 重驗 */
+function staticAssetCacheControl(u: URL): string {
+	return u.searchParams.has('v')
+		? 'public, max-age=31536000, immutable'
+		: 'public, max-age=300, must-revalidate'
 }
 
 // Metal Slug sprite sheet / backdrop assets live in the repo's assets/metal folder.
@@ -2734,7 +2976,11 @@ function getMetalAsset(file: string): Buffer | null {
 
 /** 互動拼盤頁面 HTML（供本機開發測試入口注入假身分 SDK） */
 export function renderArcadeHtml(): string {
+	const ver = (asset: StaticAsset) => asset.etag.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10)
 	return ARCADE_HTML.replace('__WS_ORIGIN__', JSON.stringify(resolveWsOrigin()))
+		.replace(/__RACING_VER__/g, ver(CLIENT_ASSETS.racing))
+		.replace(/__METALSLUG_VER__/g, ver(CLIENT_ASSETS.metalslug))
+		.replace(/__TETRIS_VER__/g, ver(CLIENT_ASSETS.tetris))
 }
 
 export async function handleArcadeRequest(
@@ -2748,37 +2994,41 @@ export async function handleArcadeRequest(
 		json: (res: ServerResponse, status: number, data: unknown) => void
 	},
 ): Promise<boolean> {
-	if (req.method === 'GET' && u.pathname === '/arcade') {
-		res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-		res.end(ARCADE_HTML.replace('__WS_ORIGIN__', JSON.stringify(resolveWsOrigin())))
+	const isGetOrHead = req.method === 'GET' || req.method === 'HEAD'
+	if (isGetOrHead && u.pathname === '/arcade') {
+		sendStaticAsset(req, res, getArcadeHtmlAsset(), {
+			contentType: 'text/html; charset=utf-8',
+			cacheControl: 'no-cache',
+			compress: true,
+		})
 		return true
 	}
 	if (!u.pathname.startsWith('/api/arcade/')) return false
 
-	if (req.method === 'GET' && u.pathname === '/api/arcade/assets/racing.js') {
-		res.writeHead(200, {
-			'Content-Type': 'application/javascript; charset=utf-8',
-			'Cache-Control': 'no-store',
+	if (isGetOrHead && u.pathname === '/api/arcade/assets/racing.js') {
+		sendStaticAsset(req, res, CLIENT_ASSETS.racing, {
+			contentType: 'application/javascript; charset=utf-8',
+			cacheControl: staticAssetCacheControl(u),
+			compress: true,
 		})
-		res.end(RACING_CLIENT_JS)
 		return true
 	}
 
-	if (req.method === 'GET' && u.pathname === '/api/arcade/assets/metalslug.js') {
-		res.writeHead(200, {
-			'Content-Type': 'application/javascript; charset=utf-8',
-			'Cache-Control': 'no-store',
+	if (isGetOrHead && u.pathname === '/api/arcade/assets/metalslug.js') {
+		sendStaticAsset(req, res, CLIENT_ASSETS.metalslug, {
+			contentType: 'application/javascript; charset=utf-8',
+			cacheControl: staticAssetCacheControl(u),
+			compress: true,
 		})
-		res.end(METALSLUG_CLIENT_JS)
 		return true
 	}
 
-	if (req.method === 'GET' && u.pathname === '/api/arcade/assets/tetris.js') {
-		res.writeHead(200, {
-			'Content-Type': 'application/javascript; charset=utf-8',
-			'Cache-Control': 'no-store',
+	if (isGetOrHead && u.pathname === '/api/arcade/assets/tetris.js') {
+		sendStaticAsset(req, res, CLIENT_ASSETS.tetris, {
+			contentType: 'application/javascript; charset=utf-8',
+			cacheControl: staticAssetCacheControl(u),
+			compress: true,
 		})
-		res.end(TETRIS_CLIENT_JS)
 		return true
 	}
 
@@ -2809,7 +3059,7 @@ export async function handleArcadeRequest(
 		return true
 	}
 
-	if (req.method === 'GET' && u.pathname === '/api/arcade/assets/tetris/file') {
+	if (isGetOrHead && u.pathname === '/api/arcade/assets/tetris/file') {
 		const rel = (u.searchParams.get('path') || '').trim()
 		const assetsDir = resolve(new URL('../../assets', import.meta.url).pathname)
 		const full = rel.startsWith('stems/')
@@ -2833,46 +3083,44 @@ export async function handleArcadeRequest(
 			res.end('audio asset not found')
 			return true
 		}
-		const buf = readFileSync(full)
-		res.writeHead(200, {
-			'Content-Type': mimeMap[ext],
-			'Content-Length': buf.length,
-			'Cache-Control': 'public, max-age=3600',
+		const asset = getAudioStaticAsset(full)
+		sendStaticAsset(req, res, asset, {
+			contentType: mimeMap[ext],
+			cacheControl: staticAssetCacheControl(u),
+			compress: false,
 		})
-		res.end(buf)
 		return true
 	}
 
 	const metalMatch = u.pathname.match(/^\/api\/arcade\/assets\/metal\/([a-z0-9_]+\.png)$/)
-	if (req.method === 'GET' && metalMatch) {
-		const buf = getMetalAsset(metalMatch[1])
-		if (!buf) {
+	if (isGetOrHead && metalMatch) {
+		const asset = getMetalStaticAsset(metalMatch[1])
+		if (!asset) {
 			res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
 			res.end('asset not found')
 			return true
 		}
-		res.writeHead(200, {
-			'Content-Type': 'image/png',
-			'Content-Length': buf.length,
-			'Cache-Control': 'public, max-age=3600',
+		sendStaticAsset(req, res, asset, {
+			contentType: 'image/png',
+			cacheControl: staticAssetCacheControl(u),
+			compress: false,
 		})
-		res.end(buf)
 		return true
 	}
 
 	if (
-		req.method === 'GET' &&
+		isGetOrHead &&
 		(u.pathname === '/api/arcade/assets/three.module.js' ||
 			u.pathname === '/api/arcade/assets/three.core.js')
 	) {
 		const file =
 			u.pathname === '/api/arcade/assets/three.module.js' ? 'three.module.js' : 'three.core.js'
-		const code = getThreeAsset(file)
-		res.writeHead(200, {
-			'Content-Type': 'application/javascript; charset=utf-8',
-			'Cache-Control': 'public, max-age=86400',
+		const asset = getThreeAsset(file)
+		sendStaticAsset(req, res, asset, {
+			contentType: 'application/javascript; charset=utf-8',
+			cacheControl: staticAssetCacheControl(u),
+			compress: true,
 		})
-		res.end(code)
 		return true
 	}
 
@@ -3373,13 +3621,17 @@ export async function handleArcadeRequest(
 					ctx,
 				)
 			}
-			if (gh.tetris.mode === 'versus' && linesDelta >= 2) {
+			const attackLines =
+				body.attackLines !== undefined
+					? Math.max(0, Math.min(4, Math.floor(Number(body.attackLines) || 0)))
+					: linesDelta
+			if (gh.tetris.mode === 'versus' && attackLines >= 2) {
 				gh.tetris.garbageSeq += 1
 				gh.tetris.lastGarbage = {
 					seq: gh.tetris.garbageSeq,
 					fromUid: player.uid,
 					fromName: player.name,
-					lines: linesDelta - 1,
+					lines: attackLines - 1,
 					at: Date.now(),
 				}
 			}
@@ -3410,7 +3662,23 @@ export async function handleArcadeRequest(
 				)
 			})
 		}
-		if (!lb.overall.length && !lb.tetris.length) {
+		if (lb.racing.length) {
+			lines.push('**🏎️ 城市競速最速**')
+			lb.racing.slice(0, 5).forEach((p, i) => {
+				lines.push(
+					`${medals[i] ?? `${i + 1}.`} ${p.name}：${formatRaceTime(p.raceBestMs || 0)}${p.raceBestTrack ? `（${p.raceBestTrack}）` : ''}・冠軍 ${p.raceWins ?? 0} 次`,
+				)
+			})
+		}
+		if (lb.metal.length) {
+			lines.push('**🪖 鋼鐵突擊最高分**')
+			lb.metal.slice(0, 5).forEach((p, i) => {
+				lines.push(
+					`${medals[i] ?? `${i + 1}.`} ${p.name}：${p.metalBestScore ?? 0} 分（通關 ${p.metalClears ?? 0} 次・單人 ${p.metalSoloClears ?? 0}／多人 ${p.metalMultiClears ?? 0}${p.metalBestMs ? `・最快 ${formatMetalDuration(p.metalBestMs)}` : ''}）`,
+				)
+			})
+		}
+		if (!lb.overall.length && !lb.tetris.length && !lb.racing.length && !lb.metal.length) {
 			lines.push('目前尚無戰績紀錄，快來開局搶佔榜首！')
 		}
 		const r = await sendToRooms(h, lines.join('\n'), ctx)
@@ -3437,6 +3705,12 @@ export async function handleArcadeRequest(
 			lines.push(
 				'🧱 方塊前三名：' +
 					archived.topTetris.map((p, i) => `${i + 1}.${p.name}(${p.tetrisBestScore}分)`).join('、'),
+			)
+		}
+		if (archived.topMetal && archived.topMetal.length) {
+			lines.push(
+				'🪖 鋼鐵突擊前三名：' +
+					archived.topMetal.map((p, i) => `${i + 1}.${p.name}(${p.metalBestScore}分)`).join('、'),
 			)
 		}
 		void sendToRooms(h, lines.join('\n'), ctx)
@@ -3890,6 +4164,7 @@ export async function handleArcadeRequest(
 			const track = RACE_TRACKS[gh.race.trackId] ?? RACE_TRACKS.sunset
 			const top = gh.race.finalStandings[0]
 			leaderboard.recordRace(gh.rooms, {
+				trackId: gh.race.trackId,
 				trackName: track.name,
 				results: gh.race.finalStandings.map((s) => ({
 					player: { uid: s.uid, name: s.name },
@@ -3985,6 +4260,7 @@ export async function handleArcadeRequest(
 				ammo: Number(body.ammo) || 0,
 				grenades: Number(body.grenades) || 0,
 				armor: body.armor !== undefined ? Number(body.armor) : undefined,
+				coins: body.coins !== undefined ? Number(body.coins) : undefined,
 				score: Number(body.score) || 0,
 				kills: Number(body.kills) || 0,
 				pows: Number(body.pows) || 0,
@@ -4046,6 +4322,7 @@ export async function handleArcadeRequest(
 			now,
 		)
 		if (justFinished) {
+			recordMetalIfFinished(gh)
 			broadcastGameHub(gh, false)
 		}
 		return (ctx.json(res, 200, { ok: true, serverNow: now, metal: gh.metal }), true)

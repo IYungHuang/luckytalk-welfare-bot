@@ -4,7 +4,7 @@
 
 ## 架構總覽
 
-- **Firebase Hosting**：對外提供免費自動續約的 443 HTTPS 網域（`https://<PROJECT_ID>.web.app`），將 `/**` 全部轉發至同專案的 Cloud Run 服務 `luckytalk-h5-arcade`（預設 `asia-east1`），並對 `/api/**` 與 `/webhook` 加上 `Cache-Control: no-store`。
+- **Firebase Hosting**：對外提供免費自動續約的 443 HTTPS 網域（`https://<PROJECT_ID>.web.app`），將 `/**` 全部轉發至同專案的 Cloud Run 服務 `luckytalk-h5-arcade`（預設 `asia-east1`），並對 `/webhook` 加上 `Cache-Control: no-store`（動態 API 由應用端回 `no-store`；`/api/arcade/assets/**` 由應用端依 `?v=` 回 `immutable` 或短 TTL＋ETag／gzip／brotli）。
   - **WebSocket 注意事項**：Firebase Hosting rewrites **不支援 WebSocket Upgrade**。因此 `/arcade` 在 `.web.app` 網域會改為直連 Cloud Run 的 `wss://<CLOUD_RUN_URL>/ws/arcade`（可透過環境變數 `WS_ORIGIN` 指定；若未設定，新建立的專案在 WS 無法升級時會自動降級回 HTTP/SSE 同步）。
 - **Google Cloud Run**（`node dist/cli/cloud-server.js`）：
   - `POST /webhook`：接收 LuckyTalk 主動推送（§18.4），驗簽 HMAC-SHA256、去重、執行 `/vote`、`/arcade`、`/order`、`/poll`、`/wheel`、`/team`、`/race`、`/rank` 等指令，回應 200 前等編輯佇列送出並同步寫入 Firestore。

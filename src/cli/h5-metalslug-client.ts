@@ -663,13 +663,45 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     return true
   }
 
-  // ── Web Audio 復古街機音效合成器 ──
+  // ── 音效／BGM 偏好持久化與 Web Audio 復古街機合成器 ──
+  const METAL_AUDIO_KEY = 'metal.audio'
+  let audioPrefs = { vol: 0.7, sfx: true, bgm: true }
+  try {
+    const raw = localStorage.getItem(METAL_AUDIO_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (typeof parsed.vol === 'number' && Number.isFinite(parsed.vol)) audioPrefs.vol = Math.max(0, Math.min(1, parsed.vol))
+      if (typeof parsed.sfx === 'boolean') audioPrefs.sfx = parsed.sfx
+      if (typeof parsed.bgm === 'boolean') audioPrefs.bgm = parsed.bgm
+    }
+  } catch {}
+  function saveAudioPrefs() {
+    try { localStorage.setItem(METAL_AUDIO_KEY, JSON.stringify(audioPrefs)) } catch {}
+  }
+  function syncAudioUi() {
+    const bgmBtn = $('metal-bgm-btn')
+    if (bgmBtn) {
+      bgmBtn.textContent = audioPrefs.bgm ? '🎵 BGM：開' : '🎵 BGM：關'
+      bgmBtn.classList.toggle('pri', audioPrefs.bgm)
+    }
+    const sfxBtn = $('metal-sfx-btn')
+    if (sfxBtn) {
+      sfxBtn.textContent = audioPrefs.sfx ? '🔊 音效：開' : '🔇 音效：關'
+      sfxBtn.classList.toggle('pri', audioPrefs.sfx)
+    }
+    const volEl = $('metal-vol')
+    if (volEl) volEl.value = String(Math.round(audioPrefs.vol * 100))
+  }
+  let paused = false
+
   function playSfx(type) {
-    if (!api.sfxOn || !api.sfxOn()) return
+    if (!audioPrefs.sfx || audioPrefs.vol <= 0) return
+    if (api.sfxOn && !api.sfxOn()) return
     const ac = api.getAudioCtx && api.getAudioCtx()
     if (!ac) return
     if (ac.state === 'suspended') ac.resume().catch(() => {})
     const now = ac.currentTime
+    const vScale = audioPrefs.vol
     const mkNoise = (dur, freq, gainVal, q = 1) => {
       const len = Math.max(1, Math.floor(ac.sampleRate * dur))
       const buf = ac.createBuffer(1, len, ac.sampleRate)
@@ -682,7 +714,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       flt.frequency.setValueAtTime(freq, now)
       flt.Q.value = q
       const g = ac.createGain()
-      g.gain.setValueAtTime(gainVal, now)
+      g.gain.setValueAtTime(Math.max(0.001, gainVal * vScale), now)
       g.gain.exponentialRampToValueAtTime(0.001, now + dur)
       src.connect(flt).connect(g).connect(ac.destination)
       src.start(now)
@@ -694,7 +726,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       osc.type = oscType
       osc.frequency.setValueAtTime(f1, now + delay)
       if (f2 !== f1) osc.frequency.exponentialRampToValueAtTime(Math.max(20, f2), now + delay + dur)
-      g.gain.setValueAtTime(gainVal, now + delay)
+      g.gain.setValueAtTime(Math.max(0.001, gainVal * vScale), now + delay)
       g.gain.exponentialRampToValueAtTime(0.001, now + delay + dur)
       osc.connect(g).connect(ac.destination)
       osc.start(now + delay)
@@ -1854,6 +1886,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       world.tank.flash = 0.25
       world.shake = 9
       playSfx('hurt')
+      if (api.haptic) api.haptic(45, 0.6, 0.3)
       if (world.tank.hp <= 0) {
         // 戰車爆裂，玩家彈出並獲得短暫無敵
         world.tank.destroyed = true
@@ -1890,6 +1923,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       p.respawnTimer = 1.6
     } else if (localMode) {
       world.status = 'gameover'
+      world.finishTime = world.time
       world.bannerText = 'MISSION FAILED'
       world.bannerSub = '點擊下方「🚀 開始任務」再戰！'
       world.bannerTimer = 99
@@ -3308,6 +3342,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
       if (bs.deathTimer <= 0 && world.status === 'playing') {
         world.status = 'victory'
+        world.finishTime = world.time
         const powBonus = (p.stagePows || 0) * 3000
         const tankBonus = !tk.destroyed ? 5000 : 0
         p.score += powBonus + tankBonus
@@ -4613,10 +4648,11 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.restore()
     }
 
-    // 頭頂名牌：玩家代表色底＋白字＋指向角色的小三角；自己標 YOU
+    // 頭頂名牌：玩家代表色底＋白字＋指向角色的小三角；自己標 YOU；隊友附武器簡寫與護甲格
     const isMe = !isRemote
     const nm = (pl.name || '').slice(0, 8)
-    const label = meta.tag + ' ' + (isMe && Object.keys(world.remotes || {}).length > 0 ? 'YOU' : nm)
+    const wTag = isRemote && pl.weapon && pl.weapon !== 'P' ? ' [' + pl.weapon + ']' : ''
+    const label = meta.tag + ' ' + (isMe && Object.keys(world.remotes || {}).length > 0 ? 'YOU' : nm) + wTag
     const labelY = useArt ? (crouch ? -52 : -66) : (crouch ? -38 : -49)
     const lx = Math.round(pl.x - world.cameraX)
     const ly = Math.round(pl.y + labelY)
@@ -4643,6 +4679,14 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     ctx.fill()
     ctx.fillStyle = '#ffffff'
     ctx.fillText(label, lx + 1, ly)
+    const arm = Math.max(0, Math.min(3, pl.armor || 0))
+    if (isRemote && arm > 0) {
+      const pipW = 6, gap = 2, totalW = arm * pipW + (arm - 1) * gap
+      for (let i = 0; i < arm; i++) {
+        ctx.fillStyle = '#60a5fa'
+        ctx.fillRect(lx - totalW / 2 + i * (pipW + gap), ly + 8, pipW, 3)
+      }
+    }
     ctx.restore()
   }
 
@@ -5274,7 +5318,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
 
     ctx.save()
-    if (world.shake > 0.5) {
+    if (world.shake > 0.5 && !(api.reducedMotion && api.reducedMotion())) {
       ctx.translate((Math.random() - 0.5) * world.shake, (Math.random() - 0.5) * world.shake)
     }
 
@@ -6218,7 +6262,26 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     drawTank(world.tank)
     for (const en of world.enemies) drawEnemy(en)
     drawBoss(world.boss)
-    for (const r of Object.values(world.remotes)) drawCommando(r, true)
+    for (const r of Object.values(world.remotes)) {
+      if (r.alive) {
+        drawCommando(r, true)
+      } else {
+        const dx = Math.round(r.x - world.cameraX)
+        const dy = Math.round((r.y || GROUND_Y) - 22)
+        if (dx >= -40 && dx <= W + 40) {
+          ctx.save()
+          ctx.fillStyle = 'rgba(127, 29, 29, 0.88)'
+          ctx.fillRect(dx - 28, dy - 10, 56, 14)
+          ctx.strokeStyle = '#f87171'
+          ctx.strokeRect(dx - 28, dy - 10, 56, 14)
+          ctx.fillStyle = '#fecaca'
+          ctx.font = 'bold 9px monospace'
+          ctx.textAlign = 'center'
+          ctx.fillText(r.lives > 0 ? '💀 WAIT' : '💀 DOWN', dx, dy)
+          ctx.restore()
+        }
+      }
+    }
     drawCommando(world.player, false)
 
     // 前景涉水遮罩＋斷續像素接觸波紋（讓角色靴子與戰車履帶真的浸在水裡）
@@ -6643,30 +6706,40 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.restore()
     }
 
-    // 隊友狀態 HUD（右上角，支援最多 3 名隊友）
+    // 隊友狀態 HUD（右上角，支援最多 3 名隊友，含護甲／武器／倒地狀態）
     const remList = Object.values(world.remotes).sort((a, b) => a.slot - b.slot).slice(0, 3)
     if (remList.length === 1) {
       const r = remList[0]
       const rMeta = SLOT_META[r.slot] || SLOT_META[1]
+      const rArm = Math.max(0, Math.min(3, r.armor || 0))
       ctx.fillStyle = 'rgba(15, 23, 42, 0.78)'
       ctx.fillRect(W - 210, 8, 202, 46)
-      ctx.strokeStyle = rMeta.color
+      ctx.strokeStyle = r.alive ? rMeta.color : '#ef4444'
       ctx.strokeRect(W - 210, 8, 202, 46)
       ctx.fillStyle = rMeta.color
-      ctx.fillText(rMeta.up + ' ' + (r.name || 'ALLY').slice(0, 7) + ' ❤' + r.lives + (r.weapon && r.weapon !== 'P' ? ' [' + r.weapon + ']' : ''), W - 202, 24)
+      ctx.fillText(rMeta.up + ' ' + (r.name || 'ALLY').slice(0, 6) + ' ❤' + r.lives + ' [' + (r.weapon || 'P') + ']' + (r.alive ? '' : ' DOWN'), W - 202, 24)
+      for (let i = 0; i < 3; i++) {
+        ctx.fillStyle = i < rArm ? '#60a5fa' : '#334155'
+        ctx.fillRect(W - 202 + i * 10, 34, 8, 6)
+      }
       ctx.fillStyle = '#facc15'
-      ctx.fillText('SCORE ' + String(r.score || 0).padStart(7, '0'), W - 202, 44)
+      ctx.fillText('SCORE ' + String(r.score || 0).padStart(7, '0'), W - 164, 43)
     } else if (remList.length > 1) {
       remList.forEach((r, idx) => {
         const rMeta = SLOT_META[r.slot] || SLOT_META[1]
+        const rArm = Math.max(0, Math.min(3, r.armor || 0))
         const ry = 8 + idx * 26
         ctx.fillStyle = 'rgba(15, 23, 42, 0.78)'
         ctx.fillRect(W - 210, ry, 202, 24)
-        ctx.strokeStyle = rMeta.color
+        ctx.strokeStyle = r.alive ? rMeta.color : '#ef4444'
         ctx.strokeRect(W - 210, ry, 202, 24)
         ctx.font = 'bold 10px monospace'
         ctx.fillStyle = rMeta.color
-        ctx.fillText(rMeta.up + ' ' + (r.name || 'ALLY').slice(0, 6) + ' ❤' + r.lives, W - 204, ry + 15)
+        ctx.fillText(rMeta.up + ' ' + (r.name || 'ALLY').slice(0, 5) + ' ❤' + r.lives + ' [' + (r.weapon || 'P') + ']' + (r.alive ? '' : ' 💀'), W - 204, ry + 15)
+        for (let i = 0; i < 3; i++) {
+          ctx.fillStyle = i < rArm ? '#60a5fa' : '#334155'
+          ctx.fillRect(W - 92 + i * 6, ry + 9, 4, 5)
+        }
         ctx.fillStyle = '#facc15'
         ctx.fillText(String(r.score || 0).padStart(6, '0'), W - 62, ry + 15)
       })
@@ -6975,6 +7048,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           rm.alive = pl.alive
           rm.lives = pl.lives
           rm.weapon = pl.weapon
+          rm.armor = pl.armor || 0
           rm.score = pl.score
           rm.slot = pl.slot
           rm.charId = charOf(pl)
@@ -7168,6 +7242,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ammo: p.ammo,
       grenades: p.grenades,
       armor: p.armor || 0,
+      coins: p.coins || 0,
       score: p.score,
       kills: p.kills,
       pows: p.pows,
@@ -7225,6 +7300,157 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
   let resetConfirmTimer = null
   let resetConfirmPending = false
+  const resultEl = $('metal-result')
+  let lastResultKey = ''
+  let dismissedResultKey = ''
+
+  function fmtResultTime(sec) {
+    const total = Math.max(0, Math.floor(Number(sec) || 0))
+    return String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0')
+  }
+  function escHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+  }
+  function startLocalWorld(stageId, carry) {
+    const st = STAGES[stageId] || STAGES.jungle
+    const prev = carry ? world : null
+    const carryScore = prev && prev.player ? prev.player.score : 0
+    const carryLives = prev && prev.player ? Math.max(3, prev.player.lives) : 3
+    selectedStageId = st.id
+    document.querySelectorAll('[data-mstage]').forEach((b) => b.classList.toggle('pri', b.getAttribute('data-mstage') === st.id))
+    world = createWorld(st.id, ((Date.now() + Math.floor(Math.random() * 50000)) % 99991) || 1)
+    if (carry) {
+      world.player.score = carryScore
+      world.player.lives = carryLives
+    }
+    lastResultKey = ''
+    dismissedResultKey = ''
+    updateResultPanel()
+    playSfx('start')
+  }
+  function updateResultPanel() {
+    if (!resultEl) return
+    const onlineDone = !localMode && roomState && (roomState.status === 'victory' || roomState.status === 'gameover')
+    const done = localMode ? Boolean(world && world.status !== 'playing') : Boolean(onlineDone)
+    if (!done) {
+      if (lastResultKey !== '') {
+        lastResultKey = ''
+        resultEl.classList.add('hidden')
+      }
+      return
+    }
+    const victory = localMode ? Boolean(world && world.status === 'victory') : roomState.status === 'victory'
+    const st = (world && world.stage) || STAGES[(roomState && roomState.stageId) || selectedStageId] || STAGES.jungle
+    const p = world ? world.player : null
+    const me = api.getMe ? api.getMe() : { uid: 'local' }
+    let rows = []
+    if (localMode || !roomState || !roomState.players) {
+      if (p) rows.push({ name: p.name || '你', slot: p.slot || 0, score: p.score || 0, kills: p.kills || 0, pows: p.pows || 0, coins: p.coins || 0 })
+    } else {
+      rows = Object.values(roomState.players).map((pl) => ({
+        name: pl.name, slot: pl.slot || 0, score: pl.score || 0, kills: pl.kills || 0, pows: pl.pows || 0, coins: pl.coins || 0,
+      }))
+      rows.sort((a, b) => b.score - a.score)
+    }
+    const myOnline = !localMode && roomState && roomState.players && roomState.players[me.uid]
+    const main = p && myOnline
+      ? {
+          score: Math.max(p.score || 0, myOnline.score || 0),
+          kills: Math.max(p.kills || 0, myOnline.kills || 0),
+          pows: Math.max(p.pows || 0, myOnline.pows || 0),
+          coins: Math.max(p.coins || 0, myOnline.coins || 0),
+        }
+      : p
+        ? { score: p.score || 0, kills: p.kills || 0, pows: p.pows || 0, coins: p.coins || 0 }
+        : (myOnline || rows[0] || { score: 0, kills: 0, pows: 0, coins: 0 })
+    const elapsed = localMode
+      ? (world ? (world.finishTime != null ? world.finishTime : (world.time || 0)) : 0)
+      : Math.max(0, (((roomState && roomState.finishedAt) || Date.now()) - ((roomState && roomState.startedAt) || Date.now())) / 1000)
+    const key = (localMode ? 'local' : 'online') + '|' + (victory ? 'v' : 'g') + '|' + st.id + '|' + Math.round(elapsed * 10) + '|' + Math.round(main.score) + '|' + Math.round(main.kills) + '|' + Math.round(main.pows) + '|' + Math.round(main.coins) + '|' + rows.map((r) => r.name + ':' + r.score + ':' + r.kills + ':' + r.pows + ':' + r.coins).join(',')
+    if (key === lastResultKey) return
+    lastResultKey = key
+    if (key === dismissedResultKey) {
+      resultEl.classList.add('hidden')
+      return
+    }
+    const statBox = (label, val) => '<div class="metal-result-stat"><small>' + label + '</small><b>' + escHtml(val) + '</b></div>'
+    const rowHtml = rows.map((r) => {
+      const sm = SLOT_META[r.slot] || SLOT_META[0]
+      return '<div style="color:' + sm.color + '">' + escHtml(sm.tag) + ' ' + escHtml(r.name) + ' — <b>' + Math.round(r.score).toLocaleString() + '</b> 分・擊殺 ' + r.kills + '・戰俘 ' + r.pows + '・金幣 ' + r.coins + '</div>'
+    }).join('')
+    const isHost = Boolean(roomState && roomState.hostUid === me.uid)
+    const canNext = localMode || isHost
+    const html = '<div class="metal-result-card">' +
+      '<div class="metal-result-title' + (victory ? '' : ' fail') + '">' + (victory ? '🏆 MISSION COMPLETE!' : '💀 MISSION FAILED') + '</div>' +
+      '<div class="metal-result-sub">' + escHtml(st.name) + '・耗時 ' + fmtResultTime(elapsed) + '・' + (localMode ? '單機演練' : '多人合作') + '</div>' +
+      '<div class="metal-result-stats">' +
+        statBox('本局得分', Math.round(main.score).toLocaleString()) +
+        statBox('擊殺敵人', main.kills) +
+        statBox('解救戰俘', main.pows) +
+        statBox('金幣', main.coins) +
+      '</div>' +
+      '<div class="metal-result-rows">' + (rowHtml || '<span class="muted">尚無隊員資料</span>') + '</div>' +
+      '<div class="metal-result-actions">' +
+        '<button class="btn pri sm" data-mres="retry">↻ ' + (localMode ? '再戰本關' : '準備再戰') + '</button>' +
+        (canNext ? '<button class="btn sm" data-mres="next">⏭ 下一關</button>' : '') +
+        (!localMode ? '<button class="btn sm" data-mres="share">📣 公佈戰報</button>' : '') +
+        '<button class="btn sm" data-mres="close">✕ 關閉</button>' +
+      '</div>' +
+    '</div>'
+    resultEl.innerHTML = html
+    resultEl.classList.remove('hidden')
+  }
+  function bindResultPanel() {
+    if (!resultEl) return
+    resultEl.addEventListener('click', async (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-mres]') : null
+      if (!btn) return
+      e.preventDefault()
+      btn.blur()
+      const act = btn.getAttribute('data-mres')
+      if (act === 'close') {
+        dismissedResultKey = lastResultKey
+        resultEl.classList.add('hidden')
+        return
+      }
+      if (act === 'share') {
+        const r = await api.post('metal/share', {})
+        if (r && r.ok) api.toast('已公佈鋼鐵突擊戰報到群組！')
+        return
+      }
+      const me = api.getMe ? api.getMe() : { uid: 'local' }
+      if (localMode) {
+        if (act === 'retry') {
+          const cur = selectedStageId && STAGES[selectedStageId] ? selectedStageId : (world && world.stage ? world.stage.id : 'jungle')
+          startLocalWorld(cur, false)
+        } else if (act === 'next') {
+          const orderIds = ['jungle', 'beach', 'desert', 'citadel']
+          const curId = world && world.stage ? world.stage.id : selectedStageId
+          const next = orderIds[(orderIds.indexOf(curId) + 1) % orderIds.length]
+          startLocalWorld(next, true)
+        }
+        return
+      }
+      if (act === 'retry') {
+        const host = Boolean(roomState && roomState.hostUid === me.uid)
+        const r = await api.post(host ? 'metal/start' : 'metal/ready', host ? { charId: selectedChar } : { ready: true })
+        if (r && r.error) api.toast(r.error)
+      } else if (act === 'next') {
+        if (!roomState || roomState.hostUid !== me.uid) {
+          api.toast('等待房主開始下一關')
+          return
+        }
+        const orderIds = ['jungle', 'beach', 'desert', 'citadel']
+        const curId = (roomState && roomState.stageId) || 'jungle'
+        const next = orderIds[(orderIds.indexOf(curId) + 1) % orderIds.length]
+        const cfg = await api.post('metal/config', { stageId: next })
+        if (cfg && cfg.ok) {
+          const r = await api.post('metal/start', { charId: selectedChar })
+          if (r && r.error) api.toast(r.error)
+        }
+      }
+    })
+  }
 
   function updateLobbyUi(ms) {
     const inPlay = Boolean(isMetalActive() && (ms.status === 'playing' || (localMode && world && world.status === 'playing')))
@@ -7361,6 +7587,12 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   window.addEventListener('keydown', (e) => {
     if (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return
     if (!isMetalActive()) return
+    if ((e.code === 'Escape' || e.code === 'KeyP') && !e.repeat && world && world.status === 'playing') {
+      e.preventDefault()
+      setPaused(!paused)
+      return
+    }
+    if (paused) return
     if (e.code === 'KeyN' && world && world.status === 'victory' && localMode) {
       e.preventDefault()
       const order = ['jungle', 'beach', 'desert', 'citadel']
@@ -7521,8 +7753,40 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     if (stickEl) stickEl.classList.remove('active')
     document.querySelectorAll('.mp-act.held').forEach((el) => el.classList.remove('held'))
   }
+  const pauseEl = $('metal-pause')
+  const blurHintEl = $('metal-blur-hint')
+  let blurHintTimer = null
+  function isSoloPlaying() {
+    return Boolean(world && world.status === 'playing' && (localMode || Object.keys(world.remotes || {}).length === 0))
+  }
+  function showBlurHint(msg) {
+    if (!blurHintEl) return
+    blurHintEl.textContent = msg
+    blurHintEl.classList.remove('hidden')
+    clearTimeout(blurHintTimer)
+    blurHintTimer = setTimeout(() => blurHintEl.classList.add('hidden'), 2600)
+  }
+  function setPaused(next) {
+    if (next && !isSoloPlaying()) {
+      api.toast('多人合作中無法暫停')
+      return
+    }
+    paused = Boolean(next)
+    if (paused) resetTouchState()
+    if (pauseEl) pauseEl.classList.toggle('hidden', !paused)
+    const pBtn = $('metal-pause-btn')
+    if (pBtn) pBtn.textContent = paused ? '▶ 繼續' : '⏸ 暫停'
+  }
   window.addEventListener('blur', resetTouchState)
-  document.addEventListener('visibilitychange', () => { if (document.hidden) resetTouchState() })
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      resetTouchState()
+      if (isSoloPlaying() && !paused) setPaused(true)
+    } else if (isMetalActive() && world && world.status === 'playing' && !localMode && Object.keys(world.remotes || {}).length > 0) {
+      if (world.player) world.player.invulnTimer = Math.max(world.player.invulnTimer || 0, 1.5)
+      showBlurHint('⚠️ 已返回戰場（多人合作不會暫停）')
+    }
+  })
   consoleEl.addEventListener('contextmenu', (e) => e.preventDefault())
 
   // 房間動作按鈕
@@ -7652,6 +7916,90 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     })
   }
   syncCharButtons()
+  syncAudioUi()
+  bindResultPanel()
+  bindBtn('metal-pause-btn', () => {
+    if (!world || world.status !== 'playing') return
+    setPaused(!paused)
+  })
+  bindBtn('metal-bgm-btn', () => {
+    audioPrefs.bgm = !audioPrefs.bgm
+    saveAudioPrefs()
+    syncAudioUi()
+  })
+  bindBtn('metal-sfx-btn', () => {
+    audioPrefs.sfx = !audioPrefs.sfx
+    saveAudioPrefs()
+    syncAudioUi()
+  })
+  const metalVolEl = $('metal-vol')
+  if (metalVolEl) {
+    metalVolEl.addEventListener('input', () => {
+      audioPrefs.vol = Math.max(0, Math.min(1, Number(metalVolEl.value) / 100))
+      saveAudioPrefs()
+    })
+  }
+  if (pauseEl) {
+    pauseEl.addEventListener('click', (e) => {
+      const btn = e.target && e.target.closest ? e.target.closest('[data-mpause]') : null
+      if (!btn) return
+      btn.blur()
+      const act = btn.getAttribute('data-mpause')
+      if (act === 'resume') setPaused(false)
+      else if (act === 'restart') {
+        setPaused(false)
+        if (localMode) startLocalWorld(selectedStageId || 'jungle', false)
+        else api.post('metal/start', { charId: selectedChar })
+      } else if (act === 'lobby') {
+        setPaused(false)
+        if (localMode) {
+          world = null
+          localMode = false
+        } else {
+          api.post('metal/reset', {})
+        }
+      }
+    })
+  }
+  // 16-bit 合成 BGM 節奏排程器（4 關各一組 loop）
+  let bgmStep = 0
+  const BGM_PATTERNS = {
+    jungle: { bass: [110, 0, 110, 147, 131, 0, 131, 165, 110, 0, 110, 147, 165, 147, 131, 98], lead: [440, 0, 523, 587, 659, 0, 587, 523, 440, 0, 392, 440, 523, 587, 659, 0] },
+    beach: { bass: [98, 0, 98, 131, 147, 0, 147, 165, 131, 0, 131, 147, 110, 0, 98, 110], lead: [392, 440, 494, 0, 587, 0, 523, 494, 440, 0, 494, 523, 587, 0, 659, 0] },
+    desert: { bass: [110, 110, 0, 116, 131, 0, 147, 131, 110, 110, 0, 116, 147, 131, 116, 98], lead: [440, 466, 554, 0, 587, 554, 466, 440, 440, 554, 659, 0, 587, 554, 466, 0] },
+    citadel: { bass: [82, 0, 82, 98, 110, 0, 123, 110, 82, 0, 82, 98, 131, 123, 110, 98], lead: [330, 0, 392, 440, 494, 0, 440, 392, 330, 392, 494, 523, 587, 0, 523, 494] },
+  }
+  setInterval(() => {
+    if (!audioPrefs.bgm || audioPrefs.vol <= 0 || paused || document.hidden) return
+    if (!isMetalActive() || !world || world.status !== 'playing') return
+    if (api.sfxOn && !api.sfxOn()) return
+    const ac = api.getAudioCtx && api.getAudioCtx()
+    if (!ac || ac.state !== 'running') return
+    const pat = BGM_PATTERNS[(world.stage && world.stage.id) || 'jungle'] || BGM_PATTERNS.jungle
+    const step = bgmStep++ % 16
+    const now = ac.currentTime
+    const vol = audioPrefs.vol
+    const bf = pat.bass[step]
+    if (bf > 0) {
+      const o = ac.createOscillator(), g = ac.createGain()
+      o.type = 'triangle'
+      o.frequency.setValueAtTime(bf, now)
+      g.gain.setValueAtTime(Math.max(0.001, 0.08 * vol), now)
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.12)
+      o.connect(g).connect(ac.destination)
+      o.start(now); o.stop(now + 0.12)
+    }
+    const lf = pat.lead[step]
+    if (lf > 0) {
+      const o = ac.createOscillator(), g = ac.createGain()
+      o.type = 'square'
+      o.frequency.setValueAtTime(lf, now)
+      g.gain.setValueAtTime(Math.max(0.001, 0.035 * vol), now)
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.11)
+      o.connect(g).connect(ac.destination)
+      o.start(now); o.stop(now + 0.11)
+    }
+  }, 155)
   // 倒數期間每 250ms 刷新大廳按鈕文字
   setInterval(() => {
     if (!roomState || !roomState.launchAt || roomState.status === 'playing') return
@@ -7672,13 +8020,48 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   const initSt = api.getState && api.getState()
   if (initSt && initSt.metal) applyServerState(initSt.metal)
 
+  let gpHeld = {}
+  let prevGpStart = false
+  function pollGamepad() {
+    const gp = api.readGamepad && api.readGamepad()
+    const setGpKey = (k, on) => {
+      if (on) {
+        keys[k] = true
+        gpHeld[k] = true
+      } else if (gpHeld[k]) {
+        keys[k] = false
+        gpHeld[k] = false
+      }
+    }
+    if (!gp) {
+      for (const k of Object.keys(gpHeld)) {
+        if (gpHeld[k]) { keys[k] = false; gpHeld[k] = false }
+      }
+      prevGpStart = false
+      return
+    }
+    if (gp.start && !prevGpStart && world && world.status === 'playing') setPaused(!paused)
+    prevGpStart = gp.start
+    if (paused) return
+    setGpKey('left', gp.dpadL || gp.lx < -0.35)
+    setGpKey('right', gp.dpadR || gp.lx > 0.35)
+    setGpKey('up', gp.dpadU || gp.ly < -0.45)
+    setGpKey('down', gp.dpadD || gp.ly > 0.45)
+    setGpKey('jump', gp.a)
+    setGpKey('shoot', gp.x || gp.rb || gp.rt > 0.4)
+    setGpKey('grenade', gp.b)
+    setGpKey('knife', gp.y)
+    setGpKey('tank', gp.lb)
+  }
+
   let lastTs = performance.now()
   function loop(ts) {
     const dt = Math.min(0.05, Math.max(0.001, (ts - lastTs) / 1000))
     lastTs = ts
     if (isMetalActive()) {
+      pollGamepad()
       if (world) {
-        updateWorld(dt)
+        if (!paused) updateWorld(dt)
         const wsReady = Boolean(api.isWsOpen && api.isWsOpen())
         const intervalMs = wsReady ? 45 : 75
         if ((wsReady || !syncInFlight) && performance.now() - lastSyncStartMs >= intervalMs) {
@@ -7686,6 +8069,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         }
       }
       render()
+      updateResultPanel()
     }
     requestAnimationFrame(loop)
   }
