@@ -8901,6 +8901,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     roll: 0,
     pitch: 0,
     vLoad: 1,
+    lightT: 0,
+    camFloat: 0,
     heave: 0,
     heaveVel: 0,
     ovCap: 0,
@@ -9909,6 +9911,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     local.pitch = 0
     local.pitchVel = 0
     local.vLoad = 1
+    local.lightT = 0
+    local.camFloat = 0
     local.heave = 0
     local.heaveVel = 0
     local.ovCap = 0
@@ -10381,6 +10385,17 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const vlT = Math.max(0.55, Math.min(1.4, 1 + (vMs0 * vMs0 * trk.vCurv) / GRAV_ARC))
       local.vLoad += (vlT - local.vLoad) * (1 - Math.exp(-dt * 9))
       const vLoad = local.vLoad
+      // 過坡頂：車輪卸載超過 0.1 秒後重新受力 → 落地壓縮＋小幅震動
+      if (vLoad < 0.8) {
+        local.lightT += dt
+      } else if (vLoad > 0.92 && local.lightT > 0) {
+        if (local.lightT > 0.1) {
+          const sev = Math.min(1, local.lightT / 0.45)
+          local.heaveVel -= 0.55 * sev
+          local.shakeAmp = Math.max(local.shakeAmp, 0.008 + 0.014 * sev)
+        }
+        local.lightT = 0
+      }
       // 天氣抓地（Tokyo 用自己的濕地模型，不重複套用；乾燥恆為 1）
       const gripW = wx.on && !isTokyoWetTrack ? weather.gripMul(uCur, local.x) : 1
       // 煞車隨坡度：下坡明顯變長、上坡縮短
@@ -10590,9 +10605,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const loadD = vLoad - 1
       const targetPitch = Math.max(-0.018, Math.min(0.024, -accelG * 0.012)) + local.shiftKick + absJudder + loadD * 0.022
       // 車身升沉：谷底壓縮、坡頂伸展（彈簧阻尼，限幅幾公分）
-      const targetHeave = Math.max(-0.02, Math.min(0.03, -loadD * 0.05))
+      const targetHeave = Math.max(-0.02, Math.min(0.04, -loadD * 0.07))
       local.heaveVel += ((targetHeave - local.heave) * 200 - local.heaveVel * 22.0) * dt
-      local.heave = Math.max(-0.02, Math.min(0.035, local.heave + local.heaveVel * dt))
+      local.heave = Math.max(-0.025, Math.min(0.045, local.heave + local.heaveVel * dt))
       local.latG = latG
       local.accelG = accelG
       local.rollVel = (local.rollVel || 0) + ((targetRoll - local.roll) * 160 - (local.rollVel || 0) * 24.0) * dt
@@ -11275,8 +11290,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           camOffY += (offT - camOffY) * (1 - Math.exp(-dt * 5.5))
           camLookY += (lookT - camLookY) * (1 - Math.exp(-dt * 6.5))
         }
-        const loadCue = Math.max(-0.6, Math.min(0.6, 1 - local.vLoad))
-        const camY = Math.max(yBack + 0.9, pTrans.pos.y + camOffY + loadCue * 0.12)
+        // 坡頂短暫「浮」起、谷底壓低（時間平滑，避免抖動）
+        const floatT = Math.max(-0.22, Math.min(0.26, (1 - local.vLoad) * 0.5))
+        local.camFloat += (floatT - local.camFloat) * (1 - Math.exp(-dt * 7))
+        const camY = Math.max(yBack + 0.9, pTrans.pos.y + camOffY + local.camFloat)
         camera.position.set(pTrans.pos.x - camFwd.x * distBack + shakeOff, camY + shakeOff * 0.4, pTrans.pos.z - camFwd.z * distBack)
         camera.lookAt(pTrans.pos.x + camFwd.x * lookAhead, pTrans.pos.y + camLookY, pTrans.pos.z + camFwd.z * lookAhead)
       }
