@@ -769,7 +769,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   function wxLineMask(u, lat) {
     const d = ((lat - wxLineLatAt(u)) * wx.usableW) / wx.roadW
     const g1 = Math.exp(-Math.pow((Math.abs(d) - 0.075) / 0.04, 2))
-    return Math.min(1, g1 * 0.9 + Math.exp(-Math.pow(d / 0.17, 2)) * 0.45)
+    return Math.min(1, g1 + Math.exp(-Math.pow(d / 0.17, 2)) * 0.8)
   }
   const weather = {
     // 目前整體濕度 0..1（乾燥預設為 0）
@@ -797,6 +797,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       if (m === null || m === undefined) { wx.userMode = false; return }
       if (m === 'dry' || m === 'dynamic' || m === 'wet') { wx.mode = m; wx.userMode = true }
     },
+    // 測試用：下一幀強制重烘焙環境圖
+    rebake() { wx.env.lastAt = -1e9; wx.env.lastP = -1 },
     // 測試用：固定時間進度 0..1（null 回到賽事時鐘）
     setTime(p) {
       wx.todForce = p === null || p === undefined ? null : Math.max(0, Math.min(1, p))
@@ -815,7 +817,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     wx.env.job = null
     wx.env.lastP = 0
     wx.env.lastOver = 0
-    wx.env.lastAt = 0
+    wx.env.lastAt = performance.now()
     wx.env.azBake = 30
     wx.auto = 1
     wx.autoRef = 0
@@ -1567,12 +1569,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  // 水膜：先填滿骨料縫隙（變暗、變滑），低窪處成為平滑鏡面',
       '  // 天候濕度（uWxWet>0 才生效）：胎痕帶先乾、低窪與骨料縫先積水',
       '  float wxD = vMapUv.x - 0.5 - vWxLine;',
-      '  float wxL = min(1.0, exp(-pow((abs(wxD) - 0.075) / 0.04, 2.0)) * 0.9 + exp(-pow(wxD / 0.17, 2.0)) * 0.45) * uWxLine;',
+      '  float wxL = min(1.0, exp(-pow((abs(wxD) - 0.075) / 0.04, 2.0)) + exp(-pow(wxD / 0.17, 2.0)) * 0.8) * uWxLine;',
       '  float wl = uWxWet * (1.0 - 0.75 * wxL);',
       '  float wxPot = mac * 0.62 + mid.r * 0.40 + rubber * 0.10;',
       '  float wxFilm = wl * smoothstep(0.66 - 0.26 * wl, 0.82 - 0.26 * wl, wxPot);',
       '  float film = max(uSfWet * smoothstep(0.40, 0.60, wxPot), wxFilm);',
-      '  c *= 1.0 - 0.30 * uSfWet - 0.28 * film - 0.30 * wl;',
+      '  c *= 1.0 - 0.30 * uSfWet - 0.26 * film - 0.46 * wl;',
+      '  c = mix(c, c * 2.0 + 0.02, wxL * min(1.0, uWxWet * 1.4) * 0.85);',
       '  if (uWxRain > 0.04 && fade > 0.02) {',
       '    // 雨點濺起的小水環（亮環向外擴散）',
       '    vec2 spq = q * 6.5;',
