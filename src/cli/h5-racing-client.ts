@@ -675,7 +675,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   const WX_GREY = { fog: new THREE.Color('#9aa5ae'), top: new THREE.Color('#5d6a78'), bot: new THREE.Color('#a8b0b8'), hemi: new THREE.Color('#aeb8c2'), sun: new THREE.Color('#e9e6e0') }
   const WX_CURVES = {
     rain: [[0, 0], [0.22, 0], [0.34, 0.45], [0.46, 0.7], [0.58, 0.62], [0.68, 0.2], [0.74, 0]],
-    wet: [[0, 0], [0.22, 0], [0.34, 0.5], [0.46, 0.92], [0.6, 1], [0.72, 0.9], [0.86, 0.5], [1, 0.2]],
+    wet: [[0, 0], [0.22, 0], [0.34, 0.5], [0.46, 0.92], [0.6, 1], [0.72, 0.95], [0.86, 0.78], [1, 0.5]],
     cover: [[0, 0.28], [0.15, 0.34], [0.3, 0.75], [0.42, 0.95], [0.6, 0.9], [0.72, 0.55], [0.86, 0.35], [1, 0.3]],
   }
   function wxCurve(keys, f) {
@@ -706,6 +706,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     targets: [], sharedSunDir: null, skyMat: null, puddles: [], roadW: 11.4, usableW: 4.45,
     env: { job: null, lastP: 0, lastOver: 0, lastAt: 0, azBake: 30, pmrem: null, doneOnce: false },
     resetDone: true,
+    log: [],
+    glass: false,
   }
   const _wxA = new THREE.Color()
   const _wxB = new THREE.Color()
@@ -721,11 +723,53 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     if (!t0) return 0
     return Math.max(0, Math.min(1, (Date.now() + serverOffsetMs - t0) / 1000 / ((rs.laps || 3) * WX_LAP_SEC)))
   }
-  // 路面 shader 的胎痕帶（距路心占路寬 0.19）；lat 與 local.x 同單位（±1 ≈ 可用半寬）
-  function wxLineMask(lat) {
-    const ax = (Math.abs(lat) * wx.usableW) / wx.roadW
-    const d = (ax - 0.19) / 0.07
-    return Math.exp(-d * d)
+  // 真實走線：由中心線曲率推出「外—內—外」的橫向偏移（lat 與 local.x 同單位，±0.6 以內），
+  // 路面 shader（頂點屬性 aWxLine）與 gripMul 共用同一份資料
+  function wxRacingLine(curve, N, usableW, roadW) {
+    const yaw = new Float32Array(N)
+    for (let i = 0; i < N; i++) { const t = curve.getTangentAt(i / N); yaw[i] = Math.atan2(t.x, t.z) }
+    const kap = new Float32Array(N)
+    for (let i = 0; i < N; i++) {
+      let d = yaw[(i + 3) % N] - yaw[(i - 3 + N) % N]
+      while (d > Math.PI) d -= Math.PI * 2
+      while (d < -Math.PI) d += Math.PI * 2
+      kap[i] = -d // 與 lutKappa 同號：正值＝向右（right 向量）轉
+    }
+    const blur = (src, r) => {
+      const o = new Float32Array(N)
+      for (let i = 0; i < N; i++) { let a = 0, w = 0; for (let j = -r * 2; j <= r * 2; j++) { const g = Math.exp(-(j * j) / (2 * r * r)); a += src[(i + j + N * 4) % N] * g; w += g } o[i] = a / w }
+      return o
+    }
+    const kn0 = blur(kap, 4), kw0 = blur(kap, 14)
+    const sorted = Array.from(kn0, Math.abs).sort((x, y) => x - y)
+    const ks = Math.max(1e-4, sorted[Math.floor(N * 0.93)])
+    const lat = new Float32Array(N + 1)
+    for (let i = 0; i < N; i++) {
+      const kn = Math.max(-1, Math.min(1, kn0[i] / ks))
+      const kwA = Math.max(-1, Math.min(1, (kw0[(i + 11) % N] / ks) * 1.4))
+      const kwB = Math.max(-1, Math.min(1, (kw0[(i - 11 + N) % N] / ks) * 1.4))
+      lat[i] = Math.max(-0.6, Math.min(0.6, 0.58 * kn - 0.4 * (kwA + kwB) * 0.5 * (1 - Math.abs(kn))))
+    }
+    lat[N] = lat[0]
+    wx.lineLat = lat
+    wx.usableW = usableW
+    wx.roadW = roadW
+    // 每條邊 2 個頂點：路寬比例偏移
+    const attr = new Float32Array((N + 1) * 2)
+    for (let i = 0; i <= N; i++) attr[i * 2] = attr[i * 2 + 1] = (lat[i] * usableW) / roadW
+    return attr
+  }
+  function wxLineLatAt(u) {
+    const L = wx.lineLat
+    if (!L) return 0
+    const N = L.length - 1, f = (((u % 1) + 1) % 1) * N, i = Math.floor(f), t = f - i
+    return L[i] + (L[(i + 1) % (N + 1)] - L[i]) * t
+  }
+  // 乾燥帶強度 0..1：與 shader 同式（兩道胎痕＋較寬的柔邊）
+  function wxLineMask(u, lat) {
+    const d = ((lat - wxLineLatAt(u)) * wx.usableW) / wx.roadW
+    const g1 = Math.exp(-Math.pow((Math.abs(d) - 0.075) / 0.04, 2))
+    return Math.min(1, g1 + Math.exp(-Math.pow(d / 0.17, 2)) * 0.8)
   }
   const weather = {
     // 目前整體濕度 0..1（乾燥預設為 0）
@@ -734,8 +778,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     // 抓地係數：u 為圈內進度 0..1，lateralNorm 同 local.x。racing line 先乾、窪地最滑；乾燥時恆為 1
     gripMul(u, lateralNorm) {
       if (!wx.on || wx.wet < 0.01) return 1
-      const lw = Math.max(0, Math.min(1, wx.wet - wx.line * wxLineMask(lateralNorm) * 0.85))
-      let g = 1 - 0.26 * lw
+      // 全濕 0.75；乾燥中 racing line 上升到約 0.93、線外約 0.80
+      const lw = wx.wet * (1 - 0.75 * wx.line * wxLineMask(u, lateralNorm))
+      let g = 1 - 0.25 * lw
       for (const pd of wx.puddles) {
         let du = Math.abs(u - pd.u)
         if (du > 0.5) du = 1 - du
@@ -752,6 +797,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       if (m === null || m === undefined) { wx.userMode = false; return }
       if (m === 'dry' || m === 'dynamic' || m === 'wet') { wx.mode = m; wx.userMode = true }
     },
+    // 測試用：下一幀強制重烘焙環境圖
+    rebake() { wx.env.lastAt = -1e9; wx.env.lastP = -1 },
     // 測試用：固定時間進度 0..1（null 回到賽事時鐘）
     setTime(p) {
       wx.todForce = p === null || p === undefined ? null : Math.max(0, Math.min(1, p))
@@ -770,7 +817,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     wx.env.job = null
     wx.env.lastP = 0
     wx.env.lastOver = 0
-    wx.env.lastAt = 0
+    wx.env.lastAt = performance.now()
     wx.env.azBake = 30
     wx.auto = 1
     wx.autoRef = 0
@@ -801,13 +848,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       if (isSky) wx.skyMat = m
     })
     wxBuildPuddles(group, curve, samplePts, SAMPLES, halfW, worldLength)
-    // 預熱 PMREM 的 cubemap 轉換 program，之後重烘焙不會在賽中編譯 shader
+    // 預跑一次完整重烘焙：編譯 cube 面 program、PMREM 轉換 program，並配置備用目標
     try {
       if (!wx.env.pmrem) wx.env.pmrem = new THREE.PMREMGenerator(renderer)
-      const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType })
-      const w = wx.env.pmrem.fromCubemap(rt.texture)
-      w.dispose()
-      rt.dispose()
+      wxEnvPrepare()
     } catch {}
   }
   // 窪地積水：取路面高程的局部低點，濕度越高越早出現（與 gripMul 同一份清單）
@@ -869,9 +913,18 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
 
   // 環境圖重烘焙：每幀只畫 cube 的一個面，最後一幀做 PMREM；尺寸與初次烘焙相同（256），不觸發材質重編
-  function wxEnvStart() {
+  function wxLog(tag, t0) {
+    const ms = performance.now() - t0
+    if (ms > 2) { wx.log.push(tag + ':' + ms.toFixed(1)); if (wx.log.length > 60) wx.log.shift() }
+  }
+  // 環境圖重烘焙用的場景／cube RT／相機整場只建一次，並在建置時完整預跑一次（編譯 program、配置 PMREM 備用目標）
+  function wxEnvPrepare() {
     const e = wx.env
-    if (e.job || !wx.skyMat) return
+    if (e.rt) {
+      e.rt.dispose()
+      for (const o of e.own) o.dispose()
+      if (e.spare) e.spare.dispose()
+    }
     const scn = new THREE.Scene()
     const own = []
     const add = (geo, mat, y = 0) => {
@@ -895,30 +948,131 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     cam.coordinateSystem = renderer.coordinateSystem
     cam.updateCoordinateSystem()
     cam.updateMatrixWorld(true)
-    e.job = { scn, own, rt, cam, face: 0 }
+    e.scn = scn
+    e.own = own
+    e.rt = rt
+    e.cam = cam
+    for (let f = 0; f < 6; f++) {
+      renderer.setRenderTarget(rt, f)
+      renderer.render(scn, cam.children[f])
+    }
+    renderer.setRenderTarget(null)
+    e.spare = e.pmrem.fromCubemap(rt.texture)
+  }
+  function wxEnvStart() {
+    const e = wx.env
+    if (e.job || !e.rt) return
+    e.job = { face: 0 }
   }
   function wxEnvStep() {
     const e = wx.env, job = e.job
     if (!job) return
+    const t0 = performance.now()
     if (job.face < 6) {
-      renderer.setRenderTarget(job.rt, job.face)
-      renderer.render(job.scn, job.cam.children[job.face])
+      renderer.setRenderTarget(e.rt, job.face)
+      renderer.render(e.scn, e.cam.children[job.face])
       renderer.setRenderTarget(null)
       job.face++
+      wxLog('face' + job.face, t0)
       return
     }
+    // 轉成 cubeUV 寫入備用目標（不配置新貼圖），舊目標退為備用
     const prev = envTarget
-    envTarget = e.pmrem.fromCubemap(job.rt.texture)
+    envTarget = e.pmrem.fromCubemap(e.rt.texture, e.spare)
+    e.spare = prev
+    wxLog('pmrem', t0)
     scene.environment = envTarget.texture
-    if (prev) prev.dispose()
-    job.rt.dispose()
-    for (const o of job.own) o.dispose()
     e.job = null
     e.azBake = wx.az
     e.lastP = wx.p
     e.lastOver = wx.overcast
     e.lastAt = performance.now()
     e.doneOnce = true
+    wxLog('swap', t0)
+  }
+
+  // 澳門專用雨絲：數量多、依車速斜拉的長條，與既有東京雨絲分開；乾燥時繪製數 0 但保持可見（program 隨賽道一併編譯）
+  const WX_RAIN_N = 700
+  const wxRainArr = new Float32Array(WX_RAIN_N * 6)
+  const wxRainOff = []
+  for (let i = 0; i < WX_RAIN_N; i++) wxRainOff.push([(Math.random() - 0.5) * 34, Math.random() * 16, (Math.random() - 0.5) * 46])
+  const wxRainGeo = new THREE.BufferGeometry()
+  wxRainGeo.setAttribute('position', new THREE.BufferAttribute(wxRainArr, 3))
+  const wxRainSys = new THREE.LineSegments(wxRainGeo, new THREE.LineBasicMaterial({ color: '#e8f0fa', transparent: true, opacity: 0.5, depthWrite: false }))
+  wxRainSys.frustumCulled = false
+  wxRainSys.renderOrder = 3
+  scene.add(wxRainSys)
+  const _wxFwd = new THREE.Vector3()
+  function wxRainUpdate() {
+    const n = wx.on && activeTrack && activeTrack.venue === 'macau' ? Math.round(WX_RAIN_N * Math.min(1, wx.rain * 1.4) * Math.max(0.35, qualityCfg.particleBudget)) : 0
+    wxRainGeo.setDrawRange(0, n * 2)
+    if (!n) return
+    wxRainSys.material.opacity = 0.32 + 0.4 * wx.rain
+    camera.getWorldDirection(_wxFwd)
+    const t = performance.now() * 0.001
+    const spd = Math.min(1, local.speed / MAX_SPEED)
+    // 雨滴相對車的速度＝下落 − 車速；長條朝反方向拖尾
+    let vx = -_wxFwd.x * spd * 38, vy = -26, vz = -_wxFwd.z * spd * 38
+    const vl = Math.hypot(vx, vy, vz)
+    const len = 1.1 + spd * 2.2
+    vx = (vx / vl) * len; vy = (vy / vl) * len; vz = (vz / vl) * len
+    const cx = camera.position.x + _wxFwd.x * 9, cy = camera.position.y, cz = camera.position.z + _wxFwd.z * 9
+    for (let i = 0; i < n; i++) {
+      const ro = wxRainOff[i]
+      const x = cx + ro[0], y = cy + ((((ro[1] - t * 26) % 16) + 16) % 16) - 5, z = cz + ro[2], b = i * 6
+      wxRainArr[b] = x; wxRainArr[b + 1] = y; wxRainArr[b + 2] = z
+      wxRainArr[b + 3] = x - vx; wxRainArr[b + 4] = y - vy; wxRainArr[b + 5] = z - vz
+    }
+    wxRainGeo.attributes.position.needsUpdate = true
+  }
+  // 座艙擋風玻璃雨滴／雨刷：下雨時對澳門啟用（比照東京），並在載入時預編譯
+  function wxGlassOn() {
+    return wx.on && wx.glass
+  }
+  function wxGlassWet(base) {
+    return wx.on ? Math.min(1, 0.3 + wx.rain * 0.85 + (local.sprayWash || 0) * 0.3) : base
+  }
+  function wxCompileHook(on) {
+    if (!wx.on) return
+    try {
+      const c = playerCar && playerCar.cockpit
+      if (!c) return
+      if (on) {
+        wx.vis = [c.group.visible, c.windshieldRainMesh.visible, c.sideWindowRainMesh.visible, c.wiperPivot.visible]
+        c.group.visible = c.windshieldRainMesh.visible = c.sideWindowRainMesh.visible = c.wiperPivot.visible = true
+      } else if (wx.vis) {
+        c.group.visible = wx.vis[0]; c.windshieldRainMesh.visible = wx.vis[1]; c.sideWindowRainMesh.visible = wx.vis[2]; c.wiperPivot.visible = wx.vis[3]
+        wx.vis = null
+      }
+    } catch {}
+  }
+
+  // 大廳天候選擇（單人澳門限定）：一個獨立小區塊，掛在賽道列旁；選擇存 localStorage
+  const WX_UI_KEY = 'race.wx.mode'
+  try {
+    const m = localStorage.getItem(WX_UI_KEY)
+    if (m === 'dry' || m === 'dynamic' || m === 'wet') { wx.mode = m; wx.userMode = true }
+  } catch {}
+  let wxUiEl = null
+  function wxLobbyUi() {
+    if (!wxUiEl) {
+      const anchor = document.querySelector('[data-rtrack="macau"]')
+      if (!anchor || !anchor.parentNode) return
+      wxUiEl = document.createElement('span')
+      wxUiEl.style.cssText = 'margin-left:8px;display:none'
+      wxUiEl.innerHTML = '<span class="muted">天氣：</span>' + [['dry', '乾燥'], ['dynamic', '多變'], ['wet', '雨天']].map((c) => '<button class="btn sm" data-wxmode="' + c[0] + '">' + c[1] + '</button>').join('')
+      anchor.parentNode.appendChild(wxUiEl)
+      wxUiEl.addEventListener('click', (ev) => {
+        const b = ev.target && ev.target.closest ? ev.target.closest('[data-wxmode]') : null
+        if (!b) return
+        weather.setMode(b.getAttribute('data-wxmode'))
+        try { localStorage.setItem(WX_UI_KEY, wx.mode) } catch {}
+        wxLobbyUi()
+      })
+    }
+    const show = standaloneSolo && roomState && venueOf(roomState.trackId) === 'macau' && (roomState.status === 'lobby' || roomState.status === 'finished')
+    wxUiEl.style.display = show ? '' : 'none'
+    if (show) for (const b of wxUiEl.querySelectorAll('[data-wxmode]')) b.classList.toggle('pri', b.getAttribute('data-wxmode') === wx.mode)
   }
 
   // 單一更新函式：時間 → 狀態 → 一次套用到所有材質
@@ -936,8 +1090,6 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         scene.environmentIntensity = 1
         hdrPipeline.setExposure(1.06)
         hdrPipeline.lumaOn = false
-        if (rainGeo) rainGeo.setDrawRange(0, Infinity)
-        if (rainSystem) rainSystem.material.opacity = 0.27
       }
       return
     }
@@ -966,11 +1118,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     wx.dusk = lerp(k0.dusk, k1.dusk)
     // 2. 天候（閉式函式，只取決於賽事時鐘）
     let wetT = 0, rainT = 0, coverT = 0.28
-    if (wx.mode === 'dynamic') {
+    const wxMode = standaloneSolo ? wx.mode : 'dry' // 多人房一律乾燥，避免各端天候不一致
+    if (wxMode === 'dynamic') {
       wetT = wxCurve(WX_CURVES.wet, p)
       rainT = wxCurve(WX_CURVES.rain, p)
       coverT = wxCurve(WX_CURVES.cover, p)
-    } else if (wx.mode === 'wet') {
+    } else if (wxMode === 'wet') {
       wetT = 0.95; rainT = 0.55; coverT = 0.85
     }
     wx.wet = wetT
@@ -1031,11 +1184,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     wxU.uWxWarm.value.copy(wx.warmC)
     wxU.uWxCool.value.copy(wx.coolC)
     wxU.uWxAir.value.x = 1
-    // 雨絲（沿用既有相機跟隨雨絲；乾燥時繪製數為 0 但保持可見，避免首次顯示才編譯 program）
-    if (rainSystem) {
-      rainGeo.setDrawRange(0, Math.round(RAIN_COUNT * Math.max(0, Math.min(1, wx.rain * 1.3))) * 2)
-      rainSystem.material.opacity = 0.12 + 0.2 * wx.rain
-    }
+    wx.glass = wx.glass ? wx.rain > 0.12 : wx.rain > 0.22
     if (qualityCfg.shadows !== false) sunLight.shadow.intensity = 1 - 0.55 * oc
     // 環境圖：旋轉跟著太陽方位；強度隨陰雲；rarely 重烘焙（跨 0.34／0.67／1.0 或陰晴大幅變化）
     const e = wx.env
@@ -1088,7 +1237,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
   function refreshWeatherVisibility() {
     if (!raceWeatherReady) return
-    if (rainSystem) rainSystem.visible = Boolean(qualityCfg.weather && activeTrack && (activeTrack.venue === 'tokyo' || wx.on))
+    if (rainSystem) rainSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.venue === 'tokyo')
     if (snowSystem) snowSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.venue === 'alpine')
     if (leafSystem) leafSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.venue === 'macau')
   }
@@ -1419,12 +1568,24 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  c = mix(c, uSfTint * (0.75 + 0.5 * agg.r), dust * 0.62);',
       '  // 水膜：先填滿骨料縫隙（變暗、變滑），低窪處成為平滑鏡面',
       '  // 天候濕度（uWxWet>0 才生效）：胎痕帶先乾、低窪與骨料縫先積水',
-      '  float wxL = exp(-pow((ax - 0.19) / 0.07, 2.0)) * uWxLine;',
-      '  float wl = clamp(uWxWet - wxL * 0.85, 0.0, 1.0);',
+      '  float wxD = vMapUv.x - 0.5 - vWxLine;',
+      '  float wxL = min(1.0, exp(-pow((abs(wxD) - 0.075) / 0.04, 2.0)) + exp(-pow(wxD / 0.17, 2.0)) * 0.8) * uWxLine;',
+      '  float wl = uWxWet * (1.0 - 0.75 * wxL);',
       '  float wxPot = mac * 0.62 + mid.r * 0.40 + rubber * 0.10;',
       '  float wxFilm = wl * smoothstep(0.66 - 0.26 * wl, 0.82 - 0.26 * wl, wxPot);',
       '  float film = max(uSfWet * smoothstep(0.40, 0.60, wxPot), wxFilm);',
-      '  c *= 1.0 - 0.30 * uSfWet - 0.28 * film - 0.30 * wl;',
+      '  c *= 1.0 - 0.30 * uSfWet - 0.26 * film - 0.46 * wl;',
+      '  c = mix(c, c * 2.0 + 0.02, wxL * min(1.0, uWxWet * 1.4) * 0.85);',
+      '  if (uWxRain > 0.04 && fade > 0.02) {',
+      '    // 雨點濺起的小水環（亮環向外擴散）',
+      '    vec2 spq = q * 6.5;',
+      '    vec2 spid = floor(spq);',
+      '    float spr = sfHash(spid + 31.7);',
+      '    float spage = fract(uSfTime * (1.7 + spr) + spr * 11.0);',
+      '    vec2 spd = fract(spq) - 0.5 - (vec2(spr, sfHash(spid + 9.1)) - 0.5) * 0.5;',
+      '    float spring = exp(-pow((length(spd) - spage * 0.32) / 0.035, 2.0)) * (1.0 - spage) * step(spr, uWxRain * 0.6);',
+      '    c += vec3(0.62, 0.68, 0.76) * spring * 0.55 * uWxRain * fade * (0.4 + 0.6 * wl);',
+      '  }',
       '  diffuseColor.rgb = c;',
       '  sfRoughMul = (0.84 + 0.26 * agg.r) * (1.0 - 0.26 * rubber) * (1.0 - 0.5 * wl);',
       '  sfRoughMix = max(dust * 0.7 * (1.0 - film), film);',
@@ -1531,7 +1692,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       Object.assign(sh.uniforms, uni)
       wxAttach(sh)
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vSfP, vSfN;')
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSfP, vSfN;' + (kind === 'road' ? '\nattribute float aWxLine;\nvarying float vWxLine;' : ''))
         .replace('#include <begin_vertex>', [
           '#include <begin_vertex>',
           'vec4 sfW = vec4(transformed, 1.0);',
@@ -1542,9 +1703,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           '#endif',
           'vSfP = (modelMatrix * sfW).xyz;',
           'vSfN = normalize(mat3(modelMatrix) * sfNrm + vec3(0.0, 1e-5, 0.0));',
-        ].join('\n'))
+        ].concat(kind === 'road' ? ['vWxLine = aWxLine;'] : []).join('\n'))
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\n' + SURFACE_DECL)
+        .replace('#include <common>', '#include <common>\n' + SURFACE_DECL + (kind === 'road' ? '\nvarying float vWxLine;' : ''))
         .replace('#include <color_fragment>', '#include <color_fragment>\n' + SURFACE_GLSL[kind] + (kind === 'road' ? '' : '\ndiffuseColor.rgb *= 1.0 - 0.24 * uWxWet;'))
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(roughnessFactor * sfRoughMul, sfRoughTo, sfRoughMix), 0.04, 1.0);' + (kind === 'road' ? '' : '\nroughnessFactor = max(0.04, roughnessFactor * (1.0 - 0.34 * uWxWet));'))
         // 光滑水膜的高光可能超過半浮點上限（65504）變成 Inf，調色後成為黑點
@@ -3080,8 +3241,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     if (compileState === 'idle') return true
     if (compileState === 'queued') {
       try {
+        wxCompileHook(true)
         hdrPipeline.compile(scene, camera)
       } catch {}
+      wxCompileHook(false)
       compileState = 'compiling'
       compileDeadline = performance.now() + 4000
     }
@@ -3792,6 +3955,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     roadGeo.setAttribute('uv', new THREE.Float32BufferAttribute(roadUv, 2))
     roadGeo.setIndex(roadIdx)
     roadGeo.computeVertexNormals()
+    roadGeo.setAttribute('aWxLine', new THREE.Float32BufferAttribute(wxRacingLine(curve, SAMPLES, Math.max(2.6, halfW - 1.25), roadW), 1)) // LIGHT-WX
     const roadPbr = getAsphaltPbr(theme.night)
     const roadMesh = new THREE.Mesh(
       roadGeo,
@@ -7139,6 +7303,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const tex = getSurfaceTex()
     const mat = new THREE.MeshStandardMaterial({ envMapIntensity: inCabin ? 1 : 0.5, ...params })
     mat.onBeforeCompile = (sh) => {
+      wxAttach(sh) // LIGHT-WX
       Object.assign(sh.uniforms, {
         uSfA: { value: tex.agg },
         uSfB: { value: tex.grain },
@@ -7919,6 +8084,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     carPartsMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1 })
     carPartsMat.userData.shared = true
     carPartsMat.onBeforeCompile = (sh) => {
+      wxAttach(sh) // LIGHT-WX
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec2 aRoughMetal;\nvarying vec2 vRoughMetal;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoughMetal = aRoughMetal;')
@@ -8032,6 +8198,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   const ARCH_Y = 0.27
   function cutWheelArches(mat) {
     mat.onBeforeCompile = (sh) => {
+      wxAttach(sh) // LIGHT-WX
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vCarP;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCarP = position;')
@@ -10546,6 +10713,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
   function renderRaceUI() {
     if (!roomState) return
+    wxLobbyUi() // LIGHT-WX
     const me = getDriver()
     const players = Object.values(roomState.players || {})
     const joined = Boolean(roomState.players && roomState.players[me.uid])
@@ -11619,20 +11787,21 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     if (playerCar.roofScoop) playerCar.roofScoop.visible = !isCockpit
     const WIPER_MAX_ANG = 0.92
     const spdRatio0 = Math.min(1, local.speed / MAX_SPEED)
-    const wiperOmega = activeTrack.venue === 'tokyo' ? (4.8 + spdRatio0 * 1.4 + (local.sprayWash || 0) * 1.2) : 0
-    if (activeTrack.venue === 'tokyo') {
+    const rainGlass = activeTrack.venue === 'tokyo' || wxGlassOn()
+    const wiperOmega = rainGlass ? (4.8 + spdRatio0 * 1.4 + (local.sprayWash || 0) * 1.2) : 0
+    if (rainGlass) {
       local.wiperPhase = ((local.wiperPhase || 0) + dt * wiperOmega) % (Math.PI * 2)
     } else {
       local.wiperPhase = 0
     }
-    const wiperAng = activeTrack.venue === 'tokyo' ? Math.sin(local.wiperPhase) * WIPER_MAX_ANG : -WIPER_MAX_ANG
+    const wiperAng = rainGlass ? Math.sin(local.wiperPhase) * WIPER_MAX_ANG : -WIPER_MAX_ANG
     const cockpitRacers = isCockpit ? getAllRacersForStandings() : null
     if (playerCar.cockpit) {
       playerCar.cockpit.group.visible = isCockpit
       if (isCockpit) {
         playerCar.cockpit.wheelHub.rotation.z = -local.steer * 0.82
         playerCar.cockpit.wiperPivot.rotation.z = -wiperAng
-        playerCar.cockpit.wiperPivot.visible = activeTrack.venue === 'tokyo'
+        playerCar.cockpit.wiperPivot.visible = rainGlass
         local.paddleKickL = (local.paddleKickL || 0) * Math.exp(-dt * 14)
         local.paddleKickR = (local.paddleKickR || 0) * Math.exp(-dt * 14)
         local.seqKick = (local.seqKick || 0) * Math.exp(-dt * 14)
@@ -11641,13 +11810,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         if (playerCar.cockpit.seqShifter) {
           playerCar.cockpit.seqShifter.rotation.x = local.seqKick * 0.16
         }
-        const showRainGlass = activeTrack.venue === 'tokyo'
+        const showRainGlass = rainGlass
         playerCar.cockpit.windshieldRainMesh.visible = showRainGlass
         playerCar.cockpit.sideWindowRainMesh.visible = showRainGlass
         if (showRainGlass) {
           const rgu = playerCar.cockpit.rainGlassUniforms
           rgu.uTime.value = tNow
-          rgu.uWet.value = Math.min(1.0, 0.58 + (local.sprayWash || 0) * 0.34)
+          rgu.uWet.value = wxGlassWet(Math.min(1.0, 0.58 + (local.sprayWash || 0) * 0.34))
           rgu.uSpeed.value = spdRatio0
           rgu.uSpray.value = local.sprayWash || 0
           rgu.uWiperAngle.value = wiperAng
@@ -11676,7 +11845,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
             rank: myRank,
             racers: cockpitRacers,
             lapElapsedMs: roomState && roomState.status === 'racing' ? Math.max(0, Date.now() + serverOffsetMs - (local.lapStartMs || Date.now())) : 0,
-            isWet: activeTrack.venue === 'tokyo',
+            isWet: rainGlass,
           }
         )
       }
@@ -11863,6 +12032,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
     rxRenderHook(dt)
     if (rp.on) rxReplayCamera(dt)
+    wxRainUpdate() // LIGHT-WX
     if (rainSystem && rainSystem.visible) {
       const posAttr = rainGeo.attributes.position
       const arr = posAttr.array
@@ -11930,7 +12100,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     if (waterUniforms) waterUniforms.uTime.value = tNow
     surfaceTime.value = tNow % 1000
     for (const tu of foliageTimeUniforms) tu.value = tNow
-    const wetAmt = activeTrack.venue === 'tokyo' && qualityCfg.wetLens ? Math.min(1.0, 0.56 + (local.sprayWash || 0) * 0.36) : 0.0
+    const wetAmt = activeTrack.venue === 'tokyo' && qualityCfg.wetLens ? Math.min(1.0, 0.56 + (local.sprayWash || 0) * 0.36) : wxGlassOn() && isCockpit && qualityCfg.wetLens ? wxGlassWet(0) : 0.0
     let wiperRadUv = 0.42
     if (isCockpit && playerCar.cockpit && playerCar.cockpit.wiperBaseMarker) {
       camera.updateMatrixWorld(true)
