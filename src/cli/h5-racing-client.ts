@@ -8721,6 +8721,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   const GRAV_ARC = 9.81 * 3.0
   const OVERSPEED = 0.06
   const CLIMB_DRAG = 5.0
+  // AI 步速：直線極速與彎速縮放（p 0..1）
+  const AI_TOP = 0.925
+  const AI_TOP_SPAN = 0.03
+  const AI_PACE0 = 0.965
+  const AI_PACE_SPAN = 0.042
 
   let roomState = null
   let standaloneSolo = false
@@ -9830,11 +9835,26 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
 
   // ── AI 陪跑車隊 ──
+  // 可重現亂數（mulberry32）：同賽事種子 → 同樣的 AI 個性與小失誤
+  function aiRnd(a) {
+    a.rs = (a.rs + 0x6d2b79f5) | 0
+    let t = Math.imul(a.rs ^ (a.rs >>> 15), 1 | a.rs)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
   function spawnAiPack(seed, humanCount, laps) {
     const aiCount = Math.max(1, 6 - humanCount)
     const list = []
     for (let i = 0; i < aiCount; i++) {
       const h = ((seed * (i + 3)) % 97) / 97
+      // 個性：整體步速 p（0 最快）以分層方式攤開，再各有煞車／過彎／爬坡的強弱
+      const rs0 = (Math.imul(seed | 0, 2654435761) ^ Math.imul(i + 1, 40503)) | 0
+      const rg = { rs: rs0 }
+      aiRnd(rg)
+      const pace = aiCount > 1 ? ((i + (Math.abs(seed | 0) % aiCount) + aiCount) % aiCount) / (aiCount - 1) : 0.5
+      const pk = aiRnd(rg) * 2 - 1
+      const pb = aiRnd(rg) * 2 - 1
+      const pc = aiRnd(rg) * 2 - 1
       const cIdx = (local.colorIdx + i + 1) % CAR_COLORS.length
       // 接在真人車手之後的發車格（與伺服器 RACE_GRID_* 一致），不與真人重疊
       const startZ = (humanCount + i) * 190
@@ -9856,7 +9876,17 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         hitCd: 0,
         scrapeCd: 0,
         speed: 0,
-        baseMax: MAX_SPEED * (0.78 + h * 0.16),
+        baseMax: MAX_SPEED * (AI_TOP - AI_TOP_SPAN * pace),
+        pace: AI_PACE0 * (1 - AI_PACE_SPAN * pace),
+        cK: 9.5 - 0.7 * pk,
+        brkG: 2.4 + 0.5 * pb,
+        look: 0.022 + 0.003 * pb,
+        dnB: 3 + 0.8 * pc,
+        clmB: 0.8 - 0.14 * pc,
+        rs: rs0,
+        nextMist: 14 + aiRnd(rg) * 26,
+        mistLeft: 0,
+        mistDir: 1,
         steer: 0,
         psi: 0,
         prevPsi: 0,
@@ -10248,7 +10278,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       else ai.bumpYieldX *= Math.exp(-dt * 3.5)
 
       const uAi = (((ai.totalZ % activeTrack.trackLength) + activeTrack.trackLength) % activeTrack.trackLength) / activeTrack.trackLength
-      const trkAhead = activeTrack.sampleTrack((uAi + 0.022) % 1)
+      const trkAhead = activeTrack.sampleTrack((uAi + (ai.look || 0.022)) % 1)
       const kappaAhead = trkAhead.kappa
       const pitchAhead = trkAhead.roadPitch
       const vcAhead = trkAhead.vCurv
@@ -10258,9 +10288,22 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const aiVMs = ai.speed * metersPerZ
       const lfAi = Math.max(0.7, Math.min(1.15, 1 + (aiVMs * aiVMs * vcAhead) / GRAV_ARC))
       const dnAhead = Math.max(0, -Math.sin(pitchAhead))
-      const cornerCut = (Math.abs(kappaAhead) * 9.5 * (1 + 3 * dnAhead)) / lfAi
+      const cornerCut = (Math.abs(kappaAhead) * (ai.cK || 9.5) * (1 + (ai.dnB || 3) * dnAhead)) / lfAi
       let aiTargetMax = Math.min(ai.baseMax, MAX_SPEED * Math.max(0.54, 1.0 - cornerCut) * (isTokyoWetTrack ? 0.89 : 1.0))
-      if (sinAi > 0) aiTargetMax *= 1 - 0.8 * Math.min(0.2, sinAi)
+      aiTargetMax *= ai.pace || 1
+      if (sinAi > 0) aiTargetMax *= 1 - (ai.clmB || 0.8) * Math.min(0.2, sinAi)
+      // 小失誤：偶爾晚剎／打滑一下（可重現亂數，不作弊追趕）
+      if (ai.mistLeft > 0) {
+        ai.mistLeft -= dt
+        aiTargetMax *= 0.9
+        ai.latVel += ai.mistDir * 5 * dt
+      } else if ((ai.nextMist -= dt) <= 0) {
+        ai.nextMist = (16 + aiRnd(ai) * 28) * (1.5 - (1 - (ai.pace || 1) / AI_PACE0) / AI_PACE_SPAN * 0.5)
+        if (ai.speed > 1200) {
+          ai.mistLeft = 0.6 + aiRnd(ai) * 0.6
+          ai.mistDir = aiRnd(ai) < 0.5 ? -1 : 1
+        }
+      }
       if (wx.on && !isTokyoWetTrack) {
         // 濕滑：彎速依抓地下修，直線略降
         const gAi = weather.gripMul(uAi, ai.x)
@@ -10282,6 +10325,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           let dir = ai.x >= other.x ? 1 : -1
           if (ai.x * dir > 0.52) dir = -dir
           avoidTarget = dir * 0.62
+        } else if (Math.abs(dsM) < 4.2 && dLatM < 2.1 && avoidTarget === 0) {
+          // 並排：朝外讓開一點，不互相擠壓
+          avoidTarget = (ai.x >= other.x ? 1 : -1) * 0.32
         }
       }
       for (const other of aiCars) {
@@ -10296,7 +10342,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       }
 
       ai.braking = emergencyBrake || ai.speed > aiTargetMax + 90
-      const accel = ai.braking ? (aiTargetMax - ai.speed) * (emergencyBrake ? 3.8 : 2.4) : (aiTargetMax - ai.speed) * 1.15
+      const accel = ai.braking ? (aiTargetMax - ai.speed) * (emergencyBrake ? 3.8 : ai.brkG || 2.4) : (aiTargetMax - ai.speed) * 1.15
       const aiGrav = (GRAV_ARC * sinAi) / metersPerZ
       ai.speed = Math.max(380, Math.min(ai.baseMax, ai.speed + (accel - aiGrav) * dt))
       ai.totalZ += ai.speed * dt
