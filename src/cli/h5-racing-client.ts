@@ -4640,7 +4640,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
             vegList.push([i, hh, hang, hash2(i, 93)])
           }
           const vegInst = new THREE.InstancedMesh(
-            new THREE.IcosahedronGeometry(1, 1),
+            new THREE.SphereGeometry(1, 8, 6),
             new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9 }),
             vegList.length
           )
@@ -4656,6 +4656,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
             vegInst.setMatrixAt(k, pDummy.matrix)
             vegInst.setColorAt(k, hv > 0.85 ? bloom : greens[Math.floor(hv * 40) % greens.length])
           })
+          vegInst.frustumCulled = false
           trackGroup.add(vegInst)
         }
       }
@@ -5712,6 +5713,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       avePositions.push({ u, i })
     }
 
+    let macauTreeKit = null
     if (theme.propType === 'tokyo') {
       const poleGeo = new THREE.CylinderGeometry(0.18, 0.24, 4.6, 6)
       const poleMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.6 })
@@ -5772,6 +5774,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         aveCrownInst.setMatrixAt(idx, dummy.matrix)
       })
       trackGroup.add(planterInst, trunkInst, aveCrownInst)
+      if (isMacauVenue) macauTreeKit = { treeGeos, barkMat, crownMat }
 
       // 澳門榕樹落葉發射點：以中心線點為錨（榕冠橫跨路面），葉子以橫向帶覆蓋整條路面＋兩側路肩
       if (trackId === 'macau') {
@@ -5836,6 +5839,114 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         })
         trackGroup.add(ridgeTrunkInst, ridgeCrownInst)
       }
+    }
+
+    // 澳門生活感：台地行道樹／停放車輛、彎道觀眾與旗手、隨風飄動的旗幟（皆為 InstancedMesh；低畫質略過）
+    if (isMacauVenue && macauTreeKit && quality !== 'low') {
+      const { treeGeos: tk, barkMat: tkBark, crownMat: tkCrown } = macauTreeKit
+      const slabLat = (x) => halfW + 8.4 + x * 75.6
+      const slabYAt = (i, x) => samplePts[i].y - 0.16 - slabDrop(i / SAMPLES) - 0.2 * x
+      const ld = new THREE.Object3D()
+      // 1) 台地行道樹（人行道）與廣場樹
+      const trees = []
+      for (let i = Math.ceil(0.14 * SAMPLES); i <= Math.floor(0.43 * SAMPLES); i += 4) trees.push([i, 0.15, 0.85 + hash2(i, 111) * 0.2])
+      for (let i = Math.ceil(0.366 * SAMPLES); i <= Math.floor(0.394 * SAMPLES); i += 3) trees.push([i, 0.43, 0.8], [i, 0.75, 0.8])
+      const tTrunk = new THREE.InstancedMesh(tk.trunkGeo, tkBark, trees.length)
+      const tCrown = new THREE.InstancedMesh(tk.crownGeo, tkCrown, trees.length)
+      trees.forEach(([i, x, sc], k) => {
+        const p = samplePts[i], r = sampleRights[i]
+        ld.position.set(p.x - r.x * slabLat(x), slabYAt(i, x) + (x < 0.2 ? 0.16 : 0.06), p.z - r.z * slabLat(x))
+        ld.rotation.set(0, k * 1.9, 0)
+        ld.scale.setScalar(sc)
+        ld.updateMatrix()
+        tTrunk.setMatrixAt(k, ld.matrix)
+        tCrown.setMatrixAt(k, ld.matrix)
+      })
+      trackGroup.add(tTrunk, tCrown)
+      // 2) 停放車輛（沿大道路邊，車頭順路向、隨坡度俯仰；顏色由 instanceColor 決定）
+      const cy = createYard()
+      cy.box([0, 0.55, 0], [1.85, 0.7, 4.3], '#ffffff', 0.15)
+      cy.box([0, 1.15, -0.15], [1.6, 0.55, 2.3], '#1b2430', 0.15)
+      for (const wx of [-0.9, 0.9]) for (const wz of [-1.4, 1.4]) cy.rod([wx - 0.08, 0.34, wz], [wx + 0.08, 0.34, wz], 0.34, '#111318', 0.34, 8)
+      const cars = []
+      for (let i = Math.ceil(0.14 * SAMPLES); i <= Math.floor(0.43 * SAMPLES); i += 2) if (hash2(i, 121) < 0.55) cars.push(i)
+      const carInst = new THREE.InstancedMesh(cy.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 }), cars.length)
+      const carCols = ['#d94a3a', '#f2f2f0', '#2f5fa8', '#2b2f36', '#e0b83a', '#8e9aa6', '#3f8f5a'].map((c) => new THREE.Color(c))
+      cars.forEach((i, k) => {
+        const p = samplePts[i], r = sampleRights[i], t = sampleTans[i]
+        ld.position.set(p.x - r.x * slabLat(0.095), slabYAt(i, 0.095) + 0.02, p.z - r.z * slabLat(0.095))
+        ld.rotation.set(-Math.asin(Math.max(-0.5, Math.min(0.5, t.y))), Math.atan2(t.x, t.z) + (hash2(i, 122) < 0.5 ? 0 : Math.PI), 0, 'YXZ')
+        ld.scale.set(1, 1, 1)
+        ld.updateMatrix()
+        carInst.setMatrixAt(k, ld.matrix)
+        carInst.setColorAt(k, carCols[Math.floor(hash2(i, 123) * carCols.length)])
+      })
+      carInst.frustumCulled = false // 不分塊：整批 1 個 draw call
+      trackGroup.add(carInst)
+      // 3) 彎道觀眾（左側草坪，隔著鐵絲網）＋橘衣旗手；4) 旗桿與頂點著色器飄動的旗幟
+      const fy = createYard()
+      fy.rod([0, 0, 0], [0, 0.55, 0], 0.2, '#2a2f3a', 0.2, 6)
+      fy.rod([0, 0.5, 0], [0, 1.3, 0], 0.26, '#ffffff', 0.2, 6)
+      fy.rod([0, 1.3, 0], [0, 1.55, 0], 0.13, '#f0d2b8', 0.13, 6)
+      const spots = [0.13, 0.29, 0.43, 0.71, 0.83]
+      const crowd = [], flags = []
+      spots.forEach((cu, si) => {
+        for (let k = 0; k < 16; k++) {
+          const u = cu - 0.012 + (k / 16) * 0.026 + (hash2(k, si + 130) - 0.5) * 0.003
+          crowd.push([u, halfW + 1.7 + hash2(k, si + 140) * 2.6, hash2(k, si + 150), k < 3])
+        }
+        for (let k = 0; k < 5; k++) flags.push([cu - 0.01 + k * 0.005, halfW + 3.4, si * 5 + k])
+      })
+      const peopleInst = new THREE.InstancedMesh(fy.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), crowd.length)
+      const shirt = ['#ffffff', '#f0c05a', '#e86a5a', '#7ab0ea', '#9bd98c', '#d8d8d8'].map((c) => new THREE.Color(c))
+      const orange = new THREE.Color('#ff7a1a')
+      crowd.forEach(([u, lat, hv, marshal], k) => {
+        const p = curve.getPointAt((u + 1) % 1), r = new THREE.Vector3().crossVectors(curve.getTangentAt((u + 1) % 1).normalize(), UP).normalize()
+        ld.position.set(p.x - r.x * lat, p.y - 0.1, p.z - r.z * lat)
+        ld.rotation.set(0, Math.atan2(r.x, r.z) + (hv - 0.5) * 0.8, 0)
+        ld.scale.setScalar(0.9 + hv * 0.2)
+        ld.updateMatrix()
+        peopleInst.setMatrixAt(k, ld.matrix)
+        peopleInst.setColorAt(k, marshal ? orange : shirt[Math.floor(hv * 60) % shirt.length])
+      })
+      peopleInst.frustumCulled = false
+      trackGroup.add(peopleInst)
+      const py = createYard()
+      py.rod([0, 0, 0], [0, 5.2, 0], 0.07, '#9aa3ad', 0.05, 6)
+      const poleInst = new THREE.InstancedMesh(py.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 }), flags.length)
+      const flagT = { value: 0 }
+      foliageTimeUniforms.push(flagT)
+      const flagMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })
+      flagMat.onBeforeCompile = (sh) => {
+        sh.uniforms.uFlagT = flagT
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nuniform float uFlagT;')
+          .replace('#include <begin_vertex>', [
+            'vec3 transformed = vec3(position);',
+            'float fw = position.x / 1.8;',
+            'float ph = uFlagT * 4.6 + position.x * 3.2 + instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;',
+            'transformed.z += sin(ph) * 0.28 * fw;',
+            'transformed.y += sin(ph * 0.7 + 1.3) * 0.08 * fw;',
+          ].join('\n'))
+      }
+      flagMat.customProgramCacheKey = () => 'macau-flag-v1'
+      const flagInst = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.8, 1.1, 8, 2).translate(0.9, 0, 0), flagMat, flags.length)
+      const fCols = ['#facc15', '#ef4444', '#22a35a', '#2563eb', '#ffffff'].map((c) => new THREE.Color(c))
+      flags.forEach(([u, lat, k], idx) => {
+        const p = curve.getPointAt((u + 1) % 1), t = curve.getTangentAt((u + 1) % 1).normalize()
+        const r = new THREE.Vector3().crossVectors(t, UP).normalize()
+        ld.position.set(p.x - r.x * lat, p.y - 0.1, p.z - r.z * lat)
+        ld.rotation.set(0, 0, 0)
+        ld.scale.set(1, 1, 1)
+        ld.updateMatrix()
+        poleInst.setMatrixAt(idx, ld.matrix)
+        ld.position.y += 4.55
+        ld.rotation.set(0, Math.atan2(-t.z, t.x), 0)
+        ld.updateMatrix()
+        flagInst.setMatrixAt(idx, ld.matrix)
+        flagInst.setColorAt(idx, fCols[k % fCols.length])
+      })
+      trackGroup.add(poleInst, flagInst)
     }
 
     // 路燈（含懸臂）＋HDR 發光燈頭＋數位旗號板＋澳門彎道藍底路牌
