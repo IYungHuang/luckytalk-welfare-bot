@@ -612,13 +612,35 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     bg_beach: ['bg_beach.png', 1, 1, 640, 360],
     bg_desert: ['bg_desert.png', 1, 1, 640, 360],
     bg_citadel: ['bg_citadel.png', 1, 1, 640, 360],
+    // 視差深度層（768x432 透明條帶；雲霧＝上半、前景＝頂角＋底緣、中心留空）
+    cl_jungle: ['cl_jungle.png', 1, 1, 768, 432],
+    cl_beach: ['cl_beach.png', 1, 1, 768, 432],
+    cl_desert: ['cl_desert.png', 1, 1, 768, 432],
+    cl_citadel: ['cl_citadel.png', 1, 1, 768, 432],
+    fg_jungle: ['fg_jungle.png', 1, 1, 768, 432],
+    fg_beach: ['fg_beach.png', 1, 1, 768, 432],
+    fg_desert: ['fg_desert.png', 1, 1, 768, 432],
+    fg_citadel: ['fg_citadel.png', 1, 1, 768, 432],
+    // v3 三段式前景：起點框 fgs／中段連接帶 fgm（左右 15%＋中心全空、可平鋪）／終點框 fge
+    fgs_jungle: ['fgs_jungle.png', 1, 1, 768, 432],
+    fgm_jungle: ['fgm_jungle.png', 1, 1, 768, 432],
+    fge_jungle: ['fge_jungle.png', 1, 1, 768, 432],
+    fgs_beach: ['fgs_beach.png', 1, 1, 768, 432],
+    fgm_beach: ['fgm_beach.png', 1, 1, 768, 432],
+    fge_beach: ['fge_beach.png', 1, 1, 768, 432],
+    fgs_desert: ['fgs_desert.png', 1, 1, 768, 432],
+    fgm_desert: ['fgm_desert.png', 1, 1, 768, 432],
+    fge_desert: ['fge_desert.png', 1, 1, 768, 432],
+    fgs_citadel: ['fgs_citadel.png', 1, 1, 768, 432],
+    fgm_citadel: ['fgm_citadel.png', 1, 1, 768, 432],
+    fge_citadel: ['fge_citadel.png', 1, 1, 768, 432],
   }
   const ART = {}
   for (const key of Object.keys(ART_SRC)) {
     const def = ART_SRC[key]
     const rec = { img: new Image(), ready: false, cols: def[1], rows: def[2], cw: def[3], ch: def[4] }
     rec.img.onload = () => { rec.ready = rec.img.naturalWidth > 0 }
-    rec.img.src = '/api/arcade/assets/metal/' + def[0] + '?v=14'
+    rec.img.src = '/api/arcade/assets/metal/' + def[0] + '?v=19'
     ART[key] = rec
   }
   const ART_FLASH = new Map()
@@ -790,6 +812,38 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   function bossAttackInterval(phase) {
     const base = (phase === 2 ? BOSS_ATTACK_BASE[2] : BOSS_ATTACK_BASE[1]) * BOSS_ATTACK_SHRINK
     return Math.round((phase === 2 ? base * BOSS_PHASE2_BOOST : base) * 100) / 100
+  }
+  // Boss 各招式的實際槍口／發射源（相對 bs.x/bs.y）：彈幕、槍口閃光與蓄力預警共用，對齊 bosses_sheet 雪碧圖
+  function bossMuzzle(bs, idx) {
+    if (bs.type === 'hermit') {
+      if (idx === 0) return { x: -46, y: -36 }
+      if (idx === 1) return { x: -30, y: -110 }
+      if (idx === 2) return { x: -58, y: -26 }
+      if (idx === 3) return { x: -58, y: -14 }
+    } else if (bs.type === 'scorpion') {
+      if (idx === 0) return { x: -44, y: -38 }
+      if (idx === 1) return { x: -20, y: -106 }
+      if (idx === 2) return { x: -56, y: -26 }
+      if (idx === 3) return { x: -56, y: -14 }
+    } else if (bs.type === 'gunship') {
+      if (idx === 0) return { x: -18, y: -12 }
+      if (idx === 1) return { x: -62, y: -34 }
+      if (idx === 2) return { x: -84, y: -48 }
+      if (idx === 3) return { x: -46, y: -10 }
+    } else {
+      if (idx === 0) return { x: -44, y: -34 }
+      if (idx === 1) return { x: -10, y: -74 }
+      if (idx === 2) return { x: -56, y: -26 }
+      if (idx === 3) return { x: -60, y: -14 }
+    }
+    return { x: -50, y: -34 }
+  }
+  // 預先抽下一招（不連續重複）：蓄力預警才能畫在真正要出招的槍口
+  function pickNextBossAttack(bs) {
+    const pool = bs.phase === 2 ? [0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 5]
+    let h = Math.floor(Math.random() * pool.length)
+    if (pool[h] === bs.attackIdx) h = (h + 1) % pool.length
+    return pool[h]
   }
   // 各關牢籠底座高度（px，依 cage_sheet 繪製尺寸量測）
   const CAGE_BASE_LIFT = { jungle: 0, beach: 6, desert: 11, citadel: 6 }
@@ -1481,7 +1535,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         name: me.name || 'COMMANDO',
         slot: mySlot,
         charId: myChar,
-        x: 110 + mySlot * 50,
+        x: 240 + mySlot * 44, // 起點框景左側 25-35% 是濃密區，生成點放在框景漸淡區外讓角色立刻可見（首敵人在 450+）
         y: GROUND_Y,
         vx: 0,
         vy: 0,
@@ -1737,8 +1791,14 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   function damageEnemy(en, dmg, isMelee = false) {
     if (!en.alive) return
     en.hp -= dmg
-    en.flash = 0.04
-    en.hitTimer = 0.14
+    en.flash = 0.085
+    // 受擊硬直＋擊退：重擊打得更遠、硬直更長，並中斷敵人下一發（MS 招牌「打斷」感）
+    en.kbVx = (en.x >= world.player.x ? 1 : -1) * (isMelee ? 170 : dmg >= 6 ? 140 : dmg >= 4 ? 95 : 55)
+    en.hitTimer = isMelee ? 0.22 : dmg >= 6 ? 0.2 : 0.14
+    en.fireCd = Math.max(en.fireCd || 0, en.hitTimer + (dmg >= 6 ? 0.35 : 0.12))
+    // 高傷害命中＝短停格（子彈連發不打斷節奏，重擊才有「鉸」的感覺）
+    if (dmg >= 6) world.hitStop = Math.max(world.hitStop, 0.05)
+    else if (dmg >= 4) world.hitStop = Math.max(world.hitStop, 0.022)
     spawnSpark(en.x, en.y - 20, isMelee ? '#ffffff' : '#fde047')
     if (en.hp <= 0) {
       en.alive = false
@@ -1860,6 +1920,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const prevPhase = b.phase
     b.hp = Math.max(0, b.hp - dmg)
     b.flash = 0.09
+    // 受擊微震（重擊更明顯）：讓每一發打在 Boss 上有實體感
+    b.stagger = Math.max(b.stagger || 0, dmg >= 6 ? 1 : 0.5)
     if ((b.weakT || 0) > 0) dmg *= 2
     pendingBossDamage += dmg
     world.player.score += dmg * 20
@@ -2372,9 +2434,21 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       p.crouch = keys.down && p.onGround && !p.inTank
 
       const speed = p.inTank ? 155 : (p.crouch ? 0 : 175)
-      p.vx = move * speed
+      // 移動慣性：加速比煞車略快，約 100ms 到頂速——保留 MS 的輕快但有重量
+      const targetVx = move * speed
+      const vxK = targetVx === 0 ? 11 : 15
+      p.vx += (targetVx - p.vx) * Math.min(1, dt * vxK)
+      if (targetVx === 0 && Math.abs(p.vx) < 2) p.vx = 0
 
-      if (keys.jump && !prevKeys.jump && p.onGround) {
+      // 土狼時間 0.09s＋跳躍緩衝 0.12s：邊緣跳、落地前預跳都能接住
+      if (p.onGround) p.coyote = 0.09
+      else if (p.coyote > 0) p.coyote = Math.max(0, p.coyote - dt)
+      if (keys.jump && !prevKeys.jump) p.jumpBuf = 0.12
+      else if (p.jumpBuf > 0) p.jumpBuf = Math.max(0, p.jumpBuf - dt)
+
+      if (p.jumpBuf > 0 && p.coyote > 0) {
+        p.jumpBuf = 0
+        p.coyote = 0
         p.vy = p.inTank ? -355 : -428
         p.onGround = false
         if (p.inTank && !tk.destroyed) {
@@ -2389,6 +2463,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (keys.fire && p.fireCd <= 0) fireWeapon()
 
       p.vy += 960 * dt
+      // 跳躍手感：上升中放鍵即截斷（輕跳）；按住跳僅在頂點附近略緩，避免等速飄降的懸浮感
+      if (p.vy < -150 && !keys.jump) p.vy = -150
+      if (p.vy > 300 && keys.jump && !p.inTank) p.vy = 300
       const prevY = p.y
       const inWaterDrag = world.stage.id === 'jungle' && p.y >= GROUND_Y - 2 && world.waterZones && world.waterZones.some((wz) => p.x >= wz.x && p.x <= wz.x + wz.w)
       p.x += p.vx * (inWaterDrag ? 0.78 : 1) * dt
@@ -2443,7 +2520,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       const activeAmbush = world.ambushes && world.ambushes.find((a) => a.active)
       const blockingWell = world.oilWells && world.oilWells.find((ow) => !ow.destroyed)
       const minX = world.cameraX + 20
-      let maxX = activeAmbush ? activeAmbush.lockCamX + W - 24 : world.boss.active ? world.stage.bossX + 240 : world.stage.length
+      let maxX = activeAmbush ? activeAmbush.lockCamX + W - 24 : world.boss.active ? world.stage.bossX + 340 : world.stage.length
       maxX = Math.min(maxX, world.cameraX + W - 28)
       if (blockingWell) maxX = Math.min(maxX, blockingWell.x - 36)
       if (minX > maxX) p.x = maxX
@@ -2925,6 +3002,11 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         en.x += dxSync * Math.min(1, dt * 12)
         if (en.ty !== undefined) en.y += (en.ty - en.y) * Math.min(1, dt * 12)
         if (Math.abs(dxSync) > 1.2) en.moving = true
+      } else if ((en.kbVx || 0) !== 0) {
+        // 受擊擊退（房主／單機端；隊友端由房主座標同步補上）
+        en.x += en.kbVx * dt
+        en.kbVx *= Math.max(0, 1 - dt * 7)
+        if (Math.abs(en.kbVx) < 8) en.kbVx = 0
       }
       en.facing = dist >= 0 ? -1 : 1
       en.anim += dt * 7
@@ -3096,6 +3178,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     if (bs.active && !bs.dead) {
       if (bs.flash > 0) bs.flash = Math.max(0, bs.flash - dt)
       if (bs.recoil > 0) bs.recoil = Math.max(0, bs.recoil - dt * 5)
+      if ((bs.stagger || 0) > 0) bs.stagger = Math.max(0, bs.stagger - dt * 5)
       if ((bs.lungeT || 0) > 0) bs.lungeT = Math.max(0, bs.lungeT - dt)
       bs.phase = bs.hp < bs.maxHp * 0.5 ? 2 : 1
       bs.hoverT += dt
@@ -3142,17 +3225,18 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       const bossAuthority = localMode || !roomState || !roomState.hostUid || roomState.hostUid === p.uid
       let bossEv = null
       if (bossAuthority && bs.attackTimer <= 0) {
-        // 出招：不連續重複；0–2 專屬招、3 橫掃光束、4 落石雨（二階段）、5 過熱破綻
+        // 出招：使用預抽的 bs.nextAttack（讓蓄力預警與實際招一致），不連續重複；0–2 專屬招、3 橫掃光束、4 落石雨（二階段）、5 過熱破綻
         bs.attackCount = (bs.attackCount || 0) + 1
         const pool = bs.phase === 2 ? [0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 5]
-        let h = Math.floor(Math.random() * pool.length)
-        if (pool[h] === bs.attackIdx) h = (h + 1) % pool.length
+        if (!pool.includes(bs.nextAttack) || bs.nextAttack === bs.attackIdx) bs.nextAttack = pickNextBossAttack(bs)
+        bs.attackIdx = bs.nextAttack
+        bs.nextAttack = pickNextBossAttack(bs)
         // 瞄準目標輪流挑存活隊員，不只打房主
         const cands = [[p.uid, p]].concat(Object.entries(world.remotes || {})).filter((c) => c[1] && c[1].alive)
         const pick = cands.length ? cands[Math.floor(Math.random() * cands.length)] : [p.uid, p]
         const tgt = pick[1]
         bs.seq = (bs.seq || 0) + 1
-        bossEv = { seq: bs.seq, idx: pool[h], tx: Math.round(tgt.x), ty: Math.round(tgt.y), gap: Math.floor(Math.random() * 6), hoverT: bs.hoverT, tu: pick[0] }
+        bossEv = { seq: bs.seq, idx: bs.attackIdx, tx: Math.round(tgt.x), ty: Math.round(tgt.y), gap: Math.floor(Math.random() * 6), hoverT: bs.hoverT, tu: pick[0], next: bs.nextAttack }
         if (!localMode) pendingBossAttack = bossEv
       } else if (!bossAuthority && world.remoteBossAttack && world.remoteBossAttack.seq > (bs.seq || 0)) {
         bossEv = world.remoteBossAttack
@@ -3162,17 +3246,27 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (bossEv) {
         bs.attackTimer = bossAttackInterval(bs.phase)
         bs.attackIdx = bossEv.idx
+        if (typeof bossEv.next === 'number') bs.nextAttack = bossEv.next
         const aimX = bossEv.tx
         const aimY = bossEv.ty
         bs.telegraph = 0
         bs.recoil = 1.0
         if (bs.attackIdx === 3) {
-          // 共通：貼地橫掃光束（跳起來或爬上 Boss 區平台閃避）
-          addFloatText(p.x, p.y - 70, '⚠ 跳起來閃！', '#f43f5e')
-          for (let k = 0; k < 4; k++) {
-            world.eBullets.push({ x: bs.x - 60 + k * 34, y: GROUND_Y - 14, vx: -230, vy: 0, r: 10, life: 5, color: '#f43f5e', isBeam: true })
+          // 共通：橫掃光束（地面 Boss 貼地發射，跳起來或爬上 Boss 區平台閃避）；空中 Boss 由機腹斜射落地，不再從地面憑空冒出
+          const mz = bossMuzzle(bs, 3)
+          if (bs.type === 'gunship') {
+            addFloatText(p.x, p.y - 70, '⚠ 光束斜射！', '#f43f5e')
+            for (let k = 0; k < 4; k++) {
+              world.eBullets.push({ x: bs.x + mz.x - 30 * k, y: bs.y + mz.y + 23 * k, vx: -230, vy: 150, r: 10, life: 5, color: '#f43f5e', isBeam: true })
+            }
+            spawnMuzzleFlash(bs.x + mz.x, bs.y + mz.y, Math.PI * 0.65, 36, '#fda4af')
+          } else {
+            addFloatText(p.x, p.y - 70, '⚠ 跳起來閃！', '#f43f5e')
+            for (let k = 0; k < 4; k++) {
+              world.eBullets.push({ x: bs.x + mz.x + k * 34, y: bs.y + mz.y, vx: -230, vy: 0, r: 10, life: 5, color: '#f43f5e', isBeam: true })
+            }
+            spawnMuzzleFlash(bs.x + mz.x - 4, bs.y + mz.y, Math.PI, 36, '#fda4af')
           }
-          spawnMuzzleFlash(bs.x - 64, GROUND_Y - 14, Math.PI, 36, '#fda4af')
           world.shake = Math.max(world.shake, 6)
           playSfx('shotgun')
         } else if (bs.attackIdx === 4) {
@@ -3196,18 +3290,20 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         } else if (bs.type === 'hermit') {
           if (bs.attackIdx === 0) {
             // M2 巨蟹：彈跳電漿球（落地彈跳 2 次）
+            const mz = bossMuzzle(bs, 0)
             for (let k = 0; k < (bs.phase === 2 ? 3 : 2); k++) {
-              world.eBullets.push({ x: bs.x - 46, y: bs.y - 36, vx: (-115 - k * 35) * diff, vy: -165 - k * 30, gravity: 480, bounces: 2, r: 7, life: 5.5, color: '#38bdf8' })
+              world.eBullets.push({ x: bs.x + mz.x, y: bs.y + mz.y, vx: (-115 - k * 35) * diff, vy: -165 - k * 30, gravity: 480, bounces: 2, r: 7, life: 5.5, color: '#38bdf8' })
             }
-            spawnMuzzleFlash(bs.x - 52, bs.y - 36, Math.PI, 24, '#f97316')
+            spawnMuzzleFlash(bs.x + mz.x - 6, bs.y + mz.y, Math.PI, 24, '#f97316')
             playSfx('shotgun')
           } else if (bs.attackIdx === 1) {
-            // M2 巨蟹：4 發錯落海灘迫砲彈
+            // M2 巨蟹：4 發錯落海灘迫砲彈（從背甲砲口噴出）
+            const mz = bossMuzzle(bs, 1)
             const count = bs.phase === 2 ? 4 : 3
             for (let k = 0; k < count; k++) {
-              world.eBullets.push({ x: bs.x - 16 + k * 14, y: bs.y - 76, vx: -80 - k * 48, vy: -245 - k * 18, gravity: 410, r: 7, life: 5, color: '#fb923c' })
+              world.eBullets.push({ x: bs.x + mz.x + k * 12, y: bs.y + mz.y, vx: -80 - k * 48, vy: -245 - k * 18, gravity: 410, r: 7, life: 5, color: '#fb923c' })
             }
-            spawnMuzzleFlash(bs.x - 12, bs.y - 80, -Math.PI * 0.65, 22, '#f97316')
+            spawnMuzzleFlash(bs.x + mz.x - 4, bs.y + mz.y + 2, -Math.PI * 0.65, 22, '#f97316')
             playSfx('rocket')
           } else {
             // M2 巨蟹：巨螯前衝＋雙低空光束
@@ -3221,21 +3317,23 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         } else if (bs.type === 'scorpion') {
           if (bs.attackIdx === 0) {
             // M3 沙漠蠍王：5 向扇形破片彈幕
+            const mz = bossMuzzle(bs, 0)
             for (let k = -2; k <= 2; k++) {
-              const dx = aimX - bs.x
-              const dy = (aimY - 22) - (bs.y - 38)
+              const dx = aimX - (bs.x + mz.x)
+              const dy = (aimY - 22) - (bs.y + mz.y)
               const a = Math.atan2(dy, dx) + k * 0.19
-              world.eBullets.push({ x: bs.x - 44, y: bs.y - 38, vx: Math.cos(a) * 145 * diff, vy: Math.sin(a) * 145 * diff, r: 5.5, life: 5, color: '#facc15' })
+              world.eBullets.push({ x: bs.x + mz.x, y: bs.y + mz.y, vx: Math.cos(a) * 145 * diff, vy: Math.sin(a) * 145 * diff, r: 5.5, life: 5, color: '#facc15' })
             }
-            spawnMuzzleFlash(bs.x - 54, bs.y - 38, Math.PI, 26, '#fde047')
+            spawnMuzzleFlash(bs.x + mz.x - 10, bs.y + mz.y, Math.PI, 26, '#fde047')
             playSfx('hmg')
           } else if (bs.attackIdx === 1) {
-            // M3 沙漠蠍王：溫和追蹤刺針飛彈
+            // M3 沙漠蠍王：溫和追蹤刺針飛彈（從尾刺砲口發射）
+            const mz = bossMuzzle(bs, 1)
             const count = bs.phase === 2 ? 3 : 2
             for (let k = 0; k < count; k++) {
-              world.eBullets.push({ x: bs.x - 16, y: bs.y - 82, vx: -105 - k * 25, vy: -95 + k * 30, homing: true, homingT: 1.8, homeUid: bossEv.tu, r: 6.5, life: 5, color: '#f97316' })
+              world.eBullets.push({ x: bs.x + mz.x, y: bs.y + mz.y, vx: -105 - k * 25, vy: -95 + k * 30, homing: true, homingT: 1.8, homeUid: bossEv.tu, r: 6.5, life: 5, color: '#f97316' })
             }
-            spawnMuzzleFlash(bs.x - 16, bs.y - 82, -Math.PI * 0.75, 24, '#f97316')
+            spawnMuzzleFlash(bs.x + mz.x - 2, bs.y + mz.y + 2, -Math.PI * 0.75, 24, '#f97316')
             playSfx('rocket')
           } else {
             // M3 沙漠蠍王：高速連發電磁砲
@@ -3247,53 +3345,63 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           }
         } else if (bs.type === 'gunship') {
           if (bs.attackIdx === 0) {
-            // M4 赤紅女武神：地毯式空投炸彈
+            // M4 赤紅女武神：地毯式空投炸彈（從機腹彈艙投下）
+            const mz = bossMuzzle(bs, 0)
             const count = bs.phase === 2 ? 5 : 4
             for (let k = 0; k < count; k++) {
-              world.eBullets.push({ x: bs.x - 60 + k * 32, y: bs.y + 18, vx: -40 + (k - 1.5) * 28, vy: 35, gravity: 380, r: 7, life: 4.5, color: '#ef4444' })
+              const off = k - (count - 1) / 2
+              world.eBullets.push({ x: bs.x + mz.x + off * 30, y: bs.y + mz.y, vx: off * 28, vy: 35, gravity: 380, r: 7, life: 4.5, color: '#ef4444' })
             }
-            spawnMuzzleFlash(bs.x - 10, bs.y + 18, Math.PI * 0.5, 24, '#f97316')
+            spawnMuzzleFlash(bs.x + mz.x, bs.y + mz.y, Math.PI * 0.5, 24, '#f97316')
             playSfx('rocket')
           } else if (bs.attackIdx === 1) {
-            // M4 赤紅女武神：4 發斜下火神機砲連射
-            const dx = aimX - bs.x
-            const dy = (aimY - 20) - (bs.y + 10)
+            // M4 赤紅女武神：4 發斜下火神機砲連射（從機首下方砲口）
+            const mz = bossMuzzle(bs, 1)
+            const dx = aimX - (bs.x + mz.x)
+            const dy = (aimY - 20) - (bs.y + mz.y)
             const baseA = Math.atan2(dy, dx)
             for (let k = -1.5; k <= 1.5; k += 1) {
               const a = baseA + k * 0.16
-              world.eBullets.push({ x: bs.x - 36, y: bs.y + 10, vx: Math.cos(a) * 155 * diff, vy: Math.sin(a) * 155 * diff, r: 5.5, life: 5, color: '#fb7185' })
+              world.eBullets.push({ x: bs.x + mz.x, y: bs.y + mz.y, vx: Math.cos(a) * 155 * diff, vy: Math.sin(a) * 155 * diff, r: 5.5, life: 5, color: '#fb7185' })
             }
-            spawnMuzzleFlash(bs.x - 42, bs.y + 10, baseA, 24, '#fb7185')
+            spawnMuzzleFlash(bs.x + mz.x - 6, bs.y + mz.y, baseA, 24, '#fb7185')
             playSfx('hmg')
           } else {
-            // M4 赤紅女武神：雙聯裝追蹤等離子光彈
-            const dx = aimX - (bs.x - 48)
-            const dy = (aimY - 20) - (bs.y + 18)
-            const l = Math.hypot(dx, dy) || 1
-            world.eBullets.push({ x: bs.x - 48, y: bs.y + 18, vx: (dx / l) * 185 * diff, vy: (dy / l) * 185 * diff, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
-            world.eBullets.push({ x: bs.x - 24, y: bs.y + 18, vx: (dx / l) * 175 * diff, vy: (dy / l) * 175 * diff, r: 7, life: 4.5, color: '#7dd3fc', isBeam: true })
-            spawnMuzzleFlash(bs.x - 48, bs.y + 18, Math.atan2(dy, dx), 32, '#fb923c')
+            // M4 赤紅女武神：雙聯裝追蹤等離子光彈（機首主砲＋下顎副砲各一發）
+            const m1 = bossMuzzle(bs, 2)
+            const m2 = { x: -62, y: -34 }
+            const d1x = aimX - (bs.x + m1.x)
+            const d1y = (aimY - 20) - (bs.y + m1.y)
+            const l1 = Math.hypot(d1x, d1y) || 1
+            const d2x = aimX - (bs.x + m2.x)
+            const d2y = (aimY - 20) - (bs.y + m2.y)
+            const l2 = Math.hypot(d2x, d2y) || 1
+            world.eBullets.push({ x: bs.x + m1.x, y: bs.y + m1.y, vx: (d1x / l1) * 185 * diff, vy: (d1y / l1) * 185 * diff, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
+            world.eBullets.push({ x: bs.x + m2.x, y: bs.y + m2.y, vx: (d2x / l2) * 175 * diff, vy: (d2y / l2) * 175 * diff, r: 7, life: 4.5, color: '#7dd3fc', isBeam: true })
+            spawnMuzzleFlash(bs.x + m2.x - 4, bs.y + m2.y, Math.atan2(d2y, d2x), 32, '#fb923c')
             world.shake = Math.max(world.shake, 5)
             playSfx('shotgun')
           }
         } else {
           // M1 鐵壁巨獸（5 發扇形雙機砲／迫擊砲＋二階段增援小兵／重砲光束）
           if (bs.attackIdx === 0) {
-            const dx = aimX - bs.x
-            const dy = (aimY - 22) - (bs.y - 34)
+            const mz = bossMuzzle(bs, 0)
+            const dx = aimX - (bs.x + mz.x)
+            const dy = (aimY - 22) - (bs.y + mz.y)
             const baseA = Math.atan2(dy, dx)
             for (let k = -2; k <= 2; k++) {
               const a = baseA + k * 0.18
-              world.eBullets.push({ x: bs.x - 42, y: bs.y - 34, vx: Math.cos(a) * 135 * diff, vy: Math.sin(a) * 135 * diff, r: 6, life: 5, color: '#fb7185' })
+              world.eBullets.push({ x: bs.x + mz.x, y: bs.y + mz.y, vx: Math.cos(a) * 135 * diff, vy: Math.sin(a) * 135 * diff, r: 6, life: 5, color: '#fb7185' })
             }
-            spawnMuzzleFlash(bs.x - 52, bs.y - 34, Math.PI, 24, '#fb7185')
+            spawnMuzzleFlash(bs.x + mz.x - 8, bs.y + mz.y, Math.PI, 24, '#fb7185')
             playSfx('hmg')
           } else if (bs.attackIdx === 1) {
+            const mz = bossMuzzle(bs, 1)
             const count = bs.phase === 2 ? 3 : 2
             for (let k = 0; k < count; k++) {
               world.eBullets.push({
-                x: bs.x - 10 + k * 20,
-                y: bs.y - 72,
+                x: bs.x + mz.x + k * 20,
+                y: bs.y + mz.y,
                 vx: -90 - k * 55,
                 vy: -260,
                 gravity: 400,
@@ -3321,14 +3429,15 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
                 bossAdd: true,
               })
             }
-            spawnMuzzleFlash(bs.x - 10, bs.y - 78, -Math.PI * 0.65, 22, '#f97316')
+            spawnMuzzleFlash(bs.x + mz.x, bs.y + mz.y - 4, -Math.PI * 0.65, 22, '#f97316')
             playSfx('rocket')
           } else {
-            const shotY = GROUND_Y - 26
-            world.eBullets.push({ x: bs.x - 56, y: shotY, vx: -175 * diff, vy: 0, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
-            spawnMuzzleFlash(bs.x - 62, shotY, Math.PI, 32, '#fb923c')
+            const mz = bossMuzzle(bs, 2)
+            const shotY = bs.y + mz.y
+            world.eBullets.push({ x: bs.x + mz.x, y: shotY, vx: -175 * diff, vy: 0, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
+            spawnMuzzleFlash(bs.x + mz.x - 6, shotY, Math.PI, 32, '#fb923c')
             if (world.shockwaves) {
-              world.shockwaves.push({ x: bs.x - 56, y: shotY, r: 6, maxR: 42, life: 0.25, maxLife: 0.25, color: '#fb923c' })
+              world.shockwaves.push({ x: bs.x + mz.x, y: shotY, r: 6, maxR: 42, life: 0.25, maxLife: 0.25, color: '#fb923c' })
             }
             world.shake = Math.max(world.shake, 5)
             playSfx('shotgun')
@@ -4027,23 +4136,39 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
   }
 
-  // 手繪關卡背景：鏡像無縫拼接＋慢速視差捲動
+  // 手繪關卡背景：鏡像無縫拼接＋慢速視差捲動（srcY/srcH 可只取資產的一條帶、dy 指定貼到畫面的縱向位置）
+  function drawMirrorStrip(img, tileW, tileH, off, span, srcY = 0, srcH = 0, dy = 0) {
+    const sw = img.naturalWidth
+    const sh = srcH || img.naturalHeight
+    ctx.save()
+    ctx.translate(-off, dy)
+    ctx.drawImage(img, 0, srcY, sw, sh, 0, 0, tileW, tileH)
+    ctx.save()
+    ctx.translate(tileW * 2, 0)
+    ctx.scale(-1, 1)
+    ctx.drawImage(img, 0, srcY, sw, sh, 0, 0, tileW, tileH)
+    ctx.restore()
+    ctx.drawImage(img, 0, srcY, sw, sh, tileW * 2, 0, tileW, tileH)
+    ctx.restore()
+  }
+
   function drawArtBackdrop(st, camX) {
     const a = ART['bg_' + st.id]
     if (!a || !a.ready) return false
     const tileW = 640
     const span = tileW * 2
     const off = (((camX * 0.12) % span) + span) % span
-    ctx.save()
-    ctx.translate(-off, 0)
-    ctx.drawImage(a.img, 0, 0, 640, 360)
-    ctx.save()
-    ctx.translate(tileW * 2, 0)
-    ctx.scale(-1, 1)
-    ctx.drawImage(a.img, 0, 0, 640, 360)
-    ctx.restore()
-    ctx.drawImage(a.img, tileW * 2, 0, 640, 360)
-    ctx.restore()
+    drawMirrorStrip(a.img, tileW, 360, off, span)
+
+    // 動態雲霧層（視差 0.045 慢於背景＋緩速漂移，疊出遠景層次）
+    const cl = ART['cl_' + st.id]
+    if (cl && cl.ready) {
+      const cTile = 768
+      const cSpan = cTile * 2
+      const t = world ? world.time : 0
+      const coff = (((camX * 0.045 + t * 6) % cSpan) + cSpan) % cSpan
+      drawMirrorStrip(cl.img, cTile, 432, coff, cSpan)
+    }
     return true
   }
 
@@ -5011,9 +5136,10 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const y = Math.round(bs.y)
     const flash = bs.flash > 0
     const rec = (bs.recoil || 0) * 8
+    const sg = (bs.stagger || 0) * 4
 
     ctx.save()
-    ctx.translate(x + rec * 0.35, y)
+    ctx.translate(x + rec * 0.35 + (sg > 0 ? (Math.random() - 0.5) * sg : 0), y + (sg > 0 ? (Math.random() - 0.5) * sg * 0.7 : 0))
 
     const artBosses = artReady('bosses')
     if (artBosses) {
@@ -5171,30 +5297,45 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.fillRect(-22, -91, 6, 5)
     }
 
-    // 高對比攻擊蓄力預警
+    // 高對比攻擊蓄力預警：位置與實際出招共用 bossMuzzle，畫在真正會開火的槍口（落石／過熱不畫）
     if (bs.telegraph > 0 && !bs.dead) {
       const pulse = 0.55 + Math.sin(world.time * 42) * 0.45
-      if (bs.nextAttack === 2) {
-        const ly = bs.type === 'gunship' ? 18 : -26
-        ctx.fillStyle = 'rgba(56, 189, 248, ' + (0.28 + bs.telegraph * 0.45 * pulse).toFixed(2) + ')'
-        ctx.fillRect(-620, ly - 3, 560, 6)
-        ctx.fillStyle = 'rgba(224, 242, 254, ' + (0.5 + bs.telegraph * 0.5).toFixed(2) + ')'
-        ctx.fillRect(-620, ly - 1, 560, 2)
+      const na = bs.nextAttack
+      if (na === 3) {
+        const mz = bossMuzzle(bs, 3)
+        const isGun = bs.type === 'gunship'
+        const ex = isGun ? mz.x - 420 : mz.x - 560
+        const ey = isGun ? mz.y + 274 : mz.y
+        ctx.strokeStyle = 'rgba(56, 189, 248, ' + (0.28 + bs.telegraph * 0.45 * pulse).toFixed(2) + ')'
+        ctx.lineWidth = 6
+        ctx.beginPath()
+        ctx.moveTo(mz.x, mz.y)
+        ctx.lineTo(ex, ey)
+        ctx.stroke()
+        ctx.strokeStyle = 'rgba(224, 242, 254, ' + (0.5 + bs.telegraph * 0.5).toFixed(2) + ')'
+        ctx.lineWidth = 2
+        ctx.beginPath()
+        ctx.moveTo(mz.x, mz.y)
+        ctx.lineTo(ex, ey)
+        ctx.stroke()
         const orbR = 6 + bs.telegraph * 11
         ctx.fillStyle = '#38bdf8'
         ctx.beginPath()
-        ctx.arc(-58, ly, orbR, 0, Math.PI * 2)
+        ctx.arc(mz.x, mz.y, orbR, 0, Math.PI * 2)
         ctx.fill()
         ctx.fillStyle = '#ffffff'
         ctx.beginPath()
-        ctx.arc(-58, ly, orbR * 0.52, 0, Math.PI * 2)
+        ctx.arc(mz.x, mz.y, orbR * 0.52, 0, Math.PI * 2)
         ctx.fill()
-      } else {
-        const cy = bs.nextAttack === 1 ? (bs.type === 'gunship' ? 0 : -76) : -34
-        const cx = bs.nextAttack === 1 ? -10 : -50
+      } else if (na >= 0 && na <= 2) {
+        const mz = bossMuzzle(bs, na)
         ctx.fillStyle = 'rgba(251, 146, 60, ' + (0.4 + bs.telegraph * 0.6 * pulse).toFixed(2) + ')'
         ctx.beginPath()
-        ctx.arc(cx, cy, 5 + bs.telegraph * 8, 0, Math.PI * 2)
+        ctx.arc(mz.x, mz.y, 5 + bs.telegraph * 8, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.fillStyle = 'rgba(255, 247, 237, ' + (0.35 + bs.telegraph * 0.55 * pulse).toFixed(2) + ')'
+        ctx.beginPath()
+        ctx.arc(mz.x, mz.y, 2 + bs.telegraph * 3.5, 0, Math.PI * 2)
         ctx.fill()
       }
     }
@@ -6576,7 +6717,45 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
     ctx.globalAlpha = 1
 
-    // 前景 1.22x 低矮底邊剪影（貼齊畫面最底緣 <= 10px，避開水窪不刺穿水面）
+    // 前景三段層（v5）：起點圖一張兩用——左半貼起點、右半貼終點；中段連接帶可平鋪（world.noFg 供 QA 關掉前景做對比）
+    if (world.noFg) {
+      // QA 對比模式：不畫前景
+    } else if (artReady('fgs_' + sid) && artReady('fgm_' + sid)) {
+      const sImg = ART['fgs_' + sid].img
+      const mImg = ART['fgm_' + sid].img
+      const sw = sImg.naturalWidth // 768
+      const sh = sImg.naturalHeight // 432
+      const hw = Math.round(sw / 2)
+      const half = W / 2 // 每半佔螢幕 320px
+      const bossX = world.stage.bossX
+      // 中段連接帶：640 → bossX-640 平鋪（資產左右各 15% 全空 → 接縫處是空白、看不出縫）
+      const mStart = W
+      const mEnd = bossX - W
+      if (mEnd > mStart) {
+        let i = Math.floor((world.cameraX - mStart) / W)
+        if (i < 0) i = 0
+        for (;;) {
+          const tx = mStart + i * W
+          if (tx + W > mEnd) break
+          const sx = tx - world.cameraX
+          if (sx <= W && sx + W >= 0) ctx.drawImage(mImg, sx, 0, W, H)
+          i++
+        }
+      }
+      // 起點：起點圖左半（資產左 50%），貼在 world 0（修飾在左緣＝關卡入口，方向朝右開闊）
+      const sx0 = -world.cameraX
+      if (sx0 > -half && sx0 < W) ctx.drawImage(sImg, 0, 0, hw, sh, sx0, 0, half, H)
+      // 終點：起點圖右半（資產右 50%），右緣貼齊畫面右緣（Boss 戰 camera=bossX-240 → 畫面右緣=bossX+400）
+      const sx1 = bossX + 80 - world.cameraX
+      if (sx1 > -half && sx1 < W) ctx.drawImage(sImg, hw, 0, hw, sh, sx1, 0, half, H)
+    } else if (artReady('fg_' + sid)) {
+      // 降級：v2 整屏條帶（頂角＋底緣、中心空）
+      const fa = ART['fg_' + sid]
+      const fSpan = 768 * 2
+      const fOff = (((world.cameraX * 1.15) % fSpan) + fSpan) % fSpan
+      drawMirrorStrip(fa.img, 768, 432, fOff, fSpan)
+    } else {
+    // 程序化前景：1.22x 低矮底邊剪影（貼齊畫面最底緣 <= 10px，避開水窪不刺穿水面）
     const fgSpan = 420
     const fgOff = (((world.cameraX * 1.22) % fgSpan) + fgSpan) % fgSpan
     ctx.save()
@@ -6602,6 +6781,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
     }
     ctx.restore()
+    }
 
     // 飄浮文字（加陰影更清晰）
     ctx.font = 'bold 12px monospace'
@@ -8010,6 +8190,34 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const left = countdownLeftMs()
     if (startBtn) startBtn.textContent = left > 0 ? '⏳ ' + Math.ceil(left / 1000) + ' 秒後出擊' : '🚀 出擊！'
   }, 250)
+
+  // ── Debug hook（lab／CDP 截圖 QA 用：跳攝影機、強制開 Boss、讀 world 狀態）──
+  window.__MS_DEBUG__ = {
+    get world() {
+      return world
+    },
+    get room() {
+      return roomState
+    },
+    jump(wx) {
+      if (!world) return false
+      const cam = Math.max(0, Math.min(wx, world.stage.length - 640) - 640 * 0.36)
+      world.cameraX = cam
+      world.serverCamX = cam
+      world.player.x = Math.max(60, wx)
+      world.player.vx = 0
+      return true
+    },
+    bossFight() {
+      if (!world || !world.boss) return false
+      world.boss.active = true
+      const cam = world.stage.bossX - 240
+      world.cameraX = cam
+      world.serverCamX = cam
+      world.player.x = cam + 90
+      return true
+    },
+  }
 
   // ── 註冊 SSE + WebSocket 回呼與啟動主迴圈 ──
   window.__METAL_ON_STATE__ = applyServerState

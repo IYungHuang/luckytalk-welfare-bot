@@ -168,6 +168,8 @@ export interface MetalBossAttack {
 	hoverT: number
 	/** 瞄準／追蹤目標隊員 uid（追蹤飛彈各端都追同一人） */
 	tu?: string
+	/** 房主預抽的下一招 idx（各端蓄力預警對齊） */
+	next?: number
 }
 
 export interface MetalRoomState {
@@ -684,6 +686,9 @@ export function syncMetalPlayer(
 					hoverT: Math.max(0, Math.min(100_000, Number(ba.hoverT) || 0)),
 					...(typeof ba.tu === 'string' && ba.tu.length > 0 && ba.tu.length <= 64
 						? { tu: ba.tu }
+						: {}),
+					...(typeof ba.next === 'number' && Number.isFinite(ba.next)
+						? { next: Math.max(0, Math.min(9, Math.floor(ba.next))) }
 						: {}),
 				}
 			}

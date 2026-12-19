@@ -1,10 +1,118 @@
 # Handoff — 鋼鐵突擊（IRON SLUG）2–4 人線上合作遊戲
 
-最後更新：2026-12-18（角色配備、金幣補給站、Boss 調整已完成並部署；後續跨遊戲優化清單見 [`docs/h5-games-optimization.md`](docs/h5-games-optimization.md)）
+最後更新：2026-12-19（四輪自迭代中：R1 深度層、R2 手感已驗證；R3 代碼完成未實機驗證；前景 v5 半切式基本驗證完；用戶追加 4 個問題（右側隱形牆、跳躍懸浮感、Boss 攻擊發起位置、前景懸浮碎屑）**已全部修正並實機驗證**，**尚未 commit**；詳見 §0.2／§0.8）
 
 ---
 
-## 0. 這次接手的中斷點（2026-12-18）
+## 0. 這次接手的中斷點（2026-12-19）
+
+目標：對標 Metal Slug（越南大戰）視覺＋手感，四輪迭代。
+
+| 輪次 | 內容 | 狀態 |
+| ---- | ---- | ---- |
+| R1 | 深度層（`cl_<stage>.png` 中景層） | ✅ 完成 |
+| R2 | 手感：inertia k=15/11、coyote 0.09s＋jump buffer 0.12s、variable jump、MS float 105、`damageEnemy` 閃白＋hitstop | ✅ 遊戲內驗證過；⚠️ 用戶回報跳躍懸浮感（R2 的 float 105，見 0.8-1） |
+| R3 | 戰鬥回饋：敵人 kbVx 擊退、fireCd 打斷、Boss stagger（dmg≥6→1／else 0.5、dt×5 衰減）、`drawBoss` jitter ±(stagger×4) | ⚠️ 代碼＋236 測試綠，**實機視覺驗證未做**（見 0.4） |
+| — | 前景 v5 半切式（見 0.1） | ✅ 基本驗證完，未提交 |
+| R4 | 關卡節奏 | 未開始 |
+
+### 0.1 前景 v5 半切式（本輪核心）
+
+- **資產模型**（每關 3 張）：
+  - `fgs_<stage>.png`（768×432）**一張兩用**：左半貼起點（world 0）、右半貼終點（Boss arena）。已重做成「極薄框」：左緣 10–12%、右緣 5–6% 只有細枝葉尖，中央 75% 全空——起點左側不擋玩家（用戶多輪投訴「左邊太厚看不到人」）。
+  - `fgm_<stage>.png`：中段連接帶，640px tile 平鋪 world `[640, bossX-640]`（資產左右各 15% 全空 → 接縫看不出）。
+  - `fge_<stage>.png`：保留不用（日後其他用途）；`fg_<stage>.png`（v2 整屏條帶）保留作載入失敗 fallback。
+  - 生成：`scripts/gen_fg_v4_thin.sh`（gemini-api image，洋紅底）；重切：`scripts/slice_depth_layers.py`，單張可 `sys.path.insert(0,'scripts'); from slice_depth_layers import process; process('fgs_'+st, True)`。
+- **引擎**（`src/cli/h5-metalslug-client.ts`）：
+  - 繪製分支 ~line 6647：`if (world.noFg) {QA 空}` `else if (artReady('fgs_') && artReady('fgm_')) {v5}` `else if (artReady('fg_')) {v2}` `else {程序化}`。
+  - 起點：`sx0 = -cameraX`，左半 `[0,hw]` 貼 `sx0`（320px 寬）。
+  - 終點：`sx1 = bossX + 80 - cameraX`（line 6676）。**本輪剛改**：Boss 戰 camera 固定 `bossX-240` → 畫面右緣 = world `bossX+400`；框帶資產右緣 40px（68% 不透明、全高）→ 螢幕最右 ~68px 內。改動前貼 `bossX` 會離畫面右緣 80px（用戶：「boss 沒有確實貼右邊／我說的是前景」）。
+  - `world.noFg`（line 6648）＝ QA 前景總開關，做 A/B 截圖用。
+- **出生點**：玩家 x 110→**240**（`x: 240 + mySlot * 44`，~line 1506）；首敵人 450+，不撞。
+- **快取**：`?v=17→18`（ART_SRC ~line 643）；白名單 `METAL_ASSET_FILES`（`h5-arcade.ts` 2982–3006）已含 `cl_/fg_/fgs_/fgm_/fge_` 全套。
+- **已驗證**：4 關出生點（左側薄框、玩家清晰）✅、jungle 中段無縫 ✅、jungle 終點框＋Boss ✅、citadel arena 右緣 A/B 像素 diff＝前景差異只在 game x [572,640] 且貼齊畫面右緣 ✅。
+
+### 0.2 ✅ 已修：右側「隱形牆」
+
+- 用戶實玩感覺 Boss 戰「右邊有個隱形牆」。原因：`h5-metalslug-client.ts` arena clamp `world.boss.active ? world.stage.bossX + 240 : ...` → 玩家最右停在 world `bossX+240`（arena 視角畫面 x≈480），右側框景可見內容在 ~[572,640]，中間一大段空地 → 看起來像牆。
+- **已修**：clamp 改為 `bossX + 340`（畫面 x≈580、貼近並可走進右側框景，實測 `player.x - bossX` 上限 340、screenX 580）。line 2492 視窗 clamp `min(maxX, cameraX + W - 28)`（畫面 612）仍保留。實機截圖確認可站在框景前緣、不再有隱形牆。
+
+### 0.3 未決：`window.__MS_DEBUG__` 去留
+
+- 本輪加的 debug hook（client ~line 8100–8147）：`world` getter、`jump(wx)`（同設 cameraX/serverCamX/player.x）、`bossFight()`（boss.active=true＋跳 arena camera）。QA 大量使用。
+- 上輪（2026-12-18）的 `__METAL_DEBUG__` 是「暫時性、已移除」慣例；本次去留未決。若移除要同步改 QA 流程（0.5）。
+
+### 0.4 未完成：R3 實機視覺驗證
+
+- 敵人受擊：閃白（`damageEnemy` ~line 1746 的 flash）、kbVx 擊退、火花。
+- Boss stagger：`d.world.boss.stagger = 1` 直接截圖看 `drawBoss` jitter（~line 5049）；正常打 Boss 觀察 dmg≥6→stagger 1、否則 0.5、dt×5 衰減。
+- 做法：實戰開火打敵人／Boss 抓受擊瞬間截圖；或 debug 直接設定狀態再截。
+
+### 0.5 未提交變更（本 worktree `d63ae7`，全部未 commit）
+
+```
+ M src/cli/h5-arcade.ts            # METAL_ASSET_FILES 白名單
+ M src/cli/h5-metalslug-client.ts  # R1–R3＋前景 v5＋?v=18＋出生點 240＋noFg＋__MS_DEBUG__
+?? assets/metal/{cl,fg,fgs,fgm,fge}_{jungle,beach,desert,citadel}.png   # 20 張
+?? assets/metal/raw/{cl,fg,fgs,fgm,fge}_<stage>.png                     # 20 張原始圖
+?? scripts/{gen_depth_layers.sh, gen_fg_v2.sh, gen_fg_v3.sh, gen_fg_v4_thin.sh, slice_depth_layers.py}
+```
+
+待辦：前景 v5 before/after 對比圖＋R3 報告還沒交付用戶。
+
+### 0.6 環境與 QA 要訣（本輪經驗，含踩坑）
+
+- **server**：`PORT=8790 ENABLE_H5_LAB=true pnpm h5:lab`（背景跑；無 HMR，client／資產改動都要 kill 重啟；資產改動同時 bump `?v=`）。目前 PID 79885、port 8790；舊 PID 用 `lsof -nP -iTCP:8790 -sTCP:LISTEN` 找。
+- **dev 頁**：`http://127.0.0.1:8790/dev/arcade?uid=u1&name=A`。
+- **room 狀態跨刷新存活**（伺服器記憶體）：重開頁會接回舊局 → 先**連點兩次「結束本局」**（第一次變「⚠️ 再點一次結束本局」才真正結束）再選關。`boss.active` 也存活：已 active 時 `d.bossFight()` 不會重設 camera → 直接 `w.cameraX = w.serverCamX = w.stage.bossX - 240; w.player.x = cam + 90`。
+- **QA 流程**：開「鋼鐵突擊」→ `[data-mstage=<id>]` → `#metal-start` → 等 ~6.5s → `d.world.player.armor = 999; d.jump(240)`（jump 同設 cam = wx−230）。
+- **`d.world.paused = true` 不可靠**（boss 在兩張截圖間仍在動）；UI「暫停」按鈕有效。A/B diff 要選前景只出現的區段（arena 右緣）才不受動態污染。
+- **截圖座標映射**（dpr 2、canvas CSS l=25 t=184 w=519 h=292）：canvas 在截圖 x[50,1088] y[368,952]；`game_x = (sx−50)×640/1038`。
+- **String.raw 大坑**：`h5-metalslug-client.ts` 是純 JS 模板，混入 TS 語法會**靜默**讓整支腳本 parse 失敗（遊戲直接起不來）。改完 reload 先驗 `typeof window.__MS_DEBUG__ === 'object'`。
+- **execute 工具**：不能放永不 resolve 的 promise；頁面 setTimeout 包進 `new Promise(r => setTimeout(r, N))`；browser.evaluate 的 script 字串常少一個 `}`（已踩兩次）。
+- 測試基線：`pnpm typecheck` 綠、`pnpm test` **236/236** 綠（截至 v5 改動；隱形牆提案未動代碼）。
+- 資產生成規範：`gemini-api image` 洋紅底；程序化只作 fallback（用戶硬性要求）。
+
+### 0.8 用戶追加回報（2026-12-19）——4 項全部已修（程式碼＋資產），實機驗證過
+
+1. **跳躍「懸浮感」✅ 已修**
+   - 位置：`h5-metalslug-client.ts`（`p.vy = -428`、`p.vy += 960 * dt`、變段跳與緩降）。
+   - 根因：按住跳時 `if (p.vy > 105 && keys.jump && !p.inTank) p.vy = 105` 把下降鎖成等速 105px/s；上升 0.446s、高度 ~95px，落下卻要 ~0.90s（正常 ~0.44s），總滯空 1.35s+ 且等速飄降 → 懸浮感。
+   - **已修**：緩降上限 105 → **300**（只影響非戰車、按住跳時；放開鍵 `vy < -150` 截断維持不變）。實測按住跳：滯空 933ms（原 ~1350ms）、最高點 94px、下降終速 300px/s 並落地。
+   - 若手感仍偏飄，可再調 300→400 或提高重力（960→1100+ 同步調 v0）。
+
+2. **Boss 戰攻擊發起位置怪異 ✅ 已修**
+   - 新增 `bossMuzzle(bs, idx)`（約 line 816，回傳相對 bs.x/bs.y 的實際槍口座標，對齊 `bosses_sheet.png` 四隻 Boss 雪碧圖）：彈幕起點、槍口閃光、蓄力預警全部共用，不再各寫一組 offset。
+     - M1 鐵壁巨獸：機砲 (-44,-34)、迫砲 (-10,-74)、重砲 (-56,-26)、光束 (-60,-14)。
+     - M2 巨蟹：電漿 (-46,-36)、背甲迫砲 (-30,-110)（原 (-16,-76) 在殼內）、巨螯 (-58,-26)、光束 (-58,-14)。
+     - M3 蠍王：扇形 (-44,-38)、尾刺飛彈 (-20,-106)（原 (-16,-82) 在體內）、前十向 (-56,-26)、光束 (-56,-14)。
+     - M4 女武神：機腹炸彈 (-18,-12)（原 bs.y+18 在機身下方懸空）、下顎機砲 (-62,-34)（原 bs.y+10）、主砲 (-84,-48)＋副砲 (-62,-34)（原本兩發都從 bs.y+18 懸空處，現在各自從砲口向目標飛）、斜射光束 (-46,-10)。
+   - **attackIdx 3 橫掃光束**：地面 Boss 維持貼地光束（`bs.y + mz.y`，行為同以前）；M4 gunship 改為**由機腹斜射落地**（4 發 `vx:-230, vy:150` 斜線成串從機腹往左下掃，文字改「⚠ 光束斜射！」），不再從下方地面冒出。
+   - **蓄力預警修正**：新增 `pickNextBossAttack(bs)` 預抽下一招存入 `bs.nextAttack`（出招時使用預抽值、出完立刻再抽下一招、不連續重複）；`drawBoss` 預警改讀實際 `bs.nextAttack` 並共用 `bossMuzzle` 座標：attack 0–2 畫橘色光球在對應槍口，attack 3 畫藍色光束預警線（地面 Boss 水平、gunship 斜線），attack 4/5（落石／過熱）不畫。
+   - 多人同步：`MetalBossAttack`（`src/cloud/metalslug.ts`）新增 optional `next` 欄位並在 `syncMetal` 驗證轉發；client `bossEv` 帶 `next`，隊友端套用 `bossEv.next` 使預警一致。
+   - 實機驗證：M1 預警光球＋光束線在下方砲口前；M4 gunship 預警斜線確實從機腹指向地面。
+   - 搭配 0.2 clamp 鬆到 `bossX+340`：玩家不再與 Boss 本體重疊／站在其右後方被「背後冒出」的子彈打到（玩家最右 screen x 580，Boss 本體約 screen x 328–512）。
+   - 註：`__MS_DEBUG__` 的 `bossFight()` 在線上房若遇伏擊鎖鏡頭，要先把 `world.ambushes` 的 active/triggered/cleared 清掉、再直接設 `cameraX = serverCamX = bossX - 240`（`serverCamX` 在 client 是單調 max，設一次即生效）。
+
+3. **叢林／要塞前景「懸浮物」擋角色 ✅ 已修（沙漠也一併清）**
+   - 根因：`fgm_<stage>.png` 原始生成圖中下段有**與圖邊不相連的孤島碎屑**；`slice_depth_layers.py` 只去背保留，引擎全屏高度繪製且畫在玩家之後 → 浮在 GROUND_Y=320 上方蓋住角色。
+   - **已修**：`scripts/slice_depth_layers.py` 新增 `strip_floaters()`（4-connectivity，移除不觸任何圖邊的 component；只套用 `fg*`，不套用 `cl_*` 雲層），並以 `process()` 重切：`fgm_jungle` 移除 10 個、`fgm_citadel` 44 個、`fgm_desert` 13 個孤島；重新掃描三張皆 0 個孤島。`fgs_*`／`fgm_beach` 本來就 0 個未動。
+   - 快取版號 `?v=18 → 19`；h5:lab 已重啟（PID 86439、port 8790）。
+   - 實機截圖：jungle 中段、citadel 中段玩家周圍皆再無懸空碎屑。
+
+4. **（原 0.2）右側隱形牆 ✅ 已修**：見 §0.2。
+
+### 0.7 下一步
+
+1. （可選）交付四項修正的 before/after 對比＋R3 報告。
+2. R3 實機視覺驗證（0.4）：敵人受擊閃白／擊退／火花、Boss stagger jitter。
+3. Round 4 關卡節奏。
+4. `__MS_DEBUG__` 去決留（0.3）。
+5. 所有變更（目前全部未 commit）待用戶確認後再 commit。
+
+---
+
+## 0.2 上一輪中斷點（2026-12-18，歷史）
 
 ### 0.1 本輪已完成（皆已 push 到 `feat/verify-bot`，並已部署到正式站）
 
@@ -75,7 +183,7 @@
 
 ---
 
-## 0.x 前一輪中斷點（歷史）
+## 0.3 更早一輪中斷點（歷史）
 
 
 上一輪最後的任務是：**「請用大量的雪碧圖繪製，參考 pureanvil 的小人與史萊姆動畫」**。
