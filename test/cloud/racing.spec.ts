@@ -213,6 +213,13 @@ describe('racing room engine', () => {
 		expect(RACING_CLIENT_JS).toContain('camera.fov = rp.fov')
 		expect(RACING_CLIENT_JS).toContain('if (rp.gen) resetFpsSampling(')
 		expect(RACING_CLIENT_JS).toContain('Math.min(3, Math.ceil(c.cd))')
+		// 輪胎聲只用噪聲（無方波哨音）；山脊寬度受限；起跑區結構沿賽道彎曲；全線觀眾
+		expect(RACING_CLIENT_JS).not.toContain('sqOsc')
+		expect(RACING_CLIENT_JS).toContain('ridgeRoom(samplePts, sampleRights, SAMPLES, halfW, 85)')
+		expect(RACING_CLIENT_JS).toContain(
+			'bendStraightGroup(straightGroup, curve, 0.006, worldLength)',
+		)
+		expect(RACING_CLIENT_JS).toContain('addSpectators({')
 		// 獎牌時間遞增，且銀／銅與金維持同一公式（1.06／1.15／1.30）
 		const medals = [...RACING_CLIENT_JS.matchAll(/medals: \[(\d+), (\d+), (\d+)\]/g)].map((m) =>
 			m.slice(1).map(Number),

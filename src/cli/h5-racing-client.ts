@@ -2382,42 +2382,156 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }, 1, 1, true)
   }
 
-  function getGrandstandCrowdTex() {
-    return makeCanvasTex('pure_crowd_v1', 512, 256, (g, w, h) => {
-      g.fillStyle = '#252b34'
+  // 大樓一樓騎樓店面：四間店（招牌、櫥窗、門、捲門）＋夾層窗，夜間招牌與櫥窗自發光
+  function getShopfrontTex(night, trackId) {
+    const jp = trackId === 'tokyo'
+    return makeCanvasTex('shopfront_' + (night ? 'n' : 'd') + (jp ? 'j' : trackId === 'sunset' ? 's' : 'm'), 2048, 512, (g, w, h) => {
+      const names = jp ? ['珈琲館', '薬局', '居酒屋', 'ラーメン'] : trackId === 'sunset' ? ['SURF CLUB', 'GELATO', 'OCEAN CAFÉ', 'BEACH MART'] : ['茶餐廳', '藥房', '手信餅家', '咖啡']
+      const cols = ['#8e2b22', '#1f5b46', '#24446e', '#a8691b']
+      g.fillStyle = night ? '#262d3a' : '#a59c8c'
       g.fillRect(0, 0, w, h)
-      const cols = ['#d93829', '#e5e7eb', '#3b82f6', '#eab308', '#64748b', '#94a3b8', '#fb923c', '#1e293b']
-      const rows = 14
-      const rh = h / rows
-      for (let r = 0; r < rows; r++) {
-        g.fillStyle = '#141820'
-        g.fillRect(0, r * rh, w, 3)
-        for (let x = 0; x < w; x += 8) {
-          g.fillStyle = cols[(r * 13 + x * 7) % cols.length]
-          g.fillRect(x + 1, r * rh + 4, 6, rh - 6)
+      for (let i = 0; i < 1400; i++) { g.fillStyle = 'rgba(0,0,0,' + (0.02 + ((i * 37) % 10) / 260) + ')'; g.fillRect((i * 733) % w, (i * 271) % h, 3 + (i % 9), 2 + (i % 5)) }
+      const n = 4, bw = w / n
+      for (let i = 0; i < n; i++) {
+        const x = i * bw
+        for (let k = 0; k < 3; k++) {
+          const wx = x + 44 + k * 148
+          g.fillStyle = night ? '#141a24' : '#d8d2c4'
+          g.fillRect(wx - 6, 24, 132, 122)
+          const gl = g.createLinearGradient(0, 30, 0, 140)
+          gl.addColorStop(0, night ? '#f0c878' : '#7d93a3'); gl.addColorStop(1, night ? '#7a5a2c' : '#28333d')
+          g.fillStyle = night && (i + k) % 3 === 0 ? '#0e131b' : gl
+          g.fillRect(wx, 30, 120, 110)
+          g.fillStyle = night ? '#141a24' : '#d8d2c4'
+          g.fillRect(wx + 57, 30, 6, 110)
         }
+        g.fillStyle = cols[i]
+        g.fillRect(x + 20, 172, bw - 40, 74)
+        g.fillStyle = 'rgba(255,255,255,.18)'
+        g.fillRect(x + 20, 172, bw - 40, 5)
+        g.fillStyle = '#fff4dc'
+        g.font = '900 46px system-ui,sans-serif'
+        g.textAlign = 'center'
+        g.textBaseline = 'middle'
+        g.fillText(names[i], x + bw / 2, 211, bw - 80)
+        g.fillStyle = 'rgba(0,0,0,.45)'
+        g.fillRect(x + 20, 246, bw - 40, 14)
+        if (i === 1 && !night) {
+          g.fillStyle = '#9aa0a3'
+          g.fillRect(x + 30, 260, bw - 60, h - 260)
+          g.fillStyle = 'rgba(0,0,0,.22)'
+          for (let y = 268; y < h; y += 12) g.fillRect(x + 30, y, bw - 60, 3)
+        } else {
+          const gl = g.createLinearGradient(0, 260, 0, h)
+          gl.addColorStop(0, night ? '#ffe2a6' : '#8b7a5c'); gl.addColorStop(0.5, night ? '#c8954a' : '#4a4236'); gl.addColorStop(1, night ? '#5e4322' : '#1e2023')
+          g.fillStyle = gl
+          g.fillRect(x + 30, 260, bw - 60, h - 284)
+          for (let k = 0; k < 14; k++) {
+            g.fillStyle = ['#b8502f', '#d9b45c', '#e8e2d2', '#48705c', '#3b556f'][(k * 3 + i) % 5]
+            g.globalAlpha = 0.75
+            g.fillRect(x + 48 + ((k * 53) % 230), 330 + (k % 3) * 46, 26 + (k % 4) * 7, 30)
+          }
+          g.globalAlpha = 1
+          g.fillStyle = night ? '#1a202b' : '#e6e0d2'
+          for (const fx of [30, 180, 318, bw - 38]) g.fillRect(x + fx, 260, 8, h - 260)
+          g.fillStyle = night ? '#1a202b' : '#3a322a'
+          g.fillRect(x + 326, 270, bw - 366, h - 270)
+          g.fillStyle = night ? '#e9bf74' : '#5f6d74'
+          g.fillRect(x + 342, 286, bw - 398, 150)
+          g.fillStyle = night ? '#1a202b' : '#5b5348'
+          g.fillRect(x + 30, h - 34, 288, 34)
+        }
+        g.fillStyle = night ? '#394253' : '#c9c1b0'
+        g.fillRect(x, 150, 20, h - 150); g.fillRect(x + bw - 20, 150, 20, h - 150)
+        g.fillRect(x, 148, bw, 16)
       }
-    }, 4, 1, true)
+    }, 1, 1, true)
+  }
+
+  // 看台前緣贊助帶
+  function getStandFasciaTex(trackId, theme) {
+    return makeCanvasTex('stand_fascia_' + trackId, 2048, 64, (g, w, h) => {
+      const n = 8, pw = w / n
+      for (let i = 0; i < n; i++) {
+        const sp = theme.sponsors[i % theme.sponsors.length]
+        g.fillStyle = sp.bg
+        g.fillRect(i * pw, 0, pw, h)
+        g.fillStyle = 'rgba(0,0,0,.22)'
+        g.fillRect(i * pw, h - 6, pw, 6)
+        g.fillRect(i * pw, 0, 2, h)
+        g.fillStyle = sp.fg
+        g.font = 'italic 900 36px system-ui,sans-serif'
+        g.textAlign = 'center'
+        g.textBaseline = 'middle'
+        g.fillText(sp.text, (i + 0.5) * pw, h * 0.48, pw - 30)
+      }
+    }, 2, 1, true)
   }
 
   function getPitGaragesTex() {
-    return makeCanvasTex('pure_pit_v1', 1024, 256, (g, w, h) => {
-      g.fillStyle = '#d8dde4'
+    return makeCanvasTex('pure_pit_v2', 2048, 512, (g, w, h) => {
+      g.fillStyle = '#cfd4da'
       g.fillRect(0, 0, w, h)
-      g.fillStyle = '#dc2626'
-      g.fillRect(0, 0, w, 28)
-      g.fillStyle = '#11151d'
-      g.fillRect(0, 28, w, 34)
-      const bays = 4
-      const bw = w / bays
+      const bays = 4, bw = w / bays
+      const teams = [['#b3261e', 'APEX'], ['#1d4f91', 'VECTOR'], ['#1f7a4d', 'COSTA'], ['#c98a12', 'GUIA']]
       for (let i = 0; i < bays; i++) {
-        g.fillStyle = '#1b2029'
-        g.fillRect(i * bw + 14, 72, bw - 28, h - 72)
-        g.fillStyle = '#090c12'
-        g.fillRect(i * bw + 24, 92, bw - 48, h - 92)
-        g.fillStyle = '#f8fafc'
-        g.font = 'italic 900 22px system-ui,sans-serif'
-        g.fillText('0' + (4 - i) + ' // PIT', i * bw + 22, 52)
+        const x = i * bw, [col, nm] = teams[i]
+        // 二樓玻璃與樓板線
+        const sky = g.createLinearGradient(0, 20, 0, 120)
+        sky.addColorStop(0, '#6f8798'); sky.addColorStop(1, '#2b3945')
+        g.fillStyle = sky
+        g.fillRect(x + 14, 20, bw - 28, 100)
+        g.fillStyle = '#e4e7ea'
+        for (let k = 1; k < 6; k++) g.fillRect(x + 14 + (k * (bw - 28)) / 6 - 3, 20, 6, 100)
+        g.fillStyle = col
+        g.fillRect(x, 130, bw, 46)
+        g.fillStyle = '#fff'
+        g.font = 'italic 900 34px system-ui,sans-serif'
+        g.textBaseline = 'middle'
+        g.fillText(nm, x + 26, 154)
+        g.textAlign = 'right'
+        g.fillText('0' + (i + 1), x + bw - 26, 154)
+        g.textAlign = 'left'
+        // 車庫內部：後牆、側牆、燈管、工具櫃、輪胎架、螢幕
+        const x0 = x + 26, x1 = x + bw - 26, y0 = 190, iw = x1 - x0
+        const wall = g.createLinearGradient(0, y0, 0, h)
+        wall.addColorStop(0, '#aeb4ba'); wall.addColorStop(0.55, '#878e96'); wall.addColorStop(1, '#4a5058')
+        g.fillStyle = wall
+        g.fillRect(x0, y0, iw, h - y0)
+        g.fillStyle = 'rgba(12,16,22,.5)'
+        g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + 46, y0 + 34); g.lineTo(x0 + 46, h - 70); g.lineTo(x0, h); g.fill()
+        g.beginPath(); g.moveTo(x1, y0); g.lineTo(x1 - 46, y0 + 34); g.lineTo(x1 - 46, h - 70); g.lineTo(x1, h); g.fill()
+        g.fillStyle = '#2a2f36'
+        g.beginPath(); g.moveTo(x0, h); g.lineTo(x0 + 46, h - 70); g.lineTo(x1 - 46, h - 70); g.lineTo(x1, h); g.fill()
+        g.fillStyle = '#fffdf2'
+        for (let k = 0; k < 3; k++) g.fillRect(x0 + 70 + k * ((iw - 140) / 3), y0 + 12, (iw - 170) / 3, 9)
+        g.fillStyle = col
+        g.fillRect(x0 + 60, y0 + 48, iw - 120, 26)
+        for (let k = 0; k < 4; k++) {
+          const cx = x0 + 60 + k * 52
+          g.fillStyle = k % 2 ? '#8c1f1a' : '#b3261e'
+          g.fillRect(cx, h - 168, 46, 98)
+          g.fillStyle = '#d7dbe0'
+          for (let q = 0; q < 5; q++) g.fillRect(cx + 6, h - 158 + q * 18, 34, 3)
+        }
+        for (let a = 0; a < 3; a++) for (let b = 0; b < 4; b++) {
+          const cx = x1 - 80 - a * 40, cy = h - 88 - b * 30
+          g.fillStyle = '#14161a'
+          g.fillRect(cx - 18, cy - 13, 36, 26)
+          g.fillStyle = '#3b4048'
+          g.fillRect(cx - 18, cy - 3, 36, 3)
+        }
+        g.fillStyle = '#0d1420'
+        g.fillRect(x0 + iw * 0.44, y0 + 92, 110, 62)
+        g.fillStyle = '#4fb3d9'
+        for (let k = 0; k < 5; k++) g.fillRect(x0 + iw * 0.44 + 8, y0 + 102 + k * 10, 30 + ((k * 37 + i * 19) % 60), 3)
+        // 捲門與立柱
+        g.fillStyle = '#9ca3ab'
+        g.fillRect(x0, y0 - 8, iw, 18)
+        g.fillStyle = '#eceff2'
+        g.fillRect(x, 176, 26, h - 176); g.fillRect(x + bw - 26, 176, 26, h - 176)
+        g.fillStyle = 'rgba(0,0,0,.18)'
+        g.fillRect(x + 20, 176, 6, h - 176); g.fillRect(x, 176, 2, h)
       }
     }, 2, 1, true)
   }
@@ -2562,6 +2676,25 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  float inWin = (1.0 - isRoof) * step(marginX, fx) * step(fx, 1.0 - marginX) * step(marginBot, fy) * step(fy, marginTop);',
       '  // Recessed window sill & spandrel AO',
       '  float sillAo = 1.0 - 0.35 * (1.0 - isRoof) * exp(-abs(fy - marginBot) * 14.0);',
+      '  // 窗台、滴水汙痕、冷氣室外機、女兒牆壓頂、近地面遮蔽',
+      '  float winW = (1.0 - 2.0 * marginX) * bayW, winH = (marginTop - marginBot) * flH;',
+      '  float wall = 1.0 - isRoof;',
+      '  float belowM = (marginBot - fy) * flH;',
+      '  float underWin = wall * step(marginX - 0.02, fx) * step(fx, 1.02 - marginX) * step(0.0, belowM) * (1.0 - curtain) * (1.0 - fins);',
+      '  wallCol = mix(wallCol, vec3(dot(wallCol, vec3(0.33))) * 1.35 + 0.03, underWin * step(belowM, 0.09) * 0.8);',
+      '  wallCol *= 1.0 - 0.30 * underWin * smoothstep(0.09, 0.14, belowM) * exp(-belowM * 1.6) * smoothstep(0.35, 0.75, streak);',
+      '  float acOn = wall * (1.0 - curtain) * (1.0 - ribbon) * (1.0 - fins) * step(0.52, h12(vec2(by * 3.1 + seed, fl * 5.7)));',
+      '  vec2 acP = vec2((fx - 0.5) * bayW - 0.35, belowM - 0.48);',
+      '  float acBox = acOn * step(abs(acP.x), 0.42) * step(abs(acP.y), 0.27) * step(0.0, belowM);',
+      '  float acFan = acBox * (1.0 - smoothstep(0.17, 0.20, length(acP - vec2(0.12, 0.0))));',
+      '  wallCol *= 1.0 - 0.45 * acOn * step(abs(acP.x - 0.06), 0.46) * step(abs(acP.y - 0.14), 0.30) * step(0.0, belowM) * (1.0 - acBox);',
+      '  wallCol = mix(wallCol, vec3(0.46, 0.46, 0.44), acBox);',
+      '  wallCol = mix(wallCol, vec3(0.09), acFan * 0.8);',
+      '  float topM = vBldgSize.y - vM;',
+      '  wallCol *= wall > 0.5 ? (topM < 0.55 ? 1.22 : 1.0 - 0.38 * exp(-(topM - 0.55) * 2.2)) * (1.0 - 0.28 * exp(-vM * 0.22)) : 1.0;',
+      '  // 預鑄板分縫',
+      '  float jointU = min(fx, 1.0 - fx) * bayW;',
+      '  wallCol *= 1.0 - 0.28 * wall * (1.0 - smoothstep(0.012, 0.045, jointU)) * (1.0 - curtain);',
       '  float slabBand = smoothstep(0.0, 0.06, fy) * (1.0 - smoothstep(0.06, 0.12, fy));',
       '  wallCol = mix(wallCol, wallCol * 0.68, slabBand * (1.0 - isRoof) * 0.55);',
       '  // 陽台：欄板較亮、上緣扶手、板下陰影',
@@ -2588,6 +2721,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '    vec2 roomUv = vec2((fx - marginX) / (1.0 - 2.0 * marginX), (fy - marginBot) / (marginTop - marginBot));',
       '    vec3 tanR = normalize(cross(vec3(0.0, 1.0, 0.0), nW));',
       '    vec3 tanU = cross(nW, tanR);',
+      '    // 牆面 u 方向在世界座標的正負（各面不同），供室內視差與窗洞陰影共用',
+      '    float uSg = sign(dFdx(uM) * dot(dxW, tanR) + dFdy(uM) * dot(dyW, tanR) + 1e-7);',
+      '    tanR *= uSg;',
       '    vec3 rdW = normalize(vWorld - cameraPosition);',
       '    vec3 rd = vec3(dot(rdW, tanR), dot(rdW, tanU), dot(rdW, -nW));',
       '    float rSeed = h12(vec2(fl * 13.7 + by * 7.3, seed * 19.1 + styleId));',
@@ -2615,16 +2751,49 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '    }',
       '    // 逐棟玻璃色調：藍灰、綠、茶色',
       '    roomBase *= mix(vec3(0.82, 1.0, 1.16), seed < 0.5 ? vec3(0.86, 1.10, 0.98) : vec3(1.16, 1.0, 0.82), step(0.4, fract(seed * 5.3)));',
-      '    // Venetian blind drop at random per-room height',
-      '    float blindDrop = 0.25 + 0.55 * fract(rSeed * 7.13);',
-      '    float blindMask = step(1.0 - blindDrop, roomUv.y) * step(0.62, fract(rSeed * 3.7)) * (1.0 - curtain * 0.7);',
-      '    float slats = 0.75 + 0.25 * sin(roomUv.y * 42.0);',
-      '    roomBase = mix(roomBase, vec3(0.55, 0.56, 0.58) * slats * (0.45 + 0.45 * (1.0 - uNight)), blindMask * 0.78);',
-      '    // Exterior Fresnel sky + sun reflection on glass pane',
-      '    float fres = 0.06 + 0.94 * pow(1.0 - max(0.02, dot(nW, viewDir)), 4.2);',
-      '    vec3 reflSky = mix(uSkyCol * 0.65, uSunCol * 0.85, pow(max(0.0, dot(reflect(-viewDir, nW), uSunDir)), 6.0));',
-      '    float gSpec = pow(max(0.0, dot(nW, hVec)), 140.0) * 1.6;',
-      '    finalCol = mix(roomBase, reflSky, fres * (uNight > 0.5 ? 0.55 : 0.78)) + uSunCol * gSpec;',
+      '    roomBase *= uNight > 0.5 ? 1.0 : 0.62;',
+      '    // 窗簾：多數住戶為兩側布簾，少數放下捲簾',
+      '    float cr = fract(rSeed * 3.7), soft = 1.0 - curtain;',
+      '    float side = min(roomUv.x, 1.0 - roomUv.x);',
+      '    float drape = step(0.35, cr) * (1.0 - step(0.10 + 0.14 * fract(rSeed * 11.3), side)) * soft;',
+      '    vec3 cloth = mix(vec3(0.46, 0.42, 0.35), vec3(0.34, 0.37, 0.40), fract(rSeed * 5.9)) * (0.72 + 0.28 * sin(roomUv.x * winW * 38.0));',
+      '    float dayK = uNight > 0.5 ? (0.12 + 0.75 * litRoom) : 0.62;',
+      '    roomBase = mix(roomBase, cloth * dayK, drape * 0.9);',
+      '    float roll = step(0.84, cr) * step(1.0 - (0.18 + 0.4 * fract(rSeed * 7.13)), roomUv.y) * (1.0 - 0.6 * curtain);',
+      '    roomBase = mix(roomBase, vec3(0.50, 0.48, 0.43) * dayK, roll * 0.85);',
+      '    // 玻璃反射：天空由地平線往上漸層＋對街建築剪影，各片玻璃角度略有不同',
+      '    vec3 gN = normalize(nW + (h12(vec2(by, fl) + seed) - 0.5) * 0.05 * tanR + (h12(vec2(fl, by) * 1.7) - 0.5) * 0.03 * tanU);',
+      '    vec3 rf = reflect(-viewDir, gN);',
+      '    float fres = 0.16 + 0.10 * curtain + 0.76 * pow(1.0 - max(0.02, dot(nW, viewDir)), 4.0);',
+      '    vec3 skyR = mix(uFog * 1.05, uSkyCol * 0.72, smoothstep(0.0, 0.55, rf.y));',
+      '    float az = atan(rf.x, rf.z) * 7.0 + seed * 9.0;',
+      '    float cityH = 0.05 + 0.20 * h12(vec2(floor(az), 3.0)) * step(0.25, h12(vec2(floor(az), 8.0)));',
+      '    skyR = mix(skyR, uFog * 0.34, (1.0 - smoothstep(cityH - 0.006, cityH + 0.006, rf.y)) * 0.85);',
+      '    skyR += sunC * 0.9 * pow(max(0.0, dot(rf, uSunDir)), 90.0) + sunC * 0.18 * pow(max(0.0, dot(rf, uSunDir)), 8.0);',
+      '    vec3 glass = mix(roomBase, skyR, fres * (uNight > 0.5 ? 0.55 : 0.92));',
+      '    // 窗框與中梃（公尺為單位，粗細一致）',
+      '    vec2 pm = roomUv * vec2(winW, winH);',
+      '    float nDiv = max(1.0, floor(winW / 1.25 + 0.5));',
+      '    float cell = fract(roomUv.x * nDiv);',
+      '    float mull = min(cell, 1.0 - cell) * winW / nDiv;',
+      '    float edge = min(min(pm.x, winW - pm.x), min(pm.y, winH - pm.y));',
+      '    float trans = abs(pm.y - winH * 0.74);',
+      '    float aaF = max(0.004, fwidth(vM) * 0.7);',
+      '    float frame = 1.0 - smoothstep(0.045, 0.045 + aaF, min(edge * 0.75, min(mull, mix(trans, 9.0, max(ribbon, fins)))));',
+      '    vec3 frameCol = seed < 0.36 ? vec3(0.62, 0.62, 0.60) : seed < 0.7 ? vec3(0.07, 0.075, 0.08) : vec3(0.23, 0.17, 0.11);',
+      '    frameCol *= skyFill * 0.45 + sunC * nl * 0.6;',
+      '    // 窗洞深度：太陽方向在牆面上的投影決定上緣／側緣陰影',
+      '    float sN = max(0.08, dot(uSunDir, nW));',
+      '    vec2 off = vec2(dot(uSunDir, tanR), uSunDir.y) / sN * mix(0.26, 0.06, curtain);',
+      '    vec2 sp = pm + off;',
+      '    float lit = step(0.0, sp.x) * step(sp.x, winW) * step(sp.y, winH);',
+      '    float ao = 1.0 - 0.35 * exp(-(winH - pm.y) * 5.0);',
+      '    glass *= ao * mix(0.72, 1.0, lit);',
+      '    frameCol *= ao * mix(0.5, 1.0, lit);',
+      '    finalCol = mix(glass, frameCol, frame);',
+      '    // 遠處窗格小於像素時退成平均色，避免閃爍雜點',
+      '    vec3 avg = mix(mix(vec3(0.09, 0.10, 0.12), skyR, fres * 0.9), frameCol, 0.16);',
+      '    finalCol = mix(finalCol, uNight > 0.5 ? mix(avg, glass, 0.7) : avg, smoothstep(0.18, 0.5, fwidth(vM) / winH));',
       '  }',
       '  float dist = length(cameraPosition - vWorld);',
       '  float fogF = 1.0 - exp(-pow(dist * 0.00105, 2.0));',
@@ -3175,7 +3344,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
     return {
       box(p, size, hex, rounding = 0, rot = [0, 0, 0]) {
-        const g = rounding > 0 ? makeRoundedBoxGeo(size[0], size[1], size[2], rounding, 2) : new THREE.BoxGeometry(size[0], size[1], size[2])
+        const g = rounding > 0 ? makeRoundedBoxGeo(size[0], size[1], size[2], rounding, 2) : new THREE.BoxGeometry(size[0], size[1], size[2], 1, 1, size[2] > 20 ? Math.ceil(size[2] / 5) : 1)
         add(g, hex, p, new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2], 'YXZ')))
       },
       rod(a, b, r, hex, tip = r, steps = 8) {
@@ -3480,6 +3649,289 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       group.remove(src)
       src.dispose()
     }
+  }
+
+  // ── 起跑區結構沿賽道彎曲：原本是筆直長條，賽道轉彎後維修站與看台會伸進路面 ──
+  function bendStraightGroup(group, curve, u0, WL) {
+    group.updateMatrix()
+    const kids = group.children.slice(), v = new THREE.Vector3(), n = new THREE.Vector3()
+    const up = new THREE.Vector3(0, 1, 0), cache = new Map()
+    const frame = (z) => {
+      const key = Math.round(z * 20)
+      let f = cache.get(key)
+      if (!f) {
+        const u = (((u0 + z / WL) % 1) + 1) % 1
+        const t = curve.getTangentAt(u).normalize()
+        const l = new THREE.Vector3().crossVectors(up, t).normalize()
+        f = { p: curve.getPointAt(u), l, f: new THREE.Vector3().crossVectors(l, up) }
+        cache.set(key, f)
+      }
+      return f
+    }
+    group.position.set(0, 0, 0)
+    group.quaternion.identity()
+    for (const m of kids) {
+      m.updateMatrix()
+      const g = m.geometry.clone()
+      g.applyMatrix4(m.matrix)
+      const P = g.attributes.position, N = g.attributes.normal
+      for (let i = 0; i < P.count; i++) {
+        v.fromBufferAttribute(P, i); n.fromBufferAttribute(N, i)
+        const f = frame(v.z)
+        P.setXYZ(i, f.p.x + f.l.x * v.x, f.p.y + v.y, f.p.z + f.l.z * v.x)
+        N.setXYZ(i, f.l.x * n.x + f.f.x * n.z, n.y, f.l.z * n.x + f.f.z * n.z)
+      }
+      m.geometry.dispose()
+      m.geometry = g
+      m.position.set(0, 0, 0); m.quaternion.identity(); m.scale.set(1, 1, 1)
+    }
+  }
+
+  // ── 觀眾 ──
+  // 頂點色是「部位遮罩」而非顏色：R＝上衣（instanceColor）、G＝膚色、B＝褲裙與頭髮；膚色髮色由位置雜湊決定
+  const PERSON_SEAT = 0.5, PERSON_STAND = 0.9
+  function makePersonGeo(seated) {
+    const y = createYard(), b = seated ? PERSON_SEAT : PERSON_STAND
+    y.rod([0, b - 0.06, 0], [0, b + 0.5, 0], 0.15, '#f00000', 0.19, 6)
+    y.rod([0, b + 0.46, 0], [0, b + 0.6, 0.01], 0.055, '#00d000', 0.055, 5)
+    y.rod([0, b + 0.57, 0.015], [0, b + 0.65, 0.02], 0.06, '#00f000', 0.092, 6)
+    y.rod([0, b + 0.65, 0.02], [0, b + 0.77, 0.015], 0.092, '#00ff00', 0.094, 6)
+    y.rod([0, b + 0.64, -0.03], [0, b + 0.75, -0.02], 0.085, '#000090', 0.106, 6)
+    y.rod([0, b + 0.75, -0.01], [0, b + 0.815, -0.008], 0.108, '#000090', 0.085, 6)
+    y.rod([0, b + 0.815, -0.008], [0, b + 0.845, -0.008], 0.085, '#000090', 0.03, 6)
+    if (seated) {
+      y.box([0, b - 0.02, 0.2], [0.34, 0.16, 0.46], '#0000ff')
+      y.box([0, b - 0.27, 0.4], [0.3, 0.42, 0.13], '#0000c8')
+    } else {
+      y.box([-0.09, b * 0.48, 0], [0.14, b * 0.96, 0.17], '#0000ff')
+      y.box([0.09, b * 0.48, 0], [0.14, b * 0.96, 0.17], '#0000ee')
+    }
+    const bodyN = y.finish().attributes.position.count // 之後加入的頂點全屬手臂
+    for (const s of [-1, 1]) {
+      y.rod([s * 0.235, b + 0.46, 0], [s * 0.25, b + 0.2, 0.02], 0.068, '#d80000', 0.06, 5)
+      y.rod([s * 0.25, b + 0.2, 0.02], [s * 0.23, b - 0.04, 0.1], 0.05, '#00e800', 0.048, 5)
+    }
+    const g = y.finish(), P = g.attributes.position, arm = new Float32Array(P.count)
+    for (let i = 0; i < P.count; i++) arm[i] = i >= bodyN ? b + 0.46 : 0
+    g.setAttribute('aArm', new THREE.BufferAttribute(arm, 1))
+    return g
+  }
+  function makePersonMat(timeU, night) {
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 })
+    if (night) { m.emissive = new THREE.Color('#1a2234'); m.emissiveIntensity = 0.6 }
+    m.onBeforeCompile = (sh) => {
+      wxAttach(sh)
+      sh.uniforms.uPT = timeU
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', [
+          '#include <common>',
+          'attribute float aArm;',
+          'uniform float uPT;',
+          'float pHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
+        ].join('\n'))
+        .replace('#include <color_vertex>', [
+          'vec2 pId = floor(instanceMatrix[3].xz * 8.0) * 0.125;',
+          'float pA = pHash(pId), pB = pHash(pId + 3.7), pC = pHash(pId + 9.1);',
+          'vec3 pSkin = pA < 0.62 ? mix(vec3(0.72, 0.47, 0.33), vec3(0.83, 0.60, 0.45), pB) : mix(vec3(0.16, 0.08, 0.05), vec3(0.50, 0.29, 0.18), pB);',
+          'vec3 pCloth = pC < 0.45 ? vec3(0.030, 0.045, 0.085) : pC < 0.75 ? vec3(0.035) : pC < 0.9 ? vec3(0.26, 0.21, 0.14) : vec3(0.42);',
+          'if (position.y > 1.1 && color.b > 0.05 && color.b < 0.5) pCloth = pB < 0.6 ? vec3(0.06, 0.04, 0.03) : pB < 0.8 ? vec3(0.22, 0.12, 0.05) : instanceColor * 1.6;',
+          'vColor.rgb = color.r * instanceColor + color.g * pSkin + (color.b > 0.05 ? mix(0.75, 1.0, color.b) : 0.0) * pCloth;',
+          'vColor.rgb *= 0.86 + 0.2 * smoothstep(0.4, 1.5, position.y);',
+        ].join('\n'))
+        .replace('#include <begin_vertex>', [
+          '#include <begin_vertex>',
+          'float pUp = step(0.74, pB);',
+          'float pT = uPT * (3.6 + pC * 2.4) + pA * 40.0;',
+          'if (aArm > 0.0 && pUp > 0.5) {',
+          '  float an = -(2.45 + 0.38 * sin(pT));',
+          '  float dy = transformed.y - aArm, dz = transformed.z;',
+          '  transformed.y = aArm + dy * cos(an) - dz * sin(an);',
+          '  transformed.z = dy * sin(an) + dz * cos(an);',
+          '}',
+          'transformed.y += pUp * 0.05 * abs(sin(pT * 0.5));',
+          'transformed.x += 0.018 * sin(uPT * 0.9 + pC * 30.0) * step(0.6, transformed.y);',
+        ].join('\n'))
+    }
+    return m
+  }
+  function addSpectators({ trackId, theme, curve, worldLength, halfW, SAMPLES, stand, bleachers, corners, slope }) {
+    let sd = 7
+    const rnd = () => { sd = (sd * 16807) % 2147483647; return sd / 2147483647 }
+    const up = new THREE.Vector3(0, 1, 0)
+    const frame = (u) => {
+      u = ((u % 1) + 1) % 1
+      const t = curve.getTangentAt(u).normalize(), l = new THREE.Vector3().crossVectors(up, t).normalize()
+      return { p: curve.getPointAt(u), l, yaw: Math.atan2(-l.x, -l.z) }
+    }
+    const d = new THREE.Object3D()
+    d.rotation.order = 'YXZ'
+    const seats = [], sitting = [], standing = [], flashes = []
+    const put = (list, f, lat, y, dyaw, sc, extra) => {
+      d.position.set(f.p.x + f.l.x * lat, f.p.y + y, f.p.z + f.l.z * lat)
+      d.rotation.set(0, f.yaw + dyaw, 0)
+      d.scale.setScalar(sc)
+      d.updateMatrix()
+      list.push({ m: d.matrix.clone(), x: extra })
+    }
+    const density = quality === 'high' ? 1 : quality === 'medium' ? 0.65 : 0.3
+    // 主看台：每個區塊一種椅色，約八成五滿座，部分站立
+    const z0 = stand.z0 + 0.7, n = Math.floor((stand.z1 - stand.z0 - 1.4) / 0.56)
+    for (let i = 0; i < n; i++) {
+      const z = z0 + i * 0.56, blk = Math.floor((z - stand.z0) / stand.aisle)
+      const edge = (z - stand.z0) - Math.round((z - stand.z0) / stand.aisle) * stand.aisle
+      if (Math.abs(edge) < 0.95 && z - stand.z0 > 3 && stand.z1 - z > 3) continue
+      const f = frame(0.006 + z / worldLength)
+      for (let k = 0; k < stand.rows; k++) {
+        const lat = stand.x0 + (k + 0.62) * stand.dep, y = stand.y0 + k * stand.rise
+        put(seats, f, lat, y, 0, 1, (blk + (k > 6 ? 1 : 0)) % 2)
+        if (rnd() > 0.86 * density) continue
+        const up1 = rnd() < 0.2
+        put(up1 ? standing : sitting, f, up1 ? lat - 0.3 : lat, y, (rnd() - 0.5) * 0.5, 0.92 + rnd() * 0.14, 0)
+        if (rnd() < 0.09) flashes.push([f.p.x + f.l.x * (lat - 0.3), f.p.y + y + (up1 ? 1.6 : 1.2), f.p.z + f.l.z * (lat - 0.3)])
+      }
+    }
+    // 彎道小看台：5 排鋼架
+    const yd = createYard()
+    const bl = { rows: 5, dep: 0.66, rise: 0.42, y0: 0.62, x0: halfW + 1.7, half: 8 }
+    for (const bu of bleachers) {
+      for (let z = -bl.half; z < bl.half; z += 2) {
+        const f = frame(bu + (z + 1) / worldLength)
+        const at = (lat, y) => [f.p.x + f.l.x * lat, f.p.y + y, f.p.z + f.l.z * lat]
+        for (let k = 0; k < bl.rows; k++) {
+          const lat = bl.x0 + (k + 0.5) * bl.dep, y = bl.y0 + k * bl.rise
+          yd.box(at(lat, y - 0.03), [bl.dep, 0.06, 2.02], '#8f969e', 0, [0, f.yaw + Math.PI / 2, 0])
+          yd.box(at(lat + 0.12, y + 0.4), [0.3, 0.05, 2.0], k % 2 ? '#c9ced4' : '#b7bdc5', 0, [0, f.yaw + Math.PI / 2, 0])
+          yd.rod(at(lat, -0.2), at(lat, y), 0.035, '#5b636d', 0.035, 4)
+        }
+        const back = bl.x0 + bl.rows * bl.dep, ty = bl.y0 + (bl.rows - 1) * bl.rise
+        yd.box(at(back, ty + 0.55), [0.05, 1.0, 2.02], theme.sponsors[(Math.round(z / 2) + 8) % theme.sponsors.length].bg, 0, [0, f.yaw + Math.PI / 2, 0])
+        yd.rod(at(back, -0.2), at(back, ty + 1.05), 0.045, '#5b636d', 0.045, 4)
+      }
+      for (let i = 0; i < 28; i++) {
+        const f = frame(bu + (-bl.half + 0.3 + i * 0.56) / worldLength)
+        for (let k = 0; k < bl.rows; k++) {
+          if (rnd() > 0.88 * density) continue
+          const up1 = rnd() < 0.35, lat = bl.x0 + (k + 0.62) * bl.dep
+          put(up1 ? standing : sitting, f, up1 ? lat - 0.2 : lat, bl.y0 + k * bl.rise, (rnd() - 0.5) * 0.6, 0.92 + rnd() * 0.14, 0)
+        }
+      }
+    }
+    // 沿線人群：彎道密、直線疏；護欄後兩排，夕陽海岸右側草坡也有人
+    const start = (m) => { const a = ((m % worldLength) + worldLength) % worldLength; return a < 80 || a > worldLength * 0.915 }
+    const group = (m0, len, cnt, side) => {
+      for (let q = 0; q < cnt * density; q++) {
+        const m = m0 + rnd() * len, u = m / worldLength
+        if (start(m)) continue
+        if (side > 0 && bleachers.some((b) => Math.abs(b - u) * worldLength < bl.half + 1)) continue
+        const f = frame(u), row = rnd()
+        let lat = halfW + (row < 0.55 ? 1.25 : row < 0.88 ? 1.95 : 4.5) + rnd() * 0.4, y = -0.1
+        if (side < 0) {
+          lat = halfW + 2.2 + rnd() * 6
+          y = slope(Math.round((((u % 1) + 1) % 1) * SAMPLES) % SAMPLES, lat)
+          if (y === null) continue
+          y -= f.p.y + 0.08
+        }
+        const child = rnd() < 0.1 ? 0.68 : 1
+        put(standing, f, lat * side, y, (side < 0 ? Math.PI : 0) + (rnd() - 0.5) * 1.1, child * (0.92 + rnd() * 0.15), 0)
+        if (rnd() < 0.05) flashes.push([d.position.x, d.position.y + 1.55 * child, d.position.z])
+      }
+    }
+    for (const c of corners) {
+      group(c.u * worldLength - 28, 60, 110, 1)
+      if (slope) group(c.u * worldLength - 20, 44, 60, -1)
+    }
+    for (let m = 95; m < worldLength * 0.9; m += 38) if (rnd() < 0.7) group(m, 8 + rnd() * 14, 10 + rnd() * 16, 1)
+
+    const build = (list, geo, mat, tint) => {
+      if (!list.length) return null
+      const im = new THREE.InstancedMesh(geo, mat, list.length)
+      list.forEach((e, k) => { im.setMatrixAt(k, e.m); im.setColorAt(k, tint(e)) })
+      trackGroup.add(im)
+      return im
+    }
+    const main = new THREE.Color(theme.sponsors[0].bg), alt = new THREE.Color(theme.night ? '#33507f' : '#c9ced4'), tmp = new THREE.Color()
+    const sy = createYard()
+    sy.box([0, 0.43, 0.02], [0.47, 0.06, 0.42], '#ffffff', 0)
+    sy.box([0, 0.68, -0.2], [0.47, 0.46, 0.05], '#e6e6e6', 0, [-0.14, 0, 0])
+    sy.box([0, 0.2, -0.06], [0.06, 0.42, 0.2], '#4a4f57', 0)
+    build(seats, sy.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), (e) => tmp.copy(e.x ? alt : main).multiplyScalar(0.86 + rnd() * 0.14))
+    const shirts = ['#e8e8e4', '#d9dde0', '#20242b', '#2c3440', '#5e6772', '#8b1e1e', '#c2392f', '#1f4e8c', '#3f7fb8', '#d9a32b', '#2f6b48', '#b7a58a', '#7c5a7e', '#e07b39'].map((c) => new THREE.Color(c))
+    const tint = () => tmp.copy(rnd() < 0.16 ? main : shirts[Math.floor(rnd() * shirts.length)]).multiplyScalar(0.75 + rnd() * 0.3)
+    const tU = { value: 0 }
+    foliageTimeUniforms.push(tU)
+    const pm = makePersonMat(tU, theme.night)
+    build(sitting, makePersonGeo(true), pm, tint)
+    build(standing, makePersonGeo(false), pm, tint)
+    if (bleachers.length) {
+      const fr = new THREE.Mesh(yd.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 }))
+      fr.receiveShadow = true
+      trackGroup.add(fr)
+    }
+
+    const fg = new THREE.BufferGeometry()
+    fg.setAttribute('position', new THREE.Float32BufferAttribute(flashes.flat(), 3))
+    fg.setAttribute('aSeed', new THREE.Float32BufferAttribute(flashes.map(() => rnd()), 1))
+    const fm = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 } },
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      vertexShader: [
+        'attribute float aSeed;',
+        'uniform float uTime;',
+        'varying float vFlash;',
+        'void main() {',
+        '  float period = 3.5 + aSeed * 9.0;',
+        '  float ph = fract((uTime + aSeed * 97.31) / period) * period;',
+        '  vFlash = pow(max(0.0, 1.0 - ph / 0.12), 2.0);',
+        '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+        '  gl_PointSize = vFlash > 0.02 ? min(26.0, (0.6 + 1.4 * vFlash) * (210.0 / max(1.0, -mv.z))) : 0.0;',
+        '  gl_Position = projectionMatrix * mv;',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'varying float vFlash;',
+        'void main() {',
+        '  float d = length(gl_PointCoord - 0.5) * 2.0;',
+        '  float a = smoothstep(1.0, 0.1, d) * vFlash;',
+        '  if (a < 0.02) discard;',
+        '  gl_FragColor = vec4(vec3(0.9, 0.95, 1.0) * (0.7 + 0.7 * vFlash), a);',
+        '}',
+      ].join('\n'),
+    })
+    const fp = new THREE.Points(fg, fm)
+    fp.frustumCulled = false
+    trackGroup.add(fp)
+    foliageTimeUniforms.push(fm.uniforms.uTime)
+  }
+
+  // ── 右側山脊可用寬度：沿法線外推，直到最近的中心線不再是自己這一站 ──
+  // 獨立於 build3DTrack 之外（理由同下方 scanTrackPoints）
+  function ridgeRoom(pts, rights, N, halfW, maxW) {
+    const raw = new Float32Array(N)
+    for (let i = 0; i < N; i++) {
+      const p = pts[i], r = rights[i]
+      let w = maxW
+      for (let d = halfW + 2; d <= halfW + maxW; d += 3) {
+        const x = p.x + r.x * d, z = p.z + r.z * d, lim = (d - 1) * (d - 1)
+        let hit = false
+        for (let k = 0; k < N; k += 2) {
+          const dx = pts[k].x - x, dz = pts[k].z - z
+          if (dx * dx + dz * dz < lim) { hit = true; break }
+        }
+        if (hit) { w = Math.max(1.5, d - halfW - 4); break }
+      }
+      raw[i] = w
+    }
+    const out = new Float32Array(N + 1)
+    for (let i = 0; i < N; i++) {
+      // 先取鄰近最小值再平滑，窄處兩側漸變而不會忽高忽低
+      let a = 0
+      for (let j = -5; j <= 5; j++) { let m = maxW; for (let q = -5; q <= 5; q++) m = Math.min(m, raw[(i + j + q + N) % N]); a += m }
+      out[i] = a / 11
+    }
+    out[N] = out[0]
+    return out
   }
 
   // ── 地形格點掃描 ──
@@ -4294,6 +4746,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
     // 4. 耦合 PBR 岩石苔蘚山崖（避開澳門水塘彎外港海景 u < 0.135 || u > 0.91，徹底消除素色綠三角！）
     const rhPos = [], rhUv = [], rhIdx = []
+    // 右側每一站可用的橫向空間（到與另一段賽道的中線為止）；山脊寬高都收在裡面，折返彎才不會長進對面路面
+    const rhRoom = ridgeRoom(samplePts, sampleRights, SAMPLES, halfW, 85)
+    const rhW1 = new Float32Array(SAMPLES + 1), rhH = new Float32Array(SAMPLES + 1)
     function smoothStep01(e0, e1, x) {
       const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)))
       return t * t * (3 - 2 * t)
@@ -4311,16 +4766,24 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         ? smoothStep01(0.05, 0.11, u) * (1 - smoothStep01(0.90, 0.96, u))
         : smoothStep01(0.135, 0.21, u) * (1 - smoothStep01(0.85, 0.91, u)) * (1 - 0.95 * openRight(u))
       const organicRidge = 14 + 7 * Math.sin(i * 0.19) + 4.5 * Math.cos(i * 0.43)
-      const hRise = theme.night ? -4.2 : (-4.2 + hillMask * (organicRidge + 4.2))
+      const w1 = Math.max(1.2, Math.min(34, rhRoom[i] * 0.55)), w2 = Math.max(w1 + 0.8, Math.min(85, rhRoom[i]))
+      let hRise = theme.night ? -4.2 : (-4.2 + hillMask * (organicRidge + 4.2))
+      if (hRise > 0) hRise *= w1 / 34
+      rhW1[i] = w1; rhH[i] = hRise
       rhPos.push(p.x + r.x * (halfW + 0.8), p.y - 0.15, p.z + r.z * (halfW + 0.8))
-      rhPos.push(p.x + r.x * (halfW + 34), p.y + hRise, p.z + r.z * (halfW + 34))
-      rhPos.push(p.x + r.x * (halfW + 85), -35, p.z + r.z * (halfW + 85))
+      rhPos.push(p.x + r.x * (halfW + w1), p.y + hRise, p.z + r.z * (halfW + w1))
+      rhPos.push(p.x + r.x * (halfW + w2), -35, p.z + r.z * (halfW + w2))
       rhUv.push(i * 0.22, 0, i * 0.22, 1.2, i * 0.22, 2.4)
       if (i < SAMPLES) {
         const a = i * 3, b = a + 3
         rhIdx.push(a, a + 1, b, a + 1, b + 1, b)
         rhIdx.push(a + 1, a + 2, b + 1, a + 2, b + 2, b + 1)
       }
+    }
+    // 右側山坡在橫向距離 lat（自中心線）處的地面高度；超出坡頂回傳 null
+    const ridgeYAt = (i, lat) => {
+      const f = (lat - halfW - 0.8) / (rhW1[i] - 0.8)
+      return f < 0 || f > 0.92 ? null : samplePts[i].y - 0.15 + (rhH[i] + 0.15) * f
     }
     const rhGeo = new THREE.BufferGeometry()
     rhGeo.setAttribute('position', new THREE.Float32BufferAttribute(rhPos, 3))
@@ -5027,7 +5490,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     straightGroup.lookAt(pS.clone().add(tS))
 
     const pitMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(5.6, 6.6, 78),
+      new THREE.BoxGeometry(5.6, 6.6, 78, 1, 1, 16),
       new THREE.MeshStandardMaterial({ map: getPitGaragesTex(), roughness: 0.65 })
     )
     pitMesh.position.set(-halfW - 4.8, 3.3, 18)
@@ -5053,47 +5516,62 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       py.box([halfW + 10.3, 1.4, -18 + k * 10.3], [0.12, 2.8, 2.6], '#1f2937', 0)
       py.box([halfW + 10.3, 5.0, -18 + k * 10.3], [0.12, 1.5, 7.4], k % 2 ? '#dc2626' : '#1d4ed8', 0)
     }
-    for (let tier = 0; tier < 4; tier++) {
-      const th = 1.7 + tier * 1.4
-      py.box([halfW + 2.5 + tier * 2.1, th * 0.5 - 0.03, 18], [2.3, th - 0.06, 86.4], concrete, 0)
+    // 階梯看台結構：10 排混凝土踏階（淺色止滑邊）＋走道階梯與扶手；座椅與觀眾於第 12 節以實體擺放
+    const ST = { rows: 10, dep: 0.8, rise: 0.5, y0: 1.5, x0: halfW + 2.05, z0: -25, z1: 61, aisle: 14.33 }
+    const stepCol = [theme.night ? '#3a4356' : '#a3a39d', theme.night ? '#353e50' : '#979892']
+    for (let k = 0; k < ST.rows; k++) {
+      const top = ST.y0 + k * ST.rise, cx = ST.x0 + (k + 0.5) * ST.dep
+      py.box([cx, top * 0.5, 18], [ST.dep, top, 86], stepCol[k % 2], 0)
+      py.box([ST.x0 + k * ST.dep + 0.04, top + 0.012, 18], [0.07, 0.03, 86], theme.night ? '#8d97a8' : '#d7d4c8', 0)
     }
+    for (let a = 1; a < 6; a++) {
+      const az = ST.z0 + a * ST.aisle
+      for (let k = 0; k < ST.rows; k++) {
+        const top = ST.y0 + k * ST.rise
+        py.box([ST.x0 + (k + 0.75) * ST.dep, top + ST.rise * 0.25, az], [ST.dep * 0.5, ST.rise * 0.5, 1.1], '#7f838a', 0)
+        py.box([ST.x0 + (k + 0.52) * ST.dep, top + ST.rise * 0.5 + 0.01, az], [0.06, 0.02, 1.1], '#e2b93b', 0)
+      }
+      const xa = ST.x0 + 0.5, xb = ST.x0 + (ST.rows - 0.5) * ST.dep, yb = ST.y0 + (ST.rows - 1) * ST.rise
+      for (const dz of [-0.62, 0.62]) {
+        py.rod([xa, ST.y0 + 0.95, az + dz], [xb, yb + 0.95, az + dz], 0.028, '#c3c9d1', 0.028, 5)
+        for (let q = 0; q <= 4; q++) py.rod([xa + ((xb - xa) * q) / 4, ST.y0 + ((yb - ST.y0) * q) / 4, az + dz], [xa + ((xb - xa) * q) / 4, ST.y0 + ((yb - ST.y0) * q) / 4 + 0.95, az + dz], 0.025, '#c3c9d1', 0.025, 5)
+      }
+    }
+    // 頂排後方屏風、棚下燈帶與檁條
+    py.box([halfW + 10.16, 7.35, 18], [0.12, 1.5, 86], theme.night ? '#253047' : '#5d6b7c', 0)
+    for (let k = 0; k < 9; k++) py.box([halfW + 5.8, 8.78, -20 + k * 9.5], [8.2, 0.16, 0.16], '#59636f', 0, [0, 0, -0.14])
+    for (const lx of [2.6, 6.6]) py.box([halfW + lx, 9.2 - (lx - 5.8) * 0.141 - 0.26, 18], [0.16, 0.07, 80], '#fff6df', 0)
     const standShell = new THREE.Mesh(py.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }))
+    applySurface(standShell.material, 'stone', { scale: 0.8, tint: '#7a7a74', cover: 0 })
     standShell.receiveShadow = true
     straightGroup.add(standShell)
     const pitAwning = new THREE.Mesh(
-      new THREE.BoxGeometry(2.6, 0.24, 79),
+      new THREE.BoxGeometry(2.6, 0.24, 79, 1, 1, 16),
       new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.45, metalness: 0.3 })
     )
     pitAwning.position.set(-halfW - 1.9, 5.15, 18)
     pitAwning.rotation.z = 0.12
     const pitWallStand = new THREE.Mesh(
-      new THREE.BoxGeometry(0.55, 1.15, 62),
+      new THREE.BoxGeometry(0.55, 1.15, 62, 1, 1, 13),
       new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.5, metalness: 0.4 })
     )
     pitWallStand.position.set(-halfW - 0.85, 0.58, 18)
     straightGroup.add(pitAwning, pitWallStand)
 
-    const crowdMat = new THREE.MeshStandardMaterial({ map: getGrandstandCrowdTex(), roughness: 0.82 })
-    for (let tier = 0; tier < 4; tier++) {
-      const stepMesh = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.7 + tier * 1.4, 86), crowdMat)
-      stepMesh.position.set(halfW + 2.5 + tier * 2.1, (1.7 + tier * 1.4) * 0.5, 18)
-      straightGroup.add(stepMesh)
-    }
-    const standRail = new THREE.Mesh(
-      new THREE.BoxGeometry(0.14, 1.15, 86),
-      new THREE.MeshStandardMaterial({ color: '#94a3b8', metalness: 0.6, roughness: 0.35 })
+    const standFascia = new THREE.Mesh(
+      new THREE.BoxGeometry(0.12, 1.0, 86, 1, 1, 18),
+      new THREE.MeshStandardMaterial({ map: getStandFasciaTex(trackId, theme), roughness: 0.6 })
     )
-    standRail.position.set(halfW + 1.35, 1.85, 18)
+    standFascia.position.set(halfW + 1.95, ST.y0 - 0.42, 18)
+    straightGroup.add(standFascia)
+    const standRail = new THREE.Mesh(
+      new THREE.BoxGeometry(0.05, 0.05, 86, 1, 1, 18),
+      new THREE.MeshStandardMaterial({ color: '#c3c9d1', metalness: 0.6, roughness: 0.35 })
+    )
+    standRail.position.set(halfW + 1.95, ST.y0 + 0.62, 18)
     straightGroup.add(standRail)
-    const aisleMat = new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.88 })
-    for (let az = -16; az <= 52; az += 22) {
-      const stair = new THREE.Mesh(new THREE.BoxGeometry(8.2, 1.6, 1.35), aisleMat)
-      stair.position.set(halfW + 5.5, 3.1, az)
-      stair.rotation.z = 0.55
-      straightGroup.add(stair)
-    }
     const canopyMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(11.5, 0.35, 88),
+      new THREE.BoxGeometry(11.5, 0.35, 88, 1, 1, 18),
       new THREE.MeshStandardMaterial({ map: getStandRoofTex(), metalness: 0.15, roughness: 0.7 })
     )
     canopyMesh.position.set(halfW + 5.8, 9.2, 18)
@@ -5109,101 +5587,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
     trackGroup.add(straightGroup)
 
-    // 9b. 觀眾席攝影師（舉相機實物模特兒）＋貼在鏡頭上的短閃閃光燈
-    // 閃光點與鏡頭一一對應、更小更尖、獨立週期，避免整片光暈感
-    const PHOTO_PER_TIER = 30
-    const PHOTO_COUNT = PHOTO_PER_TIER * 4
-    const phYard = createYard()
-    phYard.box([0, 0.42, 0], [0.54, 0.84, 0.38], '#ffffff', 0.05)        // 身體（衣服色由 instanceColor 乘上）
-    phYard.box([0, 0.98, 0.02], [0.24, 0.26, 0.24], '#e8d5c0', 0.04)     // 頭
-    phYard.rod([-0.19, 0.70, 0.03], [-0.09, 1.00, 0.18], 0.05, '#ffffff', 0.04)  // 左臂舉起
-    phYard.rod([ 0.19, 0.70, 0.03], [ 0.09, 1.00, 0.18], 0.05, '#ffffff', 0.04)  // 右臂舉起
-    phYard.box([0, 1.04, 0.26], [0.30, 0.17, 0.18], '#0d0f14', 0.02)     // 相機機身
-    phYard.rod([0, 1.04, 0.32], [0, 1.04, 0.44], 0.05, '#171b22', 0.055) // 鏡頭
-    const phGeo = phYard.finish()
-    const phDummy = new THREE.Object3D()
-    const phInst = new THREE.InstancedMesh(
-      phGeo,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86, metalness: 0.04 }),
-      PHOTO_COUNT
-    )
-    const flashArr = new Float32Array(PHOTO_COUNT * 3)
-    const flashSeed = new Float32Array(PHOTO_COUNT)
-    const phTint = new THREE.Color()
-    let phIdx = 0
-    for (let tier = 0; tier < 4; tier++) {
-      const deckY = 1.7 + tier * 1.4
-      for (let k = 0; k < PHOTO_PER_TIER; k++) {
-        let z = 18 + (Math.random() - 0.5) * 82
-        for (const sz of [-16, 6, 28, 50]) {
-          if (Math.abs(z - sz) < 2.4) z = sz + (Math.random() < 0.5 ? -2.9 : 2.9)
-        }
-        const x = halfW + 2.5 + tier * 2.1 + (Math.random() - 0.5) * 1.6
-        const ry = -Math.PI / 2 + (Math.random() - 0.5) * 0.30
-        const sc = 0.82 + Math.random() * 0.36
-        phDummy.position.set(x, deckY, z)
-        phDummy.rotation.set((Math.random() - 0.5) * 0.08, ry, (Math.random() - 0.5) * 0.10)
-        phDummy.scale.setScalar(sc)
-        phDummy.updateMatrix()
-        phInst.setMatrixAt(phIdx, phDummy.matrix)
-        const shade = 0.22 + Math.random() * 0.55
-        const team = Math.random()
-        phTint.setRGB(
-          0.35 + shade * (team < 0.25 ? 1.0 : 0.55),
-          0.35 + shade * (team < 0.25 ? 0.5 : 0.62),
-          0.35 + shade * (team < 0.25 ? 0.55 : 0.95)
-        )
-        phInst.setColorAt(phIdx, phTint)
-        // 閃光點貼在鏡頭位置（本地方向 +z 為對準賽道方向）
-        const fx = Math.sin(ry)
-        const fz = Math.cos(ry)
-        flashArr[phIdx * 3] = x + fx * 0.44 * sc
-        flashArr[phIdx * 3 + 1] = deckY + 1.04 * sc
-        flashArr[phIdx * 3 + 2] = z + fz * 0.44 * sc
-        flashSeed[phIdx] = Math.random()
-        phIdx++
-      }
-    }
-    if (phInst.instanceColor) phInst.instanceColor.needsUpdate = true
-    phInst.castShadow = false
-    straightGroup.add(phInst)
-
-    const flashGeo = new THREE.BufferGeometry()
-    flashGeo.setAttribute('position', new THREE.BufferAttribute(flashArr, 3))
-    flashGeo.setAttribute('aSeed', new THREE.BufferAttribute(flashSeed, 1))
-    const flashMat = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 } },
-      transparent: true,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-      vertexShader: [
-        'attribute float aSeed;',
-        'uniform float uTime;',
-        'varying float vFlash;',
-        'void main() {',
-        '  float period = 0.9 + aSeed * 3.2;',
-        '  float ph = fract((uTime + aSeed * 97.31) / period);',
-        '  float spike = pow(max(0.0, 1.0 - ph / 0.14), 2.2);',
-        '  vFlash = spike;',
-        '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
-        '  gl_PointSize = (1.3 + 4.6 * spike) * (210.0 / max(1.0, -mv.z));',
-        '  gl_Position = projectionMatrix * mv;',
-        '}',
-      ].join('\n'),
-      fragmentShader: [
-        'varying float vFlash;',
-        'void main() {',
-        '  float d = length(gl_PointCoord - 0.5) * 2.0;',
-        '  float a = smoothstep(1.0, 0.3, d) * vFlash;',
-        '  if (a < 0.02) discard;',
-        '  gl_FragColor = vec4(vec3(0.9, 0.95, 1.0) * (0.85 + 1.15 * vFlash), a);',
-        '}',
-      ].join('\n'),
-    })
-    const flashPoints = new THREE.Points(flashGeo, flashMat)
-    flashPoints.frustumCulled = false
-    straightGroup.add(flashPoints)
-    foliageTimeUniforms.push(flashMat.uniforms.uTime)
+    bendStraightGroup(straightGroup, curve, 0.006, worldLength)
 
     // 9c. 場地地形：賽道內側補成連續陸地（阿爾卑斯含外側山谷），讓遠鏡頭下的建築與樹木都落在地面上
     const rnd2 = (a, b) => {
@@ -5619,7 +6003,6 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       // 連續街區一樓商業騎樓基座 ＋ 屋頂女兒牆機電設備 ＋ 航空紅燈 ＋ 招牌燈箱
       const bldgCount = bldgPlacements.length
       const pyPod = createYard()
-      pyPod.box([0, 0.5, 0], [1.0, 1.0, 1.0], theme.night ? '#1a2234' : '#333b48', 0.02)
       pyPod.box([0, 0.08, 0], [1.08, 0.16, 1.08], theme.night ? '#283244' : '#737a84', 0.02)
       pyPod.box([0, 0.88, 0], [1.10, 0.12, 1.10], theme.night ? '#334155' : '#94a3b8', 0.02)
       for (const sx of [-0.46, -0.16, 0.16, 0.46]) {
@@ -5633,6 +6016,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         bldgCount
       )
 
+      const shopTex = getShopfrontTex(theme.night, trackId)
+      const shopInst = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(1, 1, 1).translate(0, 0.5, 0),
+        new THREE.MeshStandardMaterial({ map: shopTex, roughness: 0.55, metalness: 0.05, emissive: '#ffffff', emissiveMap: shopTex, emissiveIntensity: theme.night ? 0.75 : 0.06 }),
+        bldgCount
+      )
       const ry = createYard()
       const roofDark = theme.night ? '#1e293b' : '#475569'
       const roofLight = theme.night ? '#334155' : '#94a3b8'
@@ -5676,6 +6065,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         dummy.rotation.set(0, bp.rotY, 0)
         dummy.updateMatrix()
         podiumInst.setMatrixAt(i, dummy.matrix)
+        shopInst.setMatrixAt(i, dummy.matrix)
 
         const [rfY, rfW, rfD, rfX, rfZ] = BLDG_ROOFS[bp.styleId]
         const mechH = 0.7 + bp.seed * 0.6
@@ -5723,7 +6113,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         list.forEach((m, j) => signInst.setMatrixAt(j, m))
         trackGroup.add(signInst)
       })
-      trackGroup.add(podiumInst, roofMechInst, beaconInst)
+      trackGroup.add(podiumInst, shopInst, roofMechInst, beaconInst)
     }
 
     // 10b. 地形網格＋俯視彩繪貼圖（街廓、公園、水岸／雪原）與內陸低層街區、樹林
@@ -5983,10 +6373,19 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
 
     // 11. 生態系分流 3D 樹木（澳門板根榕樹 / 夕陽羽葉椰林 / 阿爾卑斯雪松）＋ 樹穴花壇
+    // 彎道小看台：每條賽道 4 座，位於左側草坪／步道，行道樹讓開
+    const bleachers = []
+    for (const c of def.corners) {
+      if (bleachers.length >= 4) break
+      const bu = c.u + 6 / worldLength
+      if (bu < 0.1 || bu > 0.9 || (isMacauVenue && slabDrop(bu) > 3)) continue
+      if (bleachers.every((b) => Math.abs(b - bu) * worldLength > 60)) bleachers.push(bu)
+    }
     const avePositions = []
     for (let i = 0; i < 115; i++) {
       const u = (i / 115 + 0.09) % 1
       if (u < 0.09 || u > 0.94) continue
+      if (bleachers.some((b) => Math.abs(b - u) * worldLength < 11.5)) continue
       // 高處外側（海／街區）留出視野：這幾段不種行道榕
       if (isMacauVenue && ((u > 0.322 && u < 0.37) || (u > 0.465 && u < 0.535) || (u > 0.6 && u < 0.705))) continue
       avePositions.push({ u, i })
@@ -6087,13 +6486,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         if (hillMask < 0.25) continue
         const p = curve.getPointAt(u)
         const r = new THREE.Vector3().crossVectors(curve.getTangentAt(u).normalize(), UP).normalize()
-        const sIdx = u * SAMPLES
-        const organicRidge = 14 + 7 * Math.sin(sIdx * 0.19) + 4.5 * Math.cos(sIdx * 0.43)
-        const hRise = -4.2 + hillMask * (organicRidge + 4.2)
+        const sIdx = Math.round(u * SAMPLES) % SAMPLES
         for (let tier = 0; tier < 2; tier++) {
           const dist = halfW + 4.2 + tier * 7.2 + (i % 3) * 1.1
-          const tFrac = Math.min(1, (dist - (halfW + 0.8)) / 33.2)
-          const groundY = p.y + (-0.15) * (1 - tFrac) + hRise * tFrac
+          const groundY = ridgeYAt(sIdx, dist)
+          if (groundY === null) continue
           ridgePts.push({
             x: p.x + r.x * dist,
             y: groundY - 0.35,
@@ -6119,6 +6516,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         trackGroup.add(ridgeTrunkInst, ridgeCrownInst)
       }
     }
+
+    // 12. 座椅與觀眾：主看台、彎道小看台、沿線護欄後的人群（實體人形，含揮手與閃光燈）
+    addSpectators({ trackId, theme, curve, worldLength, halfW, SAMPLES, stand: ST, bleachers, corners: def.corners, slope: trackId === 'sunset' ? ridgeYAt : null })
 
     // 澳門生活感：台地行道樹／停放車輛、彎道觀眾與旗手、隨風飄動的旗幟（皆為 InstancedMesh；低畫質略過）
     if (isMacauVenue && macauTreeKit && quality !== 'low') {
@@ -6162,34 +6562,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       })
       carInst.frustumCulled = false // 不分塊：整批 1 個 draw call
       trackGroup.add(carInst)
-      // 3) 彎道觀眾（左側草坪，隔著鐵絲網）＋橘衣旗手；4) 旗桿與頂點著色器飄動的旗幟
-      const fy = createYard()
-      fy.rod([0, 0, 0], [0, 0.55, 0], 0.2, '#2a2f3a', 0.2, 6)
-      fy.rod([0, 0.5, 0], [0, 1.3, 0], 0.26, '#ffffff', 0.2, 6)
-      fy.rod([0, 1.3, 0], [0, 1.55, 0], 0.13, '#f0d2b8', 0.13, 6)
+      // 3) 旗桿與頂點著色器飄動的旗幟
       const spots = [0.13, 0.29, 0.43, 0.71, 0.83]
-      const crowd = [], flags = []
+      const flags = []
       spots.forEach((cu, si) => {
-        for (let k = 0; k < 16; k++) {
-          const u = cu - 0.012 + (k / 16) * 0.026 + (hash2(k, si + 130) - 0.5) * 0.003
-          crowd.push([u, halfW + 1.7 + hash2(k, si + 140) * 2.6, hash2(k, si + 150), k < 3])
-        }
         for (let k = 0; k < 3; k++) flags.push([cu - 0.008 + k * 0.007 + hash2(k, si + 160) * 0.002, halfW + 3.4, si * 3 + k])
       })
-      const peopleInst = new THREE.InstancedMesh(fy.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), crowd.length)
-      const shirt = ['#ffffff', '#f0c05a', '#e86a5a', '#7ab0ea', '#9bd98c', '#d8d8d8'].map((c) => new THREE.Color(c))
-      const orange = new THREE.Color('#ff7a1a')
-      crowd.forEach(([u, lat, hv, marshal], k) => {
-        const p = curve.getPointAt((u + 1) % 1), r = new THREE.Vector3().crossVectors(curve.getTangentAt((u + 1) % 1).normalize(), UP).normalize()
-        ld.position.set(p.x - r.x * lat, p.y - 0.1, p.z - r.z * lat)
-        ld.rotation.set(0, Math.atan2(r.x, r.z) + (hv - 0.5) * 0.8, 0)
-        ld.scale.setScalar(0.9 + hv * 0.2)
-        ld.updateMatrix()
-        peopleInst.setMatrixAt(k, ld.matrix)
-        peopleInst.setColorAt(k, marshal ? orange : shirt[Math.floor(hv * 60) % shirt.length])
-      })
-      peopleInst.frustumCulled = false
-      trackGroup.add(peopleInst)
       const py = createYard()
       py.rod([0, 0, 0], [0, 5.2, 0], 0.07, '#9aa3ad', 0.05, 6)
       const poleInst = new THREE.InstancedMesh(py.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 }), flags.length)
@@ -9988,16 +10366,21 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     whOsc.connect(whG); whG.connect(ckLp); whG.connect(extHp)
 
     // 輪胎／路面／風
-    const sqNoiseBp = bqf('bandpass', 1500, 9)
-    const sqNoiseG = gn(0)
-    nA.connect(sqNoiseBp); sqNoiseBp.connect(sqNoiseG); sqNoiseG.connect(busTyre)
-    const sqOsc = ctx.createOscillator(); sqOsc.type = 'square'; sqOsc.frequency.value = 1300
-    const sqLfo = ctx.createOscillator(); sqLfo.frequency.value = 6.5
-    const sqLfoG = gn(38)
-    sqLfo.connect(sqLfoG); sqLfoG.connect(sqOsc.frequency)
-    const sqBp = bqf('bandpass', 1300, 14)
-    const sqG = gn(0)
-    sqOsc.connect(sqBp); sqBp.connect(sqG); sqG.connect(busTyre)
+    // 胎面摩擦：兩段寬頻噪聲（低頻刮擦＋中頻嘶磨），以低頻黏滑調變出粗糙顆粒；不使用任何單音振盪器，避免哨音
+    const sqChop = gn(0.62)
+    const sqLp = bqf('lowpass', 2100, 0.5)
+    const sqB1 = bqf('bandpass', 430, 1.3), sqB2 = bqf('bandpass', 860, 1.6), sqB3 = bqf('bandpass', 640, 4.5)
+    const sqG1 = gn(0), sqG2 = gn(0), sqG3 = gn(0)
+    nC.connect(sqB1); sqB1.connect(sqG1); sqG1.connect(sqChop)
+    nA.connect(sqB2); sqB2.connect(sqG2); sqG2.connect(sqChop)
+    nB.connect(sqB3); sqB3.connect(sqG3); sqG3.connect(sqChop)
+    sqChop.connect(sqLp); sqLp.connect(busTyre)
+    const sqLfoA = ctx.createOscillator(), sqLfoB = ctx.createOscillator()
+    sqLfoA.type = 'sawtooth'; sqLfoA.frequency.value = 29
+    sqLfoB.type = 'triangle'; sqLfoB.frequency.value = 43
+    const sqLfoGA = gn(0.2), sqLfoGB = gn(0.16)
+    sqLfoA.connect(sqLfoGA); sqLfoGA.connect(sqChop.gain)
+    sqLfoB.connect(sqLfoGB); sqLfoGB.connect(sqChop.gain)
     const scBp = bqf('bandpass', 520, 1.1)
     const scG = gn(0)
     nB.connect(scBp); scBp.connect(scG); scG.connect(busTyre)
@@ -10101,7 +10484,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         const wn = bufOf(raBuildNoise(SR, false, 11)), pn = bufOf(raBuildNoise(SR, true, 12))
         nA.buffer = wn; nB.buffer = wn; nC.buffer = pn
         nA.start(0, 0); nB.start(0, 1.7); nC.start(0, 0.9)
-        whOsc.start(); sqOsc.start(); sqLfo.start(); kbOsc.start(); for (const o of lfos) o.start()
+        whOsc.start(); sqLfoA.start(); sqLfoB.start(); kbOsc.start(); for (const o of lfos) o.start()
       })
       buildQ.push(() => {
         for (let v = 0; v < 3; v++) {
@@ -10233,9 +10616,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       R.slip += (slipT - R.slip) * (1 - Math.exp(-dt / (slipT > R.slip ? 0.05 : 0.14)))
       const wet = S.venue === 'tokyo' ? 1 : 0
       const sq = sstep(0.22, 0.85, R.slip) * (1 - 0.3 * wet)
-      tc(sqG.gain, sq * 0.2 * (1 - 0.35 * c), 0.03)
-      tc(sqOsc.frequency, 820 + sp * 420 + R.slip * 380, 0.04); tc(sqBp.frequency, 820 + sp * 420 + R.slip * 380, 0.04)
-      tc(sqNoiseG.gain, sq * 0.55 * (1 - 0.35 * c), 0.03); tc(sqNoiseBp.frequency, 1200 + sp * 700 + R.slip * 500, 0.04)
+      const sqV = sq * (1 - 0.35 * c)
+      tc(sqG1.gain, sqV * 1.5, 0.04); tc(sqB1.frequency, 360 + sp * 110 + R.slip * 120, 0.06)
+      tc(sqG2.gain, sqV * 0.9, 0.04); tc(sqB2.frequency, 740 + sp * 160 + R.slip * 180, 0.06)
+      tc(sqG3.gain, sqV * R.slip * 0.8, 0.05); tc(sqB3.frequency, 560 + sp * 90 + R.slip * 130, 0.06)
+      tc(sqLfoA.frequency, 22 + sp * 26, 0.1); tc(sqLfoB.frequency, 37 + sp * 31, 0.1)
       tc(scG.gain, (R.slip * 0.5 + Math.max(0, Math.abs(S.latG) - 0.5) * 0.08) * (1 - 0.3 * c), 0.04)
       tc(scBp.frequency, 380 + R.slip * 420, 0.05)
       tc(rdG.gain, Math.pow(sp, 1.2) * 0.8 * (0.8 + 0.5 * c), 0.08); tc(rdLp.frequency, 130 + S.kmh * 2.2, 0.08)
