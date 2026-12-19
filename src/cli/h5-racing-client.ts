@@ -1701,6 +1701,83 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }, 1, 1)
   }
 
+  // 澳門填海台地街道貼圖：沿路大道＋人行道＋橫街＋縱向幹道＋街廓綠地（y 方向每 57 m 重複）
+  function getMacauStreetTex() {
+    const t = makeCanvasTex('macau_street_v1', 512, 512, (c, w, h) => {
+      c.fillStyle = '#7f838a'
+      c.fillRect(0, 0, w, h)
+      for (let k = 0; k < 160; k++) {
+        c.globalAlpha = 0.12
+        c.fillStyle = k % 2 ? '#6c7078' : '#9a9da2'
+        c.fillRect(((k * 97) % 460) + 30, (k * 53) % 500, 24 + (k % 5) * 9, 14 + (k % 4) * 8)
+      }
+      c.globalAlpha = 1
+      // 街廓綠地
+      c.fillStyle = '#5f8447'
+      c.fillRect(96, 96, 176, 130)
+      c.fillRect(340, 300, 150, 150)
+      c.fillStyle = '#4c6e38'
+      c.fillRect(104, 104, 160, 114)
+      // 縱向幹道與橫街（柏油）
+      c.fillStyle = '#3b3f46'
+      c.fillRect(287, 0, 36, h)
+      c.fillRect(86, 0, w - 86, 64)
+      c.fillRect(86, 256, w - 86, 36)
+      // 大道（柏油）、車道線、人行道、路緣
+      c.fillRect(0, 0, 66, h)
+      c.fillStyle = '#e9e6dc'
+      for (let y = 0; y < h; y += 40) c.fillRect(31, y, 4, 22)
+      c.fillRect(2, 0, 3, h)
+      c.fillStyle = '#b9b7ae'
+      c.fillRect(66, 0, 20, h)
+      c.fillStyle = '#e9e6dc'
+      c.fillRect(65, 0, 2, h)
+      // 斑馬線
+      for (let k = 0; k < 8; k++) c.fillRect(92 + k * 9, 4, 5, 56)
+      for (let x = 100; x < w; x += 44) {
+        c.fillRect(x, 30, 20, 3)
+        c.fillRect(x, 272, 20, 3)
+      }
+      for (let y = 20; y < h; y += 44) c.fillRect(303, y, 3, 20)
+    }, 1, 0.5)
+    t.wrapS = THREE.ClampToEdgeWrapping
+    return t
+  }
+
+  // 澳門小廣場：葡式黑白波浪碎石路鋪面＋圓形噴泉＋外框
+  function getMacauPlazaTex() {
+    return makeCanvasTex('macau_plaza_v1', 1024, 384, (c, w, h) => {
+      c.fillStyle = '#efe9da'
+      c.fillRect(0, 0, w, h)
+      c.fillStyle = '#25272c'
+      for (let y = 0; y < h; y += 16) {
+        for (let x = 0; x < w; x += 16) {
+          const wv = Math.sin(x * 0.045 + y * 0.03) * 8
+          if ((Math.floor((y + wv) / 16) + Math.floor(x / 16)) % 2 === 0) c.fillRect(x, y, 16, 16)
+        }
+      }
+      c.fillStyle = '#efe9da'
+      c.beginPath()
+      c.arc(w / 2, h / 2, 128, 0, 7)
+      c.fill()
+      c.fillStyle = '#9a9488'
+      c.beginPath()
+      c.arc(w / 2, h / 2, 100, 0, 7)
+      c.fill()
+      c.fillStyle = '#3a78b8'
+      c.beginPath()
+      c.arc(w / 2, h / 2, 82, 0, 7)
+      c.fill()
+      c.fillStyle = '#dfeaf5'
+      c.beginPath()
+      c.arc(w / 2, h / 2, 18, 0, 7)
+      c.fill()
+      c.strokeStyle = '#8f8a7e'
+      c.lineWidth = 12
+      c.strokeRect(6, 6, w - 12, h - 12)
+    })
+  }
+
   function getStoneWallPbr() {
     return makeCoupledPbrMaps('pbr_stone_wall_v2', 512, 256, (gA, gR, gB, _e, w, h) => {
       const rows = 8
@@ -2833,7 +2910,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         { u: 0.92, dir: '↰', name: '漁翁彎', sev: 1 },
       ],
       // 縱斷面疊加：[u, 高度 m]；平緩起伏 → 葡京彎後階梯盲坡 → 山頂 → 壓縮谷 → 陡降髮夾 → 終點前小丘
-      elev: [[0, 0.5], [0.04, 0.5], [0.075, 1.8], [0.125, 8], [0.18, 4], [0.235, 9], [0.285, 12.5], [0.33, 28], [0.348, 27], [0.398, 43], [0.416, 41.5], [0.46, 56], [0.478, 55], [0.515, 64], [0.535, 64.5], [0.578, 51], [0.592, 50.5], [0.622, 56.5], [0.636, 57.5], [0.676, 42.5], [0.724, 24], [0.772, 12.5], [0.8, 12.5], [0.835, 16], [0.885, 5], [0.925, 9.5], [0.975, 0.5]],
+      elev: [[0, 0.5], [0.04, 0.5], [0.075, 1.8], [0.125, 8], [0.18, 4], [0.235, 9], [0.28, 12.3], [0.304, 18.5], [0.318, 23.6], [0.328, 27.6], [0.343, 26.4], [0.372, 36.5], [0.393, 43.5], [0.408, 41.8], [0.435, 50], [0.455, 57], [0.47, 55.2], [0.515, 64], [0.535, 64.5], [0.568, 54], [0.583, 49], [0.597, 52.5], [0.622, 56.5], [0.636, 57.5], [0.676, 42.5], [0.724, 24], [0.772, 12.5], [0.8, 12.5], [0.835, 16], [0.885, 5], [0.925, 9.5], [0.975, 0.5]],
     },
     sunset: {
       pts: [
@@ -3944,6 +4021,16 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const cityPos = [], cityUv = [], cityIdx = []
     const beachPos = [], beachUv = [], beachIdx = []
     const seawallStonePbr = getStoneWallPbr()
+    // 澳門外側海崖：多列網格＋地層色帶、岩階凸出、壁面植被與濕潤水線（取代單張拉伸的垂直牆）
+    const CL_ROWS = 14
+    const clPos = [], clUv = [], clCol = [], clIdx = []
+    const cliffBulge = (i, j, dep) =>
+      Math.max(
+        0,
+        3.2 * (1 - Math.exp(-dep / 26)) * (0.55 + 0.45 * Math.sin(i * 0.37 + j * 1.7)) +
+          (j % 2 ? 1.4 : 0) * smoothStep01(6, 20, dep) +
+          0.7 * Math.sin(i * 0.9 + j * 2.3) * smoothStep01(2, 10, dep)
+      )
 
     for (let i = 0; i <= SAMPLES; i++) {
       const u = (i % SAMPLES) / SAMPLES
@@ -3955,9 +4042,26 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       lvUv.push(0, i * 0.45, 1, i * 0.45)
 
       if (isCoastalUrban) {
-        lhPos.push(p.x - r.x * outerOff, p.y - 0.14, p.z - r.z * outerOff)
-        lhPos.push(p.x - r.x * (outerOff + 0.45), -8.0, p.z - r.z * (outerOff + 0.45))
-        lhUv.push(0, i * 0.25, 1, i * 0.25)
+        if (isMacauVenue) {
+          const top = p.y - 0.14
+          const inSlab = u >= 0.13 && u <= 0.44
+          for (let j = 0; j < CL_ROWS; j++) {
+            const y = top + (-8 - top) * (j / (CL_ROWS - 1))
+            const dep = top - y
+            const off = outerOff + (inSlab ? 0.1 * (j / (CL_ROWS - 1)) : cliffBulge(i, j, dep))
+            clPos.push(p.x - r.x * off, y, p.z - r.z * off)
+            clUv.push(i * 0.13, dep * 0.06)
+            const band = Math.floor(dep / 6 + hash2(i >> 3, j) * 0.6) % 3
+            let cr = [0.88, 0.84, 0.76][band], cg = [0.84, 0.82, 0.74][band], cb = [0.76, 0.8, 0.72][band]
+            if (j % 2 === 1 && dep > 2 && y > 0 && hash2(i >> 1, j + 40) > 0.5) { cr = 0.5; cg = 0.78; cb = 0.38 }
+            if (y < -1) { cr = 0.5; cg = 0.56; cb = 0.6 }
+            clCol.push(cr, cg, cb)
+          }
+        } else {
+          lhPos.push(p.x - r.x * outerOff, p.y - 0.14, p.z - r.z * outerOff)
+          lhPos.push(p.x - r.x * (outerOff + 0.45), -8.0, p.z - r.z * (outerOff + 0.45))
+          lhUv.push(0, i * 0.25, 1, i * 0.25)
+        }
 
         swCopPos.push(p.x - r.x * (outerOff - 0.45), p.y + 0.22, p.z - r.z * (outerOff - 0.45))
         swCopPos.push(p.x - r.x * (outerOff + 0.25), p.y + 0.22, p.z - r.z * (outerOff + 0.25))
@@ -4001,6 +4105,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         const a = i * 2, b = a + 1, c = a + 2, d = a + 3
         lvIdx.push(a, c, b, b, c, d)
         lhIdx.push(a, c, b, b, c, d)
+        if (isMacauVenue) {
+          for (let j = 0; j < CL_ROWS - 1; j++) {
+            const q0 = i * CL_ROWS + j, q1 = q0 + 1, q2 = q0 + CL_ROWS, q3 = q2 + 1
+            clIdx.push(q0, q2, q1, q1, q2, q3)
+          }
+        }
         if (isCoastalUrban) {
           const sb = i * 3, sn = (i + 1) * 3
           swCopIdx.push(sb, sn, sb + 1, sb + 1, sn, sn + 1, sb + 1, sn + 1, sb + 2, sb + 2, sn + 1, sn + 2)
@@ -4030,7 +4140,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     lhGeo.setAttribute('uv', new THREE.Float32BufferAttribute(lhUv, 2))
     lhGeo.setIndex(lhIdx)
     lhGeo.computeVertexNormals()
-    trackGroup.add(new THREE.Mesh(
+    if (!isMacauVenue) trackGroup.add(new THREE.Mesh(
       lhGeo,
       isCoastalUrban
         ? applySurface(new THREE.MeshStandardMaterial({
@@ -4049,6 +4159,51 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
             side: THREE.DoubleSide,
           })
     ))
+    if (isMacauVenue) {
+      const clGeo = new THREE.BufferGeometry()
+      clGeo.setAttribute('position', new THREE.Float32BufferAttribute(clPos, 3))
+      clGeo.setAttribute('uv', new THREE.Float32BufferAttribute(clUv, 2))
+      clGeo.setAttribute('color', new THREE.Float32BufferAttribute(clCol, 3))
+      clGeo.setIndex(clIdx)
+      clGeo.computeVertexNormals()
+      trackGroup.add(new THREE.Mesh(
+        clGeo,
+        applySurface(new THREE.MeshStandardMaterial({
+          map: seawallStonePbr.map,
+          roughnessMap: seawallStonePbr.roughnessMap,
+          bumpMap: seawallStonePbr.bumpMap,
+          bumpScale: 0.08,
+          vertexColors: true,
+          roughness: 0.92,
+          side: THREE.DoubleSide,
+        }), 'stone')
+      ))
+      // 水線礫岩：沿海崖腳的碎石（低畫質略過）
+      if (quality !== 'low') {
+        const rocks = []
+        for (let i = 0; i < SAMPLES; i += 2) {
+          const u = i / SAMPLES
+          if ((u >= 0.13 && u <= 0.44) || u < 0.05 || u > 0.95) continue
+          const hv = hash2(i, 101), top = samplePts[i].y - 0.14
+          rocks.push([i, hv, cliffBulge(i, CL_ROWS - 1, top + 8) + hv * 2.8 + 0.5])
+        }
+        const rockInst = new THREE.InstancedMesh(
+          new THREE.DodecahedronGeometry(1, 0),
+          new THREE.MeshStandardMaterial({ color: '#7d7a72', roughness: 0.95, flatShading: true }),
+          rocks.length
+        )
+        const rd = new THREE.Object3D()
+        rocks.forEach(([i, hv, lat], k) => {
+          const p = samplePts[i], r = sampleRights[i]
+          rd.position.set(p.x - r.x * (halfW + 8.2 + lat), -2.7 + hv * 1.3, p.z - r.z * (halfW + 8.2 + lat))
+          rd.rotation.set(hv * 5, hv * 11, hv * 3)
+          rd.scale.set(0.9 + hv * 1.6, 0.6 + hv * 1.0, 0.9 + ((hv * 7) % 1) * 1.4)
+          rd.updateMatrix()
+          rockInst.setMatrixAt(k, rd.matrix)
+        })
+        trackGroup.add(rockInst)
+      }
+    }
     if (isCoastalUrban) {
       const swCopGeo = new THREE.BufferGeometry()
       swCopGeo.setAttribute('position', new THREE.Float32BufferAttribute(swCopPos, 3))
@@ -4067,11 +4222,55 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       trackGroup.add(new THREE.Mesh(
         cityGeo,
         applySurface(new THREE.MeshStandardMaterial({
-          color: theme.night ? '#141a26' : (trackId === 'sunset' ? '#8c8376' : '#575d66'),
+          color: isMacauVenue ? '#ffffff' : theme.night ? '#141a26' : (trackId === 'sunset' ? '#8c8376' : '#575d66'),
+          map: isMacauVenue ? getMacauStreetTex() : null,
           roughness: 0.90,
           side: THREE.DoubleSide,
         }), 'stone')
       ))
+      if (isMacauVenue) {
+        // 人行道路緣（凸起 0.16 m）與小廣場（葡式碎石路鋪面），皆貼合台地隨縱坡與下沉
+        const slabL = 75.6
+        const latAt = (x) => halfW + 8.4 + x * slabL
+        const slabYAt = (i, x) => samplePts[i].y - 0.16 - slabDrop(i / SAMPLES) - 0.2 * x
+        const i0 = Math.ceil(0.14 * SAMPLES), i1 = Math.floor(0.43 * SAMPLES)
+        const kP = [], kI = []
+        for (let i = i0; i <= i1; i++) {
+          const p = samplePts[i], r = sampleRights[i]
+          for (const [x, dy] of [[0.13, 0], [0.13, 0.16], [0.17, 0.16], [0.17, 0]]) {
+            kP.push(p.x - r.x * latAt(x), slabYAt(i, x) + dy, p.z - r.z * latAt(x))
+          }
+          if (i < i1) {
+            const b = (i - i0) * 4, n = b + 4
+            kI.push(b, n, b + 1, b + 1, n, n + 1, b + 1, n + 1, b + 2, b + 2, n + 1, n + 2, b + 2, n + 2, b + 3, b + 3, n + 2, n + 3)
+          }
+        }
+        const kGeo = new THREE.BufferGeometry()
+        kGeo.setAttribute('position', new THREE.Float32BufferAttribute(kP, 3))
+        kGeo.setIndex(kI)
+        kGeo.computeVertexNormals()
+        trackGroup.add(new THREE.Mesh(kGeo, new THREE.MeshStandardMaterial({ color: '#c4c1b6', roughness: 0.85, side: THREE.DoubleSide })))
+        const pP = [], pU = [], pI = []
+        const pa = Math.ceil(0.366 * SAMPLES), pb = Math.floor(0.394 * SAMPLES)
+        for (let i = pa; i <= pb; i++) {
+          const p = samplePts[i], r = sampleRights[i]
+          const v = (i - pa) / (pb - pa)
+          for (const [x, ux] of [[0.4, 0], [0.78, 1]]) {
+            pP.push(p.x - r.x * latAt(x), slabYAt(i, x) + 0.06, p.z - r.z * latAt(x))
+            pU.push(ux, v)
+          }
+          if (i < pb) {
+            const b = (i - pa) * 2
+            pI.push(b, b + 2, b + 1, b + 1, b + 2, b + 3)
+          }
+        }
+        const pGeo = new THREE.BufferGeometry()
+        pGeo.setAttribute('position', new THREE.Float32BufferAttribute(pP, 3))
+        pGeo.setAttribute('uv', new THREE.Float32BufferAttribute(pU, 2))
+        pGeo.setIndex(pI)
+        pGeo.computeVertexNormals()
+        trackGroup.add(new THREE.Mesh(pGeo, new THREE.MeshStandardMaterial({ map: getMacauPlazaTex(), roughness: 0.8, side: THREE.DoubleSide })))
+      }
       if (trackId === 'sunset') {
         const beachGeo = new THREE.BufferGeometry()
         beachGeo.setAttribute('position', new THREE.Float32BufferAttribute(beachPos, 3))
@@ -4215,7 +4414,28 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const cPos = [], cIdx = []
       const wallOff = halfW + 0.85
       const wallH0 = 6.4
-      const wallHAt = (i) => wallH0 - 5.0 * openRight(i / SAMPLES)
+      // 澳門擋土牆分段：高石牆／灰泥壁畫牆／低矮開口（看得到山城）／磁磚立面／贊助牆，高度與材質逐段變化
+      const WSEC = 0.022
+      const wSecTypes = []
+      for (let k = 0, prev = -1; k < 48; k++) {
+        let t = Math.floor(hash2(k, 17) * 5) % 5
+        if (t === prev) t = (t + 2) % 5
+        wSecTypes.push(t)
+        prev = t
+      }
+      const WSEC_H = [6.4, 4.4, 2.4, 5.8, 3.6]
+      const WSEC_COL = [[1.25, 1.2, 1.1], [1.7, 1.45, 1.05], [1.0, 1.02, 1.08], [1.6, 1.55, 1.45], [1.3, 1.12, 0.95]]
+      const wSecIdx = (u) => Math.min(47, Math.floor(u / WSEC))
+      const wSecH = (u) => {
+        const fq = u / WSEC, k = Math.min(47, Math.floor(fq))
+        const hp = WSEC_H[wSecTypes[Math.max(0, k - 1)]]
+        return hp + (WSEC_H[wSecTypes[k]] - hp) * smoothStep01(0.04, 0.26, fq - k)
+      }
+      const wallHAt = (i) => {
+        const u = i / SAMPLES
+        return isMacauVenue ? Math.min(wSecH(u), wallH0 - 5.0 * openRight(u)) : wallH0 - 5.0 * openRight(u)
+      }
+      const wCol = []
       for (let i = wStart; i <= wEnd; i++) {
         const idx = i - wStart
         const p = samplePts[i]
@@ -4224,6 +4444,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         wPos.push(p.x + r.x * wallOff, p.y - 0.2, p.z + r.z * wallOff)
         wPos.push(p.x + r.x * wallOff, p.y + wallH, p.z + r.z * wallOff)
         wUv.push(idx * 0.14, 0, idx * 0.14, 1)
+        if (isMacauVenue) {
+          const k = wSecIdx(i / SAMPLES), fq = i / SAMPLES / WSEC - k
+          const ca = WSEC_COL[wSecTypes[Math.max(0, k - 1)]], cb = WSEC_COL[wSecTypes[k]], w = smoothStep01(0.04, 0.26, fq)
+          const cr = ca[0] + (cb[0] - ca[0]) * w, cg = ca[1] + (cb[1] - ca[1]) * w, cb2 = ca[2] + (cb[2] - ca[2]) * w
+          wCol.push(cr, cg, cb2, cr, cg, cb2)
+        }
         cPos.push(p.x + r.x * (wallOff - 0.16), p.y + wallH, p.z + r.z * (wallOff - 0.16))
         cPos.push(p.x + r.x * (wallOff - 0.16), p.y + wallH + 0.45, p.z + r.z * (wallOff - 0.16))
         if (i < wEnd) {
@@ -4236,6 +4462,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       wGeo.setAttribute('position', new THREE.Float32BufferAttribute(wPos, 3))
       wGeo.setAttribute('uv', new THREE.Float32BufferAttribute(wUv, 2))
       wGeo.setIndex(wIdx)
+      if (isMacauVenue) wGeo.setAttribute('color', new THREE.Float32BufferAttribute(wCol, 3))
       wGeo.computeVertexNormals()
       const stonePbr = getStoneWallPbr()
       const wallMesh = new THREE.Mesh(
@@ -4247,6 +4474,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           bumpScale: 0.09,
           roughness: 0.95,
           metalness: 0.0,
+          vertexColors: isMacauVenue,
           side: THREE.DoubleSide,
         }), 'stone', { tint: trackId === 'alpine' ? '#e6eef4' : '#3d4a26', cover: 0.55 })
       )
@@ -4259,26 +4487,179 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       cGeo.computeVertexNormals()
       trackGroup.add(new THREE.Mesh(cGeo, applySurface(new THREE.MeshStandardMaterial({ color: '#b8b5ab', roughness: 0.82, side: THREE.DoubleSide }), 'stone')))
 
-      // 垂直混凝土壁柱（還原 hi_mountain.png 牆面支撐柱）
-      const pilCount = Math.floor((wEnd - wStart) / 14)
+      // 垂直壁柱；澳門高牆段每 7 格加一支寬扶壁（韻律感）
+      const pilList = []
+      const pilStep = isMacauVenue ? 7 : 14
+      for (let k = 0; wStart + k * pilStep <= wEnd; k++) {
+        const i = wStart + k * pilStep
+        const ty = isMacauVenue ? wSecTypes[wSecIdx(i / SAMPLES)] : 0
+        const tall = ty === 0 || ty === 3
+        if (isMacauVenue && !tall && k % 2) continue
+        pilList.push([i, isMacauVenue && tall && k % 2 === 0])
+      }
       const pilInst = new THREE.InstancedMesh(
         new THREE.BoxGeometry(0.55, wallH0 + 0.6, 0.55),
         applySurface(new THREE.MeshStandardMaterial({ color: '#9c9b93', roughness: 0.85 }), 'stone'),
-        pilCount
+        pilList.length
       )
       const pDummy = new THREE.Object3D()
-      for (let k = 0; k < pilCount; k++) {
-        const i = wStart + k * 14
+      pilList.forEach(([i, wide], k) => {
         const p = samplePts[i]
         const r = sampleRights[i]
         const wh = wallHAt(i)
-        pDummy.position.set(p.x + r.x * (wallOff - 0.15), p.y + wh * 0.5 - 0.1, p.z + r.z * (wallOff - 0.15))
+        const lat = wide ? wallOff + 0.05 : wallOff - 0.15
+        pDummy.position.set(p.x + r.x * lat, p.y + wh * 0.5 - 0.1, p.z + r.z * lat)
         pDummy.rotation.set(0, Math.atan2(sampleTans[i].x, sampleTans[i].z), 0)
-        pDummy.scale.set(1, (wh + 0.3) / (wallH0 + 0.6), 1)
+        pDummy.scale.set(wide ? 1.9 : 1, (wh + 0.3) / (wallH0 + 0.6), wide ? 2.4 : 1)
         pDummy.updateMatrix()
         pilInst.setMatrixAt(k, pDummy.matrix)
-      }
+      })
       trackGroup.add(pilInst)
+
+      if (isMacauVenue) {
+        // 磁磚／拱龕／壁畫／贊助板立面：單一貼圖圖集（5 格）、單一 draw call；店名皆為虛構
+        const panelTex = makeCanvasTex('macau_wall_panels_v1', 1280, 256, (c, w, h) => {
+          const cw = w / 5
+          // 0: 藍白磁磚
+          c.fillStyle = '#f4f1e8'
+          c.fillRect(0, 0, cw, h)
+          for (let ty = 0; ty < 8; ty++) for (let tx = 0; tx < 8; tx++) {
+            const x = tx * 32, y = ty * 32
+            c.strokeStyle = '#2d5aa0'
+            c.lineWidth = 1.5
+            c.strokeRect(x + 1, y + 1, 30, 30)
+            c.fillStyle = (tx + ty) % 2 ? '#2d5aa0' : '#5f8fd0'
+            c.beginPath()
+            c.arc(x + 16, y + 16, 7, 0, 7)
+            c.fill()
+            c.fillStyle = '#f4f1e8'
+            c.fillRect(x + 14, y + 6, 4, 20)
+            c.fillRect(x + 6, y + 14, 20, 4)
+          }
+          // 1: 赭色灰泥＋拱龕
+          c.fillStyle = '#d9a96a'
+          c.fillRect(cw, 0, cw, h)
+          for (let a = 0; a < 2; a++) {
+            const ax = cw + 30 + a * 110
+            c.fillStyle = '#3b2a1e'
+            c.beginPath()
+            c.moveTo(ax, h - 18)
+            c.lineTo(ax, 110)
+            c.arc(ax + 36, 110, 36, Math.PI, 0)
+            c.lineTo(ax + 72, h - 18)
+            c.fill()
+            c.strokeStyle = '#f2e6cf'
+            c.lineWidth = 5
+            c.stroke()
+          }
+          c.fillStyle = '#2d5aa0'
+          c.fillRect(cw, h - 16, cw, 16)
+          // 2: 壁畫（海、帆船、日出，虛構標語）
+          const grd = c.createLinearGradient(0, 0, 0, h)
+          grd.addColorStop(0, '#f7c872')
+          grd.addColorStop(0.55, '#f08a5d')
+          grd.addColorStop(1, '#2a4f8f')
+          c.fillStyle = grd
+          c.fillRect(cw * 2, 0, cw, h)
+          c.fillStyle = '#fff3c4'
+          c.beginPath()
+          c.arc(cw * 2 + 150, 120, 42, 0, 7)
+          c.fill()
+          c.fillStyle = '#1d3b73'
+          for (let k = 0; k < 6; k++) {
+            c.beginPath()
+            c.ellipse(cw * 2 + 30 + k * 44, 190 + (k % 2) * 8, 30, 12, 0, 0, 7)
+            c.fill()
+          }
+          c.fillStyle = '#f8f5ec'
+          c.beginPath()
+          c.moveTo(cw * 2 + 70, 170)
+          c.lineTo(cw * 2 + 70, 96)
+          c.lineTo(cw * 2 + 122, 170)
+          c.fill()
+          c.fillStyle = '#fff'
+          c.font = 'bold 26px system-ui,sans-serif'
+          c.textAlign = 'center'
+          c.fillText('MAR E LUZ', cw * 2 + cw / 2, 40)
+          // 3, 4: 贊助板
+          const boards = [['COSTA AZUL', 'SEGUROS', '#0f2a5c', '#ffd166'], ['PORTO DOURADO', 'CAFÉ · 咖啡', '#3a1218', '#ffe9b0']]
+          boards.forEach(([t1, t2, bg, fg], bi) => {
+            const x0 = cw * (3 + bi)
+            c.fillStyle = bg
+            c.fillRect(x0, 0, cw, h)
+            c.strokeStyle = fg
+            c.lineWidth = 6
+            c.strokeRect(x0 + 8, 8, cw - 16, h - 16)
+            c.fillStyle = fg
+            c.textAlign = 'center'
+            c.font = 'bold 38px system-ui,sans-serif'
+            c.fillText(t1, x0 + cw / 2, 118)
+            c.font = 'bold 28px system-ui,sans-serif'
+            c.fillText(t2, x0 + cw / 2, 170)
+          })
+        })
+        panelTex.wrapS = panelTex.wrapT = THREE.ClampToEdgeWrapping
+        const qPos = [], qUv = [], qIdx = []
+        for (let i = wStart; i + 2 <= wEnd; i += 2) {
+          const ty = wSecTypes[wSecIdx(i / SAMPLES)]
+          if (ty !== 1 && ty !== 3 && ty !== 4) continue
+          const h0 = wallHAt(i), h1 = wallHAt(i + 2)
+          if (Math.min(h0, h1) < 2.7) continue
+          // 壁畫／磁磚不連續鋪滿：每三格留兩格空白石牆
+          if (ty !== 4 && (i / 2) % 3 === 2) continue
+          const cell = ty === 1 ? 2 : ty === 3 ? ((i / 2) % 3 === 1 ? 1 : 0) : 3 + (Math.floor(i / 4) % 2)
+          const base = qPos.length / 3
+          for (let c = 0; c < 3; c++) {
+            const p = samplePts[i + c], r = sampleRights[i + c], hh = c === 2 ? h1 : c === 0 ? h0 : wallHAt(i + 1)
+            const y0 = ty === 4 ? 0.8 : 0.4, y1 = ty === 4 ? Math.min(hh - 0.3, 2.9) : hh - 0.25
+            const lat = wallOff - 0.07
+            qPos.push(p.x + r.x * lat, p.y + y0, p.z + r.z * lat, p.x + r.x * lat, p.y + y1, p.z + r.z * lat)
+            const ux = (cell + 1 - c / 2) / 5
+            qUv.push(ux, 0, ux, 1)
+          }
+          for (let c = 0; c < 2; c++) {
+            const a = base + c * 2, b = a + 1, c2 = a + 2, d = a + 3
+            qIdx.push(a, c2, b, b, c2, d)
+          }
+        }
+        if (qIdx.length) {
+          const qGeo = new THREE.BufferGeometry()
+          qGeo.setAttribute('position', new THREE.Float32BufferAttribute(qPos, 3))
+          qGeo.setAttribute('uv', new THREE.Float32BufferAttribute(qUv, 2))
+          qGeo.setIndex(qIdx)
+          qGeo.computeVertexNormals()
+          trackGroup.add(new THREE.Mesh(qGeo, new THREE.MeshStandardMaterial({ map: panelTex, roughness: 0.78, side: THREE.DoubleSide })))
+        }
+        // 牆頭垂落的灌木與九重葛（單一 InstancedMesh；低畫質略過）
+        if (quality !== 'low') {
+          const vegList = []
+          for (let i = wStart; i <= wEnd; i += 2) {
+            const hh = wallHAt(i)
+            if (hash2(i, 91) < 0.15) continue
+            const hang = hash2(i, 92) < 0.4
+            vegList.push([i, hh, hang, hash2(i, 93)])
+          }
+          const vegInst = new THREE.InstancedMesh(
+            new THREE.SphereGeometry(1, 8, 6),
+            new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9 }),
+            vegList.length
+          )
+          const greens = ['#4f7a3a', '#3f6b34', '#6b8f3d', '#2f5a2d'].map((c) => new THREE.Color(c))
+          const bloom = new THREE.Color('#c2417a')
+          vegList.forEach(([i, hh, hang, hv], k) => {
+            const p = samplePts[i], r = sampleRights[i]
+            const lat = wallOff - (hang ? 0.35 : 0.15)
+            pDummy.position.set(p.x + r.x * lat, p.y + hh + (hang ? -0.5 - hv * 0.9 : 0.15), p.z + r.z * lat)
+            pDummy.rotation.set(0, hv * 6.28, 0)
+            pDummy.scale.set(0.5 + hv * 0.55, hang ? 0.5 + hv * 0.7 : 0.28 + hv * 0.22, 0.4)
+            pDummy.updateMatrix()
+            vegInst.setMatrixAt(k, pDummy.matrix)
+            vegInst.setColorAt(k, hv > 0.85 ? bloom : greens[Math.floor(hv * 40) % greens.length])
+          })
+          vegInst.frustumCulled = false
+          trackGroup.add(vegInst)
+        }
+      }
     }
 
     // 8. 超細半透明鐵絲網（depthWrite: false 無鋸齒白格）＋細鋼柱
@@ -4896,12 +5277,15 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           let dist = trySide < 0 ? (halfW + 22 + (i % 4) * 11.5) : (halfW + 20 + (i % 4) * 6)
           let bx = 0, bz = 0, ok = false
           for (let guard = 0; guard < 4; guard++) {
+            if (guard === 0 && isMacauVenue && trySide > 0 && openRight(u) > 0.2) dist += 26
             bx = p.x + r.x * dist * trySide
             bz = p.z + r.z * dist * trySide
             if (minCurveDist(bx, bz) - width / 2 >= halfW + 5) { ok = true; break }
             dist += 10
           }
           if (!ok) continue
+          // 小廣場（u 0.36–0.40）不蓋樓
+          if (isMacauVenue && trySide < 0 && u > 0.355 && u < 0.405 && dist < halfW + 72) continue
           const yNear = bldgLandY(u, p, r, trySide, dist - width / 2)
           const yFar = bldgLandY(u, p, r, trySide, dist + width / 2)
           const yMid = bldgLandY(u, p, r, trySide, dist)
@@ -5198,7 +5582,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           const r = new THREE.Vector3().crossVectors(curve.getTangentAt(u).normalize(), UP).normalize()
           for (const off of [58, 74]) {
             const x = q.x - r.x * (halfW + off), z = q.z - r.z * (halfW + off), w = 9.5
-            if (Math.abs(u - 0.295) < 0.02 || insideLoop(x, z)) continue
+            if (Math.abs(u - 0.295) < 0.02 || insideLoop(x, z) || (u > 0.355 && u < 0.405 && off === 58)) continue
             if (towerSpots.some((t) => Math.hypot(t.bx - x, t.bz - z) < t.width * 0.75 + 8)) continue
             if (houses.some((o) => Math.hypot(o.x - x, o.z - z) < 14)) continue
             houses.push({ x, z, w, h: 6 + rnd2(k, off) * 12, c: rnd2(k, off + 1), y: q.y - 0.3 - slabDrop(u) })
@@ -5329,6 +5713,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       avePositions.push({ u, i })
     }
 
+    let macauTreeKit = null
     if (theme.propType === 'tokyo') {
       const poleGeo = new THREE.CylinderGeometry(0.18, 0.24, 4.6, 6)
       const poleMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.6 })
@@ -5389,6 +5774,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         aveCrownInst.setMatrixAt(idx, dummy.matrix)
       })
       trackGroup.add(planterInst, trunkInst, aveCrownInst)
+      if (isMacauVenue) macauTreeKit = { treeGeos, barkMat, crownMat }
 
       // 澳門榕樹落葉發射點：以中心線點為錨（榕冠橫跨路面），葉子以橫向帶覆蓋整條路面＋兩側路肩
       if (trackId === 'macau') {
@@ -5453,6 +5839,114 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         })
         trackGroup.add(ridgeTrunkInst, ridgeCrownInst)
       }
+    }
+
+    // 澳門生活感：台地行道樹／停放車輛、彎道觀眾與旗手、隨風飄動的旗幟（皆為 InstancedMesh；低畫質略過）
+    if (isMacauVenue && macauTreeKit && quality !== 'low') {
+      const { treeGeos: tk, barkMat: tkBark, crownMat: tkCrown } = macauTreeKit
+      const slabLat = (x) => halfW + 8.4 + x * 75.6
+      const slabYAt = (i, x) => samplePts[i].y - 0.16 - slabDrop(i / SAMPLES) - 0.2 * x
+      const ld = new THREE.Object3D()
+      // 1) 台地行道樹（人行道）與廣場樹
+      const trees = []
+      for (let i = Math.ceil(0.14 * SAMPLES); i <= Math.floor(0.43 * SAMPLES); i += 4) trees.push([i, 0.15, 0.85 + hash2(i, 111) * 0.2])
+      for (let i = Math.ceil(0.366 * SAMPLES); i <= Math.floor(0.394 * SAMPLES); i += 3) trees.push([i, 0.43, 0.8], [i, 0.75, 0.8])
+      const tTrunk = new THREE.InstancedMesh(tk.trunkGeo, tkBark, trees.length)
+      const tCrown = new THREE.InstancedMesh(tk.crownGeo, tkCrown, trees.length)
+      trees.forEach(([i, x, sc], k) => {
+        const p = samplePts[i], r = sampleRights[i]
+        ld.position.set(p.x - r.x * slabLat(x), slabYAt(i, x) + (x < 0.2 ? 0.16 : 0.06), p.z - r.z * slabLat(x))
+        ld.rotation.set(0, k * 1.9, 0)
+        ld.scale.setScalar(sc)
+        ld.updateMatrix()
+        tTrunk.setMatrixAt(k, ld.matrix)
+        tCrown.setMatrixAt(k, ld.matrix)
+      })
+      trackGroup.add(tTrunk, tCrown)
+      // 2) 停放車輛（沿大道路邊，車頭順路向、隨坡度俯仰；顏色由 instanceColor 決定）
+      const cy = createYard()
+      cy.box([0, 0.55, 0], [1.85, 0.7, 4.3], '#ffffff', 0.15)
+      cy.box([0, 1.15, -0.15], [1.6, 0.55, 2.3], '#1b2430', 0.15)
+      for (const wx of [-0.9, 0.9]) for (const wz of [-1.4, 1.4]) cy.rod([wx - 0.08, 0.34, wz], [wx + 0.08, 0.34, wz], 0.34, '#111318', 0.34, 8)
+      const cars = []
+      for (let i = Math.ceil(0.14 * SAMPLES); i <= Math.floor(0.43 * SAMPLES); i += 2) if (hash2(i, 121) < 0.55) cars.push(i)
+      const carInst = new THREE.InstancedMesh(cy.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.35 }), cars.length)
+      const carCols = ['#d94a3a', '#f2f2f0', '#2f5fa8', '#2b2f36', '#e0b83a', '#8e9aa6', '#3f8f5a'].map((c) => new THREE.Color(c))
+      cars.forEach((i, k) => {
+        const p = samplePts[i], r = sampleRights[i], t = sampleTans[i]
+        ld.position.set(p.x - r.x * slabLat(0.095), slabYAt(i, 0.095) + 0.02, p.z - r.z * slabLat(0.095))
+        ld.rotation.set(-Math.asin(Math.max(-0.5, Math.min(0.5, t.y))), Math.atan2(t.x, t.z) + (hash2(i, 122) < 0.5 ? 0 : Math.PI), 0, 'YXZ')
+        ld.scale.set(1, 1, 1)
+        ld.updateMatrix()
+        carInst.setMatrixAt(k, ld.matrix)
+        carInst.setColorAt(k, carCols[Math.floor(hash2(i, 123) * carCols.length)])
+      })
+      carInst.frustumCulled = false // 不分塊：整批 1 個 draw call
+      trackGroup.add(carInst)
+      // 3) 彎道觀眾（左側草坪，隔著鐵絲網）＋橘衣旗手；4) 旗桿與頂點著色器飄動的旗幟
+      const fy = createYard()
+      fy.rod([0, 0, 0], [0, 0.55, 0], 0.2, '#2a2f3a', 0.2, 6)
+      fy.rod([0, 0.5, 0], [0, 1.3, 0], 0.26, '#ffffff', 0.2, 6)
+      fy.rod([0, 1.3, 0], [0, 1.55, 0], 0.13, '#f0d2b8', 0.13, 6)
+      const spots = [0.13, 0.29, 0.43, 0.71, 0.83]
+      const crowd = [], flags = []
+      spots.forEach((cu, si) => {
+        for (let k = 0; k < 16; k++) {
+          const u = cu - 0.012 + (k / 16) * 0.026 + (hash2(k, si + 130) - 0.5) * 0.003
+          crowd.push([u, halfW + 1.7 + hash2(k, si + 140) * 2.6, hash2(k, si + 150), k < 3])
+        }
+        for (let k = 0; k < 5; k++) flags.push([cu - 0.01 + k * 0.005, halfW + 3.4, si * 5 + k])
+      })
+      const peopleInst = new THREE.InstancedMesh(fy.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), crowd.length)
+      const shirt = ['#ffffff', '#f0c05a', '#e86a5a', '#7ab0ea', '#9bd98c', '#d8d8d8'].map((c) => new THREE.Color(c))
+      const orange = new THREE.Color('#ff7a1a')
+      crowd.forEach(([u, lat, hv, marshal], k) => {
+        const p = curve.getPointAt((u + 1) % 1), r = new THREE.Vector3().crossVectors(curve.getTangentAt((u + 1) % 1).normalize(), UP).normalize()
+        ld.position.set(p.x - r.x * lat, p.y - 0.1, p.z - r.z * lat)
+        ld.rotation.set(0, Math.atan2(r.x, r.z) + (hv - 0.5) * 0.8, 0)
+        ld.scale.setScalar(0.9 + hv * 0.2)
+        ld.updateMatrix()
+        peopleInst.setMatrixAt(k, ld.matrix)
+        peopleInst.setColorAt(k, marshal ? orange : shirt[Math.floor(hv * 60) % shirt.length])
+      })
+      peopleInst.frustumCulled = false
+      trackGroup.add(peopleInst)
+      const py = createYard()
+      py.rod([0, 0, 0], [0, 5.2, 0], 0.07, '#9aa3ad', 0.05, 6)
+      const poleInst = new THREE.InstancedMesh(py.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.5 }), flags.length)
+      const flagT = { value: 0 }
+      foliageTimeUniforms.push(flagT)
+      const flagMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })
+      flagMat.onBeforeCompile = (sh) => {
+        sh.uniforms.uFlagT = flagT
+        sh.vertexShader = sh.vertexShader
+          .replace('#include <common>', '#include <common>\nuniform float uFlagT;')
+          .replace('#include <begin_vertex>', [
+            'vec3 transformed = vec3(position);',
+            'float fw = position.x / 1.8;',
+            'float ph = uFlagT * 4.6 + position.x * 3.2 + instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;',
+            'transformed.z += sin(ph) * 0.28 * fw;',
+            'transformed.y += sin(ph * 0.7 + 1.3) * 0.08 * fw;',
+          ].join('\n'))
+      }
+      flagMat.customProgramCacheKey = () => 'macau-flag-v1'
+      const flagInst = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.8, 1.1, 8, 2).translate(0.9, 0, 0), flagMat, flags.length)
+      const fCols = ['#facc15', '#ef4444', '#22a35a', '#2563eb', '#ffffff'].map((c) => new THREE.Color(c))
+      flags.forEach(([u, lat, k], idx) => {
+        const p = curve.getPointAt((u + 1) % 1), t = curve.getTangentAt((u + 1) % 1).normalize()
+        const r = new THREE.Vector3().crossVectors(t, UP).normalize()
+        ld.position.set(p.x - r.x * lat, p.y - 0.1, p.z - r.z * lat)
+        ld.rotation.set(0, 0, 0)
+        ld.scale.set(1, 1, 1)
+        ld.updateMatrix()
+        poleInst.setMatrixAt(idx, ld.matrix)
+        ld.position.y += 4.55
+        ld.rotation.set(0, Math.atan2(-t.z, t.x), 0)
+        ld.updateMatrix()
+        flagInst.setMatrixAt(idx, ld.matrix)
+        flagInst.setColorAt(idx, fCols[k % fCols.length])
+      })
+      trackGroup.add(poleInst, flagInst)
     }
 
     // 路燈（含懸臂）＋HDR 發光燈頭＋數位旗號板＋澳門彎道藍底路牌
