@@ -201,13 +201,26 @@ describe('racing room engine', () => {
 		expect(RACING_CLIENT_JS).toContain('const RX_CHALLENGES = [')
 		expect(RACING_CLIENT_JS).toContain('__RACE_CHALLENGES__')
 		expect(RACING_CLIENT_JS).toContain('function rxSectorCross(')
-		expect(RACING_CLIENT_JS).toContain('function rxCamValid(')
+		expect(RACING_CLIENT_JS).toContain('function* rxCamValid(')
 		expect(RACING_CLIENT_JS).toContain('function rxShowResults(')
 		expect(RACING_CLIENT_JS).toContain('rxReplayStep(frameDt)')
 		expect(RACING_CLIENT_JS).toContain('rx-chal-btn')
 		expect(RACING_CLIENT_JS).toContain('function rxChalPre(')
 		expect(RACING_CLIENT_JS).toContain('function rxReplayAudio(')
-		expect(RACING_CLIENT_JS).toContain('function* rxBuildShots()')
+		expect(RACING_CLIENT_JS).toContain('function* rxBuildShots(st)')
 		expect(RACING_CLIENT_JS).toContain('body.rx-fit')
+		// 重播鏡頭自持 FOV；背景建機位時不得觸發自動降畫質；倒數從 3 開始
+		expect(RACING_CLIENT_JS).toContain('camera.fov = rp.fov')
+		expect(RACING_CLIENT_JS).toContain('if (rp.gen) resetFpsSampling(')
+		expect(RACING_CLIENT_JS).toContain('Math.min(3, Math.ceil(c.cd))')
+		// 獎牌時間遞增，且銀／銅與金維持同一公式（1.06／1.15／1.30）
+		const medals = [...RACING_CLIENT_JS.matchAll(/medals: \[(\d+), (\d+), (\d+)\]/g)].map((m) =>
+			m.slice(1).map(Number),
+		)
+		expect(medals).toHaveLength(6)
+		for (const [g, sv, b] of medals) {
+			expect(sv! / g!).toBeCloseTo(1.15 / 1.06, 2)
+			expect(b! / g!).toBeCloseTo(1.3 / 1.06, 2)
+		}
 	})
 })
