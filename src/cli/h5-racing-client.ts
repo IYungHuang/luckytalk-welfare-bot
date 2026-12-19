@@ -12489,22 +12489,22 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   // medals = [金, 銀, 銅] 毫秒。坡度物理改動後請用 __RACE_CHALLENGES__.calibrate(id, 參考毫秒) 重新校準。
   const RX_CHALLENGES = [
     { id: 'lisboa', name: '葡京彎煞車', track: 'macau', u0: 0.1, x0: 0, kmh0: 150, u1: 0.335,
-      gates: [{ u: 0.2, vmax: 200 }], medals: [9500, 10800, 12500],
+      gates: [{ u: 0.2, vmax: 200 }], medals: [10070, 10930, 12350],
       tip: '在煞車板前一次踩到底，入彎前放開煞車，視線看彎心而不是牆。' },
     { id: 'hairpin', name: '髮夾彎折返', track: 'macau', u0: 0.64, x0: 0, kmh0: 120, u1: 0.775,
-      gates: [{ u: 0.7, vmax: 125 }], medals: [12500, 14000, 16500],
+      gates: [{ u: 0.7, vmax: 125 }], medals: [8660, 9390, 10620],
       tip: '髮夾彎寧可晚一點給油：先把車頭帶進彎心，再平順加速出彎。' },
     { id: 'esses', name: '連續 S 彎', track: 'macau_pro', u0: 0.7, x0: 0, kmh0: 110, u1: 0.885,
-      gates: [], medals: [12500, 14500, 17000],
+      gates: [], medals: [15340, 16640, 18810],
       tip: '把前一個彎的出口當成下一個彎的入口，方向盤動作越小越快。' },
     { id: 'climb', name: '山路爬升', track: 'alpine', u0: 0.02, x0: 0, kmh0: 60, u1: 0.36,
-      gates: [], medals: [15000, 17000, 20000],
+      gates: [], medals: [14930, 16200, 18310],
       tip: '上坡會吃掉動能：入彎前少煞、出彎早給油，氮氣留給最陡的直線。' },
     { id: 'wet', name: '雨夜芝浦迴旋', track: 'tokyo', u0: 0.49, x0: 0, kmh0: 120, u1: 0.625,
-      gates: [{ u: 0.55, vmax: 170 }], medals: [9500, 10800, 12500],
+      gates: [{ u: 0.55, vmax: 170 }], medals: [6580, 7140, 8070],
       tip: '濕滑路面提前輕煞，彎中不要突然收油或猛打方向。' },
     { id: 'clean', name: '無碰撞全圈', track: 'sunset', u0: 0.012, x0: 0, kmh0: 100, u1: 0.985,
-      gates: [], medals: [55000, 60000, 68000],
+      gates: [], medals: [38790, 42080, 47570],
       tip: '穩定比極限重要：每個彎固定同一個切入點，整圈不碰牆、不壓出邊線。' },
   ]
   function rxLoad(key) { try { return JSON.parse(localStorage.getItem(key) || 'null') || {} } catch (e) { return {} } }
