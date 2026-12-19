@@ -94,3 +94,9 @@ HOST=127.0.0.1 PORT=8170 FIRESTORE_ENABLED=false DB_PATH=:memory: \
 - 未經使用者同意，不 commit 到正式分支、不 push、不部署；push 只到 GitHub，不推 GitLab。
 - 不使用標桿遊戲的名稱、商標或素材。
 - 主工作目錄的 `.firebase/` 是使用者的，不要動。
+
+## 跟拍運鏡（cine）
+
+- 中途回大廳或完賽後啟用：`cineStep` 讓車輛在畫面上繼續巡航，`cineCamera` 約 37 秒繞自己的車一圈。
+- 只改畫面車位（`cine.me`／`cine.cars`），不動 `local`／`aiCars`，所以排名、同步、發車格不受影響。
+- 換賽道、倒數、重播時關閉；成績單在寬畫面靠左，窄畫面仍會蓋住車。

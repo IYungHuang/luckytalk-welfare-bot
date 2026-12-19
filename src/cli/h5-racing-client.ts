@@ -12890,8 +12890,133 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     return t * t * (3 - 2 * t)
   }
 
+  // ── 跟拍運鏡：中途離開比賽或完賽後，車隊放慢巡航，鏡頭隨車緩慢環繞 ──
+  // 只改畫面上的車位，不動 local／aiCars（排名、同步、發車格都照原本流程）
+  const CINE_CRUISE = 950 // 約 98 km/h
+  const cine = { on: false, armed: false, track: null, me: { z: 0, x: 0, v: 0, psi: 0, steer: 0, roll: 0, braking: false }, cars: new Map(), ang: 0, t: 0, blend: 0, dock: 0, off: new THREE.Vector3(), quat: new THREE.Quaternion(), pos: new THREE.Vector3() }
+  const cineList = []
+  function cineSetOn(on) {
+    if (cine.on === on) return
+    cine.on = on
+    stage.classList.toggle('rx-cine', on)
+    if (!on) stage.classList.remove('rx-dock')
+    if (on) camera.layers.disable(1)
+    else if (!rp.on) camera.layers.enable(1)
+    if (racingLineMesh && !rp.on) racingLineMesh.visible = showRacingLine && !on
+    camInit = false
+    cine.dock = 0
+  }
+  function cineCapture(withMe) {
+    const m = cine.me
+    if (withMe) { m.z = local.totalZ; m.x = local.x; m.v = local.speed; m.psi = local.psi; m.steer = local.steer; m.roll = local.roll }
+    for (const list of [aiCars, remoteCars.values()]) {
+      for (const r of list) {
+        let c = cine.cars.get(r.uid)
+        if (!c) cine.cars.set(r.uid, (c = { z: 0, x: 0, v: 0, psi: 0, steer: 0, roll: 0, braking: false }))
+        c.z = r.totalZ; c.x = r.x; c.v = r.speed || 0; c.psi = r.psi || 0; c.steer = r.steer || 0; c.roll = r.roll || 0
+      }
+    }
+  }
+  function cineStep(dt) {
+    const st = roomState ? roomState.status : ''
+    if (!st || rp.on || st === 'countdown' || (cine.track && cine.track !== activeTrack)) {
+      cineSetOn(false)
+      if (!rp.on) { cine.armed = false; cine.track = null }
+      return
+    }
+    if (st === 'racing' && !local.finished) {
+      cineSetOn(false)
+      if (roomState.players && roomState.players[getDriver().uid]) {
+        if (!cine.armed) cine.cars.clear()
+        cine.armed = true
+        cine.track = activeTrack
+        cineCapture(true)
+      }
+      return
+    }
+    if (!cine.armed) return
+    if (!cine.on) {
+      cineSetOn(true)
+      // 由目前鏡頭接手；車內視角與重播結束則直接切到車尾
+      cine.off.copy(camera.position).sub(playerCar.root.position)
+      cine.quat.copy(camera.quaternion)
+      cine.blend = camMode < 2 && cine.off.length() < 14 ? 1 : 0
+      cine.ang = 0
+      cine.t = 0
+    }
+    cine.t += dt
+    const TL = activeTrack.trackLength, mpz = activeTrack.worldLength / TL
+    // 多人房自己先完賽時，其他車仍在比賽，只有自己巡航
+    const solo = st === 'racing'
+    if (solo) cineCapture(false) // 持續記錄他車位置，全員結束時才不會跳位
+    cineList.length = 0
+    cineList.push(cine.me)
+    if (!solo) {
+      let k = 0
+      for (const list of [aiCars, remoteCars.values()]) {
+        for (const r of list) {
+          let c = cine.cars.get(r.uid)
+          if (!c) cine.cars.set(r.uid, (c = { z: cine.me.z + (40 + 24 * k) / mpz, x: 0, v: CINE_CRUISE, psi: 0, steer: 0, roll: 0, braking: false }))
+          cineList.push(c)
+          k++
+        }
+      }
+    }
+    for (const c of cineList) {
+      const u = (c.z + 9 / mpz) / TL, kap = activeTrack.sampleTrack(u).kappa
+      let want = Math.min(CINE_CRUISE, Math.sqrt(5.5 / Math.max(1e-4, Math.abs(kap))) / mpz)
+      let side = false, cap = 1e9
+      for (const o of cineList) {
+        if (o === c) continue
+        const g = (((o.z - c.z) % TL) + TL) % TL * mpz
+        // 保持 18 m 以上車距，鏡頭環繞時不會穿過別台車
+        if (g < 34) want = Math.min(want, o.v * Math.max(0.6, Math.min(1, (g - 9) / 9)) + Math.max(0, g - 18) * 12)
+        if (g < 14 || activeTrack.worldLength - g < 14) side = true
+        // 同車道：追近速度隨距離收斂，保證不追撞；並排不同車道則維持原線
+        if (g < 60 && Math.abs(o.x - c.x) * (activeTrack.halfW - 1.25) < 2.2) cap = Math.min(cap, o.v + Math.sqrt(16 * Math.max(0, g - 6.5)) / mpz - (g < 6.5 ? 60 : 0))
+      }
+      c.braking = c.v > want + 90
+      c.v += Math.max((-9 / mpz) * dt, Math.min((3.2 / mpz) * dt, want - c.v))
+      c.v = Math.max(0, Math.min(c.v, cap))
+      c.z += c.v * dt
+      if (!side) c.x += Math.max(-0.12 * dt, Math.min(0.12 * dt, (c === cine.me ? (solo ? 0.7 : 0) : Math.sign(c.x) * 0.2) - c.x))
+      const e = 1 - Math.exp(-dt * 4)
+      c.psi -= c.psi * e
+      c.roll -= c.roll * e
+      c.steer += (Math.max(-1, Math.min(1, kap * 6.4)) - c.steer) * e
+    }
+  }
+  function cineCamera(dt, car) {
+    const still = api.reducedMotion && api.reducedMotion()
+    cine.ang = still ? 0.55 : cine.ang + dt * 0.17 * Math.min(1, cine.t / 2.5) // 約 37 秒繞一圈
+    const a = cine.ang, hw = activeTrack.halfW
+    // 在賽道座標內繞行：縱向沿中心線取樣、橫向不超出路面，彎道與坡道都不會穿牆或穿地
+    const s = activeTrack.sampleTrack((cine.me.z / activeTrack.trackLength) - (Math.cos(a) * 7.2) / activeTrack.worldLength)
+    const lat = Math.max(0.8 - hw, Math.min(hw - 0.8, cine.me.x * (hw - 1.25) - Math.sin(a) * 5.4))
+    cine.pos.copy(s.pos).addScaledVector(s.right, lat)
+    cine.pos.y += 1.75 + Math.sin(a * 0.5 + 0.4) * 0.75
+    if (cine.blend > 0) {
+      cine.blend = Math.max(0, cine.blend - dt / 2.4)
+      const k = smooth01(cine.blend)
+      cine.pos.sub(car).lerp(cine.off, k).add(car)
+      camera.position.copy(cine.pos)
+      camera.lookAt(car.x, car.y + 0.62, car.z)
+      camera.quaternion.slerp(cine.quat, k)
+    } else {
+      camera.position.copy(cine.pos)
+      camera.lookAt(car.x, car.y + 0.62, car.z)
+    }
+    // 成績單靠左時，把車讓到畫面右側
+    const dock = rx.modal === 'results' && stage.clientWidth > 700
+    stage.classList.toggle('rx-dock', dock)
+    cine.dock += ((dock ? 1 : 0) - cine.dock) * (1 - Math.exp(-dt * 2.2))
+    if (cine.dock > 0.001) camera.rotateY(0.33 * cine.dock)
+  }
+
   function renderFrame(dt) {
     if (!activeTrack) return
+    cineStep(dt)
+    const cm = cine.on ? cine.me : null
     wxFrame(dt) // LIGHT-WX
 
     const alpha = local.physAlpha !== undefined ? local.physAlpha : 1
@@ -12904,15 +13029,15 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const isBraking = (keys.down && roomState && roomState.status === 'racing') || rxReplayBrake
     const pTrans = placeCarOnTrack(
       playerCar,
-      renderZ,
-      renderX,
-      local.steer,
-      renderPsi,
-      local.speed,
-      local.nitroActive,
-      isBraking,
-      renderRoll,
-      renderPitch,
+      cm ? cm.z : renderZ,
+      cm ? cm.x : renderX,
+      cm ? cm.steer : local.steer,
+      cm ? cm.psi : renderPsi,
+      cm ? cm.v : local.speed,
+      !cm && local.nitroActive,
+      cm ? cm.braking : isBraking,
+      cm ? cm.roll : renderRoll,
+      cm ? 0 : renderPitch,
       dt
     )
     playerCar.bodyTilt.position.y = local.heave
@@ -12934,7 +13059,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       playerCar.exhaustLight.intensity = local.nitroActive ? (5.5 + Math.random() * 2.5) : 0
     }
     const tNow = performance.now() * 0.001
-    const isCockpit = camMode === 2
+    const isCockpit = camMode === 2 && !cm
     if (playerCar.extMirrors) playerCar.extMirrors.visible = !isCockpit
     playerCar.cabinGlass.visible = !isCockpit
     if (playerCar.cabinFrame) playerCar.cabinFrame.visible = !isCockpit
@@ -13031,6 +13156,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const rPsi = r.prevPsi !== undefined ? (r.prevPsi + ((r.psi || 0) - r.prevPsi) * alpha) : (r.psi || 0)
       const rRoll = r.prevRoll !== undefined ? (r.prevRoll + ((r.roll || 0) - r.prevRoll) * alpha) : (r.roll || 0)
       const rPitch = r.prevPitch !== undefined ? (r.prevPitch + ((r.pitch || 0) - r.prevPitch) * alpha) : (r.pitch || 0)
+      const cv = cm && roomState.status !== 'racing' ? cine.cars.get(r.uid) : null
+      if (cv) {
+        placeCarOnTrack(mesh, cv.z, cv.x, cv.steer, cv.psi, cv.v, false, cv.braking, cv.roll, 0, dt)
+        continue
+      }
       const oTrans = placeCarOnTrack(mesh, rZ, rX, r.steer || 0, rPsi, r.speed || 0, Boolean(r.nitro), Boolean(r.braking), rRoll, rPitch, dt)
       if (oTrans && isTokyoWet && (r.speed || 0) > 800 && Math.random() < 0.28 * (wx.on ? wxSprayK() : 1)) {
         emitWetRoostSpray(oTrans.pos, oTrans.tan, oTrans.right, Math.min(1, (r.speed || 0) / MAX_SPEED), r.braking ? 0.9 : 0.2)
@@ -13069,13 +13199,17 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
     const spdRatio = Math.min(1, local.speed / MAX_SPEED)
     if (pTrans) {
-      const targetFov = camMode === 2 ? 56 : camMode === 3 ? 66 : (50 + spdRatio * 6 + (local.nitroActive ? 4 : 0) + Math.max(-2, Math.min(2.5, (1 - local.vLoad) * 4)))
-      camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-dt * 8))
+      const targetFov = cm ? 46 : camMode === 2 ? 56 : camMode === 3 ? 66 : (50 + spdRatio * 6 + (local.nitroActive ? 4 : 0) + Math.max(-2, Math.min(2.5, (1 - local.vLoad) * 4)))
+      camera.fov += (targetFov - camera.fov) * (1 - Math.exp(-dt * (cm ? 1.4 : 8)))
       camera.updateProjectionMatrix()
 
       const shakeOff = (api.reducedMotion && api.reducedMotion()) ? 0 : (local.shakeAmp > 0.001 ? Math.sin(local.shakePhase) * local.shakeAmp : 0)
-      const showcase = roomState.status === 'lobby' || roomState.status === 'finished'
-      if (showcase) {
+      const showcase = cm || roomState.status === 'lobby' || roomState.status === 'finished'
+      if (cm) {
+        cineCamera(dt, pTrans.pos)
+        local.camLift = 0
+        local.camBlendT = 0
+      } else if (showcase) {
         // 開賽前展示運鏡：環繞車隊 → 低角度車頭 → 空拍賽道，約 7 秒切一鏡
         const t = performance.now() * 0.001
         const shot = Math.floor(t / 7) % 3
@@ -14403,7 +14537,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   ;(function () {
     const mk = (cls, html) => { const d = document.createElement('div'); d.className = cls; if (html) d.innerHTML = html; stage.appendChild(d); return d }
     const st = document.createElement('style')
-    st.textContent = '.rx-lb{position:absolute;left:0;right:0;height:11%;background:#000;z-index:30;pointer-events:none;transition:transform .5s}.rx-lb.t{top:0;transform:translateY(-100%)}.rx-lb.b{bottom:0;transform:translateY(100%)}.rx-replay .rx-lb{transform:none}.rx-replay .race-hud{visibility:hidden}.rx-replay .rx-bar,.rx-replay .rx-tim.ph,.rx-replay .rx-flash{display:none!important}body.rx-replay-on .race-touch{visibility:hidden}.rx-rp{position:absolute;inset:0;z-index:31;display:none;cursor:pointer}.rx-replay .rx-rp{display:block}.rx-rp .tag{position:absolute;left:3%;top:calc(11% + 10px);font:800 12px ui-sans-serif,sans-serif;letter-spacing:.14em;color:#fff;text-shadow:0 1px 6px #000}.rx-rp .tag i{font-style:normal;color:#ef4444;margin-right:6px}.rx-rp .tm{position:absolute;left:3%;bottom:calc(11% + 10px);font:700 12px ui-monospace,Menlo,monospace;color:#e2e8f0;text-shadow:0 1px 6px #000}.rx-rp .rx-btn{position:absolute;right:3%;bottom:calc(11% + 8px)}'
+    st.textContent = '.rx-cine .rh-tl,.rx-cine .rh-tc,.rx-cine .rh-bl,.rx-cine .rh-br{visibility:hidden}.rx-cine .rh-center{justify-content:flex-end;padding-bottom:64px;background:linear-gradient(0deg,rgba(8,12,21,.5),rgba(8,12,21,0) 32%)}.rx-dock .rh-center{opacity:0}.rx-dock .rx-modal{justify-content:flex-start;background:linear-gradient(90deg,rgba(5,8,14,.7),rgba(5,8,14,0) 64%);backdrop-filter:none}.rx-dock .rx-card{width:min(440px,47%);margin:auto 0;background:rgba(12,17,26,.82)}' +
+      '.rx-lb{position:absolute;left:0;right:0;height:11%;background:#000;z-index:30;pointer-events:none;transition:transform .5s}.rx-lb.t{top:0;transform:translateY(-100%)}.rx-lb.b{bottom:0;transform:translateY(100%)}.rx-replay .rx-lb{transform:none}.rx-replay .race-hud{visibility:hidden}.rx-replay .rx-bar,.rx-replay .rx-tim.ph,.rx-replay .rx-flash{display:none!important}body.rx-replay-on .race-touch{visibility:hidden}.rx-rp{position:absolute;inset:0;z-index:31;display:none;cursor:pointer}.rx-replay .rx-rp{display:block}.rx-rp .tag{position:absolute;left:3%;top:calc(11% + 10px);font:800 12px ui-sans-serif,sans-serif;letter-spacing:.14em;color:#fff;text-shadow:0 1px 6px #000}.rx-rp .tag i{font-style:normal;color:#ef4444;margin-right:6px}.rx-rp .tm{position:absolute;left:3%;bottom:calc(11% + 10px);font:700 12px ui-monospace,Menlo,monospace;color:#e2e8f0;text-shadow:0 1px 6px #000}.rx-rp .rx-btn{position:absolute;right:3%;bottom:calc(11% + 8px)}'
     document.head.appendChild(st)
     mk('rx-lb t'); mk('rx-lb b')
     const ov = mk('rx-rp', '<div class="tag"><i>重播</i><span class="l"></span></div><div class="tm"></div><button class="rx-btn pri" data-rxrp="skip">跳過<small>Space</small></button>')
@@ -14458,7 +14593,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     rp.on = false
     camMode = rp.camSaved; rxReplayBrake = false
     camera.layers.enable(1)
-    if (racingLineMesh) racingLineMesh.visible = showRacingLine
+    if (racingLineMesh) racingLineMesh.visible = showRacingLine && !cine.on
     camInit = false
     stage.classList.remove('rx-replay'); document.body.classList.remove('rx-replay-on')
     if (toResults && rx.results) rxShowResults()
@@ -14608,7 +14743,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   $('rh-line-btn').onclick = (e) => {
     e.currentTarget.blur()
     showRacingLine = !showRacingLine
-    if (racingLineMesh) racingLineMesh.visible = showRacingLine
+    if (racingLineMesh) racingLineMesh.visible = showRacingLine && !cine.on
     $('rh-line-btn').classList.toggle('on', showRacingLine)
   }
   const tryLockLandscape = () => {
