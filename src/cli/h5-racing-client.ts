@@ -1744,6 +1744,172 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     return t
   }
 
+  // 澳門擋土牆立面圖集（5 格，每格 800×512 ＝ 約 11.5 m × 6 m，自地面向上；磁磚 ≈0.28 m）
+  function getMacauPanelTex() {
+    return makeCanvasTex('macau_wall_panels_v2', 4000, 512, (c, w, h) => {
+      const CW = 800
+      const rnd = (a, b) => {
+        const v = Math.sin(a * 127.1 + b * 311.7) * 43758.5453
+        return v - Math.floor(v)
+      }
+      const blues = ['#2d5aa0', '#35639f', '#2a4f8c', '#3f72b5']
+      const tile = (x, y, tw, th, k, motif) => {
+        c.fillStyle = '#f1eee3'
+        c.fillRect(x, y, tw, th)
+        c.fillStyle = blues[k % 4]
+        const mx = x + tw / 2, my = y + th / 2
+        if (motif === 0) {
+          for (const [ox, oy] of [[-5, 0], [5, 0], [0, -6], [0, 6]]) { c.beginPath(); c.ellipse(mx + ox, my + oy, 4, 4.5, 0, 0, 7); c.fill() }
+          c.fillStyle = '#f1eee3'; c.beginPath(); c.arc(mx, my, 2.6, 0, 7); c.fill()
+        } else {
+          c.beginPath(); c.moveTo(mx, my - 8); c.lineTo(mx + 7, my); c.lineTo(mx, my + 8); c.lineTo(mx - 7, my); c.closePath(); c.fill()
+          c.fillStyle = '#f1eee3'; c.beginPath(); c.arc(mx, my, 2.8, 0, 7); c.fill()
+          c.fillStyle = blues[(k + 1) % 4]; c.fillRect(x + 1, y + 1, 3, 3); c.fillRect(x + tw - 4, y + th - 4, 3, 3)
+        }
+        c.fillStyle = 'rgba(80,60,30,' + (rnd(k, 7) * 0.08).toFixed(3) + ')'
+        c.fillRect(x, y, tw, th)
+        c.strokeStyle = 'rgba(190,184,166,0.9)'
+        c.lineWidth = 1
+        c.strokeRect(x + 0.5, y + 0.5, tw - 1, th - 1)
+      }
+      const weather = (x0, amt) => {
+        const g = c.createLinearGradient(0, h - 140, 0, h)
+        g.addColorStop(0, 'rgba(40,32,24,0)')
+        g.addColorStop(1, 'rgba(40,32,24,' + (0.38 * amt).toFixed(2) + ')')
+        c.fillStyle = g
+        c.fillRect(x0, h - 140, CW, 140)
+        for (let k = 0; k < 40; k++) {
+          const sx = x0 + rnd(k, x0) * CW, sy = rnd(k, 3) * h * 0.5
+          const gg = c.createLinearGradient(0, sy, 0, sy + 160 + rnd(k, 4) * 200)
+          gg.addColorStop(0, 'rgba(30,26,20,0.0)')
+          gg.addColorStop(0.3, 'rgba(30,26,20,' + (0.07 * amt).toFixed(3) + ')')
+          gg.addColorStop(1, 'rgba(30,26,20,0)')
+          c.fillStyle = gg
+          c.fillRect(sx, sy, 2 + rnd(k, 5) * 3, 360)
+        }
+        for (let k = 0; k < 260; k++) {
+          c.fillStyle = 'rgba(' + (rnd(k, 8) < 0.5 ? '20,16,10' : '240,232,214') + ',' + (0.05 + rnd(k, 9) * 0.07).toFixed(2) + ')'
+          c.fillRect(x0 + rnd(k, 10) * CW, rnd(k, 11) * h, 2 + rnd(k, 12) * 6, 1 + rnd(k, 13) * 4)
+        }
+      }
+      // 0: 藍白磁磚（0.25×0.29 m 小磚，兩磚寬藍邊框＋內線框，中央格式花磚）
+      {
+        const x0 = 0, tw = 20, th = 24
+        for (let r = 0; r * th < h; r++) for (let col = 0; col < 40; col++) {
+          const x = x0 + col * tw, y = h - (r + 1) * th
+          const border = col < 2 || col >= 38 || r < 2
+          const inner = col === 2 || col === 37 || r === 2
+          if (border) {
+            c.fillStyle = '#26467c'
+            c.fillRect(x, y, tw, th)
+            c.fillStyle = 'rgba(241,238,227,0.9)'
+            c.beginPath(); c.arc(x + tw / 2, y + th / 2, 3.2 + ((col + r) % 2), 0, 7); c.fill()
+            c.strokeStyle = 'rgba(15,30,60,0.8)'; c.strokeRect(x + 0.5, y + 0.5, tw - 1, th - 1)
+          } else if (inner) {
+            c.fillStyle = '#f1eee3'; c.fillRect(x, y, tw, th)
+            c.fillStyle = '#3a6bb0'; c.fillRect(x, y + th / 2 - 3, tw, 6)
+          } else tile(x, y, tw, th, col * 7 + r, (col + r) % 2)
+        }
+        weather(x0, 1)
+      }
+      // 1: 赭色灰泥拱窗（拱圈石框、內縮 reveal 陰影、綠色百葉窗扇、窗台、底部磁磚腰帶）
+      {
+        const x0 = CW
+        c.fillStyle = '#d3a566'
+        c.fillRect(x0, 0, CW, h)
+        for (let k = 0; k < 420; k++) {
+          c.fillStyle = 'rgba(' + (rnd(k, 20) < 0.5 ? '120,80,40' : '250,226,180') + ',' + (0.05 + rnd(k, 21) * 0.08).toFixed(2) + ')'
+          c.fillRect(x0 + rnd(k, 22) * CW, rnd(k, 23) * h, 4 + rnd(k, 24) * 10, 3 + rnd(k, 25) * 6)
+        }
+        for (const cxm of [200, 600]) {
+          const ax = x0 + cxm, bw = 118, base = 380, spring = 220
+          const arch = (rad, bot) => { c.beginPath(); c.moveTo(ax - rad, bot); c.lineTo(ax - rad, spring); c.arc(ax, spring, rad, Math.PI, 0); c.lineTo(ax + rad, bot); c.closePath() }
+          c.fillStyle = '#efe4cc'; arch(bw + 22, base + 14); c.fill()
+          c.fillStyle = '#3b2a1e'; arch(bw, base); c.fill()
+          c.fillStyle = '#5b4332'; arch(bw - 16, base); c.fill()
+          const sg = c.createLinearGradient(0, spring - bw, 0, base)
+          sg.addColorStop(0, 'rgba(0,0,0,0.55)'); sg.addColorStop(0.5, 'rgba(0,0,0,0.1)'); sg.addColorStop(1, 'rgba(0,0,0,0.0)')
+          c.fillStyle = sg; arch(bw - 16, base); c.fill()
+          for (const sx of [-1, 1]) {
+            const lx = sx < 0 ? ax - bw + 18 : ax + 4
+            c.fillStyle = '#3f6a4a'; c.fillRect(lx, spring - 40, bw - 22, base - spring + 40 - 4)
+            c.strokeStyle = 'rgba(15,40,25,0.9)'; c.strokeRect(lx + 0.5, spring - 39.5, bw - 23, base - spring + 35)
+            for (let y = spring - 34; y < base - 8; y += 8) { c.fillStyle = 'rgba(190,225,190,0.28)'; c.fillRect(lx + 4, y, bw - 30, 2); c.fillStyle = 'rgba(0,0,0,0.28)'; c.fillRect(lx + 4, y + 3, bw - 30, 2) }
+          }
+          c.fillStyle = '#efe4cc'; c.fillRect(ax - bw - 28, base + 10, 2 * bw + 56, 16)
+          c.fillStyle = 'rgba(0,0,0,0.25)'; c.fillRect(ax - bw - 28, base + 26, 2 * bw + 56, 6)
+          c.fillStyle = 'rgba(0,0,0,0.3)'; c.fillRect(ax - bw, spring - 2, 12, base - spring)
+        }
+        for (let r = 0; r < 3; r++) for (let col = 0; col < 40; col++) tile(x0 + col * 20, h - (r + 1) * 24, 20, 24, col * 5 + r, (col + r) % 2)
+        c.fillStyle = '#26467c'; c.fillRect(x0, h - 3 * 24 - 5, CW, 5)
+        weather(x0, 1.1)
+      }
+      // 2: 復古旅遊海報壁畫（分層海浪、燈塔、日輪；磚縫與剝落透出）
+      {
+        const x0 = CW * 2
+        c.fillStyle = '#e9ddc0'
+        c.fillRect(x0, 0, CW, h)
+        const sky = c.createLinearGradient(0, 0, 0, h - 150)
+        sky.addColorStop(0, '#d9a45b'); sky.addColorStop(0.55, '#ecc489'); sky.addColorStop(1, '#f2e2bf')
+        c.fillStyle = sky; c.fillRect(x0 + 22, 18, CW - 44, h - 36)
+        c.save()
+        c.beginPath(); c.rect(x0 + 22, 18, CW - 44, h - 36); c.clip()
+        const sx = x0 + 250, sy = h - 270
+        for (let k = 0; k < 22; k++) { const a = (k / 22) * Math.PI; c.strokeStyle = 'rgba(196,98,58,0.35)'; c.lineWidth = 5; c.beginPath(); c.moveTo(sx + Math.cos(a + Math.PI) * 80, sy + Math.sin(a + Math.PI) * 80); c.lineTo(sx + Math.cos(a + Math.PI) * 190, sy + Math.sin(a + Math.PI) * 190); c.stroke() }
+        c.fillStyle = '#c4623a'; c.beginPath(); c.arc(sx, sy, 72, 0, 7); c.fill()
+        c.fillStyle = '#d98a52'; c.beginPath(); c.arc(sx, sy, 56, 0, 7); c.fill()
+        // 岬角與燈塔
+        c.fillStyle = '#4a5a52'; c.beginPath(); c.moveTo(x0 + 520, h - 150); c.quadraticCurveTo(x0 + 620, h - 250, x0 + 780, h - 215); c.lineTo(x0 + 780, h - 150); c.fill()
+        c.fillStyle = '#f2ead6'; c.beginPath(); c.moveTo(x0 + 628, h - 232); c.lineTo(x0 + 646, h - 232); c.lineTo(x0 + 642, h - 380); c.lineTo(x0 + 632, h - 380); c.fill()
+        c.fillStyle = '#c4623a'; c.fillRect(x0 + 631, h - 318, 14, 20); c.fillRect(x0 + 629, h - 270, 17, 16)
+        c.fillStyle = '#1f3a5a'; c.fillRect(x0 + 629, h - 392, 16, 12)
+        c.fillStyle = 'rgba(255,240,190,0.6)'; c.beginPath(); c.moveTo(x0 + 637, h - 386); c.lineTo(x0 + 400, h - 420); c.lineTo(x0 + 400, h - 350); c.fill()
+        // 分層海浪
+        const waves = [['#5f9a98', 150, 10, 0.045], ['#3b7c82', 118, 13, 0.04], ['#2f6370', 82, 15, 0.05], ['#1f3a5a', 46, 18, 0.042]]
+        waves.forEach(([col, base, amp, fr], wi) => {
+          c.fillStyle = col
+          c.beginPath(); c.moveTo(x0, h)
+          for (let x = 0; x <= CW; x += 8) c.lineTo(x0 + x, h - base + Math.sin(x * fr + wi * 1.7) * amp)
+          c.lineTo(x0 + CW, h); c.fill()
+          c.strokeStyle = 'rgba(242,234,214,0.75)'; c.lineWidth = 3
+          c.beginPath()
+          for (let x = 0; x <= CW; x += 8) c[x ? 'lineTo' : 'moveTo'](x0 + x, h - base + Math.sin(x * fr + wi * 1.7) * amp)
+          c.stroke()
+        })
+        // 帆船
+        c.fillStyle = '#f2ead6'; c.beginPath(); c.moveTo(x0 + 395, h - 205); c.lineTo(x0 + 395, h - 275); c.lineTo(x0 + 440, h - 208); c.fill()
+        c.fillStyle = '#c4623a'; c.beginPath(); c.moveTo(x0 + 450, h - 208); c.lineTo(x0 + 450, h - 262); c.lineTo(x0 + 480, h - 210); c.fill()
+        c.fillStyle = '#1f3a5a'; c.fillRect(x0 + 385, h - 206, 100, 8)
+        c.restore()
+        c.fillStyle = '#1f3a5a'; c.textAlign = 'center'
+        c.font = 'bold 54px Georgia,serif'; c.fillText('MAR E LUZ', x0 + 330, h - 20)
+        c.font = '22px Georgia,serif'; c.fillStyle = '#7a3a22'; c.fillText('COSTA DO SOL · 1962', x0 + 640, h - 26)
+        c.strokeStyle = '#7a3a22'; c.lineWidth = 3; c.strokeRect(x0 + 22, 18, CW - 44, h - 36)
+        // 磚縫與剝落：把磚紋壓在畫面上
+        c.strokeStyle = 'rgba(60,44,30,0.2)'; c.lineWidth = 1.5
+        for (let y = 0, r = 0; y < h; y += 11, r++) { c.beginPath(); c.moveTo(x0, y); c.lineTo(x0 + CW, y); c.stroke(); for (let x = (r % 2) * 10; x < CW; x += 20) { c.beginPath(); c.moveTo(x0 + x, y); c.lineTo(x0 + x, y + 11); c.stroke() } }
+        for (let k = 0; k < 16; k++) { c.fillStyle = 'rgba(205,184,148,0.88)'; c.beginPath(); c.ellipse(x0 + rnd(k, 30) * CW, rnd(k, 31) * h, 14 + rnd(k, 32) * 46, 8 + rnd(k, 33) * 24, rnd(k, 34) * 3, 0, 7); c.fill() }
+        weather(x0, 1.4)
+      }
+      // 3, 4: 贊助板（金屬框、鉚釘、褪色），貼在牆面 0.8–2.9 m 帶
+      const boards = [['COSTA AZUL', 'SEGUROS · 保險', '#0f2a5c', '#ffd166'], ['PORTO DOURADO', 'CAFÉ · 咖啡', '#3a1218', '#ffe9b0']]
+      boards.forEach(([t1, t2, bg, fg], bi) => {
+        const x0 = CW * (3 + bi), by0 = 265, by1 = 444
+        c.fillStyle = '#d6d0c0'; c.fillRect(x0, 0, CW, h)
+        for (let k = 0; k < 200; k++) { c.fillStyle = 'rgba(70,60,45,0.08)'; c.fillRect(x0 + rnd(k, 40 + bi) * CW, rnd(k, 41) * h, 6, 3) }
+        c.fillStyle = bg; c.fillRect(x0 + 20, by0, CW - 40, by1 - by0)
+        c.strokeStyle = fg; c.lineWidth = 5; c.strokeRect(x0 + 32, by0 + 12, CW - 64, by1 - by0 - 24)
+        c.fillStyle = '#9aa3ad'
+        for (const [rx, ry] of [[28, by0 + 8], [CW - 28, by0 + 8], [28, by1 - 8], [CW - 28, by1 - 8]]) { c.beginPath(); c.arc(x0 + rx, ry, 4, 0, 7); c.fill() }
+        c.fillStyle = fg; c.textAlign = 'center'
+        c.font = 'bold 56px system-ui,sans-serif'; c.fillText(t1, x0 + CW / 2, by0 + 86)
+        c.font = 'bold 34px system-ui,sans-serif'; c.fillText(t2, x0 + CW / 2, by0 + 140)
+        c.fillStyle = 'rgba(255,255,255,0.07)'; c.fillRect(x0 + 20, by0, CW - 40, 30)
+        weather(x0, 0.7)
+      })
+    })
+  }
+
   // 澳門小廣場：葡式黑白波浪碎石路鋪面＋圓形噴泉＋外框
   function getMacauPlazaTex() {
     return makeCanvasTex('macau_plaza_v1', 1024, 384, (c, w, h) => {
@@ -4518,86 +4684,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
       if (isMacauVenue) {
         // 磁磚／拱龕／壁畫／贊助板立面：單一貼圖圖集（5 格）、單一 draw call；店名皆為虛構
-        const panelTex = makeCanvasTex('macau_wall_panels_v1', 1280, 256, (c, w, h) => {
-          const cw = w / 5
-          // 0: 藍白磁磚
-          c.fillStyle = '#f4f1e8'
-          c.fillRect(0, 0, cw, h)
-          for (let ty = 0; ty < 8; ty++) for (let tx = 0; tx < 8; tx++) {
-            const x = tx * 32, y = ty * 32
-            c.strokeStyle = '#2d5aa0'
-            c.lineWidth = 1.5
-            c.strokeRect(x + 1, y + 1, 30, 30)
-            c.fillStyle = (tx + ty) % 2 ? '#2d5aa0' : '#5f8fd0'
-            c.beginPath()
-            c.arc(x + 16, y + 16, 7, 0, 7)
-            c.fill()
-            c.fillStyle = '#f4f1e8'
-            c.fillRect(x + 14, y + 6, 4, 20)
-            c.fillRect(x + 6, y + 14, 20, 4)
-          }
-          // 1: 赭色灰泥＋拱龕
-          c.fillStyle = '#d9a96a'
-          c.fillRect(cw, 0, cw, h)
-          for (let a = 0; a < 2; a++) {
-            const ax = cw + 30 + a * 110
-            c.fillStyle = '#3b2a1e'
-            c.beginPath()
-            c.moveTo(ax, h - 18)
-            c.lineTo(ax, 110)
-            c.arc(ax + 36, 110, 36, Math.PI, 0)
-            c.lineTo(ax + 72, h - 18)
-            c.fill()
-            c.strokeStyle = '#f2e6cf'
-            c.lineWidth = 5
-            c.stroke()
-          }
-          c.fillStyle = '#2d5aa0'
-          c.fillRect(cw, h - 16, cw, 16)
-          // 2: 壁畫（海、帆船、日出，虛構標語）
-          const grd = c.createLinearGradient(0, 0, 0, h)
-          grd.addColorStop(0, '#f7c872')
-          grd.addColorStop(0.55, '#f08a5d')
-          grd.addColorStop(1, '#2a4f8f')
-          c.fillStyle = grd
-          c.fillRect(cw * 2, 0, cw, h)
-          c.fillStyle = '#fff3c4'
-          c.beginPath()
-          c.arc(cw * 2 + 150, 120, 42, 0, 7)
-          c.fill()
-          c.fillStyle = '#1d3b73'
-          for (let k = 0; k < 6; k++) {
-            c.beginPath()
-            c.ellipse(cw * 2 + 30 + k * 44, 190 + (k % 2) * 8, 30, 12, 0, 0, 7)
-            c.fill()
-          }
-          c.fillStyle = '#f8f5ec'
-          c.beginPath()
-          c.moveTo(cw * 2 + 70, 170)
-          c.lineTo(cw * 2 + 70, 96)
-          c.lineTo(cw * 2 + 122, 170)
-          c.fill()
-          c.fillStyle = '#fff'
-          c.font = 'bold 26px system-ui,sans-serif'
-          c.textAlign = 'center'
-          c.fillText('MAR E LUZ', cw * 2 + cw / 2, 40)
-          // 3, 4: 贊助板
-          const boards = [['COSTA AZUL', 'SEGUROS', '#0f2a5c', '#ffd166'], ['PORTO DOURADO', 'CAFÉ · 咖啡', '#3a1218', '#ffe9b0']]
-          boards.forEach(([t1, t2, bg, fg], bi) => {
-            const x0 = cw * (3 + bi)
-            c.fillStyle = bg
-            c.fillRect(x0, 0, cw, h)
-            c.strokeStyle = fg
-            c.lineWidth = 6
-            c.strokeRect(x0 + 8, 8, cw - 16, h - 16)
-            c.fillStyle = fg
-            c.textAlign = 'center'
-            c.font = 'bold 38px system-ui,sans-serif'
-            c.fillText(t1, x0 + cw / 2, 118)
-            c.font = 'bold 28px system-ui,sans-serif'
-            c.fillText(t2, x0 + cw / 2, 170)
-          })
-        })
+        const panelTex = getMacauPanelTex()
         panelTex.wrapS = panelTex.wrapT = THREE.ClampToEdgeWrapping
         const qPos = [], qUv = [], qIdx = []
         for (let i = wStart; i + 2 <= wEnd; i += 2) {
@@ -4615,7 +4702,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
             const lat = wallOff - 0.07
             qPos.push(p.x + r.x * lat, p.y + y0, p.z + r.z * lat, p.x + r.x * lat, p.y + y1, p.z + r.z * lat)
             const ux = (cell + 1 - c / 2) / 5
-            qUv.push(ux, 0, ux, 1)
+            qUv.push(ux, y0 / 6, ux, y1 / 6)
           }
           for (let c = 0; c < 2; c++) {
             const a = base + c * 2, b = a + 1, c2 = a + 2, d = a + 3
@@ -4630,31 +4717,57 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           qGeo.computeVertexNormals()
           trackGroup.add(new THREE.Mesh(qGeo, new THREE.MeshStandardMaterial({ map: panelTex, roughness: 0.78, side: THREE.DoubleSide })))
         }
-        // 牆頭垂落的灌木與九重葛（單一 InstancedMesh；低畫質略過）
+        // 牆頭九重葛：許多小葉卡（沿用樹冠葉叢著色器），洋紅與綠混色、不規則間距、高度 ≤1.2 m、只在牆高 ≥2.4 m 處
         if (quality !== 'low') {
-          const vegList = []
-          for (let i = wStart; i <= wEnd; i += 2) {
-            const hh = wallHAt(i)
-            if (hash2(i, 91) < 0.15) continue
-            const hang = hash2(i, 92) < 0.4
-            vegList.push([i, hh, hang, hash2(i, 93)])
+          const bgTex = makeCanvasTex('macau_bougain_v1', 256, 256, (g, w, h) => {
+            g.clearRect(0, 0, w, h)
+            const greens = ['#2c5a2a', '#3a6b30', '#4a7d38']
+            const pinks = ['#cf5b97', '#dc78ac', '#b8488a', '#e690bb']
+            for (let k = 0; k < 46; k++) {
+              const a = hash2(k, 5.1) * 6.28, r = 20 + hash2(k, 6.3) * 92
+              const x = 128 + Math.cos(a) * r, y = 128 + Math.sin(a) * r * 0.8
+              g.fillStyle = greens[k % 3]
+              g.beginPath(); g.ellipse(x, y, 17, 9, a, 0, 7); g.fill()
+            }
+            for (let k = 0; k < 70; k++) {
+              const a = hash2(k, 8.7) * 6.28, r = 10 + Math.pow(hash2(k, 9.9), 0.8) * 108
+              const x = 128 + Math.cos(a) * r, y = 128 + Math.sin(a) * r * 0.85
+              g.fillStyle = pinks[k % 4]
+              g.beginPath(); g.ellipse(x, y, 11, 8, a + 0.7, 0, 7); g.fill()
+              g.fillStyle = 'rgba(255,230,240,0.5)'
+              g.beginPath(); g.arc(x + 1, y, 2.2, 0, 7); g.fill()
+            }
+          })
+          const vp = [], vu = [], vs = [], vc = [], vw = [], vi = []
+          for (let k = 0; k < 14; k++) {
+            const a = hash2(k, 21) * 6.28, rr = 0.1 + hash2(k, 22) * 0.38
+            const cx = Math.cos(a) * rr * 1.5, cy = 0.1 + hash2(k, 23) * 0.62, cz = Math.sin(a) * rr * 0.45
+            const nx = cx * 0.5, ny = 1, nz = cz
+            const nl = Math.hypot(nx, ny, nz)
+            appendLeafCard(vp, vu, vs, vc, vw, vi, cx, cy, cz, hash2(k, 24) * 6.28, (hash2(k, 25) - 0.5) * 1.2, 0.42 + hash2(k, 26) * 0.22, 0.42 + hash2(k, 27) * 0.2, nx / nl, ny / nl, nz / nl, 0.78 + hash2(k, 28) * 0.22, 0.3)
           }
-          const vegInst = new THREE.InstancedMesh(
-            new THREE.SphereGeometry(1, 8, 6),
-            new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9 }),
-            vegList.length
-          )
-          const greens = ['#4f7a3a', '#3f6b34', '#6b8f3d', '#2f5a2d'].map((c) => new THREE.Color(c))
-          const bloom = new THREE.Color('#c2417a')
+          const bgGeo = new THREE.BufferGeometry()
+          bgGeo.setAttribute('position', new THREE.Float32BufferAttribute(vp, 3))
+          bgGeo.setAttribute('uv', new THREE.Float32BufferAttribute(vu, 2))
+          bgGeo.setAttribute('aSmoothN', new THREE.Float32BufferAttribute(vs, 3))
+          bgGeo.setAttribute('aLeafCol', new THREE.Float32BufferAttribute(vc, 3))
+          bgGeo.setAttribute('aWind', new THREE.Float32BufferAttribute(vw, 1))
+          bgGeo.setIndex(vi)
+          const vegList = []
+          for (let i = wStart; i <= wEnd; i += 1) {
+            const hh = wallHAt(i)
+            if (hh < 2.4 || hash2(i, 91) < 0.4) continue
+            vegList.push([i, hh, hash2(i, 92) < 0.35, hash2(i, 93)])
+          }
+          const vegInst = new THREE.InstancedMesh(bgGeo, createFoliageShaderMat(bgTex, theme, skySunDir, false), vegList.length)
           vegList.forEach(([i, hh, hang, hv], k) => {
-            const p = samplePts[i], r = sampleRights[i]
-            const lat = wallOff - (hang ? 0.35 : 0.15)
-            pDummy.position.set(p.x + r.x * lat, p.y + hh + (hang ? -0.5 - hv * 0.9 : 0.15), p.z + r.z * lat)
+            const p = samplePts[i], r = sampleRights[i], sc = 1.1 + hv * 0.5
+            const lat = wallOff - (hang ? 0.3 : 0.12) + (hv - 0.5) * 0.2
+            pDummy.position.set(p.x + r.x * lat, p.y + hh + (hang ? -0.95 : 0.0), p.z + r.z * lat)
             pDummy.rotation.set(0, hv * 6.28, 0)
-            pDummy.scale.set(0.5 + hv * 0.55, hang ? 0.5 + hv * 0.7 : 0.28 + hv * 0.22, 0.4)
+            pDummy.scale.set(sc * (hang ? 0.8 : 1.2), sc, sc)
             pDummy.updateMatrix()
             vegInst.setMatrixAt(k, pDummy.matrix)
-            vegInst.setColorAt(k, hv > 0.85 ? bloom : greens[Math.floor(hv * 40) % greens.length])
           })
           vegInst.frustumCulled = false
           trackGroup.add(vegInst)
@@ -5895,7 +6008,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           const u = cu - 0.012 + (k / 16) * 0.026 + (hash2(k, si + 130) - 0.5) * 0.003
           crowd.push([u, halfW + 1.7 + hash2(k, si + 140) * 2.6, hash2(k, si + 150), k < 3])
         }
-        for (let k = 0; k < 5; k++) flags.push([cu - 0.01 + k * 0.005, halfW + 3.4, si * 5 + k])
+        for (let k = 0; k < 3; k++) flags.push([cu - 0.008 + k * 0.007 + hash2(k, si + 160) * 0.002, halfW + 3.4, si * 3 + k])
       })
       const peopleInst = new THREE.InstancedMesh(fy.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }), crowd.length)
       const shirt = ['#ffffff', '#f0c05a', '#e86a5a', '#7ab0ea', '#9bd98c', '#d8d8d8'].map((c) => new THREE.Color(c))
@@ -5920,17 +6033,24 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       flagMat.onBeforeCompile = (sh) => {
         sh.uniforms.uFlagT = flagT
         sh.vertexShader = sh.vertexShader
-          .replace('#include <common>', '#include <common>\nuniform float uFlagT;')
+          .replace('#include <common>', '#include <common>\nuniform float uFlagT;\nvarying float vFold;')
           .replace('#include <begin_vertex>', [
             'vec3 transformed = vec3(position);',
-            'float fw = position.x / 1.8;',
-            'float ph = uFlagT * 4.6 + position.x * 3.2 + instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;',
-            'transformed.z += sin(ph) * 0.28 * fw;',
-            'transformed.y += sin(ph * 0.7 + 1.3) * 0.08 * fw;',
+            'float fw = position.x / 1.2;',
+            'float ph = uFlagT * 4.6 + position.x * 6.0 + position.y * 1.6 + instanceMatrix[3].x * 0.37 + instanceMatrix[3].z * 0.23;',
+            'transformed.z += sin(ph) * 0.2 * fw;',
+            'transformed.y += sin(ph * 0.7 + 1.3) * 0.05 * fw;',
+            'vFold = cos(ph) * fw;',
           ].join('\n'))
       }
-      flagMat.customProgramCacheKey = () => 'macau-flag-v1'
-      const flagInst = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.8, 1.1, 8, 2).translate(0.9, 0, 0), flagMat, flags.length)
+      flagMat.onBeforeCompile = ((orig) => (sh) => {
+        orig(sh)
+        sh.fragmentShader = sh.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying float vFold;')
+          .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 0.72 + 0.4 * (vFold * 0.5 + 0.5);')
+      })(flagMat.onBeforeCompile)
+      flagMat.customProgramCacheKey = () => 'macau-flag-v2'
+      const flagInst = new THREE.InstancedMesh(new THREE.PlaneGeometry(1.2, 0.75, 12, 3).translate(0.6, 0, 0), flagMat, flags.length)
       const fCols = ['#facc15', '#ef4444', '#22a35a', '#2563eb', '#ffffff'].map((c) => new THREE.Color(c))
       flags.forEach(([u, lat, k], idx) => {
         const p = curve.getPointAt((u + 1) % 1), t = curve.getTangentAt((u + 1) % 1).normalize()
@@ -5940,7 +6060,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         ld.scale.set(1, 1, 1)
         ld.updateMatrix()
         poleInst.setMatrixAt(idx, ld.matrix)
-        ld.position.y += 4.55
+        ld.position.y += 4.7
         ld.rotation.set(0, Math.atan2(-t.z, t.x), 0)
         ld.updateMatrix()
         flagInst.setMatrixAt(idx, ld.matrix)
