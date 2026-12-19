@@ -196,7 +196,7 @@ describe('racing room engine', () => {
 		expect(RACING_CLIENT_JS).toContain('function cabinMat(kind, params')
 		expect(RACING_CLIENT_JS).toContain('attribute vec3 aBldgCol;')
 		expect(RACING_CLIENT_JS).toContain('BLDG_ROOFS[bp.styleId]')
-		expect(RACING_CLIENT_JS).toContain("'bot_pine_bough_v2'")
+		expect(RACING_CLIENT_JS).toContain("'bot_spruce_atlas_v1'")
 		// 體驗層：駕照挑戰資料表、三段計時、重播機位射線檢查、成績單
 		expect(RACING_CLIENT_JS).toContain('const RX_CHALLENGES = [')
 		expect(RACING_CLIENT_JS).toContain('__RACE_CHALLENGES__')

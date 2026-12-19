@@ -1329,6 +1329,28 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     if (cached >= 0) return cached
     return (hashTable[k] = hash2Raw(ix, iy))
   }
+  // 梯度噪聲（-1..1）：值噪聲的等高線會沿格線走，做山形會切出方正的尖錐
+  const gradPerm = new Uint8Array(512)
+  for (let i = 0; i < 256; i++) gradPerm[i] = i
+  for (let i = 255, s = 7919; i > 0; i--) {
+    s = (s * 16807) % 2147483647
+    const j = s % (i + 1), v = gradPerm[i]
+    gradPerm[i] = gradPerm[j]
+    gradPerm[j] = v
+  }
+  for (let i = 0; i < 256; i++) gradPerm[i + 256] = gradPerm[i]
+  const gradX = Float64Array.from({ length: 16 }, (_, i) => Math.cos((i / 16) * Math.PI * 2 + 0.2) * 1.5)
+  const gradY = Float64Array.from({ length: 16 }, (_, i) => Math.sin((i / 16) * Math.PI * 2 + 0.2) * 1.5)
+  function gnoise2(x, y) {
+    const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy
+    const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10), uy = fy * fy * fy * (fy * (fy * 6 - 15) + 10)
+    const a = gradPerm[ix & 255], b = gradPerm[(ix + 1) & 255], y0 = iy & 255, y1 = (iy + 1) & 255
+    const g00 = gradPerm[a + y0] & 15, g10 = gradPerm[b + y0] & 15, g01 = gradPerm[a + y1] & 15, g11 = gradPerm[b + y1] & 15
+    const n00 = gradX[g00] * fx + gradY[g00] * fy, n10 = gradX[g10] * (fx - 1) + gradY[g10] * fy
+    const n01 = gradX[g01] * fx + gradY[g01] * (fy - 1), n11 = gradX[g11] * (fx - 1) + gradY[g11] * (fy - 1)
+    const p = n00 + (n10 - n00) * ux, q = n01 + (n11 - n01) * ux
+    return p + (q - p) * uy
+  }
   function vnoise2(x, y) {
     const ix = Math.floor(x), iy = Math.floor(y)
     const fx = x - ix, fy = y - iy
@@ -1658,6 +1680,44 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  sfG = g1 * 0.16 * fade;',
       '}',
     ].join('\n'),
+    // 高山：岩層色帶、依坡度／凹凸／高度積雪、林線以下的暗色林帶；vMt = (日照可見度, 凹陷度)
+    mountain: [
+      'vec3 sfG = vec3(0.0);',
+      'float sfRoughMul = 1.0, sfRoughMix = 0.0, sfRoughTo = 0.9;',
+      '{',
+      '  vec3 w = sfTriW(vSfN), g1, g2, g3 = vec3(0.0);',
+      '  vec3 q = vSfP * uSfScale;',
+      '  vec4 b1 = sfTri(uSfB, q * 0.0037, w, g1);',
+      '  vec4 b2 = sfTri(uSfB, q * 0.0143 + 0.37, w, g2);', // 節能檔只保留這兩層
+      '  vec4 b3 = vec4(0.5);',
+      '  float fine = 1.0 - smoothstep(700.0, 1300.0, length(vViewPosition) * uSfScale);',
+      '  if (uSfOn > 0.5) b3 = sfTri(uSfB, q * 0.049 + 0.71, w, g3);',
+      '  // 岩面起伏較強，雪面較平滑：先以岩面法線判斷積雪，再決定最終起伏',
+      '  vec3 gr = g1 * 1.1 + g2 * 1.5 + g3 * 0.9 * fine;',
+      '  vec3 rn = normalize(vSfN - (gr - vSfN * dot(gr, vSfN)));',
+      '  float alt = q.y / 260.0;',
+      '  float snow = smoothstep(0.50, 0.64, rn.y * 0.72 + vSfN.y * 0.22 + vMt.y * 0.55 + (b2.r - 0.5) * 0.22 + clamp(alt, 0.0, 1.2) * 0.07);',
+      '  // 岩層：略微傾斜的水平色帶',
+      '  float sy = q.y + q.x * 0.16 - q.z * 0.07 + (b1.r - 0.5) * 34.0;',
+      '  float band = texture2D(uSfB, vec2(sy * 0.0085, 0.31)).r;',
+      '  float seam = texture2D(uSfB, vec2(sy * 0.034, 0.77)).r;',
+      '  vec3 rock = mix(vec3(0.105, 0.110, 0.122), vec3(0.275, 0.255, 0.235), smoothstep(0.32, 0.68, band));',
+      '  rock *= (0.62 + 0.62 * b2.r) * (0.66 + 0.68 * b3.r) * (0.74 + 0.5 * seam) * (1.0 - 0.45 * b2.a);',
+      '  // 岩縫與岩階上的薄雪',
+      '  float dustS = smoothstep(0.56, 0.74, b3.r * 0.55 + rn.y * 0.55 + (seam - 0.5) * 0.3);',
+      '  rock = mix(rock, uSfTint * 0.72, dustS * 0.55);',
+      '  vec3 sn = uSfTint * (0.90 + 0.14 * b2.r);',
+      '  vec3 c = mix(rock, sn, snow);',
+      '  // 林線以下：遠看成片的針葉林，樹冠間透出積雪',
+      '  float fo = uSfCover * (1.0 - smoothstep(22.0, 92.0, q.y + (b1.r - 0.5) * 120.0)) * smoothstep(0.46, 0.66, vSfN.y) * smoothstep(0.40, 0.54, b1.r * 0.5 + b2.r * 0.5);',
+      '  c = mix(c, mix(vec3(0.030, 0.050, 0.046), vec3(0.20, 0.24, 0.26), smoothstep(0.50, 0.78, b3.r)), fo * 0.86);',
+      '  // 山體自身投影：烘焙日照可見度，陰影面只剩偏藍天光',
+      '  c *= mix(vec3(0.40, 0.49, 0.64), vec3(1.0), vMt.x) * (1.0 - 0.30 * clamp(vMt.y * 1.4, 0.0, 1.0) * (1.0 - snow));',
+      '  diffuseColor.rgb = c;',
+      '  sfG = mix(gr, g1 * 0.45 + g2 * 0.5 + g3 * 0.18 * fine, snow * (1.0 - fo));',
+      '  sfRoughMix = 1.0; sfRoughTo = mix(0.93, 0.80, snow);',
+      '}',
+    ].join('\n'),
     ground: [
       'vec3 sfG = vec3(0.0);',
       'float sfRoughMul = 1.0, sfRoughMix = 0.0, sfRoughTo = 0.9;',
@@ -1694,7 +1754,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       Object.assign(sh.uniforms, uni)
       wxAttach(sh)
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vSfP, vSfN;' + (kind === 'road' ? '\nattribute float aWxLine;\nvarying float vWxLine;' : ''))
+        .replace('#include <common>', '#include <common>\nvarying vec3 vSfP, vSfN;' + (kind === 'road' ? '\nattribute float aWxLine;\nvarying float vWxLine;' : kind === 'mountain' ? '\nattribute vec2 aMt;\nvarying vec2 vMt;' : ''))
         .replace('#include <begin_vertex>', [
           '#include <begin_vertex>',
           'vec4 sfW = vec4(transformed, 1.0);',
@@ -1705,9 +1765,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           '#endif',
           'vSfP = (modelMatrix * sfW).xyz;',
           'vSfN = normalize(mat3(modelMatrix) * sfNrm + vec3(0.0, 1e-5, 0.0));',
-        ].concat(kind === 'road' ? ['vWxLine = aWxLine;'] : []).join('\n'))
+        ].concat(kind === 'road' ? ['vWxLine = aWxLine;'] : kind === 'mountain' ? ['vMt = aMt;'] : []).join('\n'))
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\n' + SURFACE_DECL + (kind === 'road' ? '\nvarying float vWxLine;' : ''))
+        .replace('#include <common>', '#include <common>\n' + SURFACE_DECL + (kind === 'road' ? '\nvarying float vWxLine;' : kind === 'mountain' ? '\nvarying vec2 vMt;' : ''))
         .replace('#include <color_fragment>', '#include <color_fragment>\n' + SURFACE_GLSL[kind] + (kind === 'road' ? '' : '\ndiffuseColor.rgb *= 1.0 - 0.24 * uWxWet;'))
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(roughnessFactor * sfRoughMul, sfRoughTo, sfRoughMix), 0.04, 1.0);' + (kind === 'road' ? '' : '\nroughnessFactor = max(0.04, roughnessFactor * (1.0 - 0.34 * uWxWet));'))
         // 光滑水膜的高光可能超過半浮點上限（65504）變成 Inf，調色後成為黑點
@@ -1719,6 +1779,18 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           'if (!(dot(sfNw, sfNw) > 0.5)) sfNw = vec3(0.0, 1.0, 0.0);',
           'normal = normalize((viewMatrix * vec4(sfNw - (sfG - sfNw * dot(sfG, sfNw)), 0.0)).xyz);',
         ].join('\n'))
+    }
+    if (kind === 'mountain') {
+      // 高山霧：谷底濃、山頂淡，遠峰仍保有明暗層次
+      const base = mat.onBeforeCompile
+      mat.onBeforeCompile = (sh) => {
+        base(sh)
+        sh.fragmentShader = sh.fragmentShader.replace('#include <fog_fragment>', [
+          'float mtF = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth);',
+          'mtF *= mix(0.92, 0.50, smoothstep(-20.0, 230.0, vSfP.y));',
+          'gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor * vec3(0.80, 0.90, 1.0), mtF);',
+        ].join('\n'))
+      }
     }
     mat.customProgramCacheKey = () => 'surface-' + kind
     return mat
@@ -2931,42 +3003,101 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }, 1, 1, true)
   }
 
-  function getPineBoughCutoutTex() {
-    return makeCanvasTex('bot_pine_bough_v2', 512, 512, (g, w, h) => {
-      g.clearRect(0, 0, w, h)
-      // 雲杉主枝與分枝骨架
-      g.strokeStyle = '#473020'
-      g.lineWidth = 8
+  // 雲杉圖集 1024²：左半＝整棵樹側影（遠景與樹心）、右上＝枝條俯視、右下＝枝條側視（小枝成簾下垂）
+  function getSpruceAtlasTex() {
+    return makeCanvasTex('bot_spruce_atlas_v1', 1024, 1024, (g) => {
+      g.clearRect(0, 0, 1024, 1024)
       g.lineCap = 'round'
-      g.beginPath(); g.moveTo(w * 0.5, h * 0.94); g.lineTo(w * 0.5, h * 0.14); g.stroke()
-      const branches = [
-        [0.5, 0.80, 0.18, 0.58], [0.5, 0.80, 0.82, 0.58],
-        [0.5, 0.62, 0.16, 0.38], [0.5, 0.62, 0.84, 0.38],
-        [0.5, 0.42, 0.24, 0.22], [0.5, 0.42, 0.76, 0.22],
-      ]
-      g.lineWidth = 4
-      for (const [ax, ay, bx, by] of branches) {
-        g.beginPath(); g.moveTo(ax * w, ay * h); g.lineTo(bx * w, by * h); g.stroke()
+      const rn = (a, b) => hash2(a, b)
+      const GREENS = ['#14261c', '#1b3325', '#23402d', '#2d4d34', '#19302a', '#38583a']
+      const SNOW = ['#eef4fa', '#dfe9f3', '#c9d8e8']
+      const line = (x0, y0, x1, y1, w, c) => {
+        g.strokeStyle = c
+        g.lineWidth = w
+        g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke()
       }
-      // 細密針葉：沿主枝與分枝兩側長出，上緣帶霜雪
-      const limbs = [...branches, [0.5, 0.94, 0.5, 0.06], [0.5, 0.72, 0.5, 0.06]]
-      for (let i = 0; i < 1500; i++) {
-        const b = limbs[i % limbs.length]
-        const t = hash2(i, 2.1)
-        const bx = (b[0] + (b[2] - b[0]) * t) * w + (hash2(i, 3.3) - 0.5) * 22
-        const by = (b[1] + (b[3] - b[1]) * t) * h + (hash2(i, 4.7) - 0.5) * 22
-        const side = i % 2 ? 1 : -1
-        const ang = Math.atan2((b[3] - b[1]) * h, (b[2] - b[0]) * w) + side * (0.35 + hash2(i, 6.1) * 0.7)
-        const len = 26 + hash2(i, 8.3) * 26
-        const frost = i > 1200 && i % 3 === 0
-        g.strokeStyle = frost ? '#dbeafe' : ['#12361c', '#1c4d28', '#256032', '#173f24'][i % 4]
-        g.lineWidth = frost ? 3.6 : 4.6
+      // 小枝：中軸＋兩側密生針葉
+      const twig = (x, y, ang, len, seed, tone) => {
+        const ca = Math.cos(ang), sa = Math.sin(ang)
+        line(x, y, x + ca * len, y + sa * len, 3.2, '#2a2a1e')
+        for (let i = 0; i < len / 2.1; i++) {
+          const t = i / (len / 2.1), px = x + ca * len * t, py = y + sa * len * t
+          for (const s of [-1, 1]) {
+            const a = ang + s * (0.62 + rn(seed + i, 3) * 0.4), l = (8.5 + rn(seed + i, 5) * 5) * (1 - t * 0.45)
+            line(px, py, px + Math.cos(a) * l, py + Math.sin(a) * l, 2.1, GREENS[Math.min(5, Math.floor(rn(seed + i, 7 + s) * 4 + tone))])
+          }
+        }
+      }
+      // 右上：枝條俯視（v=0 在樹幹端），羽狀分枝、中段最寬，上面壓著積雪
+      g.save()
+      g.beginPath(); g.rect(518, 4, 502, 504); g.clip()
+      line(768, 506, 768, 40, 7, '#33291d')
+      for (let k = 0; k < 23; k++) {
+        const t = k / 23, y = 492 - t * 440
+        const len = 225 * Math.sin(Math.min(1, 0.22 + t * 1.15) * Math.PI * 0.5) * (1 - Math.pow(t, 2.2)) + 34
+        for (const s of [-1, 1]) twig(768, y, -Math.PI / 2 + s * (1.02 - t * 0.42), len * (0.86 + rn(k, 11 + s) * 0.2), k * 31 + s * 7 + 40, t * 2)
+      }
+      twig(768, 90, -Math.PI / 2, 70, 900, 2)
+      for (let i = 0; i < 620; i++) {
+        const t = rn(i, 21), s = rn(i, 22) < 0.5 ? -1 : 1, d = Math.pow(rn(i, 23), 1.35)
+        const reach = 190 * Math.sin(Math.min(1, 0.22 + t * 1.15) * Math.PI * 0.5) * (1 - Math.pow(t, 2.2)) + 14
+        if (gnoise2(t * 7 + s * 9, d * 3.1 + 5) < -0.12) continue
+        const a = -Math.PI / 2 + s * (1.02 - t * 0.42), x = 768 + Math.cos(a) * reach * d, y = 492 - t * 440 + Math.sin(a) * reach * d
+        const l = 7 + rn(i, 24) * 12
+        line(x, y, x + Math.cos(a) * l, y + Math.sin(a) * l, 4 + rn(i, 25) * 5, SNOW[i % 3])
+      }
+      g.restore()
+      // 右下：枝條側視（u=0 在樹幹端），小枝一束束下垂，上緣一道積雪
+      g.save()
+      g.beginPath(); g.rect(518, 516, 502, 504); g.clip()
+      for (let k = 0; k < 64; k++) {
+        const t = rn(k, 31) * 0.96, x = 520 + t * 496
+        const len = (150 + rn(k, 32) * 250) * Math.pow(Math.sin(Math.min(1, 0.25 + (1 - t) * 0.95) * Math.PI * 0.5), 1.2) * (1 - 0.55 * t)
+        twig(x, 540 + rn(k, 33) * 18, Math.PI / 2 - 0.16 + (rn(k, 34) - 0.5) * 0.34, len, k * 29 + 300, (1 - k / 64) * 0.4 + k / 64)
+      }
+      line(518, 538, 1016, 538, 8, '#2b281c')
+      for (let i = 0; i < 190; i++) {
+        const t = rn(i, 41), x = 520 + t * 490, top = rn(i, 42)
+        if (gnoise2(t * 9 + 3, 2.5) < -0.2) continue
+        const y = 531 + top * top * 58
+        line(x, y, x + 10 + rn(i, 43) * 10, y + 3 + rn(i, 44) * 8, 5 + (1 - top) * 6, SNOW[i % 3])
+      }
+      g.restore()
+      // 左半：整棵樹。由下往上疊，每層枝條自樹幹外展下垂，枝上積雪、枝下深影
+      g.save()
+      g.beginPath(); g.rect(4, 4, 504, 1016); g.clip()
+      line(256, 1020, 256, 60, 13, '#2c2319')
+      const TI = 34
+      for (let ti = 0; ti < TI; ti++) {
+        const f = ti / (TI - 1), y = 958 - f * 900, R = 232 * Math.pow(1 - f, 0.82) + 9
+        g.fillStyle = 'rgba(9,17,14,0.94)'
         g.beginPath()
-        g.moveTo(bx, by)
-        g.lineTo(bx + Math.cos(ang) * len, by + Math.sin(ang) * len)
-        g.stroke()
+        g.moveTo(256, y - 46)
+        g.lineTo(256 + R * 0.62, y + 24); g.lineTo(256 - R * 0.62, y + 24)
+        g.fill()
+        const n = Math.round(17 - f * 9)
+        for (let k = 0; k < n; k++) {
+          // 方位角投影：先畫後側與兩側，再畫正面
+          const c = Math.cos((k / (n - 1)) * Math.PI) * (0.94 + rn(ti * 19 + k, 51) * 0.14), rr = R * Math.abs(c), s = c < 0 ? -1 : 1
+          const drop = 20 + R * 0.20 + (1 - Math.abs(c)) * 24, jy = (rn(ti * 19 + k, 52) - 0.5) * 18
+          const N = Math.max(4, Math.round(rr / 8))
+          for (let q = 0; q <= N; q++) {
+            const t = q / N, x = 256 + s * rr * t, yy = y + jy + drop * (t * 1.5 - t * t * 0.55)
+            const hang = (16 + R * 0.12) * (1 - t * 0.55), tn = Math.min(5, Math.floor(rn(ti * 19 + k, q + 60) * 3 + t * 2.4))
+            for (let z = 0; z < 3; z++) line(x + (z - 1) * 4, yy, x + (z - 1) * 4 + s * 5, yy + hang * (0.7 + rn(ti + q, z + 80) * 0.5), 3, GREENS[Math.max(0, tn - z)])
+          }
+          if (rn(ti * 19 + k, 53) < 0.80) {
+            const a = 0.18 + rn(ti * 19 + k, 54) * 0.2, b = 0.82 + rn(ti * 19 + k, 55) * 0.16
+            for (let q = 0; q < 8; q++) {
+              const t = a + ((b - a) * q) / 8, x = 256 + s * rr * t, yy = y + jy + drop * (t * 1.5 - t * t * 0.55) - 2
+              if (rn(ti * 19 + k, q + 90) < 0.78) line(x, yy, x + (s * rr * (b - a)) / 9, yy + drop * 0.07, 4 + rn(q, ti + 95) * 4, SNOW[(q + ti) % 3])
+            }
+          }
+        }
       }
-    }, 1, 1, true)
+      line(256, 78, 256, 14, 5, '#2d4d34')
+      g.restore()
+    })
   }
 
   function createFoliageShaderMat(mapTex, theme, skySunDir, isPine) {
@@ -3000,7 +3131,16 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       WX_AIR_GLSL,
       'void main() {',
       '  vec4 tex = texture2D(uMap, vUv);',
-      '  if (tex.a < 0.38) discard;',
+      '  float cover = 1.0;',
+      '  if (uIsPine > 0.5) {',
+      '    // 細針葉在遠處 mipmap 會被平均到門檻以下而變稀疏：依縮小倍率補回覆蓋率，並以 MSAA 覆蓋遮罩柔化邊緣',
+      '    vec2 tx = fwidth(vUv) * 1024.0;',
+      '    float mip = max(0.0, log2(max(tx.x, tx.y)));',
+      '    float al = tex.a * (1.0 + 0.28 * mip);',
+      '    cover = clamp((al - 0.42) / max(fwidth(al), 0.08) + 0.5, 0.0, 1.0);',
+      '    if (cover < 0.3) discard;',
+      '    tex.rgb /= max(tex.a, 0.35) * 0.35 + 0.65;',
+      '  } else if (tex.a < 0.38) discard;',
       '  vec3 n = normalize(vSmoothN);',
       '  vec3 view = normalize(cameraPosition - vWorld);',
       '  // 葉片表面 dFdx/dFdy 微起伏',
@@ -3022,7 +3162,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  float dist = length(cameraPosition - vWorld);',
       '  float fogF = 1.0 - exp(-pow(dist * 0.00105, 2.0));',
       '  col = wxAerial(col, uFog, fogF, vWorld);',
-      '  gl_FragColor = vec4(col, 1.0);',
+      '  gl_FragColor = vec4(col, cover);',
       '}',
     ].join('\n')
     const mat = new THREE.ShaderMaterial({
@@ -3040,7 +3180,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       fragmentShader: folFrag,
       side: THREE.DoubleSide,
       extensions: { derivatives: true },
+      alphaToCoverage: Boolean(isPine),
     })
+    if (isPine) {
+      // 陰影深度材質會向本材質取 map／alphaTest：不設的話枝卡會投出整片方形影子
+      mat.map = mapTex
+      mat.alphaTest = 0.4
+    }
     foliageTimeUniforms.push(mat.uniforms.uTime)
     return mat
   }
@@ -3139,50 +3285,77 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
 
     if (propType === 'pine') {
-      // 阿爾卑斯高山雲杉：板根樹幹 + 13 層下垂針葉枝卡牌，樹幹外包深綠內芯避免從枝縫外露
+      // 阿爾卑斯雲杉：16 層枝條，每枝＝下彎的俯視枝面＋垂掛的側視枝簾；樹心以整樹側影填滿，不露空隙
       const ty = createYard()
-      for (let r = 0; r < 4; r++) {
-        const ra = (r / 4) * Math.PI * 2 + 0.3
-        ty.rod([Math.cos(ra) * 0.55, -0.35, Math.sin(ra) * 0.55], [0, 0.75, 0], 0.15, '#4b3324', 0.11, 6)
+      for (let r = 0; r < 5; r++) {
+        const ra = (r / 5) * Math.PI * 2 + 0.3
+        ty.rod([Math.cos(ra) * 0.52, -0.4, Math.sin(ra) * 0.52], [0, 0.7, 0], 0.14, '#3a2c22', 0.10, 6)
       }
-      ty.rod([0, -0.4, 0], [0, 8.6, 0], 0.30, '#563928', 0.03, 8)
-      ty.rod([0, 1.25, 0], [0, 8.9, 0], 0.62, '#1d3d26', 0.04, 8)
-
-      const TIERS = 13
+      ty.rod([0, -0.5, 0], [0, 9.0, 0], 0.27, '#453529', 0.03, 9)
+      const vtx = (x, y, z, u, v, nx, ny, nz, ao, wd) => {
+        const l = Math.hypot(nx, ny, nz)
+        posArr.push(x, y, z); uvArr.push(u, v); smArr.push(nx / l, ny / l, nz / l)
+        colArr.push(ao, ao, ao * 1.03); windArr.push(wd)
+        return posArr.length / 3 - 1
+      }
+      const quad = (a, b, c, d) => idxArr.push(a, b, c, a, c, d)
+      const TIERS = 16
       for (let ti = 0; ti < TIERS; ti++) {
-        const f = ti / (TIERS - 1)
-        const yBase = 1.55 + f * 7.1
-        const rad = 2.75 * Math.pow(1 - f, 0.85) + 0.42
+        const f = ti / (TIERS - 1), y0 = 1.25 + f * 7.35, R = 2.55 * Math.pow(1 - f, 0.84) + 0.34
         const count = Math.round(9 - f * 4)
         for (let k = 0; k < count; k++) {
-          const ang = (k / count) * Math.PI * 2 + ti * 0.83
-          const dx = Math.cos(ang), dz = Math.sin(ang)
-          const len = rad * (0.9 + 0.2 * hash2(ti * 11 + k, 5))
-          // 仰角超過 90° 即下垂；上下交錯，側看與俯看都有厚度
-          const pitch = (k % 2 ? 2.15 : 1.72) - f * 0.35
-          const cx = dx * len * 0.5 * Math.sin(pitch), cz = dz * len * 0.5 * Math.sin(pitch)
-          const nLen = Math.hypot(dx, 0.55, dz)
-          appendLeafCard(
-            posArr, uvArr, smArr, colArr, windArr, idxArr,
-            cx, yBase + Math.cos(pitch) * len * 0.5 + 0.1, cz, -ang + Math.PI * 0.5, pitch, Math.max(0.7, len * 0.95), len,
-            dx / nLen, 0.55 / nLen, dz / nLen, 0.55 + f * 0.45, 0.35 + f * 0.65
-          )
+          const sd = ti * 13 + k, ang = (k / count) * Math.PI * 2 + ti * 1.13 + (hash2(sd, 3) - 0.5) * 0.4
+          const dx = Math.cos(ang), dz = Math.sin(ang), L = R * (0.82 + 0.32 * hash2(sd, 5)), yb = y0 + (hash2(sd, 7) - 0.5) * 0.36
+          const W = L * 0.40 + 0.10, H = L * 0.34 + 0.16, droop = 0.62 - f * 0.66
+          const pt = (s) => [dx * L * s, yb + L * (0.14 * s - droop * s * s + 0.16 * s * s * s), dz * L * s]
+          const rows = [], hang = []
+          for (let q = 0; q <= 2; q++) {
+            const s = q / 2, [x, y, z] = pt(s), ao = 0.42 + 0.58 * s, wd = (0.15 + f * 0.5) * s
+            const v = 0.5 + 0.5 * (0.008 + s * 0.984)
+            rows.push([-1, 0, 1].map((e) => vtx(x - dz * e * W, y - Math.abs(e) * W * 0.38, z + dx * e * W, 0.75 + e * 0.244, v, dx * 0.7 - dz * e * 0.5, 0.85, dz * 0.7 + dx * e * 0.5, ao, wd)))
+            hang.push([0, 1].map((e) => vtx(x, y + 0.05 - e * H, z, 0.506 + s * 0.488, 0.492 - e * 0.484, dx, 0.42 - e * 0.3, dz, ao * (1 - e * 0.28), wd)))
+          }
+          for (let q = 0; q < 2; q++) {
+            quad(rows[q][0], rows[q][1], rows[q + 1][1], rows[q + 1][0])
+            quad(rows[q][1], rows[q][2], rows[q + 1][2], rows[q + 1][1])
+            quad(hang[q][0], hang[q][1], hang[q + 1][1], hang[q + 1][0])
+          }
         }
       }
-      // 樹頂：交叉直立的小枝蓋住主幹末端
-      for (let k = 0; k < 3; k++) {
-        appendLeafCard(posArr, uvArr, smArr, colArr, windArr, idxArr, 0, 9.0, 0, (k * Math.PI) / 3, 0, 0.75, 1.6, 0, 1, 0, 1, 1)
+      // 樹心與遠景：交叉的整樹側影；法線朝外上方，各面明暗連續
+      const silhouette = (w, y1, y2, planes, ao0) => {
+        for (let k = 0; k < planes; k++) {
+          const a = (k / planes) * Math.PI + 0.35, cx = Math.cos(a), cz = Math.sin(a), ids = []
+          for (let r = 0; r <= 2; r++) for (const e of [-1, 0, 1]) {
+            const v = r / 2, hw = w * (e ? 1 : 0)
+            ids.push(vtx(cx * hw * e, y1 + (y2 - y1) * v, cz * hw * e, 0.25 + e * 0.244, 0.008 + v * 0.984, cx * e + cz * 0.35, 0.55, cz * e - cx * 0.35, ao0 * (0.78 + 0.22 * v), 0.3 * v))
+          }
+          for (let r = 0; r < 2; r++) for (let e = 0; e < 2; e++) { const b = r * 3 + e; quad(ids[b], ids[b + 1], ids[b + 4], ids[b + 3]) }
+        }
       }
-      const crownGeo = new THREE.BufferGeometry()
-      crownGeo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3))
-      crownGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2))
-      crownGeo.setAttribute('aSmoothN', new THREE.Float32BufferAttribute(smArr, 3))
-      crownGeo.setAttribute('aLeafCol', new THREE.Float32BufferAttribute(colArr, 3))
-      crownGeo.setAttribute('aWind', new THREE.Float32BufferAttribute(windArr, 1))
-      crownGeo.setIndex(idxArr)
-      crownGeo.computeVertexNormals()
-      const res = { planterGeo, trunkGeo: ty.finish(), crownGeo, mapTex: getPineBoughCutoutTex(), isPine: true }
-      planterGeo.userData.shared = true; res.trunkGeo.userData.shared = true; crownGeo.userData.shared = true
+      const packCrown = () => {
+        const geo = new THREE.BufferGeometry()
+        geo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3))
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2))
+        geo.setAttribute('aSmoothN', new THREE.Float32BufferAttribute(smArr, 3))
+        geo.setAttribute('aLeafCol', new THREE.Float32BufferAttribute(colArr, 3))
+        geo.setAttribute('aWind', new THREE.Float32BufferAttribute(windArr, 1))
+        geo.setIndex(idxArr)
+        geo.computeVertexNormals()
+        geo.userData.shared = true
+        return geo
+      }
+      silhouette(1.55, 0.55, 9.7, 3, 0.62)
+      const crownGeo = packCrown()
+      for (const a of [posArr, uvArr, smArr, colArr, windArr, idxArr]) a.length = 0
+      silhouette(2.75, 0.2, 9.75, 3, 1)
+      const farGeo = packCrown()
+      // 樹腳雪堆（取代不合山區的石砌花壇）
+      const my = createYard()
+      my.rod([0, -0.5, 0], [0, 0.10, 0], 1.9, '#e6eef5', 1.15, 14)
+      my.rod([0, 0.10, 0], [0, 0.30, 0], 1.15, '#f1f6fa', 0.35, 14)
+      const res = { planterGeo: my.finish(), trunkGeo: ty.finish(), crownGeo, farGeo, mapTex: getSpruceAtlasTex(), isPine: true }
+      res.planterGeo.userData.shared = true; res.trunkGeo.userData.shared = true
       biomeTreeGeoCache.set(propType, res)
       return res
     }
@@ -3978,6 +4151,136 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
     mat.customProgramCacheKey = () => 'lamp-' + mode + '-' + prevKey
     return mat
+  }
+
+  // ── 阿爾卑斯樹林：80 m 一格，近處整棵枝葉、遠處交叉側影；切換只改 visible，共用同一材質 ──
+  let alpTreeCells = []
+  let alpDepthMat = null
+  function plantSpruces(list, geos, crownMat, barkMat) {
+    if (!alpDepthMat) alpDepthMat = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: geos.mapTex, alphaTest: 0.4, side: THREE.DoubleSide })
+    const cells = new Map(), d = new THREE.Object3D()
+    for (const t of list) {
+      const cs = t.far ? 480 : 80 // 山麓樹林每棵只有 24 個三角形，大塊合併省繪製次數
+      const key = Math.floor(t.x / cs) + ',' + Math.floor(t.z / cs) + (t.far ? 'f' : '')
+      const c = cells.get(key)
+      if (c) c.push(t)
+      else cells.set(key, [t])
+    }
+    alpTreeCells = []
+    for (const c of cells.values()) {
+      const mk = (geo, mat) => new THREE.InstancedMesh(geo, mat, c.length)
+      const far = mk(geos.farGeo, crownMat), near = c[0].far ? null : [mk(geos.trunkGeo, barkMat), mk(geos.crownGeo, crownMat)]
+      const mid = new THREE.Vector3()
+      c.forEach((t, k) => {
+        d.position.set(t.x, t.y, t.z)
+        d.rotation.set(0, hash2(k + 3, Math.abs(Math.round(t.x)) % 500) * 6.28, 0)
+        d.scale.set(t.w, t.h, t.w)
+        d.updateMatrix()
+        far.setMatrixAt(k, d.matrix)
+        if (near) for (const m of near) m.setMatrixAt(k, d.matrix)
+        mid.add(d.position)
+      })
+      mid.divideScalar(c.length)
+      trackGroup.add(far)
+      if (!near) continue
+      near[1].castShadow = quality !== 'low'
+      near[1].customDepthMaterial = alpDepthMat
+      trackGroup.add(near[0], near[1])
+      alpTreeCells.push({ mid, far, near })
+    }
+  }
+  function updateSpruceLod() {
+    const lim = quality === 'low' ? 55 : quality === 'medium' ? 110 : 135
+    for (const c of alpTreeCells) {
+      const on = Math.hypot(c.mid.x - camera.position.x, c.mid.z - camera.position.z) < lim
+      c.far.visible = !on
+      c.near[0].visible = c.near[1].visible = on
+    }
+  }
+
+  // ── 阿爾卑斯山體：單一極座標高度場（近處山麓→遠處主峰），侵蝕感稜線；日照陰影與凹陷度逐頂點烘焙 ──
+  const ALP = { r0: 455, r1: 1330, segs: 720, rows: 104 }
+  function alpineHeight(x, z, t) {
+    const wx = x + gnoise2(x * 0.0052 + 11, z * 0.0052) * 64 + gnoise2(x * 0.017, z * 0.017 + 5) * 13
+    const wz = z + gnoise2(x * 0.0052, z * 0.0052 + 29) * 64 + gnoise2(x * 0.017 + 8, z * 0.017) * 13
+    // 稜線多重分形：上一層越高、下一層細節越強，山頂嶙峋、谷地平緩
+    let f = 0.0026, amp = 1, w = 1, sum = 0
+    for (let o = 0; o < 8; o++) {
+      const r = Math.max(0, 1 - Math.abs(gnoise2(wx * f + o * 17.3, wz * f + o * 9.1)) * 1.35)
+      // 大尺度稜線取接近線性的剖面（山坡平直），小尺度才收尖；全部平方會長成一根根石柱
+      const s = o === 0 ? r * (0.72 + 0.28 * r) : r * r
+      sum += s * amp * w
+      w = Math.min(1, Math.max(0, s * 1.7))
+      f *= 2.07
+      amp *= 0.44
+    }
+    const e0 = Math.min(1, t / 0.5), rise = e0 * e0 * (3 - 2 * e0)
+    const big = 0.78 + 0.5 * gnoise2(x * 0.0021 + 40, z * 0.0021 + 7)
+    const back = t > 0.86 ? 1 - (t - 0.86) * 3 : 1
+    return -38 + rise * back * (40 + 215 * big * Math.pow(sum * 0.66, 1.25))
+  }
+  function buildAlpineMassif(cx, cz, sun, low) {
+    const segs = low ? ALP.segs / 2 : ALP.segs, rows = low ? ALP.rows / 2 : ALP.rows
+    const row = rows + 1, H = new Float32Array(segs * row), rad = new Float32Array(row)
+    for (let j = 0; j < row; j++) rad[j] = ALP.r0 + (ALP.r1 - ALP.r0) * Math.pow(j / rows, 1.15)
+    const cs = new Float32Array(segs + 1), sn = new Float32Array(segs + 1)
+    for (let i = 0; i <= segs; i++) { cs[i] = Math.cos(((i % segs) / segs) * Math.PI * 2); sn[i] = Math.sin(((i % segs) / segs) * Math.PI * 2) }
+    for (let i = 0; i < segs; i++) for (let j = 0; j < row; j++) H[i * row + j] = alpineHeight(cx + cs[i] * rad[j], cz + sn[i] * rad[j], (rad[j] - ALP.r0) / (ALP.r1 - ALP.r0))
+    // 由世界座標（相對中心）取高度
+    const at = (x, z) => {
+      const r = Math.sqrt(x * x + z * z)
+      if (r <= rad[0] || r >= rad[rows]) return -60
+      let a = Math.atan2(z, x) / (Math.PI * 2)
+      if (a < 0) a += 1
+      const fi = a * segs, i0 = Math.floor(fi) % segs, i1 = (i0 + 1) % segs, ti = fi - Math.floor(fi)
+      const fj = Math.pow((r - ALP.r0) / (ALP.r1 - ALP.r0), 1 / 1.15) * rows, j0 = Math.min(rows - 1, Math.floor(fj)), tj = fj - j0
+      const p = H[i0 * row + j0] + (H[i0 * row + j0 + 1] - H[i0 * row + j0]) * tj, q = H[i1 * row + j0] + (H[i1 * row + j0 + 1] - H[i1 * row + j0]) * tj
+      return p + (q - p) * ti
+    }
+    const hz = Math.hypot(sun.x, sun.z), sx = sun.x / hz, sz = sun.z / hz, slope = sun.y / hz
+    const mt = new Float32Array(segs * row * 2), nrm = new Float32Array(segs * row * 3)
+    for (let i = 0; i < segs; i++) {
+      const ip = ((i + 1) % segs) * row, im = ((i + segs - 1) % segs) * row, ip3 = ((i + 3) % segs) * row, im3 = ((i + segs - 3) % segs) * row
+      for (let j = 0; j < row; j++) {
+        const k = i * row + j, h = H[k], x = cs[i] * rad[j], z = sn[i] * rad[j]
+        let lit = 1
+        for (let d = 9; d < 420 && lit > 0; d *= 1.34) lit = Math.min(lit, 1 - (at(x + sx * d, z + sz * d) - h - slope * d) / (2 + d * 0.045))
+        mt[k * 2] = Math.max(0, Math.min(1, lit))
+        const ja = Math.min(rows, j + 2), jb = Math.max(0, j - 2)
+        mt[k * 2 + 1] = Math.max(-0.5, Math.min(0.6, ((H[ip3 + j] + H[im3 + j] + H[i * row + ja] + H[i * row + jb]) * 0.25 - h) / 16))
+        const j1 = Math.min(rows, j + 1), j2 = Math.max(0, j - 1)
+        const dr = (H[i * row + j1] - H[i * row + j2]) / (rad[j1] - rad[j2]), da = (H[ip + j] - H[im + j]) / (rad[j] * (Math.PI * 4) / segs)
+        const nx = -dr * cs[i] + da * sn[i], nz = -dr * sn[i] - da * cs[i], l = Math.hypot(nx, 1, nz)
+        nrm[k * 3] = nx / l; nrm[k * 3 + 1] = 1 / l; nrm[k * 3 + 2] = nz / l
+      }
+    }
+    // 分 12 個扇區，視錐外整區剔除
+    const geos = [], SEC = 12, per = segs / SEC
+    for (let s = 0; s < SEC; s++) {
+      const n = (per + 1) * row, P = new Float32Array(n * 3), N = new Float32Array(n * 3), M = new Float32Array(n * 2), idx = []
+      for (let a = 0; a <= per; a++) {
+        const i = (s * per + a) % segs
+        for (let j = 0; j < row; j++) {
+          const o = a * row + j, k = i * row + j
+          P[o * 3] = cx + cs[i] * rad[j]; P[o * 3 + 1] = H[k]; P[o * 3 + 2] = cz + sn[i] * rad[j]
+          N.set(nrm.subarray(k * 3, k * 3 + 3), o * 3)
+          M[o * 2] = mt[k * 2]; M[o * 2 + 1] = mt[k * 2 + 1]
+          if (a < per && j < rows) {
+            // 對角線取高差小的一邊，稜線不會被切成鋸齒
+            const b = o + row, i2 = ((s * per + a + 1) % segs) * row + j
+            if (Math.abs(H[k] - H[i2 + 1]) < Math.abs(H[k + 1] - H[i2])) idx.push(o, o + 1, b + 1, o, b + 1, b)
+            else idx.push(o, o + 1, b, o + 1, b + 1, b)
+          }
+        }
+      }
+      const g = new THREE.BufferGeometry()
+      g.setAttribute('position', new THREE.BufferAttribute(P, 3))
+      g.setAttribute('normal', new THREE.BufferAttribute(N, 3))
+      g.setAttribute('aMt', new THREE.BufferAttribute(M, 2))
+      g.setIndex(idx)
+      geos.push(g)
+    }
+    return { geos, at: (x, z) => at(x - cx, z - cz) }
   }
 
   // ── 東京灣斜張橋 ──
@@ -5092,9 +5395,31 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       }
     }
     // 右側山坡在橫向距離 lat（自中心線）處的地面高度；超出坡頂回傳 null
+    // 阿爾卑斯：坡面改成圓弧剖面＋起伏；f 0..1 為坡腳到坡頂，1..2 為背坡
+    const alpTrees = []
+    const alpHillY = (i, f, x, z) => {
+      const y0 = samplePts[i].y - 0.15, top = samplePts[i].y + rhH[i], e = smoothStep01(0.06, 0.5, f) * (1 - smoothStep01(1.5, 2, f)) * Math.min(1, rhW1[i] / 24) * Math.max(0, Math.min(1, rhH[i] / 8))
+      const base = f <= 1 ? y0 + (top - y0) * f * (1.5 - 0.5 * f * f) : top + (-35 - top) * Math.pow(f - 1, 1.7)
+      return base + e * (gnoise2(x * 0.038, z * 0.038) * 5.2 + gnoise2(x * 0.11 + 9, z * 0.11) * 1.9 + Math.abs(gnoise2(x * 0.24, z * 0.24)) * 0.9)
+    }
     const ridgeYAt = (i, lat) => {
       const f = (lat - halfW - 0.8) / (rhW1[i] - 0.8)
-      return f < 0 || f > 0.92 ? null : samplePts[i].y - 0.15 + (rhH[i] + 0.15) * f
+      if (f < 0 || f > 0.92) return null
+      if (trackId === 'alpine') return alpHillY(i, f, samplePts[i].x + sampleRights[i].x * lat, samplePts[i].z + sampleRights[i].z * lat)
+      return samplePts[i].y - 0.15 + (rhH[i] + 0.15) * f
+    }
+    if (trackId === 'alpine') {
+      const fs = [0, 0.07, 0.15, 0.24, 0.34, 0.45, 0.56, 0.67, 0.78, 0.89, 1, 1.08, 1.17, 1.28, 1.42, 1.6, 1.8, 2]
+      rhPos.length = rhUv.length = rhIdx.length = 0
+      for (let i = 0; i <= SAMPLES; i++) {
+        const k = i % SAMPLES, p = samplePts[k], r = sampleRights[k], w1 = rhW1[k], w2 = Math.max(w1 + 0.8, Math.min(85, rhRoom[k]))
+        fs.forEach((f, j) => {
+          const lat = halfW + (f <= 1 ? 0.8 + (w1 - 0.8) * f : w1 + (w2 - w1) * (f - 1)), x = p.x + r.x * lat, z = p.z + r.z * lat
+          rhPos.push(x, alpHillY(k, f, x, z), z)
+          rhUv.push(i * 0.22, f)
+          if (i < SAMPLES && j < fs.length - 1) { const a = i * fs.length + j, b = a + fs.length; rhIdx.push(a, a + 1, b, a + 1, b + 1, b) }
+        })
+      }
     }
     const rhGeo = new THREE.BufferGeometry()
     rhGeo.setAttribute('position', new THREE.Float32BufferAttribute(rhPos, 3))
@@ -5102,9 +5427,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     rhGeo.setIndex(rhIdx)
     rhGeo.computeVertexNormals()
     const cliffPbr = getCliffRockPbr(trackId === 'alpine')
+    if (trackId === 'alpine') {
+      const mt = new Float32Array((rhPos.length / 3) * 2)
+      for (let i = 0; i < mt.length; i += 2) mt[i] = 1
+      rhGeo.setAttribute('aMt', new THREE.BufferAttribute(mt, 2))
+    }
     trackGroup.add(new THREE.Mesh(
       rhGeo,
-      applySurface(new THREE.MeshStandardMaterial({
+      trackId === 'alpine' ? applySurface(new THREE.MeshStandardMaterial({ roughness: 0.94, side: THREE.DoubleSide }), 'mountain', { scale: 5, tint: '#eaf1f7' }) : applySurface(new THREE.MeshStandardMaterial({
         map: theme.night ? null : cliffPbr.map,
         roughnessMap: theme.night ? null : cliffPbr.roughnessMap,
         bumpMap: theme.night ? null : cliffPbr.bumpMap,
@@ -5235,7 +5565,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     trackGroup.add(new THREE.Mesh(
       lvGeo,
       applySurface(new THREE.MeshStandardMaterial({
-        color: isCoastalUrban ? (theme.night ? '#1e2533' : (trackId === 'sunset' ? '#c8b698' : '#7b8088')) : '#3c5431',
+        color: isCoastalUrban ? (theme.night ? '#1e2533' : (trackId === 'sunset' ? '#c8b698' : '#7b8088')) : '#c3ced6', // 雪地底色：節能檔沒有積雪層，不可用草綠
         roughness: 0.92,
         side: THREE.DoubleSide,
       }), 'stone', { tint: '#e8f0f5', cover: trackId === 'alpine' ? 1 : 0 })
@@ -6414,6 +6744,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       trackGroup.add(podiumInst, shopInst, roofMechInst, beaconInst)
     }
 
+    alpTreeCells = []
     // 10b. 地形網格＋俯視彩繪貼圖（街廓、公園、水岸／雪原）與內陸低層街區、樹林
     {
       const CELL = 36
@@ -6645,15 +6976,15 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         })
         trackGroup.add(hInst, capInst)
       }
-      if (trees.length) {
+      if (isAlp) {
+        for (const [x, z, sc] of trees) {
+          const h = hash2Raw(x, z)
+          alpTrees.push({ x, z, y: groundY(x, z) - 0.25, w: sc * (0.8 + h * 0.3), h: sc * (0.95 + h * 0.4) })
+        }
+      } else if (trees.length) {
         const ty = createYard()
         const leaf = theme.night ? '#1f4a3c' : trackId === 'sunset' ? '#5d6b32' : '#47702f'
-        if (isAlp) {
-          ty.rod([0, -1, 0], [0, 2, 0], 0.3, '#4a3626', 0.25, 5)
-          ty.rod([0, 1.4, 0], [0, 5.2, 0], 2.2, '#2f4f43', 0.5, 7)
-          ty.rod([0, 3.8, 0], [0, 7.4, 0], 1.6, '#4c6b60', 0.3, 7)
-          ty.rod([0, 6.2, 0], [0, 9.2, 0], 1.0, '#d9e5ea', 0.04, 7)
-        } else {
+        {
           ty.rod([0, -1, 0], [0, 2.4, 0], 0.28, '#5b4632', 0.2, 5)
           ty.rod([0, 1.9, 0], [0, 3.6, 0], 1.3, leaf, 2.4, 7)
           ty.rod([0, 3.6, 0], [0, 5.6, 0], 2.4, leaf, 0.9, 7)
@@ -6744,12 +7075,21 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         dummy.updateMatrix()
         planterInst.setMatrixAt(idx, dummy.matrix)
 
+        if (trackId === 'alpine') {
+          const v = hash2(tp.i, 201), w = 0.86 + hash2(tp.i, 202) * 0.34
+          const bk = -(1.1 + w * 0.9 + hash2(tp.i, 203) * 1.6) // 枝展約 2.7 m，往外退以免伸進護欄
+          alpTrees.push({ x: tx + r.x * bk, y: p.y - 0.1, z: tz + r.z * bk, w, h: 0.82 + v * 0.62 })
+          dummy.position.set(tx + r.x * bk, p.y - 0.06, tz + r.z * bk)
+          dummy.updateMatrix()
+          planterInst.setMatrixAt(idx, dummy.matrix)
+        }
         dummy.scale.set(sc, sc, sc)
         dummy.updateMatrix()
         trunkInst.setMatrixAt(idx, dummy.matrix)
         aveCrownInst.setMatrixAt(idx, dummy.matrix)
       })
-      trackGroup.add(planterInst, trunkInst, aveCrownInst)
+      if (trackId === 'alpine') trackGroup.add(planterInst)
+      else trackGroup.add(planterInst, trunkInst, aveCrownInst)
       if (isMacauVenue) macauTreeKit = { treeGeos, barkMat, crownMat }
 
       // 澳門榕樹落葉發射點：以中心線點為錨（榕冠橫跨路面），葉子以橫向帶覆蓋整條路面＋兩側路肩
@@ -6798,7 +7138,35 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           })
         }
       }
-      if (ridgePts.length > 0) {
+      if (trackId === 'alpine') {
+        for (const rp of ridgePts) {
+          const v = hash2Raw(rp.x, rp.z)
+          alpTrees.push({ x: rp.x, y: rp.y, z: rp.z, w: 0.85 + v * 0.4, h: 0.85 + ((v * 7) % 1) * 0.65 })
+        }
+        // 坡面上成叢的散樹
+        for (let i = 0; i < (quality === 'low' ? 350 : 900) && alpTrees.length < 1150; i++) {
+          const s = Math.floor(hash2(i, 211) * SAMPLES), lat = halfW + 9 + hash2(i, 212) * 24, y = ridgeYAt(s, lat)
+          if (y === null || rhH[s] < 6) continue
+          const x = samplePts[s].x + sampleRights[s].x * lat, z = samplePts[s].z + sampleRights[s].z * lat
+          if (gnoise2(x * 0.03, z * 0.03) < -0.05) continue
+          alpTrees.push({ x, y: y - 0.35, z, w: 0.6 + hash2(i, 213) * 0.6, h: 0.6 + hash2(i, 214) * 0.8 })
+        }
+        // 山體：先建高度場，山麓樹林依同一份高度落點
+        const mx = 160 * theme.worldScale, mz = -20 * theme.worldScale
+        const massif = buildAlpineMassif(mx, mz, skySunDir, quality === 'low')
+        const mtMat = applySurface(new THREE.MeshStandardMaterial({ roughness: 0.94 }), 'mountain', { scale: 1, tint: '#eaf1f7', cover: 1 })
+        for (const g of massif.geos) trackGroup.add(new THREE.Mesh(g, mtMat))
+        for (let i = 0, n = 0; i < 9000 && n < (quality === 'low' ? 700 : 2600); i++) {
+          const a = hash2Raw(i, 221) * Math.PI * 2, rr = ALP.r0 + 18 + Math.pow(hash2Raw(i, 222), 1.5) * 330
+          const x = mx + Math.cos(a) * rr, z = mz + Math.sin(a) * rr, y = massif.at(x, z)
+          const tl = 70 + gnoise2(x * 0.01, z * 0.01) * 55
+          if (y < -34 || y > tl || gnoise2(x * 0.016 + 3, z * 0.016) < -0.12 || Math.abs(massif.at(x + 5, z) - y) + Math.abs(massif.at(x, z + 5) - y) > 8.5) continue
+          const v = hash2Raw(i, 223)
+          alpTrees.push({ x, y: y - 0.8, z, w: 1 + v * 0.6, h: 1.1 + v * 0.8, far: true })
+          n++
+        }
+        plantSpruces(alpTrees, treeGeos, crownMat, barkMat)
+      } else if (ridgePts.length > 0) {
         const ridgeTrunkInst = new THREE.InstancedMesh(treeGeos.trunkGeo, barkMat, ridgePts.length)
         const ridgeCrownInst = new THREE.InstancedMesh(treeGeos.crownGeo, crownMat, ridgePts.length)
         ridgeCrownInst.castShadow = true
@@ -7125,49 +7493,22 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       coastLH.position.set(pC.x - rC.x * (halfW + 22), pC.y - 1, pC.z - rC.z * (halfW + 22))
       trackGroup.add(coastLH)
     } else if (trackId === 'alpine') {
-      // 雙層 360° 3D 鋸齒雪峰阿爾卑斯山脈環 + 16 棟木屋山莊（取代都市摩天樓！）
-      const center = new THREE.Vector3(160 * theme.worldScale, 0, -20 * theme.worldScale)
-      // 稜線噪聲：多層絕對值噪聲形成尖銳山脊，山腰沿坡向刻出沖溝
-      const ridged = (x, y) => {
-        let sum = 0, amp = 0.5, f = 1
-        for (let o = 0; o < 4; o++) {
-          sum += (1 - Math.abs(vnoise2(x * f + 40, y * f + 40) * 2 - 1)) * amp
-          amp *= 0.5
-          f *= 2.1
+      // 阿爾卑斯路肩花崗岩巨石群：切面位移出不規則稜角，頂面積雪
+      const boulderGeo = new THREE.IcosahedronGeometry(1.0, 4)
+      {
+        const bp = boulderGeo.attributes.position
+        for (let i = 0; i < bp.count; i++) {
+          const x = bp.getX(i), y = bp.getY(i), z = bp.getZ(i)
+          let k = 1 + gnoise2(x * 1.3 + y * 0.9 + 4, z * 1.3 - y * 0.7) * 0.34 + gnoise2(x * 3.4 - y * 2 + 9, z * 3.4 + y * 2.6) * 0.11
+          // 幾個平切面，像崩落的岩塊
+          for (const [a, b, c, d] of [[0.5, 0.7, 0.5, 0.74], [-0.8, 0.3, 0.5, 0.78], [0.2, 0.4, -0.9, 0.76], [0.9, -0.1, -0.3, 0.8]]) { const q = x * a + y * b + z * c; if (q * k > d) k = d / q }
+          bp.setXYZ(i, x * k, y * k, z * k)
         }
-        return sum
+        boulderGeo.computeVertexNormals()
       }
-      for (const [radIn, radOut, baseH, amp] of [[480, 700, 30, 125], [690, 1020, 70, 210]]) {
-        const ringSegs = 220, rows = 12
-        const rPos = [], rIdx = []
-        for (let i = 0; i <= ringSegs; i++) {
-          const a = ((i % ringSegs) / ringSegs) * Math.PI * 2
-          for (let j = 0; j <= rows; j++) {
-            const t = j / rows
-            const rad = radIn + (radOut - radIn) * t
-            const nx = Math.cos(a) * rad * 0.0085, ny = Math.sin(a) * rad * 0.0085
-            const profile = Math.pow(Math.sin(Math.min(1, t * 1.25) * Math.PI * 0.5), 1.25) * (t > 0.8 ? 1 - (t - 0.8) * 2.5 : 1)
-            const h = -35 + profile * (baseH + 35 + amp * Math.pow(ridged(nx, ny), 2.2) * 1.5)
-            rPos.push(center.x + Math.cos(a) * rad, h, center.z + Math.sin(a) * rad)
-            if (i < ringSegs && j < rows) {
-              const p0 = i * (rows + 1) + j, p1 = p0 + rows + 1
-              rIdx.push(p0, p0 + 1, p1, p0 + 1, p1 + 1, p1)
-            }
-          }
-        }
-        const mGeo = new THREE.BufferGeometry()
-        mGeo.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3))
-        mGeo.setIndex(rIdx)
-        mGeo.computeVertexNormals()
-        trackGroup.add(new THREE.Mesh(mGeo, applySurface(
-          new THREE.MeshStandardMaterial({ color: '#5d666e', roughness: 0.94 }), 'stone', { scale: 0.09, tint: '#f2f7fb', cover: 1 }
-        )))
-      }
-      // 阿爾卑斯路肩花崗岩巨石群（消除空曠綠坡）
-      const boulderGeo = new THREE.DodecahedronGeometry(1.0, 0)
       const boulderInst = new THREE.InstancedMesh(
         boulderGeo,
-        new THREE.MeshStandardMaterial({ color: '#6b7280', roughness: 0.94, metalness: 0.05 }),
+        applySurface(new THREE.MeshStandardMaterial({ color: '#767b82', roughness: 0.94 }), 'stone', { scale: 1.6, tint: '#edf3f8', cover: 1 }),
         36
       )
       for (let i = 0; i < 36; i++) {
@@ -7186,10 +7527,44 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       trackGroup.add(boulderInst)
       // 阿爾卑斯斜頂木屋群
       const cy = createYard()
-      cy.box([0, 1.6, 0], [8.5, 3.2, 11], '#78350f', 0.15)
-      cy.box([0, -1.6, 0], [9.0, 5.2, 11.4], '#64748b', 0.1)
-      cy.box([-2.5, 4.1, 0], [5.4, 0.6, 12.2], '#1e293b', 0.08, [0, 0, 0.48])
-      cy.box([2.5, 4.1, 0], [5.4, 0.6, 12.2], '#1e293b', 0.08, [0, 0, -0.48])
+      // 石砌基座、橫疊原木牆、出簷斜頂與厚雪、百葉窗、山牆陽台、煙囪
+      cy.box([0, -1.7, 0], [8.9, 4.4, 11.4], '#7b7f84')
+      for (let q = 0; q < 9; q++) cy.box([0, 0.68 + q * 0.34, 0], [8.5 + (q % 2) * 0.07, 0.31, 11 + (q % 2) * 0.07], ['#6b4226', '#5d3820', '#75492b'][q % 3])
+      cy.box([0, 2.0, 0], [8.42, 3.1, 10.92], '#3a2415')
+      for (let q = 0; q < 10; q++) { const y = 3.75 + q * 0.3; cy.box([0, y, 0], [2 * (6.75 - y) * 1.5, 0.27, 10.9], q % 2 ? '#5d3820' : '#6b4226') }
+      for (const s of [-1, 1]) {
+        cy.box([s * 2.95, 5.12, 0], [6.7, 0.2, 13.2], '#35281f', 0, [0, 0, -s * 0.52])
+        cy.box([s * 2.86, 5.42, 0], [6.5, 0.42, 13.0], '#eef4f9', 0.16, [0, 0, -s * 0.52])
+        for (let q = 0; q < 9; q++) cy.box([s * 4.95, 3.82, -5.9 + q * 1.47], [1.7, 0.15, 0.13], '#4a3020', 0, [0, 0, -s * 0.52])
+        // 長邊窗戶：窗框、玻璃、十字櫺、百葉扇、窗台積雪
+        for (const z of [-3.5, 0, 3.5]) {
+          const lit = z === 0
+          cy.box([s * 4.3, 2.1, z], [0.1, 1.32, 1.22], '#efe6d6')
+          cy.box([s * 4.34, 2.1, z], [0.08, 1.12, 1.02], lit ? '#f0b765' : '#26323d')
+          cy.box([s * 4.37, 2.1, z], [0.06, 1.12, 0.06], '#efe6d6')
+          cy.box([s * 4.37, 2.2, z], [0.06, 0.06, 1.02], '#efe6d6')
+          for (const e of [-1, 1]) cy.box([s * 4.34, 2.1, z + e * 0.92], [0.08, 1.32, 0.52], '#2f5a41')
+          cy.box([s * 4.42, 1.4, z], [0.3, 0.1, 1.5], '#eef4f9')
+        }
+        // 山牆面：門窗與陽台
+        cy.box([0, 1.6, s * 5.52], [1.15, 2.2, 0.1], '#3b2618')
+        cy.box([0.34, 1.6, s * 5.58], [0.07, 0.07, 0.06], '#c9a35a')
+        for (const e of [-1, 1]) {
+          cy.box([e * 2.6, 2.0, s * 5.53], [1.4, 1.25, 0.1], '#efe6d6')
+          cy.box([e * 2.6, 2.0, s * 5.57], [1.2, 1.05, 0.08], e > 0 ? '#f0b765' : '#26323d')
+          cy.box([e * 2.6, 2.0, s * 5.6], [0.06, 1.05, 0.06], '#efe6d6')
+          cy.box([e * 1.0, 4.75, s * 5.5], [1.0, 1.15, 0.1], '#efe6d6')
+          cy.box([e * 1.0, 4.75, s * 5.54], [0.82, 0.97, 0.08], '#26323d')
+        }
+        cy.box([0, 3.6, s * 6.0], [7.0, 0.16, 1.15], '#4a3020')
+        cy.box([0, 4.62, s * 6.5], [7.0, 0.11, 0.13], '#5d3820')
+        cy.box([0, 4.71, s * 6.5], [6.9, 0.08, 0.17], '#eef4f9')
+        for (let q = 0; q <= 22; q++) cy.box([-3.45 + q * 0.3136, 4.13, s * 6.5], [0.09, 0.95, 0.05], '#5d3820')
+      }
+      cy.box([0, 6.78, 0], [0.9, 0.34, 13.0], '#eef4f9', 0.14)
+      cy.box([1.9, 6.7, 2.4], [0.85, 2.0, 0.85], '#83807b')
+      cy.box([1.9, 7.78, 2.4], [1.05, 0.16, 1.05], '#5f5d5a')
+      cy.box([1.9, 7.93, 2.4], [0.98, 0.18, 0.98], '#eef4f9', 0.07)
       const chaletInst = new THREE.InstancedMesh(
         cy.finish(),
         new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }),
@@ -12881,6 +13256,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     if (waterUniforms) waterUniforms.uTime.value = tNow
     surfaceTime.value = tNow % 1000
     for (const tu of foliageTimeUniforms) tu.value = tNow
+    if (alpTreeCells.length) updateSpruceLod()
     for (const pc of parkedCars) pc.visible = pc.position.distanceToSquared(camera.position) < 22500 // 遠處看不見車庫內部
     const wetAmt = activeTrack.venue === 'tokyo' && qualityCfg.wetLens ? Math.min(1.0, 0.56 + (local.sprayWash || 0) * 0.36) : wxGlassOn() && isCockpit && qualityCfg.wetLens ? wxGlassWet(0) : 0.0
     let wiperRadUv = 0.42
