@@ -11628,13 +11628,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   // 挑戰資料表（唯一事實來源）。u 為單圈比例；kmh0 起始時速；gates 為過線限速閘門；
   // medals = [金, 銀, 銅] 毫秒。坡度物理改動後請用 __RACE_CHALLENGES__.calibrate(id, 參考毫秒) 重新校準。
   const RX_CHALLENGES = [
-    { id: 'lisboa', name: '葡京彎煞車', track: 'macau', u0: 0.2, x0: 0, kmh0: 150, u1: 0.335,
-      gates: [{ u: 0.283, vmax: 170 }], medals: [9500, 10800, 12500],
+    { id: 'lisboa', name: '葡京彎煞車', track: 'macau', u0: 0.1, x0: 0, kmh0: 150, u1: 0.335,
+      gates: [{ u: 0.2, vmax: 200 }], medals: [9500, 10800, 12500],
       tip: '在煞車板前一次踩到底，入彎前放開煞車，視線看彎心而不是牆。' },
     { id: 'hairpin', name: '髮夾彎折返', track: 'macau', u0: 0.64, x0: 0, kmh0: 120, u1: 0.775,
       gates: [{ u: 0.7, vmax: 125 }], medals: [12500, 14000, 16500],
       tip: '髮夾彎寧可晚一點給油：先把車頭帶進彎心，再平順加速出彎。' },
-    { id: 'esses', name: '連續 S 彎', track: 'macau_pro', u0: 0.74, x0: 0, kmh0: 110, u1: 0.885,
+    { id: 'esses', name: '連續 S 彎', track: 'macau_pro', u0: 0.7, x0: 0, kmh0: 110, u1: 0.885,
       gates: [], medals: [12500, 14500, 17000],
       tip: '把前一個彎的出口當成下一個彎的入口，方向盤動作越小越快。' },
     { id: 'climb', name: '山路爬升', track: 'alpine', u0: 0.02, x0: 0, kmh0: 60, u1: 0.36,
@@ -11689,8 +11689,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '.rx-brief.on{opacity:1}.rx-brief b{display:block;font-size:14px;color:#fff;margin-bottom:2px}.rx-brief .tm{font:700 11px ui-monospace,Menlo,monospace;color:#e8c25a;margin-top:3px}.rx-brief i{display:block;font-style:normal;color:#7dd3fc;margin-top:3px}',
       '.rx-bar{position:absolute;right:12px;top:50px;display:none;gap:6px;z-index:6}.rx-bar.on{display:flex}',
       '.rx-tim.ph{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);width:126px;background:rgba(10,14,22,.78);border:1px solid rgba(255,255,255,.1);border-radius:6px;padding:3px 6px;z-index:5;pointer-events:none}.rx-tim.ph .rx-sec i{display:none}.rx-tim.ph .rx-sec{margin:0}',
-      '@media (hover:none){.rx-chip{display:none!important}}',
-      '@media (orientation:landscape) and (hover:none) and (pointer:coarse){.rx-tim.ph{bottom:56px}.rx-bar{top:48px;right:10px}}',
+      '.rx-bar.wait{display:none!important}@media (hover:none){.rx-chip{display:none!important}}@media (max-width:520px){.rx-brief{top:40px;bottom:auto;left:116px;right:6px;width:auto;max-width:none;transform:none;padding:5px 8px;font-size:10px}.rx-brief b{font-size:11px}.rx-brief i{display:none}.rx-brief .tm{font-size:9px}}',
+      '@media (orientation:landscape) and (hover:none) and (pointer:coarse){.rx-tim.ph{bottom:56px}.rx-bar{top:48px;right:10px}.rx-brief{bottom:92px}}',
       '@media (hover:hover) and (pointer:fine) and (min-width:701px){body.rx-fit .race-console:not(:fullscreen) .race-stage{width:min(100%,calc((100vh - 20px) * 16 / 9));width:min(100%,calc((100dvh - 20px) * 16 / 9));margin-left:auto;margin-right:auto}}',
       '.rx-btn{font:700 12px ui-sans-serif,system-ui,sans-serif;color:#e2e8f0;background:rgba(15,20,28,.86);border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:9px 14px;min-height:40px;cursor:pointer;backdrop-filter:blur(6px)}',
       '.rx-btn:hover{border-color:#7dd3fc;color:#fff}.rx-btn.pri{background:#0e7490;border-color:#22d3ee;color:#fff}.rx-btn small{opacity:.6;margin-left:6px;font-weight:600}',
@@ -11707,7 +11707,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '.rx-tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.rx-tiers div{border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:7px 9px;font:700 12px ui-monospace,Menlo,monospace;color:#94a3b8}.rx-tiers div.hit{border-color:#7dd3fc;color:#fff;background:rgba(125,211,252,.1)}.rx-tiers i{display:block;font:700 10px ui-sans-serif,sans-serif;font-style:normal;margin-bottom:2px}',
       '.rx-tip{font-size:12px;color:#cbd5e1;margin:6px 0 12px;line-height:1.5}.rx-btns{display:flex;flex-wrap:wrap;gap:8px}.rx-btns .rx-btn{flex:1 1 120px}',
       '.rx-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:12px}.rx-ch{text-align:left;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:10px 12px;color:#e2e8f0;cursor:pointer;font-family:inherit;min-height:64px}.rx-ch:hover{border-color:#7dd3fc}.rx-ch b{display:block;font-size:14px;color:#fff}.rx-ch span{display:block;font-size:11px;color:#94a3b8;margin-top:2px}.rx-ch .tm{font:600 10px ui-monospace,Menlo,monospace;color:#cbd5e1}.rx-ch em{font:700 11px ui-monospace,Menlo,monospace;font-style:normal;color:#7dd3fc}',
-      '@media (max-width:700px){.rx-bar{top:44px;right:6px}.rx-bar .rx-btn{min-height:32px;padding:5px 9px;font-size:11px}.rx-modal{position:fixed;z-index:2100;align-items:flex-start;padding:10px}.rx-card{padding:14px}.rx-big{font-size:24px}.rx-pos{font-size:32px}.rx-grid{grid-template-columns:1fr}.rx-flash{top:50px;font-size:11px}.rx-bar{right:6px;bottom:6px}.rx-brief{bottom:46px;font-size:11px}}',
+      '@media (max-width:700px){.rx-bar{top:44px;right:6px}.rx-bar .rx-btn{min-height:32px;padding:5px 9px;font-size:11px}.rx-modal{position:fixed;z-index:2100;align-items:flex-start;padding:10px}.rx-card{padding:14px}.rx-big{font-size:24px}.rx-pos{font-size:32px}.rx-grid{grid-template-columns:1fr}.rx-flash{top:50px;font-size:11px}.rx-brief{font-size:11px}}',
       '@media (max-height:480px) and (orientation:landscape){.rx-card{padding:10px 14px}.rx-hero{margin:6px 0}.rx-big{font-size:22px}.rx-grid{grid-template-columns:repeat(3,1fr)}.rx-ch{min-height:0;padding:6px 8px}}',
     ].join('')
     const st = document.createElement('style')
@@ -12148,13 +12148,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const b = rxChalStore[d.id]
       $('rh-best').textContent = b ? '最佳 ' + rxFmt(b.ms) : '最佳 --:--'
       const nm = c.phase !== 'run' ? 0 : rx.simMs <= d.medals[0] ? 3 : rx.simMs <= d.medals[1] ? 2 : rx.simMs <= d.medals[2] ? 1 : 0
-      $('rh-pos').textContent = nm ? '目標 ' + RX_MEDAL_NAME[nm] : '已超時'
+      $('rh-pos').textContent = c.phase === 'wait' || c.phase === 'lead' ? '' : nm ? '目標 ' + RX_MEDAL_NAME[nm] : '已超時'
       const cdTxt = c.phase === 'wait' ? String(Math.max(1, Math.ceil(c.cd))) : now < (c.goUntil || 0) ? 'GO' : ''
       if (cdTxt) {
         centerOverlay.classList.remove('hidden')
-        if (cdTxt !== rx.cdTxt) { centerTitle.innerHTML = '<span class="rh-cd-num" style="color:' + (cdTxt === 'GO' || cdTxt === '1' ? '#22c55e' : '#facc15') + '">' + cdTxt + '</span>'; centerSub.textContent = cdTxt === 'GO' ? '' : '時鐘將在過起點線時開始' }
+        if (cdTxt !== rx.cdTxt) { centerTitle.innerHTML = '<span class="rh-cd-num" style="color:' + (cdTxt === 'GO' || cdTxt === '1' ? '#22c55e' : '#facc15') + '">' + cdTxt + '</span>'; centerSub.textContent = cdTxt === 'GO' || window.innerWidth <= 520 ? '' : '時鐘將在過起點線時開始' }
       } else centerOverlay.classList.add('hidden')
       rx.cdTxt = cdTxt
+      ui.bar.classList.toggle('wait', c.phase === 'wait')
       const br = ui.brief
       const on = now < (c.briefUntil || 0)
       if (on !== br.classList.contains('on')) {
@@ -12182,6 +12183,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   window.__RACE_CHALLENGES__ = {
     table: RX_CHALLENGES,
     last: () => rx.lastChal,
+    phase: () => (rx.chal ? rx.chal.phase : ''),
     start: (id) => rxChalStart(id),
     setTimes(id, g, s, b) {
       const d = rxDef(id)
