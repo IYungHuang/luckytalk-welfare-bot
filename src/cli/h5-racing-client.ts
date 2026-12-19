@@ -10672,24 +10672,98 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     scene.add(ghostMesh.root)
     return ghostMesh
   }
-  function sampleGhostAt(samples, tMs) {
-    if (!samples || samples.length === 0) return null
-    if (tMs <= samples[0][0]) return { z: samples[0][1], x: samples[0][2] }
-    const last = samples[samples.length - 1]
-    if (tMs >= last[0]) return { z: last[1], x: last[2] }
-    let lo = 0, hi = samples.length - 1
-    while (lo + 1 < hi) {
-      const mid = (lo + hi) >> 1
-      if (samples[mid][0] <= tMs) lo = mid
-      else hi = mid
+  // 幽靈車軌跡：每點取前後 4 點做二次回歸，濾掉取樣時間誤差（含舊存檔），並求出速度供平滑插值
+  const ghostTracks = new WeakMap()
+  const ghostPose = { z: 0, x: 0, psi: 0, steer: 0, speed: 0 }
+  function ghostFit(ts, vs, i, lo, hi, out) {
+    let s1 = 0, s2 = 0, s3 = 0, s4 = 0, y0 = 0, y1 = 0, y2 = 0
+    const n = hi - lo + 1
+    for (let k = lo; k <= hi; k++) {
+      const d = (ts[k] - ts[i]) / 100, d2 = d * d, v = vs[k] - vs[i]
+      s1 += d; s2 += d2; s3 += d2 * d; s4 += d2 * d2
+      y0 += v; y1 += v * d; y2 += v * d2
     }
-    const a = samples[lo], b = samples[hi]
-    const span = Math.max(1, b[0] - a[0])
-    const f = (tMs - a[0]) / span
-    return { z: a[1] + (b[1] - a[1]) * f, x: a[2] + (b[2] - a[2]) * f }
+    const c0 = s2 * s4 - s3 * s3, c1 = s1 * s4 - s2 * s3, c2 = s1 * s3 - s2 * s2
+    const det = n * c0 - s1 * c1 + s2 * c2
+    if (n < 4 || Math.abs(det) < 1e-6) {
+      const a = Math.max(0, i - 1), b = Math.min(ts.length - 1, i + 1)
+      out[0] = vs[i]
+      out[1] = (vs[b] - vs[a]) / Math.max(1, ts[b] - ts[a])
+      return
+    }
+    out[0] = vs[i] + (y0 * c0 - y1 * c1 + y2 * c2) / det
+    out[1] = (-y0 * c1 + y1 * (n * s4 - s2 * s2) - y2 * (n * s3 - s1 * s2)) / det / 100
+  }
+  function ghostTrack(samples) {
+    let g = ghostTracks.get(samples)
+    if (g) return g
+    const TL = activeTrack.trackLength, ts = [], zs = [], xs = []
+    for (const s of samples) {
+      let z = s[1]
+      const n = ts.length
+      if (n && z < zs[n - 1] - TL / 2) z += TL // 最後一點可能已過終點線
+      if (n && s[0] <= ts[n - 1]) continue
+      ts.push(s[0]); zs.push(z); xs.push(s[2])
+    }
+    const n = ts.length, fit = [0, 0]
+    g = { n, t: ts, z: new Float64Array(n), vz: new Float64Array(n), x: new Float64Array(n), vx: new Float64Array(n) }
+    for (let i = 0; i < n; i++) {
+      const lo = Math.max(0, i - 4), hi = Math.min(n - 1, i + 4)
+      ghostFit(ts, zs, i, lo, hi, fit)
+      g.z[i] = fit[0]; g.vz[i] = Math.max(0, fit[1])
+      ghostFit(ts, xs, i, lo, hi, fit)
+      g.x[i] = fit[0]; g.vx[i] = fit[1]
+    }
+    ghostTracks.set(samples, g)
+    return g
+  }
+  // 回傳共用物件；幽靈車跑完後沿原速度滑行 1.2 秒再消失
+  function sampleGhostAt(samples, tMs) {
+    if (!samples || samples.length < 2 || !activeTrack) return null
+    const g = ghostTrack(samples), n = g.n, o = ghostPose
+    if (n < 2) return null
+    let vz = 0, vx = 0
+    if (tMs >= g.t[n - 1]) {
+      const over = tMs - g.t[n - 1]
+      if (over > 1200) return null
+      vz = g.vz[n - 1]
+      o.z = g.z[n - 1] + vz * over
+      o.x = g.x[n - 1]
+    } else {
+      const tt = Math.max(g.t[0], tMs)
+      let lo = 0, hi = n - 1
+      while (lo + 1 < hi) {
+        const mid = (lo + hi) >> 1
+        if (g.t[mid] <= tt) lo = mid
+        else hi = mid
+      }
+      const h = g.t[hi] - g.t[lo], f = (tt - g.t[lo]) / h, f2 = f * f, f3 = f2 * f
+      const a = 2 * f3 - 3 * f2 + 1, b = (f3 - 2 * f2 + f) * h, c = 3 * f2 - 2 * f3, d = (f3 - f2) * h
+      const da = (6 * f2 - 6 * f) / h, db = 3 * f2 - 4 * f + 1, dd = 3 * f2 - 2 * f
+      o.z = a * g.z[lo] + b * g.vz[lo] + c * g.z[hi] + d * g.vz[hi]
+      o.x = a * g.x[lo] + b * g.vx[lo] + c * g.x[hi] + d * g.vx[hi]
+      vz = da * (g.z[lo] - g.z[hi]) + db * g.vz[lo] + dd * g.vz[hi]
+      vx = da * (g.x[lo] - g.x[hi]) + db * g.vx[lo] + dd * g.vx[hi]
+    }
+    const mpz = activeTrack.worldLength / activeTrack.trackLength
+    o.speed = Math.max(0, vz * 1000)
+    o.psi = Math.max(-0.35, Math.min(0.35, Math.atan2(vx * (activeTrack.halfW - 1.25), Math.max(0.004, vz * mpz))))
+    o.steer = Math.max(-1, Math.min(1, activeTrack.sampleTrack(o.z / activeTrack.trackLength).kappa * 6.4))
+    return o
+  }
+  // 與玩家車同一個插值時刻，兩車相對位置才不會抖動
+  function ghostRenderMs(simMs) {
+    const a = local.physAlpha !== undefined ? local.physAlpha : 1
+    return simMs - (1 - a) * FIXED_DT * 1000
+  }
+  function placeGhost(samples, simMs, dt) {
+    const pt = sampleGhostAt(samples, ghostRenderMs(simMs))
+    ghostMesh.root.visible = Boolean(pt)
+    if (pt) placeCarOnTrack(ghostMesh, pt.z, pt.x, pt.steer, pt.psi, pt.speed, false, false, 0, 0, dt)
   }
 
   const local = {
+    lapSimMs: 0,
     totalZ: 0,
     x: 0,
     vx: 0,
@@ -11745,6 +11819,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     local.bestLapMs = savedRec && savedRec.bestLapMs ? savedRec.bestLapMs : null
     lapSamples = []
     lastSampleLapMs = -1
+    local.lapSimMs = 0
     local.finished = false
     local.finishMs = null
     local.drafting = false
@@ -12409,11 +12484,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       }
 
       local.totalZ += local.speed * dt
-      const lapElapsed = Math.max(0, nowServer - local.lapStartMs)
-      if (lapElapsed - lastSampleLapMs >= 100 && lapSamples.length < 900) {
+      local.lapSimMs += dt * 1000
+      const lapElapsed = local.lapSimMs
+      if ((lastSampleLapMs < 0 || lapElapsed - lastSampleLapMs >= 99.9) && lapSamples.length < 900) {
         lastSampleLapMs = lapElapsed
         const zInLap = ((local.totalZ % activeTrack.trackLength) + activeTrack.trackLength) % activeTrack.trackLength
-        lapSamples.push([Math.round(lapElapsed), Math.round(zInLap * 10) / 10, Math.round(local.x * 1000) / 1000])
+        lapSamples.push([Math.round(lapElapsed * 10) / 10, Math.round(zInLap * 10) / 10, Math.round(local.x * 1000) / 1000])
       }
 
       // 雙迭代全車 2D OBB SAT 剛體碰撞解算（零穿模、牆邊擠壓回彈、真實世界座標火花）
@@ -12431,6 +12507,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         }
         lapSamples = []
         lastSampleLapMs = -1
+        local.lapSimMs = ((local.totalZ % activeTrack.trackLength) / Math.max(1, local.speed)) * 1000
         local.lapStartMs = nowServer
         local.lap = nextLap
       }
@@ -13176,6 +13253,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const ghostRec = activeTrack && raceRecords[activeTrack.id]
     const showGhost = Boolean(
       ghostEnabled &&
+      !rx.chal &&
       roomState &&
       roomState.status === 'racing' &&
       !local.finished &&
@@ -13184,15 +13262,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       ghostRec.ghost.length > 1
     )
     if (showGhost) {
-      const gm = ensureGhostMesh()
-      const lapElapsed = Math.max(0, Date.now() + serverOffsetMs - local.lapStartMs)
-      const pt = sampleGhostAt(ghostRec.ghost, lapElapsed)
-      if (pt) {
-        gm.root.visible = true
-        placeCarOnTrack(gm, pt.z, pt.x, 0, 0, 900, false, false, 0, 0, dt)
-      } else {
-        gm.root.visible = false
-      }
+      ensureGhostMesh()
+      placeGhost(ghostRec.ghost, local.lapSimMs, dt)
     } else if (ghostMesh) {
       ghostMesh.root.visible = false
     }
@@ -13979,7 +14050,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     c.acc += dt
     if (c.acc >= 0.1) {
       c.acc -= 0.1
-      if (c.samples.length < 1500) c.samples.push([Math.round(rx.simMs), Math.round(z * 10) / 10, Math.round(local.x * 1000) / 1000])
+      if (c.samples.length < 1500) c.samples.push([Math.round(rx.simMs * 10) / 10, Math.round(z * 10) / 10, Math.round(local.x * 1000) / 1000])
     }
     if (Math.abs(local.x) >= 0.8795) return rxChalEnd(false, '撞到護欄', rx.simMs, dt)
     if (d.xMax && Math.abs(local.x) > d.xMax) return rxChalEnd(false, '壓出路面邊線', rx.simMs, dt)
@@ -14204,11 +14275,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const c = rx.chal
     if (!c || !ghostMesh) return
     const show = ghostEnabled && c.phase === 'run' && rx.ghostSamples
-    if (show) {
-      const pt = sampleGhostAt(rx.ghostSamples, rx.simMs)
-      ghostMesh.root.visible = true
-      placeCarOnTrack(ghostMesh, pt.z, pt.x, 0, 0, 900, false, false, 0, 0, dt)
-    } else ghostMesh.root.visible = false
+    if (show) placeGhost(rx.ghostSamples, rx.simMs, dt)
+    else ghostMesh.root.visible = false
   }
   const rxEntry = $('rx-chal-btn')
   if (rxEntry) rxEntry.onclick = (e) => { e.currentTarget.blur(); rxOpenMenu() }
