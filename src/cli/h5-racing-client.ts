@@ -267,7 +267,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const finalFrag = [
       'varying vec2 vUv;',
       'uniform sampler2D frame, tight, broad, halo;',
-      'uniform float uTime, uExposure, uWet, uSpeed, uCockpit, uMistLit, uWiperAngle, uWiperPhase, uWiperOmega, uSpray, uBloom;',
+      'uniform float uTime, uExposure, uWet, uSpeed, uCockpit, uMistLit, uWiperAngle, uWiperPhase, uWiperOmega, uWiperHold, uSpray, uBloom;',
       'uniform vec2 uSize;',
       'uniform mat3 uGlassF, uGlassL, uGlassR;',
       'float hash(vec2 p) {',
@@ -416,18 +416,20 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '      vec3 gF = uGlassF * vec3(v, 1.0);',
       '      vec2 p = gF.xy / gF.z;',
       '      bool front = gF.z > 0.0 && abs(p.x) < 0.575 && abs(p.y) < 0.33;',
-      '      float since = 30.0;',
+      '      float since = 30.0, arcSoft = 0.0;',
       '      vec2 flow = vec2(p.x * 0.9, 1.0) * (0.25 + uSpeed * 1.6);',
       '      if (front) {',
       '        vec2 dP = p - vec2(-0.08, -0.31);',
       '        float rP = length(dP);',
       '        float angP = atan(dP.x, dP.y);',
       '        float inArc = step(0.135, rP) * step(rP, 0.505) * step(abs(angP), 0.92);',
+      '        arcSoft = smoothstep(0.135, 0.185, rP) * (1.0 - smoothstep(0.455, 0.505, rP)) * (1.0 - smoothstep(0.80, 0.92, abs(angP)));',
       '        if (inArc > 0.5 && uWet > 0.02) {',
       '          float p0 = asin(clamp(angP / 0.92, -0.999, 0.999));',
       '          float d1 = mod(uWiperPhase - p0, 6.2831853);',
       '          float d2 = mod(uWiperPhase - (3.14159265 - p0), 6.2831853);',
-      '          since = min(d1, d2) / max(uWiperOmega, 0.001);',
+      '          float dm = min(d1, d2);',
+      '          since = dm / max(uWiperOmega, 0.001) + (dm > mod(uWiperPhase - 4.7123890, 6.2831853) ? uWiperHold : 0.0);',
       '          // 膠條刮過後留下的極細水膜弧線，約 0.3 秒內蒸散',
       '          wetBlur += (1.0 - smoothstep(0.02, 0.30, since)) * (0.35 + 0.65 * hash(vec2(floor(rP * 420.0), 3.0))) * 0.55;',
       '        }',
@@ -453,7 +455,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '        h1 = h1.z > h2.z ? h1 : h2;',
       '        if (h1.z > 0.02) d = vec4(mix(d.xy, h1.xy, h1.z), max(d.z, h1.z), max(d.w, h1.w * 0.7));',
       '        // 撞擊瞬間的白色碎水，以及越久沒刷越厚的霧白水膜（雨刷經過才有明顯的「刷開」對比）',
-      '        mist = h1.w * h1.z * (0.45 + 0.40 * uSpeed) + (0.06 + 0.11 * uSpeed + 0.10 * uSpray) * uWet * smoothstep(0.10, 1.0, since);',
+      '        mist = h1.w * h1.z * (0.45 + 0.40 * uSpeed) + (0.05 + 0.09 * uSpeed + 0.09 * uSpray) * uWet * mix(0.75, smoothstep(0.10, 1.0, since), arcSoft);',
       '        if (front) {',
       '          // 膠條前緣推著一道水脊，越外圈越厚；行程末端把水甩出扇形外緣',
       '          vec2 dB = p - vec2(-0.08, -0.31);',
@@ -470,7 +472,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '          vec2 fq = fract(fg) - 0.5 - (vec2(hash(fi + 3.3), hash(fi + 8.1)) - 0.5) * 0.5;',
       '          float fling = step(0.62, fs) * (1.0 - smoothstep(0.08, 0.10 + 0.22 * fs, length(fq * vec2(1.5, 0.8)))) * smoothstep(0.495, 0.505, rB) * (1.0 - smoothstep(0.52, 0.585, rB)) * smoothstep(-0.07, 0.0, lead) * (1.0 - smoothstep(0.02, 0.06, lead)) * speedK;',
       '          float push = max(ridge * rag, fling * 0.8);',
-      '          mist = max(mist * smoothstep(0.004, 0.016, abs(lead)), push * (0.30 + 0.35 * uSpeed));',
+      '          mist = max(mist * mix(1.0, smoothstep(0.004, 0.016, abs(lead)), 1.0 - smoothstep(0.505, 0.525, rB)), push * (0.30 + 0.35 * uSpeed));',
       '        }',
       '        wet = d * glass;',
       '        wetBlur = (wetBlur + 0.22 * smoothstep(0.3, 2.0, since)) * glass * uWet;',
@@ -546,6 +548,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       uWiperAngle: { value: -0.82 },
       uWiperPhase: { value: 0 },
       uWiperOmega: { value: 9.0 },
+      uWiperHold: { value: 0 },
       uSpray: { value: 0 },
       uBloom: { value: 1 },
       uGlassF: { value: new THREE.Matrix3() },
@@ -595,6 +598,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
     return {
       lumaOn: false,
+      wiperHold: final.material.uniforms.uWiperHold, // 間歇刷的停留秒數
       mistLit: final.material.uniforms.uMistLit, // 玻璃上白水霧的受光亮度，隨場景日夜設定
       glass: [final.material.uniforms.uGlassF.value, final.material.uniforms.uGlassL.value, final.material.uniforms.uGlassR.value],
       setExposure(v) { final.material.uniforms.uExposure.value = v },
@@ -1155,7 +1159,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const vl = Math.hypot(vx, vy, vz)
     const len = 1.1 + spd * 2.2
     vx = (vx / vl) * len; vy = (vy / vl) * len; vz = (vz / vl) * len
-    const inCab = camMode === 2 && !cine.on
+    const inCab = camMode >= 2 && !cine.on
     const cx = camera.position.x + _wxFwd.x * 9, cy = camera.position.y, cz = camera.position.z + _wxFwd.z * 9
     for (let i = 0; i < n; i++) {
       const ro = wxRainOff[i]
@@ -1172,9 +1176,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     return wx.on && wx.glass
   }
   function wxGlassWet(base) {
-    return wx.on ? Math.min(1, 0.3 + wx.rain * 0.85 + (local.sprayWash || 0) * 0.3) : base
+    return wx.on ? Math.min(1, 0.3 * Math.min(1, wx.rain * 8) + wx.rain * 0.85 + (local.sprayWash || 0) * 0.3) : base
   }
   function wxCompileHook(on) {
+    if (playerCar && playerCar.hoodRig) {
+      if (on) playerCar.hoodRig.group.visible = playerCar.bodySplash.visible = true
+      else playerCar.hoodRig.group.visible = playerCar.bodySplash.visible = false
+    }
     if (!wx.on) return
     try {
       const c = playerCar && playerCar.cockpit
@@ -1326,7 +1334,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     wxU.uWxWarm.value.copy(wx.warmC)
     wxU.uWxCool.value.copy(wx.coolC)
     wxU.uWxAir.value.x = 1
-    wx.glass = wx.glass ? wx.rain > 0.12 : wx.rain > 0.22
+    wx.glass = wx.rain > 0.012 // 一開始飄雨玻璃就有水，雨刷改以間歇刷對應小雨
     if (qualityCfg.shadows !== false) sunLight.shadow.intensity = 1 - 0.55 * oc
     // 環境圖：旋轉跟著太陽方位；強度隨陰雲；rarely 重烘焙（跨 0.34／0.67／1.0 或陰晴大幅變化）
     const e = wx.env
@@ -8771,6 +8779,55 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     for (const o of hidden) o.visible = true
   }
 
+  function makeWiperMesh() {
+    const wpy = createYard()
+    wpy.rod([0, 0, 0], [0, 0.036, 0.012], 0.016, '#14171d', 0.014, 8)
+    wpy.rod([-0.007, 0.02, 0.005], [-0.004, 0.24, 0.005], 0.006, '#11141a', 0.005, 5)
+    wpy.rod([ 0.007, 0.02, 0.005], [ 0.004, 0.24, 0.005], 0.006, '#11141a', 0.005, 5)
+    wpy.box([0, 0.325, 0.008], [0.013, 0.36, 0.012], '#090c12', 0.003)
+    return new THREE.Mesh(
+      wpy.finish(),
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45 })
+    )
+  }
+  function makeGlassMarkMat() {
+    return new THREE.ShaderMaterial({
+      vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }',
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.ZeroFactor,
+      blendDst: THREE.OneFactor,
+      blendSrcAlpha: THREE.OneFactor,
+      blendDstAlpha: THREE.ZeroFactor,
+    })
+  }
+  // 引擎蓋視角的擋風玻璃：與駕駛艙共用同一套玻璃雨水與雨刷，平面正對鏡頭
+  function createHoodRig() {
+    const group = new THREE.Group()
+    group.position.set(0, 1.235, -0.885) // 距離配合視角，雨刷底座剛好在畫面下緣之外
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(4, 2.4), makeGlassMarkMat())
+    pane.renderOrder = 60
+    const wiperPivot = new THREE.Group()
+    wiperPivot.position.set(-0.08, -0.31, -0.010)
+    wiperPivot.add(makeWiperMesh())
+    group.add(pane, wiperPivot)
+    group.visible = false
+    return {
+      group,
+      wiperPivot,
+      projectGlass(cam, out) {
+        cam.updateMatrixWorld(true)
+        pane.updateWorldMatrix(true, false)
+        const e = _hoodM.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(pane.matrixWorld).elements
+        for (let i = 0; i < 3; i++) out[i].set(e[0], e[4], e[12], e[1], e[5], e[13], e[3], e[7], e[15]).invert()
+      },
+    }
+  }
+  const _hoodM = new THREE.Matrix4()
+
   function createCockpitRig(col, carbonMat) {
     const group = new THREE.Group()
     group.visible = false
@@ -9397,33 +9454,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     wiperMount.position.set(-0.08, 0.760, -0.825)
     wiperMount.rotation.x = 0.946
     const wiperPivot = new THREE.Group()
-    const wpy = createYard()
-    wpy.rod([0, 0, 0], [0, 0.036, 0.012], 0.016, '#14171d', 0.014, 8)
-    wpy.rod([-0.007, 0.02, 0.005], [-0.004, 0.24, 0.005], 0.006, '#11141a', 0.005, 5)
-    wpy.rod([ 0.007, 0.02, 0.005], [ 0.004, 0.24, 0.005], 0.006, '#11141a', 0.005, 5)
-    wpy.box([0, 0.325, 0.008], [0.013, 0.36, 0.012], '#090c12', 0.003)
-    wiperPivot.add(new THREE.Mesh(
-      wpy.finish(),
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.45 })
-    ))
+    wiperPivot.add(makeWiperMesh())
     wiperPivot.position.z = -0.010 // 貼近玻璃，避免與玻璃面上的水脊產生視差； 雨刷在玻璃外側
     wiperMount.add(wiperPivot)
     group.add(wiperMount)
 
     // 車窗標記面片：不上色，只把畫面 alpha 寫成 0（＝玻璃）；水珠、塵痕由後製依玻璃平面座標計算。
     // 有深度測試，方向盤、儀表、防滾籠會擋掉標記，所以車內永遠不會出現水紋。
-    const glassMarkMat = new THREE.ShaderMaterial({
-      vertexShader: 'void main() { gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-      fragmentShader: 'void main() { gl_FragColor = vec4(0.0); }',
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.CustomBlending,
-      blendSrc: THREE.ZeroFactor,
-      blendDst: THREE.OneFactor,
-      blendSrcAlpha: THREE.OneFactor,
-      blendDstAlpha: THREE.ZeroFactor,
-    })
+    const glassMarkMat = makeGlassMarkMat()
     // 標籤與接觸陰影：併成單一面片網格
     const dPos = [], dNrm = [], dUv = [], dIdx = []
     const decal = (key, p, size, rot = [0, 0, 0], order = 'YXZ') => {
@@ -9855,20 +9893,168 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     return [...frontSpins, rearAxle]
   }
 
+  // 車身雨水：水珠、順風水痕與撞擊碎水，全部以車身座標計算；雨停時整段跳過
+  const carRainU = {
+    uCarRain: { value: new THREE.Vector4(0, 0, 0, 0) }, // 時間、附著水量、雨勢、車速比
+    uCarRainLit: { value: 0.5 },
+  }
+  const CAR_RAIN_DECL = [
+    'uniform vec4 uCarRain;',
+    'uniform float uCarRainLit;',
+    'uniform mat3 normalMatrix;',
+    'varying vec3 vCarN;',
+    'float crH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+    // 附著水珠：xy 為坡度、z 為遮罩
+    'vec3 crBeads(vec2 p, float cell, float amt, float px) {',
+    '  vec2 g = p / cell, id = floor(g);',
+    '  float born = floor(uCarRain.x * 0.35 + crH(id) * 9.0);',
+    '  float a = crH(id + born * 0.37), b = crH(id * 1.7 + born * 0.71);',
+    '  vec2 q = fract(g) - 0.5 - (vec2(a, b) - 0.5) * 0.5;',
+    '  q.y /= 1.0 + 1.1 * uCarRain.w * b;',
+    '  float r = 0.14 + 0.20 * a, d = length(q) / r;',
+    '  float m = step(crH(id + 7.7 + born), amt) * (1.0 - smoothstep(0.80, 1.05, d)) * (1.0 - smoothstep(0.16, 0.42, px / cell));',
+    '  return vec3(q / r * m, m);',
+    '}',
+    // 被風推著走的水痕（風向為 +y）
+    'vec3 crRuns(vec2 p, float w, float amt, float px) {',
+    '  float col = floor(p.x / w), a = crH(vec2(col, 3.1)), b = crH(vec2(col, 8.3));',
+    '  float t = uCarRain.x * (0.10 + 0.12 * a + (0.9 + 0.8 * b) * uCarRain.w) + b * 11.0;',
+    '  float y = p.y / 1.5 + 2.0 + a, hy = fract(y - t);',
+    '  float n = floor(y - t);',
+    '  float x = p.x - (col + 0.5) * w - (crH(vec2(col, n)) - 0.5) * w * 0.5 - 0.006 * sin(p.y * 21.0 + a * 30.0) - 0.003 * sin(p.y * 57.0);',
+    '  float on = step(crH(vec2(col + 0.5, n)), amt);',
+    '  float tail = smoothstep(0.62, 1.0, hy);',
+    '  float wid = 0.0018 + 0.0042 * tail * tail;',
+    '  float m = on * step(0.62, hy) * tail * (1.0 - smoothstep(wid * 0.6, wid * 1.2, abs(x))) * (1.0 - smoothstep(0.004, 0.012, px));',
+    '  return vec3(x / wid * m, 0.0, m);',
+    '}',
+    // 雨點撞擊：約 0.18 秒的白色碎冠，順風偏移拉長
+    'vec3 crHits(vec2 p, float cell, float hz, float dens, float px) {',
+    '  vec2 g = p / cell, id = floor(g);',
+    '  float a = crH(id + 31.0), b = crH(id + 57.0), f = hz * (0.75 + 0.5 * a);',
+    '  float t = uCarRain.x * f + b * 17.0, n = mod(floor(t), 512.0), sec = fract(t) / f;',
+    '  if (sec > 0.18 || crH(id + n * 0.517) > dens) return vec3(0.0);',
+    '  float k = sec / 0.18, e = crH(id * 1.3 + n * 0.291);',
+    '  vec2 q = (fract(g) - 0.5 - (vec2(e, crH(id + n * 0.77)) - 0.5) * 0.5) * cell;',
+    '  q.y -= k * 0.030 * uCarRain.w;',
+    '  q.y /= 1.0 + (0.4 + 3.2 * k) * uCarRain.w;',
+    '  float d = length(q), size = cell * (0.07 + 0.20 * e * e);',
+    '  float sc = (atan(q.y, q.x) / 6.28318 + 0.5) * 11.0, si = floor(sc);',
+    '  vec2 sk = id * 0.37 + n * 0.213;',
+    '  float jag = mix(crH(sk + mod(si, 11.0) * 1.71), crH(sk + mod(si + 1.0, 11.0) * 1.71), smoothstep(0.0, 1.0, fract(sc)));',
+    '  jag *= jag;',
+    '  float r = size * (0.15 + 0.85 * sqrt(k)) * (0.45 + 0.95 * jag), w = max(size * 0.15, px * 0.7);',
+    '  float m = exp(-pow((d - r) / w, 2.0)) * smoothstep(0.05, 0.6, jag) + (1.0 - smoothstep(0.0, size * 0.4, d)) * (1.0 - smoothstep(0.0, 0.4, k));',
+    '  m = clamp(m, 0.0, 1.0) * (1.0 - smoothstep(0.35, 1.0, k)) * (1.0 - smoothstep(0.10, 0.30, px / cell));',
+    '  return vec3(q / max(d, 1e-5) * m, m);',
+    '}',
+  ].join('\n')
+  const CAR_RAIN_BODY = [
+    '{',
+    '  // 導數不可放在分支內',
+    '  float top = smoothstep(0.35, 0.70, vCarN.y);',
+    '  vec2 cp = vec2(top > 0.5 ? vCarP.x : vCarP.y * 1.3 + 5.0, vCarP.z);',
+    '  float px = max(length(dFdx(vCarP)), length(dFdy(vCarP)));',
+    '  if (uCarRain.y > 0.01) {',
+    '    float up = 0.35 + 0.65 * top;',
+    '    vec3 b1 = crBeads(cp, 0.021, 0.50 * uCarRain.y * up, px), b2 = crBeads(cp + 3.7, 0.0105, 0.62 * uCarRain.y, px);',
+    '    vec3 w = b1.z > 0.04 ? b1 : b2;',
+    '    vec3 ru = crRuns(cp, 0.060, 0.75 * uCarRain.y, px);',
+    '    if (ru.z > w.z) w = ru;',
+    '    float mist = 0.0;',
+    '    if (uCarRain.z > 0.01) {',
+    '      float hz = 1.9 + 1.4 * uCarRain.w, dn = (0.22 + 0.38 * uCarRain.z) * up;',
+    '      vec3 h1 = crHits(cp + 1.1, 0.105, hz, dn, px), h2 = crHits(cp + 6.3, 0.058, hz * 1.3, dn, px);',
+    '      if (h2.z > h1.z) h1 = h2;',
+    '      w = mix(w, h1, h1.z);',
+    '      mist = h1.z;',
+    '    }',
+    '    vec3 axA = top > 0.5 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);',
+    '    vec3 bend = normalMatrix * (axA * w.x + vec3(0.0, 0.0, 1.0) * w.y);',
+    '    normal = normalize(normal + bend * 0.55);',
+    '    #ifdef USE_CLEARCOAT',
+    '      clearcoatNormal = normalize(clearcoatNormal + bend * 0.75);',
+    '    #endif',
+    '    roughnessFactor = mix(roughnessFactor, 0.12, clamp(w.z, 0.0, 1.0) * 0.7);',
+    '    diffuseColor.rgb *= 1.0 - 0.22 * w.z * smoothstep(0.5, 1.0, length(w.xy));',
+    '    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.80, 0.86, 0.92), mist * 0.5);',
+    '    totalEmissiveRadiance += vec3(0.86, 0.94, 1.0) * uCarRainLit * mist * 0.35;',
+    '  }',
+    '}',
+  ].join('\n')
+  function carRainPatch(sh) {
+    Object.assign(sh.uniforms, carRainU)
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCarP;\nvarying vec3 vCarN;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCarP = position;\nvCarN = normal;')
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCarP;\n' + CAR_RAIN_DECL)
+      .replace('#include <clearcoat_normal_fragment_maps>', '#include <clearcoat_normal_fragment_maps>\n' + CAR_RAIN_BODY)
+  }
+
+  // 玩家車上跳起的碎水：每點自帶落點與週期，拋物線在頂點著色器計算，一次繪製
+  function createBodySplash(heightAt) {
+    const N = 420, pos = new Float32Array(N * 3), rnd = new Float32Array(N * 4)
+    for (let i = 0; i < N; i++) {
+      const k = Math.floor(i / 3) // 三顆一組從同一落點彈開
+      const h = (s) => { const v = Math.sin(k * 127.1 + s * 311.7) * 43758.5453; return v - Math.floor(v) }
+      const x = (h(1) - 0.5) * 1.5, z = -2.1 + h(2) * 3.9
+      pos[i * 3] = x; pos[i * 3 + 1] = heightAt(x, z) + 0.006; pos[i * 3 + 2] = z
+      rnd[i * 4] = h(3); rnd[i * 4 + 1] = h(4); rnd[i * 4 + 2] = (i % 3) / 3 + h(5); rnd[i * 4 + 3] = Math.random()
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    geo.setAttribute('aRnd', new THREE.BufferAttribute(rnd, 4))
+    const mat = new THREE.ShaderMaterial({
+      uniforms: { uCarRain: carRainU.uCarRain, uCarRainLit: carRainU.uCarRainLit, uPx: { value: 900 } },
+      vertexShader: [
+        'attribute vec4 aRnd;',
+        'uniform vec4 uCarRain;',
+        'uniform float uPx;',
+        'varying float vA;',
+        'void main() {',
+        '  float f = 2.2 + 1.6 * aRnd.x, t = uCarRain.x * f + aRnd.y * 7.0;',
+        '  float s = fract(t) / f, life = 0.16 + 0.10 * aRnd.w;',
+        '  float on = step(s, life) * step(fract(sin(floor(t) * 12.9898 + aRnd.y * 78.233) * 43758.5453), 0.25 + 0.75 * uCarRain.z) * step(0.01, uCarRain.z);',
+        '  float an = aRnd.z * 6.28318;',
+        '  vec3 v = vec3(cos(an) * 0.28, 0.65 + 0.55 * aRnd.w, sin(an) * 0.28);',
+        '  vec3 p = position + v * s + vec3(0.0, -4.9 * s * s, uCarRain.w * 9.0 * s * s);',
+        '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+        '  vA = on * (1.0 - smoothstep(0.45, 1.0, s / life));',
+        '  gl_PointSize = on * clamp((0.0045 + 0.0055 * aRnd.w) * uPx / max(0.2, -mv.z), 1.0, 14.0);',
+        '  gl_Position = on > 0.5 ? projectionMatrix * mv : vec4(2.0, 2.0, 2.0, 1.0);',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform float uCarRainLit;',
+        'varying float vA;',
+        'void main() {',
+        '  float d = length(gl_PointCoord - 0.5) * 2.0;',
+        '  gl_FragColor = vec4(vec3(0.86, 0.94, 1.0) * uCarRainLit * 1.7, vA * 0.8 * (1.0 - smoothstep(0.45, 1.0, d)));',
+        '}',
+      ].join('\n'),
+      transparent: true,
+      depthWrite: false,
+    })
+    const pts = new THREE.Points(geo, mat)
+    pts.frustumCulled = false
+    pts.renderOrder = 4
+    pts.onBeforeRender = (r, s, cam) => { mat.uniforms.uPx.value = r.getDrawingBufferSize(_crSize).y * 0.5 * cam.projectionMatrix.elements[5]; mat.uniformsNeedUpdate = true }
+    return pts
+  }
+  const _crSize = new THREE.Vector2()
+
   // 以車身座標挖出四個輪拱（車體為單一放樣曲面，用 discard 比重建拓樸單純）
   const ARCH_R = 0.335
   const ARCH_Y = 0.27
   function cutWheelArches(mat) {
     mat.onBeforeCompile = (sh) => {
       wxAttach(sh) // LIGHT-WX
-      sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vCarP;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCarP = position;')
+      carRainPatch(sh)
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vCarP;')
         .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (abs(vCarP.x) > 0.80 && length(vec2(abs(vCarP.z) - 1.38, vCarP.y - ' + ARCH_Y.toFixed(2) + ')) < ' + ARCH_R.toFixed(3) + ') discard;')
     }
-    mat.customProgramCacheKey = () => 'car-body'
+    mat.customProgramCacheKey = () => 'car-body-rain'
     return mat
   }
   function createCarMesh(colorIdx, labelName, withCockpit = false) {
@@ -9917,6 +10103,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       envMapIntensity: 2.6,
       side: THREE.FrontSide,
     })
+    glassMat.onBeforeCompile = carRainPatch
+    glassMat.customProgramCacheKey = () => 'car-glass-rain'
     const rearGlowTex = getRearGlowTex()
     const rearMat = new THREE.MeshStandardMaterial({
       map: rearGlowTex,
@@ -10104,6 +10292,18 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       ]
       return smoothCosineRing(raw)
     }, capZ0, capZ1, 0.7)
+    let bodySplash = null, hoodRig = null
+    if (withCockpit) {
+      bodySplash = createBodySplash((x, z) => {
+        const ax = Math.abs(x)
+        if (z > capZ0 && z < capZ1 && ax < capTopAt(z)[1] * 0.9) return capTopAt(z)[0] + 0.04
+        const s = bodySection(z)
+        return s.deck + (s.crest - s.deck) * ease(s.halfW * 0.48, s.halfW * 0.74, ax)
+      })
+      bodySplash.visible = false
+      hoodRig = createHoodRig()
+      bodyTilt.add(bodySplash, hoodRig.group)
+    }
     const roofCap = new THREE.Mesh(capGeo, paintMat)
     roofCap.castShadow = true
     const roofScoop = new THREE.Mesh(makeRoundedBoxGeo(roofParams.scoop[0], roofParams.scoop[1], roofParams.scoop[2], 0.02, 2), carbonMat)
@@ -10568,6 +10768,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       bodyTilt,
       mainBody,
       cabinGlass,
+      bodySplash,
+      hoodRig,
       cabinFrame,
       interiorPreview,
       roofCap,
@@ -13660,11 +13862,36 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const rainGlass = activeTrack.venue === 'tokyo' || wxGlassOn()
     const wiperOmega = rainGlass ? (4.8 + spdRatio0 * 1.4 + (local.sprayWash || 0) * 1.2) : 0
     if (rainGlass) {
-      local.wiperPhase = ((local.wiperPhase || 0) + dt * wiperOmega) % (Math.PI * 2)
+      // 小雨間歇刷：每趟回到停放位置後停一下，雨越小停越久；東京灣與大雨維持連續
+      const rest = Math.PI * 1.5, prev = local.wiperPhase || 0
+      const pause = wx.on ? Math.max(0, Math.min(2.6, (0.36 - wx.rain) * 8)) : 0
+      if (local.wiperHolding) {
+        hdrPipeline.wiperHold.value += dt
+        if (hdrPipeline.wiperHold.value >= pause) local.wiperHolding = false
+      } else {
+        let next = prev + dt * wiperOmega
+        if (prev < rest && next >= rest) {
+          hdrPipeline.wiperHold.value = 0
+          if (pause > 0.05) { next = rest; local.wiperHolding = true }
+        }
+        local.wiperPhase = next % (Math.PI * 2)
+      }
     } else {
       local.wiperPhase = 0
+      local.wiperHolding = false
+      hdrPipeline.wiperHold.value = 0
     }
     const wiperAng = rainGlass ? Math.sin(local.wiperPhase) * WIPER_MAX_ANG : -WIPER_MAX_ANG
+    const hoodGlass = camMode === 3 && !cm && rainGlass && Boolean(playerCar.hoodRig)
+    if (playerCar.hoodRig) {
+      playerCar.hoodRig.group.visible = hoodGlass
+      playerCar.hoodRig.wiperPivot.rotation.z = -wiperAng
+    }
+    const bodyRain = activeTrack.venue === 'tokyo' ? 0.62 : wx.on ? wx.rain : 0
+    const cru = carRainU.uCarRain.value
+    cru.set(tNow % 600, activeTrack.venue === 'tokyo' ? 0.85 : wx.on ? Math.min(1, wx.wet) : 0, bodyRain, spdRatio0)
+    carRainU.uCarRainLit.value = hdrPipeline.mistLit.value
+    if (playerCar.bodySplash) playerCar.bodySplash.visible = bodyRain > 0.01 && !isCockpit
     const cockpitRacers = isCockpit ? getAllRacersForStandings() : null
     if (playerCar.cockpit) {
       playerCar.cockpit.group.visible = isCockpit
@@ -13907,7 +14134,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         const y = cy + ry
         const z = cz + ro[2]
         const base = i * 6
-        if (isCockpit && ro[0] * ro[0] + ro[2] * ro[2] < 9) { arr.fill(0, base, base + 6); continue } // 車內不下雨
+        if ((isCockpit || hoodGlass) && ro[0] * ro[0] + ro[2] * ro[2] < 9) { arr.fill(0, base, base + 6); continue } // 車內不下雨
         arr[base] = x; arr[base + 1] = y; arr[base + 2] = z
         arr[base + 3] = x - 0.125; arr[base + 4] = y + 0.76; arr[base + 5] = z - 0.22
       }
@@ -13965,12 +14192,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     for (const tu of foliageTimeUniforms) tu.value = tNow
     if (alpTreeCells.length) updateSpruceLod()
     for (const pc of parkedCars) pc.visible = pc.position.distanceToSquared(camera.position) < 22500 // 遠處看不見車庫內部
-    const wetAmt = isCockpit
+    const wetAmt = isCockpit || hoodGlass
       ? rainGlass ? wxGlassWet(Math.min(1.0, 0.62 + (local.sprayWash || 0) * 0.36)) : 0.0
       : activeTrack.venue === 'tokyo' && qualityCfg.wetLens ? Math.min(1.0, 0.56 + (local.sprayWash || 0) * 0.36) : 0.0
     if (isCockpit && playerCar.cockpit) playerCar.cockpit.projectGlass(camera, hdrPipeline.glass)
+    else if (hoodGlass) playerCar.hoodRig.projectGlass(camera, hdrPipeline.glass)
     if (isCockpit && compileState === 'idle') renderMirror(playerCar)
-    if (sceneShadersReady()) hdrPipeline.render(scene, camera, tNow, wetAmt, spdRatio, isCockpit, wiperAng, local.wiperPhase || 0, Math.max(0.1, wiperOmega), local.sprayWash || 0)
+    if (sceneShadersReady()) hdrPipeline.render(scene, camera, tNow, wetAmt, spdRatio, isCockpit || hoodGlass, wiperAng, local.wiperPhase || 0, Math.max(0.1, wiperOmega), local.sprayWash || 0)
     captureRecorderFrame()
     updateHudOverlay()
   }
