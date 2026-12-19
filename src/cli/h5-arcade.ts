@@ -1670,6 +1670,7 @@ const ARCADE_HTML = `<!doctype html>
     </div>
     <div class="row" style="margin-top:8px">
       <button class="btn pri" id="race-start">🏁 3-2-1 開跑！</button>
+      <button class="btn" id="rx-chal-btn" title="駕照挑戰：短測驗、即時重試、幽靈車">駕照挑戰</button>
       <button class="btn" id="race-join">🙋 加入車隊</button>
       <button class="btn sm pri" id="rc-autogas">自動油門：開</button>
       <button class="btn sm" id="race-quality-btn" title="切換賽車畫質：高／中／節能（低 FPS 會自動降級）">🎨 畫質：高</button>
