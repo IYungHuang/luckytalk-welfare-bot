@@ -3003,6 +3003,10 @@ const METAL_ASSET_FILES = new Set([
 	'fgs_citadel.png',
 	'fgm_citadel.png',
 	'fge_citadel.png',
+	'cover_jungle.png',
+	'cover_beach.png',
+	'cover_desert.png',
+	'cover_citadel.png',
 ])
 const metalAssetCache = new Map<string, Buffer>()
 function getMetalAsset(file: string): Buffer | null {

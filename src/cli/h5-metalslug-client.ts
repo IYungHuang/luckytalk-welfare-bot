@@ -634,13 +634,18 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     fgs_citadel: ['fgs_citadel.png', 1, 1, 768, 432],
     fgm_citadel: ['fgm_citadel.png', 1, 1, 768, 432],
     fge_citadel: ['fge_citadel.png', 1, 1, 768, 432],
+    // 大廳輪播封面照（4 角色同框 × 4 場景，640×360 全幅）
+    cover_jungle: ['cover_jungle.png', 1, 1, 640, 360],
+    cover_beach: ['cover_beach.png', 1, 1, 640, 360],
+    cover_desert: ['cover_desert.png', 1, 1, 640, 360],
+    cover_citadel: ['cover_citadel.png', 1, 1, 640, 360],
   }
   const ART = {}
   for (const key of Object.keys(ART_SRC)) {
     const def = ART_SRC[key]
     const rec = { img: new Image(), ready: false, cols: def[1], rows: def[2], cw: def[3], ch: def[4] }
     rec.img.onload = () => { rec.ready = rec.img.naturalWidth > 0 }
-    rec.img.src = '/api/arcade/assets/metal/' + def[0] + '?v=19'
+    rec.img.src = '/api/arcade/assets/metal/' + def[0] + '?v=20'
     ART[key] = rec
   }
   const ART_FLASH = new Map()
@@ -883,13 +888,29 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const x0 = (W - (cw * 3 + gap * 2)) / 2
     return SUPPLY_ITEMS.map((it, i) => ({ x: x0 + i * (cw + gap), y: 108, w: cw, h: ch, idx: i }))
   }
-  // 大廳選人卡的畫布座標（640×360）
+  // 大廳選人卡的畫布座標（640×360，底部橫排，讓上方輪播封面照露出來）
   function charCardRects() {
-    const cw = 136
-    const ch = 150
-    const gap = 12
+    const cw = 142
+    const ch = 58
+    const gap = 10
     const x0 = (W - (cw * 4 + gap * 3)) / 2
-    return [0, 1, 2, 3].map((c) => ({ x: x0 + c * (cw + gap), y: 104, w: cw, h: ch }))
+    return [0, 1, 2, 3].map((c) => ({ x: x0 + c * (cw + gap), y: 292, w: cw, h: ch }))
+  }
+  // 大廳封面輪播：4 場景（每張 4 角色同框）＋該場景前景外框
+  const LOBBY_STAGE_ORDER = ['jungle', 'beach', 'desert', 'citadel']
+  const LOBBY_COVER_MS = 3800
+  let lobbyCoverIdx = 0
+  let lobbyCoverAt = performance.now()
+  let lobbyStageManual = false
+  let lobbyShownStage = ''
+  let lobbyPrevStage = ''
+  let lobbySwitchAt = 0
+  let lastLobbyRoomStage = ''
+  function resetLobbyCarousel() {
+    const idx = LOBBY_STAGE_ORDER.indexOf(selectedStageId)
+    lobbyCoverIdx = idx >= 0 ? idx : 0
+    lobbyCoverAt = performance.now()
+    lobbyStageManual = false
   }
   const charOf = (pl) => {
     const c = pl && pl.charId !== undefined && pl.charId !== null ? Number(pl.charId) : pl ? pl.slot : 0
@@ -5344,12 +5365,74 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
   function render() {
     if (!world) {
-      // 大廳：選人畫面（4 張角色卡可點選）＋隊員卡＋倒數
-      const previewId = (roomState && roomState.stageId) || selectedStageId || 'jungle'
+      // 大廳：4 場景封面照輪播（4 角色同框＋場景前景外框）＋底部選人卡＋隊員卡＋倒數
+      const now = performance.now()
+      const rs = roomState && roomState.stageId && STAGES[roomState.stageId] ? roomState.stageId : ''
+      if (rs && rs !== lastLobbyRoomStage) {
+        if (lastLobbyRoomStage && rs !== selectedStageId) {
+          selectedStageId = rs
+          lobbyStageManual = true
+        }
+        lastLobbyRoomStage = rs
+      }
+      let previewId
+      if (lobbyStageManual && STAGES[selectedStageId]) {
+        previewId = selectedStageId
+      } else {
+        const elapsed = Math.max(0, now - lobbyCoverAt)
+        if (elapsed >= LOBBY_COVER_MS) {
+          const steps = Math.floor(elapsed / LOBBY_COVER_MS)
+          lobbyCoverIdx = (lobbyCoverIdx + steps) % LOBBY_STAGE_ORDER.length
+          lobbyCoverAt += steps * LOBBY_COVER_MS
+        }
+        previewId = LOBBY_STAGE_ORDER[lobbyCoverIdx % LOBBY_STAGE_ORDER.length]
+      }
+      if (previewId !== lobbyShownStage) {
+        lobbyPrevStage = lobbyShownStage
+        lobbyShownStage = previewId
+        lobbySwitchAt = now
+      }
+      const fade = Math.min(1, Math.max(0, (now - lobbySwitchAt) / 420))
+      const drawLobbyArt = (stageId, alpha) => {
+        if (!stageId || alpha <= 0) return
+        const st = STAGES[stageId] || STAGES.jungle
+        ctx.save()
+        ctx.globalAlpha = alpha
+        if (!drawArt('cover_' + stageId, 0, 0, 0, 0, W, H, false)) {
+          drawBackground(st, 0)
+          ctx.fillStyle = 'rgba(0,0,0,0.35)'
+          ctx.fillRect(0, 0, W, H)
+        }
+        ctx.restore()
+      }
+      drawLobbyArt(lobbyPrevStage, 1)
+      drawLobbyArt(previewId, fade)
+      // 場景前景外框（fge_*）蓋在封面照上，形成各關卡專屬畫框
+      const drawLobbyFrame = (stageId, alpha) => {
+        if (!stageId || alpha <= 0) return
+        ctx.save()
+        ctx.globalAlpha = alpha
+        if (!drawArt('fge_' + stageId, 0, 0, 0, 0, W, H, false)) {
+          drawArt('fg_' + stageId, 0, 0, 0, 0, W, H, false)
+        }
+        ctx.restore()
+      }
+      drawLobbyFrame(lobbyPrevStage, 1)
+      drawLobbyFrame(previewId, fade)
+
+      // 上下暗角讓標題／卡片文字清晰
+      let lg = ctx.createLinearGradient(0, 0, 0, 96)
+      lg.addColorStop(0, 'rgba(2,6,23,0.74)')
+      lg.addColorStop(1, 'rgba(2,6,23,0)')
+      ctx.fillStyle = lg
+      ctx.fillRect(0, 0, W, 96)
+      lg = ctx.createLinearGradient(0, 232, 0, H)
+      lg.addColorStop(0, 'rgba(2,6,23,0)')
+      lg.addColorStop(1, 'rgba(2,6,23,0.9)')
+      ctx.fillStyle = lg
+      ctx.fillRect(0, 232, W, H - 232)
+
       const previewSt = STAGES[previewId] || STAGES.jungle
-      drawBackground(previewSt, 0)
-      ctx.fillStyle = 'rgba(0,0,0,0.5)'
-      ctx.fillRect(0, 0, W, H)
       const lobbyPlayers = roomState && roomState.status !== 'playing' ? Object.values(roomState.players || {}).sort((a, b) => a.slot - b.slot) : []
       const meUid = (api.getMe ? api.getMe() : { uid: 'local' }).uid
       const meIn = lobbyPlayers.find((pl) => pl.uid === meUid)
@@ -5382,57 +5465,81 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       } else {
         ctx.textAlign = 'center'
         ctx.font = '900 26px monospace'
-        ctx.fillStyle = '#0f172a'
-        ctx.fillText('IRON SQUAD 鋼鐵突擊', W / 2 + 2, 40)
+        ctx.lineWidth = 4
+        ctx.strokeStyle = 'rgba(2,6,23,0.85)'
+        ctx.strokeText('IRON SQUAD 鋼鐵突擊', W / 2, 36)
         ctx.fillStyle = '#facc15'
-        ctx.fillText('IRON SQUAD 鋼鐵突擊', W / 2, 38)
+        ctx.fillText('IRON SQUAD 鋼鐵突擊', W / 2, 36)
+        ctx.lineWidth = 1
+      }
+      // 場景說明＋輪播圓點（點封面任處可切換場景）
+      const capY = lobbyPlayers.length ? 66 : 58
+      ctx.textAlign = 'left'
+      ctx.font = 'bold 12px sans-serif'
+      const capText = previewSt.name + '・BOSS：' + previewSt.bossName
+      const pillW = Math.round(ctx.measureText(capText).width + 74)
+      const pillX = Math.round(W / 2 - pillW / 2)
+      const pillY = capY - 13
+      ctx.fillStyle = 'rgba(2,6,23,0.74)'
+      ctx.fillRect(pillX, pillY, pillW, 22)
+      ctx.strokeStyle = 'rgba(148,163,184,0.55)'
+      ctx.lineWidth = 1
+      ctx.strokeRect(pillX + 0.5, pillY + 0.5, pillW - 1, 21)
+      ctx.fillStyle = '#bae6fd'
+      ctx.fillText(capText, pillX + 12, capY + 2)
+      for (let i = 0; i < LOBBY_STAGE_ORDER.length; i++) {
+        const on = LOBBY_STAGE_ORDER[i] === previewId
+        const dx = pillX + pillW - 12 - (LOBBY_STAGE_ORDER.length - 1 - i) * 11
+        ctx.beginPath()
+        ctx.arc(dx, capY - 2, on ? 3.6 : 2.4, 0, Math.PI * 2)
+        ctx.fillStyle = on ? '#facc15' : '#64748b'
+        ctx.fill()
       }
       ctx.textAlign = 'center'
-      ctx.fillStyle = '#bae6fd'
-      ctx.font = 'bold 13px sans-serif'
-      ctx.fillText(previewSt.name + '・BOSS：' + previewSt.bossName, W / 2, 72)
+      ctx.font = '900 13px sans-serif'
+      ctx.lineWidth = 3
+      ctx.strokeStyle = 'rgba(2,6,23,0.85)'
+      const promptText = '▼ 選擇角色 SELECT YOUR SOLDIER ▼'
+      ctx.strokeText(promptText, W / 2, capY + 30)
       ctx.fillStyle = '#facc15'
-      ctx.font = '900 15px sans-serif'
-      ctx.fillText('▼ 選擇角色 SELECT YOUR SOLDIER ▼', W / 2, 94)
+      ctx.fillText(promptText, W / 2, capY + 30)
+      ctx.lineWidth = 1
 
-      // 角色卡
+      // 角色卡（底部橫排）
       const rects = charCardRects()
       rects.forEach((rc, c) => {
         const cm = CHAR_META[c]
         const picked = c === myPick
         const pulse = picked ? 0.5 + 0.5 * Math.sin(performance.now() / 180) : 0
-        ctx.fillStyle = picked ? 'rgba(250, 204, 21, 0.18)' : 'rgba(15, 23, 42, 0.78)'
+        ctx.fillStyle = picked ? 'rgba(66, 32, 6, 0.9)' : 'rgba(15, 23, 42, 0.86)'
         ctx.fillRect(rc.x, rc.y, rc.w, rc.h)
         ctx.lineWidth = picked ? 3 : 1.5
-        ctx.strokeStyle = picked ? 'rgba(250, 204, 21, ' + (0.7 + pulse * 0.3).toFixed(2) + ')' : 'rgba(148, 163, 184, 0.6)'
+        ctx.strokeStyle = picked ? 'rgba(250, 204, 21, ' + (0.7 + pulse * 0.3).toFixed(2) + ')' : 'rgba(148, 163, 184, 0.65)'
         ctx.strokeRect(rc.x + 0.5, rc.y + 0.5, rc.w - 1, rc.h - 1)
-        const portrait = 104
-        const bob = picked ? Math.sin(performance.now() / 220) * 2 : 0
+        const portrait = 48
+        const bob = picked ? Math.sin(performance.now() / 220) * 1.5 : 0
         if (artReady(cm.artKey)) {
-          drawArt(cm.artKey, picked ? 0 : 0, picked ? 0 : 1, rc.x + (rc.w - portrait) / 2, rc.y + 6 + bob, portrait, portrait, false)
+          drawArt(cm.artKey, 0, picked ? 0 : 1, rc.x + 5, rc.y + 5 + bob, portrait, portrait, false)
         }
-        ctx.font = '900 15px sans-serif'
+        ctx.textAlign = 'left'
+        ctx.font = '900 14px sans-serif'
         ctx.fillStyle = picked ? '#facc15' : '#f1f5f9'
-        ctx.fillText(cm.name, rc.x + rc.w / 2, rc.y + rc.h - 30)
-        ctx.font = 'bold 10px sans-serif'
+        ctx.fillText(cm.name, rc.x + 58, rc.y + 24)
+        ctx.font = 'bold 8px sans-serif'
         ctx.fillStyle = '#94a3b8'
-        ctx.fillText(cm.trait, rc.x + rc.w / 2, rc.y + rc.h - 16)
-        // 選了這個角色的隊員（代表色圓點）
+        ctx.fillText(cm.trait, rc.x + 58, rc.y + 39, rc.w - 63)
+        // 選了這個角色的隊員（代表色徽章）
         const takers = lobbyPlayers.filter((pl) => charOf(pl) === c)
         takers.forEach((pl, k) => {
           const sm = SLOT_META[pl.slot] || SLOT_META[0]
-          const dx = rc.x + 10 + k * 22
+          const dx = rc.x + rc.w - 22 - k * 20
           ctx.fillStyle = sm.color
-          ctx.fillRect(dx, rc.y + 6, 18, 12)
+          ctx.fillRect(dx, rc.y + 5, 18, 11)
+          ctx.textAlign = 'center'
           ctx.fillStyle = '#0f172a'
-          ctx.font = 'bold 9px monospace'
-          ctx.fillText(sm.tag, dx + 9, rc.y + 15)
+          ctx.font = 'bold 8px monospace'
+          ctx.fillText(sm.tag, dx + 9, rc.y + 13.5)
         })
-        if (picked) {
-          ctx.fillStyle = '#facc15'
-          ctx.font = 'bold 10px sans-serif'
-          ctx.fillText('▶ 你', rc.x + rc.w - 18, rc.y + 16)
-        }
       })
 
       const cdLeft = countdownLeftMs()
@@ -5448,12 +5555,17 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.fillStyle = '#facc15'
         ctx.fillText(cdLeft > 0 ? String(n) : 'GO!', W / 2, H / 2 + 34)
       } else {
+        ctx.textAlign = 'center'
         ctx.fillStyle = '#e2e8f0'
-        ctx.font = 'bold 12px sans-serif'
+        ctx.font = 'bold 10px sans-serif'
         const hint = meIn
-          ? (meIn.uid === roomState.hostUid ? '點角色可換人・全員準備或按「🚀 開始任務」出擊' : '點角色可換人・按「✋ 準備好了」等待出擊')
-          : '點角色選人 →「🙋 加入小隊」或「🚀 直接出擊」'
-        ctx.fillText(hint, W / 2, H - 10)
+          ? (meIn.uid === roomState.hostUid ? '點角色換人・點封面換場景・全員準備或按「🚀 開始任務」出擊' : '點角色換人・點封面換場景・按「✋ 準備好了」等待出擊')
+          : '點角色選人・點封面切換場景 →「🙋 加入小隊」或「🚀 直接出擊」'
+        ctx.lineWidth = 3
+        ctx.strokeStyle = 'rgba(2,6,23,0.9)'
+        ctx.strokeText(hint, W / 2, 285)
+        ctx.fillText(hint, W / 2, 285)
+        ctx.lineWidth = 1
       }
       return
     }
@@ -7342,8 +7454,10 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       world.bannerSub = '全隊陣亡・點擊「🚀 開始任務」再戰！'
       world.bannerTimer = 99
     } else if (ms.status === 'lobby' && !localMode) {
+      const wasWorld = Boolean(world)
       world = null
       activeRound = 0
+      if (wasWorld) resetLobbyCarousel()
     }
   }
 
@@ -8019,6 +8133,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     setPaused(false)
     localMode = false
     world = null
+    resetLobbyCarousel()
     await api.post('metal/reset', {})
   })
   bindBtn('metal-share', async () => {
@@ -8053,6 +8168,12 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       const stageId = btn.getAttribute('data-mstage')
       if (!stageId || !STAGES[stageId]) return
       selectedStageId = stageId
+      lobbyStageManual = true
+      const idx = LOBBY_STAGE_ORDER.indexOf(stageId)
+      if (idx >= 0) {
+        lobbyCoverIdx = idx
+        lobbyCoverAt = performance.now()
+      }
       document.querySelectorAll('[data-mstage]').forEach((b) => {
         b.classList.toggle('pri', b.getAttribute('data-mstage') === stageId)
       })
@@ -8091,7 +8212,24 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       return
     }
     const hit = charCardRects().findIndex((rc) => x >= rc.x && x <= rc.x + rc.w && y >= rc.y && y <= rc.y + rc.h)
-    if (hit >= 0) pickChar(hit)
+    if (hit >= 0) {
+      pickChar(hit)
+      return
+    }
+    // 大廳點封面照：切換下一場景（並選定該關卡、停止自動輪播）
+    if (y < 288) {
+      const curId = lobbyShownStage || selectedStageId || 'jungle'
+      const idx = LOBBY_STAGE_ORDER.indexOf(curId)
+      const nextIdx = (idx + 1) % LOBBY_STAGE_ORDER.length
+      const nextId = LOBBY_STAGE_ORDER[nextIdx]
+      selectedStageId = nextId
+      lobbyStageManual = true
+      lobbyCoverIdx = nextIdx
+      lobbyCoverAt = performance.now()
+      document.querySelectorAll('[data-mstage]').forEach((b) => b.classList.toggle('pri', b.getAttribute('data-mstage') === nextId))
+      api.post('metal/config', { stageId: nextId })
+      playSfx('pickup')
+    }
   })
   function syncCharButtons() {
     document.querySelectorAll('[data-mchar]').forEach((b) => {
@@ -8138,6 +8276,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         if (localMode) {
           world = null
           localMode = false
+          resetLobbyCarousel()
         } else {
           api.post('metal/reset', {})
         }
