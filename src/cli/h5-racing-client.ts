@@ -8254,82 +8254,792 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     scene.add(playerCar.root)
   }
 
-  // ── Web Audio GT3 多諧波引擎聲浪＋風切＋換檔爆音＋路緣石震動音效 ──
-  let engineOsc1 = null
-  let engineOsc2 = null
-  let engineOsc3 = null
-  let engineFilter = null
-  let engineGain = null
-  let windGain = null
-  function ensureEngineAudio() {
-    if (!api.sfxOn()) return null
-    const ctxAudio = api.getAudioCtx()
-    if (!ctxAudio) return null
-    if (ctxAudio.state === 'suspended') ctxAudio.resume().catch(() => {})
-    if (!engineOsc1) {
-      engineOsc1 = ctxAudio.createOscillator()
-      engineOsc2 = ctxAudio.createOscillator()
-      engineOsc3 = ctxAudio.createOscillator()
-      engineGain = ctxAudio.createGain()
-      engineFilter = ctxAudio.createBiquadFilter()
-      engineFilter.type = 'lowpass'
-      engineFilter.frequency.value = 640
-      engineOsc1.type = 'sawtooth'
-      engineOsc2.type = 'triangle'
-      engineOsc3.type = 'sine'
-      engineOsc1.frequency.value = 72
-      engineOsc2.frequency.value = 108
-      engineOsc3.frequency.value = 36
-      engineGain.gain.value = 0.0001
-      engineOsc1.connect(engineFilter)
-      engineOsc2.connect(engineFilter)
-      engineOsc3.connect(engineFilter)
-      engineFilter.connect(engineGain)
-      engineGain.connect(ctxAudio.destination)
-      engineOsc1.start()
-      engineOsc2.start()
-      engineOsc3.start()
-
-      const buf = ctxAudio.createBuffer(1, ctxAudio.sampleRate * 2, ctxAudio.sampleRate)
-      const ch = buf.getChannelData(0)
-      for (let i = 0; i < ch.length; i++) ch[i] = Math.random() * 2 - 1
-      const windSrc = ctxAudio.createBufferSource()
-      windSrc.buffer = buf
-      windSrc.loop = true
-      const windFilter = ctxAudio.createBiquadFilter()
-      windFilter.type = 'bandpass'
-      windFilter.frequency.value = 520
-      windGain = ctxAudio.createGain()
-      windGain.gain.value = 0.0001
-      windSrc.connect(windFilter)
-      windFilter.connect(windGain)
-      windGain.connect(ctxAudio.destination)
-      windSrc.start()
+  // ══════════ 音訊 v2 開始：GT3 式純合成音響（引擎／輪胎／環境／混音／音樂）══════════
+  // 全部原創合成：預渲染引擎迴圈緩衝（燃燒脈衝列＋汽缸差異＋排氣共振）→ 依轉速交叉淡化＋變速；
+  // 單一總線（壓縮＋限幅＋軟削波保證峰值 < -1 dBFS），子匯流排與避讓；節點數於比賽中恆定。
+  function raRng(seed) {
+    let s = seed >>> 0
+    return function () {
+      s = (s + 0x6d2b79f5) >>> 0
+      let t = s
+      t = Math.imul(t ^ (t >>> 15), t | 1)
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
     }
-    return ctxAudio
+  }
+  function raBq(kind, f, q, sr) {
+    const w = (2 * Math.PI * f) / sr
+    const al = Math.sin(w) / (2 * q)
+    const cs = Math.cos(w)
+    let b0, b1, b2
+    if (kind === 'lp') { b0 = (1 - cs) / 2; b1 = 1 - cs; b2 = b0 }
+    else { b0 = (1 + cs) / 2; b1 = -(1 + cs); b2 = b0 }
+    const a0 = 1 + al
+    return { b0: b0 / a0, b1: b1 / a0, b2: b2 / a0, a1: (-2 * cs) / a0, a2: (1 - al) / a0 }
+  }
+  // 環形雙遍濾波：第二遍寫回，使迴圈首尾狀態連續
+  function raFilt(x, c) {
+    const N = x.length
+    let z1 = 0
+    let z2 = 0
+    for (let pass = 0; pass < 2; pass++) {
+      for (let n = 0; n < N; n++) {
+        const v = x[n]
+        const o = c.b0 * v + z1
+        z1 = c.b1 * v - c.a1 * o + z2
+        z2 = c.b2 * v - c.a2 * o
+        if (pass === 1) x[n] = o
+      }
+    }
+  }
+  function raNorm(x, rms, peakMax) {
+    const N = x.length
+    let m = 0
+    for (let n = 0; n < N; n++) m += x[n]
+    m /= N
+    let e = 0
+    for (let n = 0; n < N; n++) { x[n] -= m; e += x[n] * x[n] }
+    const k = rms / Math.sqrt(e / N + 1e-12)
+    let pk = 0
+    for (let n = 0; n < N; n++) { x[n] *= k; pk = Math.max(pk, Math.abs(x[n])) }
+    if (pk > peakMax) { const k2 = peakMax / pk; for (let n = 0; n < N; n++) x[n] *= k2 }
+  }
+  // 六缸（水平對臥）引擎：每 720° 6 次點火，左右氣缸排共振不同，缸間振幅／時序微差
+  function raBuildEngine(sr, rpm, cycles, on, seed) {
+    const rng = raRng(seed)
+    const N = Math.round((cycles * 120 * sr) / rpm)
+    const rpmN = (cycles * 120 * sr) / N
+    const cyc = N / cycles
+    const x = new Float32Array(N)
+    const rn = Math.min(1, rpmN / 9000)
+    const tail = Math.min(N - 1, Math.floor(sr * (on ? 0.024 : 0.032)))
+    const cylAmp = [1.0, 0.93, 1.07, 0.96, 1.04, 0.9]
+    const tau1 = on ? 0.0042 : 0.0078
+    const tau2 = on ? 0.0021 : 0.0036
+    const ampBase = on ? 1 : 0.5
+    const TP = 6.2831853
+    for (let c = 0; c < cycles; c++) {
+      for (let k = 0; k < 6; k++) {
+        const jit = (rng() - 0.5) * (on ? 0.014 : 0.045) * (cyc / 6)
+        const pos = c * cyc + (k / 6) * cyc + jit
+        const f1 = (k & 1 ? 238 : 196) * (0.85 + 0.35 * rn)
+        const f2 = f1 * 3.07
+        const f3 = f1 * 0.5
+        const a = ampBase * cylAmp[k] * (0.93 + rng() * 0.14)
+        const i0 = Math.floor(pos)
+        const fr = pos - i0
+        for (let j = 0; j < tail; j++) {
+          const t = Math.max(0, (j - fr) / sr)
+          const att = 1 - Math.exp(-t / 0.00022)
+          const s = att * (Math.exp(-t / tau1) * Math.sin(TP * f1 * t) + 0.5 * Math.exp(-t / tau2) * Math.sin(TP * f2 * t + 0.8) + 0.4 * Math.exp(-t / 0.0034) * Math.sin(TP * f3 * t + 0.3))
+          x[(((i0 + j) % N) + N) % N] += a * s
+        }
+        const nb = Math.floor(sr * 0.0022)
+        const nbAmp = a * (on ? 0.55 : 0.12)
+        for (let j = 0; j < nb; j++) x[(((i0 + j) % N) + N) % N] += nbAmp * (rng() * 2 - 1) * Math.exp(-j / (sr * 0.0006))
+      }
+    }
+    // 進氣脈動噪聲（隨點火頻率起伏）
+    // 噪聲先多產生 F 個樣本，首段與延伸段等功率交叉，使迴圈接縫連續
+    let lp = 0
+    const kLp = 1 - Math.exp((-TP * 1400) / sr)
+    const F = Math.min(400, N >> 2)
+    const nz = new Float32Array(N + F)
+    for (let n = 0; n < N + F; n++) { lp += (rng() * 2 - 1 - lp) * kLp; nz[n] = lp }
+    for (let n = 0; n < N; n++) {
+      const m = 0.5 + 0.5 * Math.cos((TP * 6 * n) / cyc + 1.1)
+      let v = nz[n]
+      if (n < F) { const w = n / F; v = nz[n] * Math.sqrt(w) + nz[n + N] * Math.sqrt(1 - w) }
+      x[n] += (on ? 0.66 : 0.18) * m * v
+    }
+    raNorm(x, 0.3, 4)
+    const drive = on ? 2.3 : 1.15
+    for (let n = 0; n < N; n++) { const v = x[n]; x[n] = Math.tanh(drive * (v + 0.1 * v * Math.abs(v))) }
+    raFilt(x, raBq('lp', on ? 5200 : 2300, 0.7, sr))
+    raFilt(x, raBq('hp', 38, 0.7, sr))
+    raNorm(x, on ? 0.22 : 0.13, 0.95)
+    return { data: x, N, rpmN }
+  }
+  // 油門收放爆音：稀疏短促爆裂＋低頻悶響
+  function raBuildCrackle(sr, seed) {
+    const rng = raRng(seed)
+    const N = Math.floor(sr * 3)
+    const x = new Float32Array(N)
+    let t = Math.floor(sr * 0.05)
+    while (t < N - sr * 0.1) {
+      const a = 0.35 + rng() * 0.65
+      const len = Math.floor(sr * (0.004 + rng() * 0.008))
+      const f = 110 + rng() * 70
+      for (let j = 0; j < len * 3 && t + j < N; j++) {
+        const e = Math.exp(-j / len)
+        x[t + j] += a * e * ((rng() * 2 - 1) * 0.8 + 0.7 * Math.sin((6.2831853 * f * j) / sr))
+      }
+      t += Math.floor(sr * (0.03 + -Math.log(1 - rng() * 0.98) * 0.1))
+    }
+    raFilt(x, raBq('hp', 90, 0.7, sr))
+    raNorm(x, 0.12, 0.9)
+    return x
+  }
+  function raBuildIR(sr, seed) {
+    const rng = raRng(seed)
+    const N = Math.floor(sr * 1.1)
+    const L = new Float32Array(N)
+    const R = new Float32Array(N)
+    const taps = [0.011, 0.019, 0.027, 0.041, 0.057, 0.073]
+    for (let k = 0; k < taps.length; k++) {
+      const p = Math.floor(taps[k] * sr)
+      L[p] += 0.8 / (1 + k * 0.5) * (rng() > 0.5 ? 1 : -1)
+      R[p + 17 + k * 5] += 0.8 / (1 + k * 0.5) * (rng() > 0.5 ? 1 : -1)
+    }
+    let l1 = 0
+    let r1 = 0
+    for (let n = 0; n < N; n++) {
+      const e = Math.exp((-3.2 * n) / (sr * 0.9)) * Math.min(1, n / (sr * 0.02))
+      const k = 0.5 * Math.exp((-n * 2.2) / sr) + 0.08
+      l1 += (rng() * 2 - 1 - l1) * k
+      r1 += (rng() * 2 - 1 - r1) * k
+      L[n] += l1 * e * 0.45
+      R[n] += r1 * e * 0.45
+    }
+    return [L, R]
+  }
+  function raBuildNoise(sr, pink, seed) {
+    const rng = raRng(seed)
+    const N = Math.floor(sr * 4)
+    const x = new Float32Array(N)
+    let b0 = 0, b1 = 0, b2 = 0
+    for (let n = 0; n < N; n++) {
+      const w = rng() * 2 - 1
+      if (pink) { b0 = 0.99765 * b0 + w * 0.099046; b1 = 0.963 * b1 + w * 0.2965164; b2 = 0.57 * b2 + w * 1.0526913; x[n] = (b0 + b1 + b2 + w * 0.1848) * 0.25 } else x[n] = w * 0.7
+    }
+    return x
+  }
+  const RA_ANCH = [900, 2200, 3700, 5300, 7000, 8800]
+  const RA_CYC = [4, 9, 14, 14, 14, 14]
+
+  // ── 音訊圖建構（ctx 可為 AudioContext 或 OfflineAudioContext）──
+  function raCreate(ctx, opts) {
+    opts = opts || {}
+    const SR = ctx.sampleRate
+    const A = { ctx, ready: false, mode: 0 }
+    const gn = (v) => { const n = ctx.createGain(); n.gain.value = v; return n }
+    const bqf = (type, f, q, g) => { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; if (q != null) n.Q.value = q; if (g != null) n.gain.value = g; return n }
+    const tc = (p, v, tau) => p.setTargetAtTime(v, ctx.currentTime, tau)
+    const clamp = (v, a, b) => (v < a ? a : v > b ? b : v)
+    const sstep = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t) }
+
+    // 總線：masterIn → 壓縮 → 限幅 → 軟削波（峰值上限 0.868 ≈ -1.2 dBFS）→ 總開關 → 輸出
+    const masterIn = gn(0.52)
+    const dcHp = bqf('highpass', 22, 0.7)
+    const comp = ctx.createDynamicsCompressor()
+    comp.threshold.value = -16; comp.knee.value = 14; comp.ratio.value = 3.5; comp.attack.value = 0.006; comp.release.value = 0.2
+    const lim = ctx.createDynamicsCompressor()
+    lim.threshold.value = -5; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.08
+    const clip = ctx.createWaveShaper()
+    const curve = new Float32Array(2049)
+    for (let i = 0; i < 2049; i++) {
+      const xx = (i - 1024) / 1024
+      const ax = Math.abs(xx)
+      const y = ax <= 0.7 ? ax : 0.7 + 0.18 * Math.tanh((ax - 0.7) / 0.18)
+      curve[i] = xx < 0 ? -y : y
+    }
+    clip.curve = curve
+    clip.oversample = '2x'
+    const masterOut = gn(0)
+    masterIn.connect(dcHp); dcHp.connect(comp); comp.connect(lim); lim.connect(clip); clip.connect(masterOut); masterOut.connect(ctx.destination)
+    A.out = clip
+
+    // 子匯流排（世界組可避讓；cue／音樂不被避讓）
+    const worldSum = gn(1)
+    const worldOn = gn(0)
+    const worldDuck = gn(1)
+    worldSum.connect(worldOn); worldOn.connect(worldDuck); worldDuck.connect(masterIn)
+    const busEng = gn(0.6), busOpp = gn(0.85), busTyre = gn(0.3), busAmb = gn(0.6)
+    const busSfx = gn(1), busMusic = gn(0)
+    busEng.connect(worldSum); busOpp.connect(worldSum); busTyre.connect(worldSum); busAmb.connect(worldSum)
+    busSfx.connect(masterIn); busMusic.connect(masterIn)
+    A.busSfx = busSfx
+    A.buses = { eng: busEng, opp: busOpp, tyre: busTyre, amb: busAmb, sfx: busSfx, music: busMusic }
+
+    // 牆面反射（左右各一條短延遲）＋場景殘響（卷積）
+    const reflIn = gn(1)
+    busEng.connect(reflIn); busTyre.connect(reflIn); busOpp.connect(reflIn)
+    const dly = [], dlyG = []
+    for (let s = 0; s < 2; s++) {
+      const d = ctx.createDelay(0.12)
+      d.delayTime.value = 0.02
+      const f = bqf('lowpass', 3800, 0.6)
+      const g = gn(0)
+      const p = ctx.createStereoPanner()
+      p.pan.value = s ? 0.85 : -0.85
+      reflIn.connect(d); d.connect(f); f.connect(g); g.connect(p); p.connect(worldSum)
+      dly.push(d); dlyG.push(g)
+    }
+    const conv = ctx.createConvolver()
+    const convG = gn(0.1)
+    reflIn.connect(conv); conv.connect(convG); convG.connect(worldSum)
+
+    // 引擎：on／off 兩層 × 6 轉速錨點，皆為迴圈緩衝
+    const engSum = gn(1)
+    const cutG = gn(1)
+    const limG = gn(1)
+    engSum.connect(cutG); cutG.connect(limG)
+    const extHp = bqf('highpass', 55, 0.7)
+    const extPk = bqf('peaking', 1100, 0.8, 2.5)
+    const extHs = bqf('highshelf', 4500, 0.7, 3)
+    const extG = gn(1)
+    limG.connect(extHp); extHp.connect(extPk); extPk.connect(extHs); extHs.connect(extG)
+    const ckLp = bqf('lowpass', 2100, 0.6)
+    const ckPk = bqf('peaking', 110, 1.2, 4)
+    const ckG = gn(0)
+    limG.connect(ckLp); ckLp.connect(ckPk); ckPk.connect(ckG)
+    extG.connect(busEng); ckG.connect(busEng)
+    const engSrc = [[], []], engG = [[], []], engRate = [[], []], engNative = [[], []]
+    for (let l = 0; l < 2; l++) for (let i = 0; i < 6; i++) {
+      const s = ctx.createBufferSource(); s.loop = true
+      const g = gn(0)
+      s.connect(g); g.connect(engSum)
+      engSrc[l].push(s); engG[l].push(g); engRate[l].push(1); engNative[l].push(RA_ANCH[i])
+    }
+    // 爆音層（閘控）
+    const crSrc = ctx.createBufferSource(); crSrc.loop = true
+    const crBp = bqf('bandpass', 1500, 0.55)
+    const crGate = gn(0)
+    crSrc.connect(crBp); crBp.connect(crGate); crGate.connect(engSum)
+    // 進氣怒吼＋變速箱嘯叫
+    const nA = ctx.createBufferSource(), nB = ctx.createBufferSource(), nC = ctx.createBufferSource()
+    nA.loop = nB.loop = nC.loop = true
+    const inBp = bqf('bandpass', 400, 3)
+    const inG = gn(0)
+    nA.connect(inBp); inBp.connect(inG); inG.connect(ckLp)
+    const whOsc = ctx.createOscillator(); whOsc.type = 'triangle'; whOsc.frequency.value = 300
+    const whG = gn(0)
+    whOsc.connect(whG); whG.connect(ckLp); whG.connect(extHp)
+
+    // 輪胎／路面／風
+    const sqNoiseBp = bqf('bandpass', 1500, 9)
+    const sqNoiseG = gn(0)
+    nA.connect(sqNoiseBp); sqNoiseBp.connect(sqNoiseG); sqNoiseG.connect(busTyre)
+    const sqOsc = ctx.createOscillator(); sqOsc.type = 'square'; sqOsc.frequency.value = 1300
+    const sqLfo = ctx.createOscillator(); sqLfo.frequency.value = 6.5
+    const sqLfoG = gn(38)
+    sqLfo.connect(sqLfoG); sqLfoG.connect(sqOsc.frequency)
+    const sqBp = bqf('bandpass', 1300, 14)
+    const sqG = gn(0)
+    sqOsc.connect(sqBp); sqBp.connect(sqG); sqG.connect(busTyre)
+    const scBp = bqf('bandpass', 520, 1.1)
+    const scG = gn(0)
+    nB.connect(scBp); scBp.connect(scG); scG.connect(busTyre)
+    const rdLp = bqf('lowpass', 240, 0.7)
+    const rdG = gn(0)
+    nC.connect(rdLp); rdLp.connect(rdG); rdG.connect(busTyre)
+    const rdBp = bqf('bandpass', 700, 0.6)
+    const rdG2 = gn(0)
+    nB.connect(rdBp); rdBp.connect(rdG2); rdG2.connect(busTyre)
+    const wdLp = bqf('lowpass', 700, 0.5)
+    const wdG = gn(0)
+    nA.connect(wdLp); wdLp.connect(wdG); wdG.connect(busAmb)
+    const hsHp = bqf('highpass', 2600, 0.6)
+    const hsG = gn(0)
+    nB.connect(hsHp); hsHp.connect(hsG); hsG.connect(busTyre)
+    const kbOsc = ctx.createOscillator(); kbOsc.type = 'sawtooth'; kbOsc.frequency.value = 40
+    const kbLp = bqf('lowpass', 320, 0.8)
+    const kbG = gn(0)
+    kbOsc.connect(kbLp); nC.connect(kbLp); kbLp.connect(kbG); kbG.connect(busTyre)
+    const wlBp = bqf('bandpass', 2200, 1.3)
+    const wlG = gn(0)
+    nA.connect(wlBp); wlBp.connect(wlG); wlG.connect(busTyre)
+    const wlLo = bqf('bandpass', 380, 0.9)
+    const wlLoG = gn(0)
+    nC.connect(wlLo); wlLo.connect(wlLoG); wlLoG.connect(busTyre)
+
+    // 環境：人群、海浪、雨
+    const lfos = []
+    const mkLfo = (f) => { const o = ctx.createOscillator(); o.frequency.value = f; lfos.push(o); return o }
+    const crowdG = gn(0)
+    const cf = [[560, 1.4, 0.33], [1250, 2, 0.57], [2500, 2.5, 0.91]]
+    for (let i = 0; i < 3; i++) {
+      const b = bqf('bandpass', cf[i][0], cf[i][1])
+      const g = gn(0.45)
+      const lf = mkLfo(cf[i][2]); const lg = gn(0.3)
+      lf.connect(lg); lg.connect(g.gain)
+      nB.connect(b); b.connect(g); g.connect(crowdG)
+    }
+    crowdG.connect(busAmb)
+    const seaG = gn(0)
+    const seaLp = bqf('lowpass', 430, 0.5)
+    const seaG1 = gn(0.5); const seaL1 = mkLfo(0.11); const seaD1 = gn(0.35)
+    seaL1.connect(seaD1); seaD1.connect(seaG1.gain)
+    nC.connect(seaLp); seaLp.connect(seaG1); seaG1.connect(seaG)
+    const seaBp = bqf('bandpass', 1900, 0.5)
+    const seaG2 = gn(0.12); const seaL2 = mkLfo(0.14); const seaD2 = gn(0.1)
+    seaL2.connect(seaD2); seaD2.connect(seaG2.gain)
+    nA.connect(seaBp); seaBp.connect(seaG2); seaG2.connect(seaG)
+    seaG.connect(busAmb)
+    const rainG = gn(0)
+    const rnHp = bqf('highpass', 1500, 0.6); const rnLp = bqf('lowpass', 9000, 0.6)
+    nB.connect(rnHp); rnHp.connect(rnLp); rnLp.connect(rainG)
+    const rnBp = bqf('bandpass', 3400, 0.7); const rnG2 = gn(0.5); const rnL = mkLfo(0.7); const rnD = gn(0.18)
+    rnL.connect(rnD); rnD.connect(rnG2.gain)
+    nA.connect(rnBp); rnBp.connect(rnG2); rnG2.connect(rainG)
+    const roofBp = bqf('bandpass', 900, 0.8); const roofG = gn(0)
+    nC.connect(roofBp); roofBp.connect(roofG); roofG.connect(rainG)
+    rainG.connect(busAmb)
+
+    // 對手引擎：3 個固定語音槽（共用緩衝，低／高轉速兩源交叉）
+    const vox = []
+    for (let v = 0; v < 3; v++) {
+      const sa = ctx.createBufferSource(), sb = ctx.createBufferSource()
+      sa.loop = sb.loop = true
+      const ga = gn(0), gb = gn(0)
+      const lp = bqf('lowpass', 6000, 0.6)
+      const vg = gn(0)
+      const pan = ctx.createStereoPanner()
+      sa.connect(ga); sb.connect(gb); ga.connect(lp); gb.connect(lp); lp.connect(vg); vg.connect(pan); pan.connect(busOpp)
+      vox.push({ sa, sb, ga, gb, lp, vg, pan, id: -1, pd: 0, vr: 0, rpm: 4000, gain: 0 })
+    }
+
+    // 狀態
+    const S = { mode: 0, enabled: false, rpm: 1000, throttle: 0, brake: 0, gear: 1, kmh: 0, nitro: false, latG: 0, skid: 0, abs: 0, kerb: 0, wall: 0, venue: 'macau', cam: 0, u: 0, dL: 6, dR: 6, ratio: 0, opp: [{ on: 0, id: 0, dx: 0, dz: 0, d2: 0, rpm: 4000, ld: 1 }, { on: 0, id: 0, dx: 0, dz: 0, d2: 0, rpm: 4000, ld: 1 }, { on: 0, id: 0, dx: 0, dz: 0, d2: 0, rpm: 4000, ld: 1 }] }
+    A.S = S
+    const R = { t: -1, rpm: 1000, load: 0, loadA: 0, gear: 0, cut: 0, blip: 0, limT: 0, limPh: 0, pop: 0, popAmp: 0, prevLoadT: 0, slip: 0, kerb: 0, wall: 0, c: 0, world: 0, rng: raRng(77) }
+    const aw = new Float32Array(6)
+    const awO = new Float32Array(3)
+    let buildQ = []
+    let built = 0
+    let ir = null
+    A.pending = () => buildQ.length
+
+    function bufOf(data, rate) { const b = ctx.createBuffer(1, data.length, rate || SR); b.copyToChannel(data, 0); return b }
+    // 建構任務：每個任務 < 約 12 ms，由 pump 依預算逐個執行
+    function enqueue() {
+      for (let l = 0; l < 2; l++) for (let i = 0; i < 6; i++) buildQ.push(() => {
+        const r = raBuildEngine(SR, RA_ANCH[i], RA_CYC[i], l === 0, 1000 + l * 100 + i)
+        const src = engSrc[l][i]
+        src.buffer = bufOf(r.data)
+        engNative[l][i] = r.rpmN
+        src.start(0, R.rng() * 0.05)
+        if (l === 0 && (i === 2 || i === 4)) A.oppBuf[i === 2 ? 0 : 1] = { buf: src.buffer, native: r.rpmN }
+      })
+      buildQ.push(() => { crSrc.buffer = bufOf(raBuildCrackle(SR, 91)); crSrc.start(0, 0) })
+      buildQ.push(() => {
+        const [L, Rr] = raBuildIR(SR, 5)
+        const b = ctx.createBuffer(2, L.length, SR); b.copyToChannel(L, 0); b.copyToChannel(Rr, 1); conv.buffer = b
+      })
+      buildQ.push(() => {
+        const wn = bufOf(raBuildNoise(SR, false, 11)), pn = bufOf(raBuildNoise(SR, true, 12))
+        nA.buffer = wn; nB.buffer = wn; nC.buffer = pn
+        nA.start(0, 0); nB.start(0, 1.7); nC.start(0, 0.9)
+        whOsc.start(); sqOsc.start(); sqLfo.start(); kbOsc.start(); for (const o of lfos) o.start()
+      })
+      buildQ.push(() => {
+        for (let v = 0; v < 3; v++) {
+          vox[v].sa.buffer = A.oppBuf[0].buf; vox[v].sb.buffer = A.oppBuf[1].buf
+          vox[v].sa.start(0, v * 0.07); vox[v].sb.start(0, v * 0.05)
+        }
+      })
+    }
+    A.oppBuf = [null, null]
+    A.pump = (budgetMs) => {
+      const t0 = performance.now()
+      while (buildQ.length && performance.now() - t0 < budgetMs) { buildQ.shift()(); built++ }
+      if (!buildQ.length && !A.ready) { A.ready = true; A.onReady && A.onReady() }
+      return buildQ.length
+    }
+    enqueue()
+    A.buildAll = () => { A.pump(1e9) }
+    function schedPump() { if (A.pending() === 0 || A._timer) return; A._timer = setTimeout(() => { A._timer = 0; A.pump(10); schedPump() }, 0) }
+    if (!opts.immediate) schedPump()
+
+    // 一次性事件
+    A.duck = (depth, hold, rel) => {
+      const t = ctx.currentTime
+      const p = worldDuck.gain
+      p.cancelScheduledValues(t); p.setTargetAtTime(depth, t, 0.008); p.setTargetAtTime(1, t + hold, rel / 3)
+    }
+    A.thunk = (vol) => {
+      const t = ctx.currentTime
+      const o = ctx.createOscillator(); const g = gn(0)
+      o.frequency.setValueAtTime(95, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.09)
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.11)
+      o.connect(g); g.connect(busEng)
+      o.start(t); o.stop(t + 0.12)
+      o.onended = () => { o.disconnect(); g.disconnect() }
+    }
+    A.tone = (freq, dur, type, vol) => {
+      const t = ctx.currentTime
+      const o = ctx.createOscillator(); const g = gn(0); const f = bqf('lowpass', Math.min(7000, freq * 4), 0.7)
+      o.type = type; o.frequency.value = freq
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0008, t + dur)
+      o.connect(f); f.connect(g); g.connect(busSfx)
+      o.start(t); o.stop(t + dur + 0.02)
+      o.onended = () => { o.disconnect(); f.disconnect(); g.disconnect() }
+      if (vol >= 0.09) A.duck(0.62, dur * 0.5, 0.45)
+    }
+
+    function anchorW(rpm, out) {
+      const n = out.length
+      out.fill(0)
+      if (rpm <= RA_ANCH[0]) { out[0] = 1; return }
+      if (rpm >= RA_ANCH[n - 1]) { out[n - 1] = 1; return }
+      let i = 0
+      while (rpm >= RA_ANCH[i + 1]) i++
+      const t = Math.log(rpm / RA_ANCH[i]) / Math.log(RA_ANCH[i + 1] / RA_ANCH[i])
+      out[i] = Math.cos(t * 1.5707963); out[i + 1] = Math.sin(t * 1.5707963)
+    }
+
+    // ── 每幀更新 ──
+    A.update = () => {
+      const now = ctx.currentTime
+      tc(masterOut.gain, S.enabled ? 1 : 0, S.enabled ? 0.04 : 0.025)
+      let dt = R.t < 0 ? 0.016 : now - R.t
+      if (dt < 0.007) return
+      R.t = now
+      if (dt > 0.1) dt = 0.1
+      const en = S.enabled && A.ready
+      if (!en) return
+      const inRace = S.mode === 2
+      R.world += ((inRace ? 1 : 0) - R.world) * (1 - Math.exp(-dt / 0.25))
+      tc(worldOn.gain, R.world, 0.12)
+      const wantMusic = S.mode === 1
+      musicTick(now, wantMusic)
+      if (R.world < 0.003 && !inRace) { tc(dlyG[0].gain, 0, 0.1); tc(dlyG[1].gain, 0, 0.1); tc(convG.gain, 0.2, 0.3); return }
+
+      const rpmN = clamp((S.rpm - 900) / 7900, 0, 1)
+      const thr = S.throttle
+      // 換檔：升檔斷油（切到 off 層）、降檔補油
+      if (S.gear !== R.gear) {
+        if (R.gear > 0 && S.kmh > 25 && Math.abs(S.gear - R.gear) === 1) {
+          if (S.gear > R.gear) { R.cut = 0.09; A.thunk(0.16); R.pop = 0.28; R.popAmp = 0.45 }
+          else { R.cut = 0.04; R.blip = 0.16; A.thunk(0.22); R.pop = 0.45; R.popAmp = 0.7 }
+        }
+        R.gear = S.gear
+      }
+      if (R.cut > 0) R.cut -= dt
+      if (R.blip > 0) R.blip -= dt
+      // 鬆油門：爆音
+      const loadT = clamp(thr * (1 - S.brake * 0.6), 0, 1)
+      if (R.prevLoadT > 0.6 && loadT < 0.2 && S.rpm > 4200) { R.pop = 0.9 + rpmN * 0.9; R.popAmp = 0.4 + 0.5 * rpmN }
+      R.prevLoadT = loadT
+      // 轉速動態（含補油、限轉器抖動）
+      let tgt = S.rpm + (R.blip > 0 ? 850 * Math.sin((R.blip / 0.16) * 3.14159) : 0)
+      if (S.rpm > 8400 && thr > 0.6) R.limT += dt; else R.limT = 0
+      const limOn = R.limT > 0.12
+      if (limOn) { R.limPh += dt * 13; tgt = 8500 + (R.limPh % 1 < 0.55 ? 0 : -330) } else R.limPh = 0
+      R.rpm += (tgt - R.rpm) * (1 - Math.exp(-dt / (tgt > R.rpm ? 0.04 : 0.065)))
+      R.load += (loadT - R.load) * (1 - Math.exp(-dt / 0.07))
+      R.loadA += ((R.cut > 0 ? 0 : R.load) - R.loadA) * (1 - Math.exp(-dt / 0.025))
+      const onW = Math.sqrt(R.loadA), offW = Math.sqrt(1 - R.loadA) * 0.85
+      const vol = 0.42 + 0.58 * rpmN + (S.nitro ? 0.1 : 0)
+      anchorW(R.rpm, aw)
+      for (let i = 0; i < 6; i++) {
+        const w = aw[i]
+        if (w > 0.001) {
+          tc(engSrc[0][i].playbackRate, R.rpm / engNative[0][i], 0.012)
+          tc(engSrc[1][i].playbackRate, R.rpm / engNative[1][i], 0.012)
+        }
+        tc(engG[0][i].gain, w * onW * vol, 0.014)
+        tc(engG[1][i].gain, w * offW * vol * (0.55 + 0.45 * rpmN), 0.014)
+      }
+      tc(cutG.gain, R.cut > 0 ? 0.3 : 1, 0.006)
+      tc(limG.gain, limOn ? (R.limPh % 1 < 0.55 ? 1 : 0.2) : 1, 0.005)
+      if (R.pop > 0) { R.pop -= dt; tc(crGate.gain, R.pop > 0 ? R.popAmp * Math.min(1, R.pop / 0.5) : 0, 0.02) } else tc(crGate.gain, 0, 0.03)
+      tc(crBp.frequency, 900 + rpmN * 1500, 0.05)
+      // 座艙／車外音色權重
+      const cT = S.cam === 2 ? 1 : S.cam === 1 ? 0.55 : S.cam === 3 ? 0.12 : 0.18
+      R.c += (cT - R.c) * (1 - Math.exp(-dt / 0.12))
+      const c = R.c
+      tc(ckG.gain, c * 1.05, 0.05); tc(extG.gain, 1 - c * 0.92, 0.05)
+      tc(inBp.frequency, clamp(S.rpm / 20 * 2, 160, 900), 0.05)
+      tc(inG.gain, 0.2 * Math.pow(R.loadA, 1.5) * rpmN * (0.4 + c), 0.04)
+      tc(whOsc.frequency, 90 + S.kmh * 8.5, 0.05)
+      tc(whG.gain, 0.012 * Math.min(1, S.kmh / 140) * (0.5 + 0.5 * (1 - R.loadA)) * (0.35 + c), 0.06)
+
+      // 輪胎、路面
+      const sp = Math.min(1, S.kmh / 250)
+      let slipT = Math.max(S.skid * 0.55, (Math.abs(S.latG) - 0.85) / 1.1, S.abs * 0.4, (S.brake > 0.6 && S.kmh > 90 ? 0.18 : 0))
+      slipT = clamp(slipT, 0, 1) * Math.min(1, S.kmh / 70)
+      R.slip += (slipT - R.slip) * (1 - Math.exp(-dt / (slipT > R.slip ? 0.05 : 0.14)))
+      const wet = S.venue === 'tokyo' ? 1 : 0
+      const sq = sstep(0.22, 0.85, R.slip) * (1 - 0.3 * wet)
+      tc(sqG.gain, sq * 0.2 * (1 - 0.35 * c), 0.03)
+      tc(sqOsc.frequency, 820 + sp * 420 + R.slip * 380, 0.04); tc(sqBp.frequency, 820 + sp * 420 + R.slip * 380, 0.04)
+      tc(sqNoiseG.gain, sq * 0.55 * (1 - 0.35 * c), 0.03); tc(sqNoiseBp.frequency, 1200 + sp * 700 + R.slip * 500, 0.04)
+      tc(scG.gain, (R.slip * 0.5 + Math.max(0, Math.abs(S.latG) - 0.5) * 0.08) * (1 - 0.3 * c), 0.04)
+      tc(scBp.frequency, 380 + R.slip * 420, 0.05)
+      tc(rdG.gain, Math.pow(sp, 1.2) * 0.8 * (0.8 + 0.5 * c), 0.08); tc(rdLp.frequency, 130 + S.kmh * 2.2, 0.08)
+      tc(rdG2.gain, Math.pow(sp, 1.5) * 0.3 * (0.8 + 0.4 * c), 0.08); tc(rdBp.frequency, 500 + S.kmh * 3, 0.08)
+      tc(wdG.gain, sp * sp * 0.55 * (1 - 0.55 * c) + (S.venue === 'alpine' ? 0.03 : 0), 0.1); tc(wdLp.frequency, 380 + sp * 1500, 0.1)
+      tc(hsG.gain, wet * Math.pow(sp, 1.1) * 0.16 * (1 - 0.3 * c), 0.1)
+      R.kerb += (S.kerb - R.kerb) * (1 - Math.exp(-dt / 0.03))
+      tc(kbG.gain, R.kerb * 0.55 * Math.min(1, S.kmh / 60), 0.03); tc(kbOsc.frequency, 20 + S.kmh * 0.42, 0.04)
+      R.wall += (S.wall - R.wall) * (1 - Math.exp(-dt / 0.04))
+      const wl = R.wall * Math.min(1, S.kmh / 100)
+      tc(wlG.gain, wl * 0.5, 0.03); tc(wlBp.frequency, 1300 + S.kmh * 5, 0.05); tc(wlLoG.gain, wl * 0.6, 0.03)
+
+      // 環境
+      const d0 = Math.min(S.u, 1 - S.u)
+      tc(crowdG.gain, (1 - sstep(0, 0.07, d0)) * 0.38 * (1 - 0.5 * c), 0.25)
+      const seaK = S.venue === 'sunset' ? 0.8 : S.venue === 'macau' ? 0.4 : 0
+      tc(seaG.gain, seaK * 0.3 * (1 - 0.6 * sp) * (1 - 0.5 * c), 0.4)
+      tc(rainG.gain, wet * 0.17 * (1 - 0.25 * c), 0.4); tc(roofG.gain, c * wet * 0.5, 0.3)
+
+      // 牆面反射／場景殘響：近牆時延遲短、增益高；場地決定吸收與殘響
+      const wallF = S.venue === 'tokyo' ? 1.15 : S.venue === 'macau' ? 1 : S.venue === 'sunset' ? 0.6 : 0.4
+      tc(dly[0].delayTime, clamp((2 * S.dL) / 343, 0.003, 0.11), 0.08); tc(dly[1].delayTime, clamp((2 * S.dR) / 343, 0.003, 0.11), 0.08)
+      tc(dlyG[0].gain, wallF * 0.5 / (1 + S.dL / 3.5) * (0.4 + 0.6 * sp), 0.1); tc(dlyG[1].gain, wallF * 0.5 / (1 + S.dR / 3.5) * (0.4 + 0.6 * sp), 0.1)
+      const revK = S.venue === 'tokyo' ? 0.22 : S.venue === 'macau' ? 0.17 : S.venue === 'sunset' ? 0.1 : 0.07
+      tc(convG.gain, revK * (1 - 0.3 * c) * (0.8 + 0.4 * Math.sin(S.u * 6.2832 * 3)), 0.3)
+
+      // 對手：最近 3 台。依 id 維持語音槽，Doppler＝距離變化率
+      for (let k = 0; k < 3; k++) { awO[k] = -1 }
+      for (let k = 0; k < 3; k++) {
+        const o = S.opp[k]
+        if (!o.on) continue
+        let slot = -1
+        for (let v = 0; v < 3; v++) if (vox[v].id === o.id) slot = v
+        if (slot < 0) {
+          for (let v = 0; v < 3 && slot < 0; v++) {
+            let used = vox[v].id >= 0
+            if (used) { used = false; for (let q = 0; q < 3; q++) if (S.opp[q].on && S.opp[q].id === vox[v].id) used = true }
+            if (!used) slot = v
+          }
+          if (slot < 0) continue
+          vox[slot].id = o.id; vox[slot].pd = -1
+        }
+        awO[k] = slot
+      }
+      for (let v = 0; v < 3; v++) {
+        const V = vox[v]
+        let found = null
+        for (let k = 0; k < 3; k++) if (awO[k] === v) found = S.opp[k]
+        if (!found) { V.id = -1; tc(V.vg.gain, 0, 0.04); continue }
+        const d = Math.sqrt(found.dx * found.dx + found.dz * found.dz + 2.25)
+        const vr = V.pd < 0 ? 0 : (d - V.pd) / dt
+        V.pd = d
+        V.vr += (clamp(vr, -80, 80) - V.vr) * (1 - Math.exp(-dt / 0.12))
+        const dop = 343 / (343 + V.vr)
+        const rr = clamp(found.rpm, 3000, 8800)
+        const wHi = clamp((rr - 4200) / 2400, 0, 1)
+        tc(V.sa.playbackRate, (rr / A.oppBuf[0].native) * dop, 0.03); tc(V.sb.playbackRate, (rr / A.oppBuf[1].native) * dop, 0.03)
+        tc(V.ga.gain, Math.cos(wHi * 1.5707963), 0.03); tc(V.gb.gain, Math.sin(wHi * 1.5707963), 0.03)
+        const behind = found.dz < 0 ? 0.7 : 1
+        const att = (1.0 / (1 + Math.pow(d / 9, 1.6))) * (d > 150 ? 0 : 1) * behind * (0.85 + 0.15 * found.ld) * (1 - 0.35 * c)
+        tc(V.vg.gain, att, 0.05)
+        tc(V.lp.frequency, (1600 + 8500 / (1 + d / 22)) * (found.dz < 0 ? 0.6 : 1) * (1 - 0.3 * c), 0.06)
+        tc(V.pan.pan, clamp(found.dx / Math.max(d, 3.5), -0.9, 0.9), 0.04)
+      }
+    }
+
+    // ── 原創生成式音樂（大廳／結算）：爵士電子、靜謐 ──
+    let M = null
+    const CH = { m9: [0, 3, 7, 10, 14], d13: [0, 4, 7, 10, 14, 21], M9: [0, 4, 7, 11, 14], m7: [0, 3, 7, 10], M7s: [0, 4, 7, 11, 18] }
+    const MEL = { m9: [0, 2, 3, 5, 7, 10, 12, 14], d13: [0, 2, 4, 7, 9, 10, 12, 14], M9: [0, 2, 4, 7, 9, 11, 12, 14], m7: [0, 2, 3, 5, 7, 10, 12, 14], M7s: [0, 2, 4, 6, 7, 11, 12, 14] }
+    const PROG = [
+      [[50, 'm9'], [43, 'd13'], [48, 'M9'], [45, 'm7']],
+      [[53, 'M9'], [52, 'm7'], [50, 'm9'], [43, 'd13']],
+      [[45, 'm9'], [50, 'd13'], [55, 'M9'], [48, 'M7s']],
+    ]
+    const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12)
+    function musicBuild() {
+      const m = { rng: raRng(2024), next: 0, step: 0, bar: 0, prog: 0, oscs: [], pad: [], ep: [], padI: 0, epI: 0, mel: 72, born: ctx.currentTime }
+      const reg = (o) => { m.oscs.push(o); o.start(); return o }
+      const mix = gn(0.9); mix.connect(busMusic)
+      const padLp = bqf('lowpass', 1300, 0.5); const padG = gn(0.9); padLp.connect(padG); padG.connect(mix); padG.connect(reflIn)
+      for (let i = 0; i < 8; i++) {
+        const a = reg(ctx.createOscillator()), b = reg(ctx.createOscillator()); a.type = 'sine'; b.type = 'triangle'; b.detune.value = 7
+        const g = gn(0); a.connect(g); b.connect(g); g.connect(padLp)
+        m.pad.push({ a, b, g })
+      }
+      const epLp = bqf('lowpass', 3200, 0.5); const epBus = gn(0.8); epLp.connect(epBus); epBus.connect(mix); epBus.connect(reflIn)
+      const dl = ctx.createDelay(1.5); dl.delayTime.value = 0.75 * (60 / 74); const dlf = bqf('lowpass', 2000, 0.5); const fb = gn(0.36); const dw = gn(0.38)
+      epBus.connect(dl); dl.connect(dlf); dlf.connect(fb); fb.connect(dl); dlf.connect(dw); dw.connect(mix)
+      for (let i = 0; i < 5; i++) {
+        const c = reg(ctx.createOscillator()), md = reg(ctx.createOscillator()); const mg = gn(0); const g = gn(0)
+        md.connect(mg); mg.connect(c.frequency); c.connect(g); g.connect(epLp)
+        m.ep.push({ c, md, mg, g })
+      }
+      const bo = reg(ctx.createOscillator()), bo2 = reg(ctx.createOscillator()); bo.type = 'sine'; bo2.type = 'triangle'
+      const bLp = bqf('lowpass', 420, 0.7); const bG = gn(0); const b2 = gn(0.25)
+      bo.connect(bLp); bo2.connect(b2); b2.connect(bLp); bLp.connect(bG); bG.connect(mix)
+      m.bass = { bo, bo2, g: bG }
+      const hs = ctx.createBufferSource(); hs.buffer = nC.buffer; hs.loop = true; hs.start(0, 0.3); m.oscs.push(hs)
+      const hHp = bqf('highpass', 6500, 0.6); const hG = gn(0); hs.connect(hHp); hHp.connect(hG); hG.connect(mix)
+      m.hat = hG
+      m.mix = mix; m.extra = [padLp, padG, epLp, epBus, dl, dlf, fb, dw, bLp, bG, b2, hHp, hG]
+      m.eighth = 60 / 74 / 2
+      m.next = ctx.currentTime + 0.15
+      return m
+    }
+    function musicStep(m, t) {
+      const eighth = m.eighth
+      const s8 = m.step % 8
+      const chordIdx = m.bar % 4
+      const [root, q] = PROG[m.prog][chordIdx]
+      const sw = s8 % 2 ? eighth * 0.16 : 0
+      const T = t + sw
+      if (s8 === 0) {
+        // 鋪底和弦（4 音循環使用語音）
+        const tones = CH[q]
+        for (let i = 0; i < 4; i++) {
+          const n = tones[(i + 1) % tones.length] + root
+          const p = m.pad[m.padI++ % 8]; const f = mtof(n)
+          p.a.frequency.setValueAtTime(f, T); p.b.frequency.setValueAtTime(f, T)
+          const g = p.g.gain; g.cancelScheduledValues(T); g.setValueAtTime(0, T); g.linearRampToValueAtTime(0.034, T + 1.0); g.setValueAtTime(0.034, T + eighth * 7); g.linearRampToValueAtTime(0, T + eighth * 8 + 1.6)
+        }
+        // 電鋼琴：根音附近分解
+        const tones2 = CH[q]
+        for (let i = 0; i < 3; i++) epNote(m, T + i * 0.035, root + 12 + tones2[(i * 2 + 1) % tones2.length], 0.07)
+      }
+      if (s8 === 5 && m.rng() < 0.55) { const tn = CH[q]; epNote(m, T, root + 12 + tn[2], 0.06); epNote(m, T + 0.03, root + 12 + tn[3 % tn.length], 0.05) }
+      if (s8 === 0 || s8 === 3 || (s8 === 6 && m.rng() < 0.4)) {
+        const n = (s8 === 3 && m.rng() < 0.5 ? root - 5 : root) - 12
+        const f = mtof(n); const g = m.bass.g.gain
+        m.bass.bo.frequency.setValueAtTime(f, T); m.bass.bo2.frequency.setValueAtTime(f * 2, T)
+        g.cancelScheduledValues(T); g.setValueAtTime(0, T); g.linearRampToValueAtTime(0.17, T + 0.02); g.exponentialRampToValueAtTime(0.002, T + eighth * 2.6)
+      }
+      if (m.rng() < (s8 === 2 || s8 === 4 || s8 === 6 ? 0.34 : 0.26)) {
+        const cand = []
+        const base = (root % 12) + 60
+        for (const o of MEL[q]) { if (base + o <= 84) cand.push(base + o) }
+        let bi = 0
+        for (let i = 0; i < cand.length; i++) if (Math.abs(cand[i] - m.mel) < Math.abs(cand[bi] - m.mel)) bi = i
+        bi = clamp(bi + Math.floor(m.rng() * 5) - 2, 0, cand.length - 1)
+        m.mel = cand[bi]
+        epNote(m, T + eighth * 0.02, m.mel, 0.045 + m.rng() * 0.035)
+      }
+      if (s8 % 2 === 1 || m.rng() < 0.3) {
+        const g = m.hat.gain; g.cancelScheduledValues(T); g.setValueAtTime(0, T); g.linearRampToValueAtTime(s8 % 2 ? 0.035 : 0.018, T + 0.003); g.exponentialRampToValueAtTime(0.0005, T + 0.07)
+      }
+      m.step++
+      if (m.step % 8 === 0) { m.bar++; if (m.bar % 4 === 0) m.prog = (m.prog + (m.rng() < 0.5 ? 1 : 2)) % PROG.length }
+    }
+    function epNote(m, t, midi, vel) {
+      const v = m.ep[m.epI++ % 5]; const f = mtof(midi)
+      v.c.frequency.setValueAtTime(f, t); v.md.frequency.setValueAtTime(f, t)
+      v.mg.gain.cancelScheduledValues(t); v.mg.gain.setValueAtTime(f * 1.3, t); v.mg.gain.exponentialRampToValueAtTime(f * 0.06, t + 0.9)
+      v.g.gain.cancelScheduledValues(t); v.g.gain.setValueAtTime(0, t); v.g.gain.linearRampToValueAtTime(vel, t + 0.004); v.g.gain.exponentialRampToValueAtTime(0.0006, t + 1.7); v.g.gain.setValueAtTime(0, t + 1.75)
+    }
+    function musicTick(now, want) {
+      if (want && !M) M = musicBuild()
+      if (!M) return
+      if (want) {
+        tc(busMusic.gain, 0.9, 0.5)
+        if (M.next < now - 0.5) M.next = now + 0.05
+        while (M.next < now + 0.45) { musicStep(M, M.next); M.next += M.eighth }
+      } else {
+        tc(busMusic.gain, 0, 0.25)
+        if (now - (M.offAt || (M.offAt = now)) > 2.5) {
+          for (const o of M.oscs) { try { o.stop() } catch (e) {} o.disconnect() }
+          M.mix.disconnect(); for (const n of M.extra) n.disconnect()
+          for (const p of M.pad) { p.g.disconnect() }
+          for (const p of M.ep) { p.g.disconnect(); p.mg.disconnect() }
+          M = null
+        }
+      }
+      if (M && want) M.offAt = 0
+    }
+    A.music = () => M
+    return A
+  }
+
+  // ── 遊戲端對接（單一入口）：從 local／aiCars／roomState 填入狀態 ──
+  let RA = null
+  function raEnsure() {
+    if (!api.sfxOn || !api.sfxOn()) return RA
+    const ctxA = api.getAudioCtx && api.getAudioCtx()
+    if (!ctxA) return RA
+    if (ctxA.state === 'suspended') ctxA.resume().catch(() => {})
+    if (!RA && ctxA.state === 'running') RA = raCreate(ctxA)
+    return RA
+  }
+  function raRpmOfKmh(kmh) {
+    const gb = [0, 58, 98, 140, 182, 222, 262]
+    let g = 1
+    for (let i = 1; i <= 6; i++) if (kmh >= gb[i - 1]) g = i
+    const r = Math.min(1, Math.max(0.24, (kmh - gb[g - 1]) / Math.max(1, gb[g] - gb[g - 1])))
+    return 3200 + r * 5250
+  }
+  function raFrame(rpmRatio, nitro, active, spdRatio) {
+    const enabled = Boolean(api.sfxOn && api.sfxOn()) && !document.hidden
+    const a = raEnsure()
+    if (!a) return
+    const S = a.S
+    S.enabled = enabled && spdRatio > -0.5
+    const st = roomState ? roomState.status : 'lobby'
+    const raceLive = (st === 'countdown' || st === 'racing') && spdRatio > -0.5
+    S.mode = spdRatio < -0.5 ? 0 : raceLive ? 2 : 1
+    if (S.mode === 2 && activeTrack) {
+      const kmh = (local.speed / MAX_SPEED) * 248
+      S.kmh = kmh
+      S.gear = local.gear
+      S.throttle = active && !local.finished ? Math.max(local.throttlePedal || 0, nitro ? 1 : 0) : 0
+      S.brake = local.brakePedal || 0
+      S.nitro = Boolean(nitro)
+      if (st === 'countdown') S.rpm = 1000 + rpmRatio * 9000
+      else if (local.finished) S.rpm = 1500 + Math.min(1, kmh / 120) * 1200
+      else if (local.gear === 1) S.rpm = Math.max(1000 + 7300 * Math.min(1, kmh / 52), 1000 + S.throttle * 4200 * (1 - Math.min(1, kmh / 20)))
+      else S.rpm = local.rpm
+      S.latG = local.latG || 0
+      S.skid = local.skidding ? 1 : 0
+      S.abs = local.absActive ? 1 : 0
+      S.kerb = local.onKerb && local.speed > 350 ? 1 : 0
+      S.wall = Math.abs(local.x) >= 0.86 && local.speed > 250 ? 1 : 0
+      S.venue = activeTrack.venue
+      S.cam = camMode
+      const TL = activeTrack.trackLength
+      S.u = (((local.totalZ % TL) + TL) % TL) / TL
+      const mpz = activeTrack.worldLength / TL
+      const uhw = Math.max(2.6, activeTrack.halfW - 1.25)
+      S.dL = Math.max(0.8, (0.88 + local.x) * uhw + 0.5)
+      S.dR = Math.max(0.8, (0.88 - local.x) * uhw + 0.5)
+      // 最近 3 台對手（不配置新物件）
+      let n = 0
+      for (let k = 0; k < 3; k++) S.opp[k].on = 0
+      for (let i = 0; i < aiCars.length; i++) {
+        const ai = aiCars[i]
+        let dz = ai.totalZ - local.totalZ
+        dz = ((((dz + TL / 2) % TL) + TL) % TL) - TL / 2
+        const dxm = (ai.x - local.x) * uhw
+        const dzm = dz * mpz
+        const d2 = dxm * dxm + dzm * dzm
+        let ins = -1
+        if (n < 3) { ins = n; n++ } else {
+          let worst = 0
+          for (let k = 1; k < 3; k++) if (S.opp[k].d2 > S.opp[worst].d2) worst = k
+          if (d2 < S.opp[worst].d2) ins = worst
+        }
+        if (ins >= 0) {
+          const o = S.opp[ins]
+          o.on = 1; o.id = i; o.dx = dxm; o.dz = dzm; o.d2 = d2
+          const ak = (ai.speed / MAX_SPEED) * 248
+          o.rpm = st === 'countdown' || ak < 8 ? 3600 + 1200 * Math.sin(Date.now() * 0.004 + i) : raRpmOfKmh(ak)
+          o.ld = ai.braking ? 0.5 : 1
+        }
+      }
+    }
+    a.update()
+  }
+  function raOnVis() { if (document.hidden && RA) { RA.S.enabled = false; RA.update() } }
+  document.addEventListener('visibilitychange', raOnVis)
+  function raSfxOut(ctxA) {
+    return RA && RA.ctx === ctxA ? RA.busSfx : ctxA.destination
+  }
+  // ══════════ 音訊 v2 結束 ══════════
+
+  // 相容入口：舊名稱保留，內部全部轉交 v2
+  function ensureEngineAudio() {
+    return raEnsure() ? api.getAudioCtx() : null
   }
 
   function updateEngineAudio(rpmRatio, nitro, active, spdRatio = 0) {
-    if (!api.sfxOn() || !active) {
-      const ctxA = api.getAudioCtx && api.getAudioCtx()
-      if (engineGain && ctxA) engineGain.gain.setTargetAtTime(0.0001, ctxA.currentTime, 0.08)
-      if (windGain && ctxA) windGain.gain.setTargetAtTime(0.0001, ctxA.currentTime, 0.08)
-      return
-    }
-    const ctxAudio = ensureEngineAudio()
-    if (!ctxAudio || !engineOsc1 || !engineGain) return
-    const now = ctxAudio.currentTime
-    const f1 = 64 + rpmRatio * 195 + (nitro ? 38 : 0)
-    engineOsc1.frequency.setTargetAtTime(f1, now, 0.04)
-    engineOsc2.frequency.setTargetAtTime(f1 * 1.498, now, 0.04)
-    if (engineOsc3) engineOsc3.frequency.setTargetAtTime(f1 * 0.5, now, 0.04)
-    if (engineFilter) engineFilter.frequency.setTargetAtTime(420 + rpmRatio * 1850 + (nitro ? 450 : 0), now, 0.05)
-    engineGain.gain.setTargetAtTime(nitro ? 0.068 : 0.042, now, 0.05)
-    if (windGain) windGain.gain.setTargetAtTime(Math.min(0.032, spdRatio * spdRatio * 0.028), now, 0.08)
+    raFrame(rpmRatio, nitro, active, spdRatio)
   }
 
   function playTone(freq, dur, type = 'sine', vol = 0.1) {
     if (!api.sfxOn()) return
+    const a = raEnsure()
+    if (a && a.ready) { a.tone(freq, dur, type, vol); return }
     const ctxAudio = api.getAudioCtx()
     if (!ctxAudio) return
     try {
@@ -8337,7 +9047,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const g = ctxAudio.createGain()
       o.type = type
       o.frequency.value = freq
-      g.gain.setValueAtTime(vol, ctxAudio.currentTime)
+      g.gain.setValueAtTime(0, ctxAudio.currentTime)
+      g.gain.linearRampToValueAtTime(vol, ctxAudio.currentTime + 0.006)
       g.gain.exponentialRampToValueAtTime(0.001, ctxAudio.currentTime + dur)
       o.connect(g)
       g.connect(ctxAudio.destination)
@@ -8370,7 +9081,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const g = ctxAudio.createGain()
       g.gain.setValueAtTime(Math.min(0.14, 0.04 + intensity * 0.09), now)
       g.gain.exponentialRampToValueAtTime(0.001, now + 0.16)
-      src.connect(bp); bp.connect(g); g.connect(ctxAudio.destination)
+      src.connect(bp); bp.connect(g); g.connect(raSfxOut(ctxAudio))
       src.start(now); src.stop(now + 0.16)
     } catch {}
   }
@@ -8400,7 +9111,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       g.gain.exponentialRampToValueAtTime(0.001, now + dur)
       src.connect(bp)
       bp.connect(g)
-      g.connect(ctxAudio.destination)
+      g.connect(raSfxOut(ctxAudio))
       src.start(now)
       src.stop(now + dur)
 
@@ -8413,7 +9124,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         sg.gain.setValueAtTime(Math.min(0.26, 0.10 + intensity * 0.16), now)
         sg.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
         sub.connect(sg)
-        sg.connect(ctxAudio.destination)
+        sg.connect(raSfxOut(ctxAudio))
         sub.start(now)
         sub.stop(now + 0.18)
       }
@@ -8433,6 +9144,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     emitSparks(pos, dirSign, isScrape ? 5 : 22)
     if (!isScrape) emitCollisionBurstSmoke(pos, intensity)
     playCollisionSynth(intensity, isScrape)
+    if (!isScrape && RA) RA.duck(0.5, 0.12, 0.5)
     if (!isScrape && api.haptic) api.haptic(Math.round(25 + intensity * 45), Math.min(1, intensity), 0.3)
   }
 
@@ -9079,7 +9791,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         local.kerbTimer = (local.kerbTimer || 0) + dt
         if (local.kerbTimer > 0.065) {
           local.kerbTimer = 0
-          playTone(88, 0.04, 'triangle', 0.045)
+          // 路緣石音改由音訊 v2 持續合成
         }
       }
 
@@ -9144,7 +9856,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           local.paddleKickL = 1.0
           local.seqKick = 1.0
         }
-        playTone(g < prevGear ? 95 : 132, 0.055, 'sawtooth', 0.042)
+        // 換檔音由音訊 v2 依檔位變化合成
       }
       local.shiftKick = (local.shiftKick || 0) * Math.exp(-dt * 12)
       const low = gearBounds[g - 1]
@@ -10191,7 +10903,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       void syncTelemetry(false)
       noteFrameForQuality(ts, rawFrameMs)
     } else {
-      updateEngineAudio(0, false, false)
+      updateEngineAudio(0, false, false, -1)
     }
   }
   requestAnimationFrame(loop)
