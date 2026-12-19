@@ -220,6 +220,11 @@ describe('racing room engine', () => {
 			'bendStraightGroup(straightGroup, curve, 0.006, worldLength)',
 		)
 		expect(RACING_CLIENT_JS).toContain('addSpectators({')
+		// 斜張橋索錨沿彎道；實體維修區；攝影記者；假光照材質與人形材質各有獨立 program 鍵
+		expect(RACING_CLIENT_JS).toContain('buildCableBridge(curve, worldLength, halfW, 0.365)')
+		expect(RACING_CLIENT_JS).toContain('buildPitComplex(straightGroup, halfW, theme)')
+		expect(RACING_CLIENT_JS).toContain('makePersonGeo(false, true)')
+		expect(RACING_CLIENT_JS).toContain("m.customProgramCacheKey = () => 'person'")
 		// 獎牌時間遞增，且銀／銅與金維持同一公式（1.06／1.15／1.30）
 		const medals = [...RACING_CLIENT_JS.matchAll(/medals: \[(\d+), (\d+), (\d+)\]/g)].map((m) =>
 			m.slice(1).map(Number),

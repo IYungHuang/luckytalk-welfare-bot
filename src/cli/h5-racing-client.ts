@@ -2468,72 +2468,33 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }, 2, 1, true)
   }
 
-  function getPitGaragesTex() {
-    return makeCanvasTex('pure_pit_v2', 2048, 512, (g, w, h) => {
-      g.fillStyle = '#cfd4da'
-      g.fillRect(0, 0, w, h)
-      const bays = 4, bw = w / bays
-      const teams = [['#b3261e', 'APEX'], ['#1d4f91', 'VECTOR'], ['#1f7a4d', 'COSTA'], ['#c98a12', 'GUIA']]
-      for (let i = 0; i < bays; i++) {
-        const x = i * bw, [col, nm] = teams[i]
-        // 二樓玻璃與樓板線
-        const sky = g.createLinearGradient(0, 20, 0, 120)
-        sky.addColorStop(0, '#6f8798'); sky.addColorStop(1, '#2b3945')
-        g.fillStyle = sky
-        g.fillRect(x + 14, 20, bw - 28, 100)
-        g.fillStyle = '#e4e7ea'
-        for (let k = 1; k < 6; k++) g.fillRect(x + 14 + (k * (bw - 28)) / 6 - 3, 20, 6, 100)
+  const PIT_TEAMS = [['APEX', '#b3261e'], ['VECTOR', '#1d4f91'], ['COSTA', '#1f7a4d'], ['GUIA', '#c98a12'], ['NORDIC', '#2b7f95'], ['KITSUNE', '#c4561b'], ['MERIDIAN', '#5a3d8a'], ['ATLAS', '#3c434d']]
+  // 車庫上方隊伍燈箱（自左而右為 8 → 1 號車庫，與世界座標 z 遞減方向一致）
+  function getPitSignTex() {
+    return makeCanvasTex('pit_sign_v1', 4096, 128, (g, w, h) => {
+      const n = PIT_TEAMS.length, bw = w / n
+      for (let j = 0; j < n; j++) {
+        const k = n - 1 - j, [nm, col] = PIT_TEAMS[k], x = j * bw
         g.fillStyle = col
-        g.fillRect(x, 130, bw, 46)
-        g.fillStyle = '#fff'
-        g.font = 'italic 900 34px system-ui,sans-serif'
+        g.fillRect(x, 0, bw, h)
+        g.fillStyle = 'rgba(255,255,255,.12)'
+        g.beginPath(); g.moveTo(x + bw * 0.62, 0); g.lineTo(x + bw * 0.74, 0); g.lineTo(x + bw * 0.66, h); g.lineTo(x + bw * 0.54, h); g.fill()
+        g.fillStyle = '#f4f6f8'
+        g.fillRect(x + 20, 18, 104, 92)
+        g.fillStyle = col
         g.textBaseline = 'middle'
-        g.fillText(nm, x + 26, 154)
-        g.textAlign = 'right'
-        g.fillText('0' + (i + 1), x + bw - 26, 154)
+        g.textAlign = 'center'
+        g.font = '900 76px system-ui,sans-serif'
+        g.fillText(String(k + 1), x + 72, 68)
+        g.fillStyle = '#ffffff'
         g.textAlign = 'left'
-        // 車庫內部：後牆、側牆、燈管、工具櫃、輪胎架、螢幕
-        const x0 = x + 26, x1 = x + bw - 26, y0 = 190, iw = x1 - x0
-        const wall = g.createLinearGradient(0, y0, 0, h)
-        wall.addColorStop(0, '#aeb4ba'); wall.addColorStop(0.55, '#878e96'); wall.addColorStop(1, '#4a5058')
-        g.fillStyle = wall
-        g.fillRect(x0, y0, iw, h - y0)
-        g.fillStyle = 'rgba(12,16,22,.5)'
-        g.beginPath(); g.moveTo(x0, y0); g.lineTo(x0 + 46, y0 + 34); g.lineTo(x0 + 46, h - 70); g.lineTo(x0, h); g.fill()
-        g.beginPath(); g.moveTo(x1, y0); g.lineTo(x1 - 46, y0 + 34); g.lineTo(x1 - 46, h - 70); g.lineTo(x1, h); g.fill()
-        g.fillStyle = '#2a2f36'
-        g.beginPath(); g.moveTo(x0, h); g.lineTo(x0 + 46, h - 70); g.lineTo(x1 - 46, h - 70); g.lineTo(x1, h); g.fill()
-        g.fillStyle = '#fffdf2'
-        for (let k = 0; k < 3; k++) g.fillRect(x0 + 70 + k * ((iw - 140) / 3), y0 + 12, (iw - 170) / 3, 9)
-        g.fillStyle = col
-        g.fillRect(x0 + 60, y0 + 48, iw - 120, 26)
-        for (let k = 0; k < 4; k++) {
-          const cx = x0 + 60 + k * 52
-          g.fillStyle = k % 2 ? '#8c1f1a' : '#b3261e'
-          g.fillRect(cx, h - 168, 46, 98)
-          g.fillStyle = '#d7dbe0'
-          for (let q = 0; q < 5; q++) g.fillRect(cx + 6, h - 158 + q * 18, 34, 3)
-        }
-        for (let a = 0; a < 3; a++) for (let b = 0; b < 4; b++) {
-          const cx = x1 - 80 - a * 40, cy = h - 88 - b * 30
-          g.fillStyle = '#14161a'
-          g.fillRect(cx - 18, cy - 13, 36, 26)
-          g.fillStyle = '#3b4048'
-          g.fillRect(cx - 18, cy - 3, 36, 3)
-        }
-        g.fillStyle = '#0d1420'
-        g.fillRect(x0 + iw * 0.44, y0 + 92, 110, 62)
-        g.fillStyle = '#4fb3d9'
-        for (let k = 0; k < 5; k++) g.fillRect(x0 + iw * 0.44 + 8, y0 + 102 + k * 10, 30 + ((k * 37 + i * 19) % 60), 3)
-        // 捲門與立柱
-        g.fillStyle = '#9ca3ab'
-        g.fillRect(x0, y0 - 8, iw, 18)
-        g.fillStyle = '#eceff2'
-        g.fillRect(x, 176, 26, h - 176); g.fillRect(x + bw - 26, 176, 26, h - 176)
-        g.fillStyle = 'rgba(0,0,0,.18)'
-        g.fillRect(x + 20, 176, 6, h - 176); g.fillRect(x, 176, 2, h)
+        g.font = 'italic 900 68px system-ui,sans-serif'
+        g.fillText(nm, x + 146, 68, bw - 180)
+        g.fillStyle = 'rgba(0,0,0,.35)'
+        g.fillRect(x, 0, 3, h)
+        g.fillRect(x, h - 6, bw, 6)
       }
-    }, 2, 1, true)
+    }, 1, 1, true)
   }
 
   function getShadowTex() {
@@ -3660,10 +3621,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const key = Math.round(z * 20)
       let f = cache.get(key)
       if (!f) {
-        const u = (((u0 + z / WL) % 1) + 1) % 1
+        const u = (((u0 + key / 20 / WL) % 1) + 1) % 1
         const t = curve.getTangentAt(u).normalize()
         const l = new THREE.Vector3().crossVectors(up, t).normalize()
-        f = { p: curve.getPointAt(u), l, f: new THREE.Vector3().crossVectors(l, up) }
+        f = { p: curve.getPointAt(u), l, f: new THREE.Vector3().crossVectors(l, up), z: key / 20 }
         cache.set(key, f)
       }
       return f
@@ -3678,7 +3639,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       for (let i = 0; i < P.count; i++) {
         v.fromBufferAttribute(P, i); n.fromBufferAttribute(N, i)
         const f = frame(v.z)
-        P.setXYZ(i, f.p.x + f.l.x * v.x, f.p.y + v.y, f.p.z + f.l.z * v.x)
+        const dz = v.z - f.z // 取樣格內的餘量，細管不會被壓扁
+        P.setXYZ(i, f.p.x + f.l.x * v.x + f.f.x * dz, f.p.y + v.y, f.p.z + f.l.z * v.x + f.f.z * dz)
         N.setXYZ(i, f.l.x * n.x + f.f.x * n.z, n.y, f.l.z * n.x + f.f.z * n.z)
       }
       m.geometry.dispose()
@@ -3690,7 +3652,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   // ── 觀眾 ──
   // 頂點色是「部位遮罩」而非顏色：R＝上衣（instanceColor）、G＝膚色、B＝褲裙與頭髮；膚色髮色由位置雜湊決定
   const PERSON_SEAT = 0.5, PERSON_STAND = 0.9
-  function makePersonGeo(seated) {
+  function makePersonGeo(seated, photo = false) {
     const y = createYard(), b = seated ? PERSON_SEAT : PERSON_STAND
     y.rod([0, b - 0.06, 0], [0, b + 0.5, 0], 0.15, '#f00000', 0.19, 6)
     y.rod([0, b + 0.46, 0], [0, b + 0.6, 0.01], 0.055, '#00d000', 0.055, 5)
@@ -3707,6 +3669,24 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       y.box([0.09, b * 0.48, 0], [0.14, b * 0.96, 0.17], '#0000ee')
     }
     const bodyN = y.finish().attributes.position.count // 之後加入的頂點全屬手臂
+    if (photo) {
+      // 攝影記者：反光背心、雙手舉機、白色長鏡頭＋遮光罩、機頂閃光燈、單腳架、相機包（中性色＝直接使用頂點色）
+      for (const s of [-1, 1]) {
+        y.rod([s * 0.22, b + 0.45, 0], [s * 0.25, b + 0.26, 0.2], 0.066, '#d80000', 0.056, 6)
+        y.rod([s * 0.25, b + 0.26, 0.2], [s * 0.07, b + 0.58, s > 0 ? 0.25 : 0.42], 0.05, '#00e800', 0.042, 6)
+      }
+      y.box([0, b + 0.24, 0], [0.405, 0.05, 0.36], '#e6e6e6')
+      y.box([0, b + 0.66, 0.2], [0.17, 0.13, 0.1], '#080808')
+      y.rod([0, b + 0.655, 0.25], [0, b + 0.645, 0.5], 0.048, '#d6d6d6', 0.062, 9)
+      y.rod([0, b + 0.645, 0.5], [0, b + 0.64, 0.62], 0.072, '#0c0c0c', 0.08, 9)
+      y.box([0, b + 0.77, 0.21], [0.085, 0.1, 0.08], '#0c0c0c')
+      y.box([0, b + 0.79, 0.255], [0.075, 0.05, 0.012], '#f4f4f4')
+      y.rod([0, 0, 0.4], [0, b + 0.59, 0.4], 0.014, '#1c1c1c', 0.018, 5)
+      y.box([0.25, b + 0.02, -0.06], [0.14, 0.24, 0.3], '#141414')
+      const g = y.finish()
+      g.setAttribute('aArm', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count), 1))
+      return g
+    }
     for (const s of [-1, 1]) {
       y.rod([s * 0.235, b + 0.46, 0], [s * 0.25, b + 0.2, 0.02], 0.068, '#d80000', 0.06, 5)
       y.rod([s * 0.25, b + 0.2, 0.02], [s * 0.23, b - 0.04, 0.1], 0.05, '#00e800', 0.048, 5)
@@ -3716,17 +3696,19 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     g.setAttribute('aArm', new THREE.BufferAttribute(arm, 1))
     return g
   }
-  function makePersonMat(timeU, night) {
+  function makePersonMat(timeU, night, cheer = 1) {
     const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88 })
-    if (night) { m.emissive = new THREE.Color('#1a2234'); m.emissiveIntensity = 0.6 }
+    if (night) { m.emissive = new THREE.Color('#1a2234'); m.emissiveIntensity = 0.25 }
+    m.customProgramCacheKey = () => 'person' // 與其他頂點色材質分開，避免共用到錯的 program
     m.onBeforeCompile = (sh) => {
       wxAttach(sh)
       sh.uniforms.uPT = timeU
+      sh.uniforms.uCheer = { value: cheer }
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', [
           '#include <common>',
           'attribute float aArm;',
-          'uniform float uPT;',
+          'uniform float uPT, uCheer;',
           'float pHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }',
         ].join('\n'))
         .replace('#include <color_vertex>', [
@@ -3736,11 +3718,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           'vec3 pCloth = pC < 0.45 ? vec3(0.030, 0.045, 0.085) : pC < 0.75 ? vec3(0.035) : pC < 0.9 ? vec3(0.26, 0.21, 0.14) : vec3(0.42);',
           'if (position.y > 1.1 && color.b > 0.05 && color.b < 0.5) pCloth = pB < 0.6 ? vec3(0.06, 0.04, 0.03) : pB < 0.8 ? vec3(0.22, 0.12, 0.05) : instanceColor * 1.6;',
           'vColor.rgb = color.r * instanceColor + color.g * pSkin + (color.b > 0.05 ? mix(0.75, 1.0, color.b) : 0.0) * pCloth;',
+          'if (color.r == color.g && color.g == color.b) vColor.rgb = color.rgb;',
           'vColor.rgb *= 0.86 + 0.2 * smoothstep(0.4, 1.5, position.y);',
         ].join('\n'))
         .replace('#include <begin_vertex>', [
           '#include <begin_vertex>',
-          'float pUp = step(0.74, pB);',
+          'float pUp = step(0.74, pB) * uCheer;',
           'float pT = uPT * (3.6 + pC * 2.4) + pA * 40.0;',
           'if (aArm > 0.0 && pUp > 0.5) {',
           '  float an = -(2.45 + 0.38 * sin(pT));',
@@ -3765,7 +3748,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
     const d = new THREE.Object3D()
     d.rotation.order = 'YXZ'
-    const seats = [], sitting = [], standing = [], flashes = []
+    const seats = [], sitting = [], standing = [], flashes = [], flashBig = []
+    const roadSit = [], roadStand = [], crew = [], crewSit = [], press = [], zones = []
     const put = (list, f, lat, y, dyaw, sc, extra) => {
       d.position.set(f.p.x + f.l.x * lat, f.p.y + y, f.p.z + f.l.z * lat)
       d.rotation.set(0, f.yaw + dyaw, 0)
@@ -3812,10 +3796,36 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         for (let k = 0; k < bl.rows; k++) {
           if (rnd() > 0.88 * density) continue
           const up1 = rnd() < 0.35, lat = bl.x0 + (k + 0.62) * bl.dep
-          put(up1 ? standing : sitting, f, up1 ? lat - 0.2 : lat, bl.y0 + k * bl.rise, (rnd() - 0.5) * 0.6, 0.92 + rnd() * 0.14, 0)
+          put(up1 ? roadStand : roadSit, f, up1 ? lat - 0.2 : lat, bl.y0 + k * bl.rise, (rnd() - 0.5) * 0.6, 0.92 + rnd() * 0.14, 0)
         }
       }
     }
+    // 攝影記者：看台前緣、各彎道外側記者區、維修牆；閃光貼在機頂閃燈上
+    const shoot = (u, lat, dyaw, y = -0.08) => {
+      const f = frame(u)
+      put(press, f, lat, y, (lat < 0 ? Math.PI : 0) + dyaw, 0.96 + rnd() * 0.08, Math.floor(rnd() * 3))
+      const v = new THREE.Vector3(0, PERSON_STAND + 0.79, 0.28).applyMatrix4(d.matrix)
+      flashBig.push([v.x, v.y, v.z])
+    }
+    const pn = quality === 'low' ? 0.5 : 1
+    for (let k = 0; k < 16 * pn; k++) shoot(0.006 + (-20 + k * (4.9 / pn) + rnd() * 1.6) / worldLength, halfW + 1.2 + rnd() * 0.25, 0.35 + rnd() * 0.6)
+    for (let k = 0; k < 6 * pn; k++) shoot(0.006 + (-6 + k * 10.5) / worldLength, -(halfW + 1.05), -0.3 - rnd() * 0.6, 0)
+    for (const c of corners) {
+      const m0 = c.u * worldLength - 15
+      if (m0 < 95 || m0 > worldLength * 0.9) continue
+      zones.push([m0 - 1, m0 + 10])
+      for (let k = 0; k < 6 * pn; k++) shoot((m0 + k * (1.7 / pn) + rnd() * 0.5) / worldLength, halfW + 1.2 + rnd() * 0.25, (k % 3 ? 0.5 : -0.4) + rnd() * 0.4)
+    }
+    // 維修區人員：技師、車庫門口待命、計時台工程師、二樓貴賓
+    for (let b = 0; b < PIT.n; b++) {
+      const zm = PIT.z0 + (b + 0.5) * PIT.bay, at = (z) => frame(0.006 + z / worldLength)
+      const spots = [[9.2, -1.5, 0], [8.9, 2.6, 0.3], [11.4, 1.9, -1.6], [13.6, -1.75, 1.7], [14.6, 0.9, 2.8], [7.9, -3.1, 0.6]]
+      spots.forEach(([dd, dz, dy], k) => { if (k < 6 * density + 1) put(crew, at(zm + dz + rnd() * 0.3), -(halfW + dd), 0.02, Math.PI + dy + (rnd() - 0.5) * 0.5, 0.95 + rnd() * 0.1, b) })
+      for (let k = 0; k < 7 * density; k++) put(standing, at(zm - 4.2 + rnd() * 8.4), -(halfW + 8.85 + rnd() * 0.9), 5.05, Math.PI + (rnd() - 0.5) * 0.7, 0.94 + rnd() * 0.1, 0)
+    }
+    for (const z of PIT.stands) for (let k = 0; k < 3; k++) put(crewSit, frame(0.006 + (z - 1.3 + k * 1.3) / worldLength), -(halfW + 2.5), 0.28, Math.PI, 0.97, Math.min(7, Math.floor((z - PIT.z0) / PIT.bay)))
+    addPitCars(frame, worldLength, halfW)
+
     // 沿線人群：彎道密、直線疏；護欄後兩排，夕陽海岸右側草坡也有人
     const start = (m) => { const a = ((m % worldLength) + worldLength) % worldLength; return a < 80 || a > worldLength * 0.915 }
     const group = (m0, len, cnt, side) => {
@@ -3832,7 +3842,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           y -= f.p.y + 0.08
         }
         const child = rnd() < 0.1 ? 0.68 : 1
-        put(standing, f, lat * side, y, (side < 0 ? Math.PI : 0) + (rnd() - 0.5) * 1.1, child * (0.92 + rnd() * 0.15), 0)
+        if (side > 0 && row < 0.55 && zones.some(([a, b]) => m > a && m < b)) continue
+        put(roadStand, f, lat * side, y, (side < 0 ? Math.PI : 0) + (rnd() - 0.5) * 1.1, child * (0.92 + rnd() * 0.15), 0)
         if (rnd() < 0.05) flashes.push([d.position.x, d.position.y + 1.55 * child, d.position.z])
       }
     }
@@ -3854,38 +3865,71 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     sy.box([0, 0.43, 0.02], [0.47, 0.06, 0.42], '#ffffff', 0)
     sy.box([0, 0.68, -0.2], [0.47, 0.46, 0.05], '#e6e6e6', 0, [-0.14, 0, 0])
     sy.box([0, 0.2, -0.06], [0.06, 0.42, 0.2], '#4a4f57', 0)
-    build(seats, sy.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), (e) => tmp.copy(e.x ? alt : main).multiplyScalar(0.86 + rnd() * 0.14))
+    const nk = theme.night ? 1 : 0.2
+    build(seats, sy.finish(), lampGlow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }), 'crowd', nk), (e) => tmp.copy(e.x ? alt : main).multiplyScalar(0.86 + rnd() * 0.14))
     const shirts = ['#e8e8e4', '#d9dde0', '#20242b', '#2c3440', '#5e6772', '#8b1e1e', '#c2392f', '#1f4e8c', '#3f7fb8', '#d9a32b', '#2f6b48', '#b7a58a', '#7c5a7e', '#e07b39'].map((c) => new THREE.Color(c))
     const tint = () => tmp.copy(rnd() < 0.16 ? main : shirts[Math.floor(rnd() * shirts.length)]).multiplyScalar(0.75 + rnd() * 0.3)
     const tU = { value: 0 }
     foliageTimeUniforms.push(tU)
-    const pm = makePersonMat(tU, theme.night)
-    build(sitting, makePersonGeo(true), pm, tint)
-    build(standing, makePersonGeo(false), pm, tint)
+    // 看台、維修區有燈；沿線人群只受路燈與燈桿照到
+    const pmLit = lampGlow(makePersonMat(tU, theme.night), 'crowd', nk)
+    const pmRoad = lampGlow(makePersonMat(tU, theme.night), 'crowd', nk * 0.55)
+    const gSit = makePersonGeo(true), gStand = makePersonGeo(false)
+    build(sitting, gSit, pmLit, tint)
+    build(standing, gStand, pmLit, tint)
+    build(roadSit, gSit, pmRoad, tint)
+    build(roadStand, gStand, pmRoad, tint)
+    const teamTint = (e) => tmp.set(PIT_TEAMS[e.x][1])
+    const pmCrew = lampGlow(makePersonMat(tU, theme.night, 0), 'crowd', nk)
+    build(crew, gStand, pmCrew, teamTint)
+    build(crewSit, gSit, pmCrew, teamTint)
+    const vests = ['#ff7a1a', '#d7f03a', '#f2c21b']
+    build(press, makePersonGeo(false, true), lampGlow(makePersonMat({ value: 0 }, theme.night), 'crowd', nk * 0.9), (e) => tmp.set(vests[e.x]))
     if (bleachers.length) {
       const fr = new THREE.Mesh(yd.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.35 }))
       fr.receiveShadow = true
       trackGroup.add(fr)
+      if (theme.night) {
+        // 小看台燈桿
+        const my = createYard(), ly = createYard()
+        for (const bu of bleachers) for (const z of [-bl.half - 0.6, bl.half + 0.6]) {
+          const f = frame(bu + z / worldLength), back = bl.x0 + bl.rows * bl.dep
+          const at = (lat, y) => [f.p.x + f.l.x * lat, f.p.y + y, f.p.z + f.l.z * lat]
+          my.rod(at(back, -0.2), at(back, 7.2), 0.1, '#4b5563', 0.07, 7)
+          my.box(at(back - 0.25, 7.2), [0.9, 0.5, 0.35], '#2b313a', 0, [0, f.yaw, 0])
+          ly.box(at(back - 0.46, 7.15), [0.8, 0.4, 0.04], '#ffffff', 0, [0, f.yaw, 0])
+        }
+        trackGroup.add(
+          new THREE.Mesh(my.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.4 })),
+          new THREE.Mesh(ly.finish(), new THREE.MeshStandardMaterial({ color: '#000', emissive: '#fff1da', emissiveIntensity: 5 }))
+        )
+      }
     }
 
     const fg = new THREE.BufferGeometry()
-    fg.setAttribute('position', new THREE.Float32BufferAttribute(flashes.flat(), 3))
-    fg.setAttribute('aSeed', new THREE.Float32BufferAttribute(flashes.map(() => rnd()), 1))
+    const fAll = flashes.concat(flashBig)
+    fg.setAttribute('position', new THREE.Float32BufferAttribute(fAll.flat(), 3))
+    fg.setAttribute('aSeed', new THREE.Float32BufferAttribute(fAll.map(() => rnd()), 1))
+    fg.setAttribute('aBig', new THREE.Float32BufferAttribute(fAll.map((_, k) => (k < flashes.length ? 0 : 1)), 1))
     const fm = new THREE.ShaderMaterial({
       uniforms: { uTime: { value: 0 } },
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
       vertexShader: [
-        'attribute float aSeed;',
+        'attribute float aSeed, aBig;',
         'uniform float uTime;',
         'varying float vFlash;',
         'void main() {',
-        '  float period = 3.5 + aSeed * 9.0;',
+        '  // 記者連拍：短週期、一次兩閃；觀眾手機：偶爾一閃',
+        '  float period = mix(3.0 + aSeed * 8.0, 1.3 + aSeed * 2.6, aBig);',
         '  float ph = fract((uTime + aSeed * 97.31) / period) * period;',
-        '  vFlash = pow(max(0.0, 1.0 - ph / 0.12), 2.0);',
+        '  float s1 = pow(max(0.0, 1.0 - ph / 0.13), 2.0);',
+        '  float s2 = pow(max(0.0, 1.0 - abs(ph - 0.26) / 0.07), 2.0) * aBig;',
+        '  vFlash = max(s1, s2) * mix(0.8, 1.9, aBig);',
         '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
-        '  gl_PointSize = vFlash > 0.02 ? min(26.0, (0.6 + 1.4 * vFlash) * (210.0 / max(1.0, -mv.z))) : 0.0;',
+        '  float px = mix(1.6, 3.6, aBig) * vFlash * (210.0 / max(1.0, -mv.z));',
+        '  gl_PointSize = vFlash > 0.02 ? clamp(px, mix(1.5, 5.0, aBig), mix(26.0, 74.0, aBig)) : 0.0;',
         '  gl_Position = projectionMatrix * mv;',
         '}',
       ].join('\n'),
@@ -3893,9 +3937,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         'varying float vFlash;',
         'void main() {',
         '  float d = length(gl_PointCoord - 0.5) * 2.0;',
-        '  float a = smoothstep(1.0, 0.1, d) * vFlash;',
+        '  vec2 q = abs(gl_PointCoord - 0.5) * 2.0;',
+        '  // 亮核＋十字星芒',
+        '  float core = pow(max(0.0, 1.0 - d), 2.2) * 1.5 + smoothstep(0.3, 0.05, d) * 2.0;',
+        '  float ray = max(0.0, 1.0 - q.x) * smoothstep(0.07, 0.0, q.y) + max(0.0, 1.0 - q.y) * smoothstep(0.07, 0.0, q.x);',
+        '  float a = min(1.0, (core + ray * 0.5) * vFlash);',
         '  if (a < 0.02) discard;',
-        '  gl_FragColor = vec4(vec3(0.9, 0.95, 1.0) * (0.7 + 0.7 * vFlash), a);',
+        '  gl_FragColor = vec4(vec3(0.9, 0.95, 1.0) * (0.9 + 1.3 * vFlash), a);',
         '}',
       ].join('\n'),
     })
@@ -3903,6 +3951,269 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     fp.frustumCulled = false
     trackGroup.add(fp)
     foliageTimeUniforms.push(fm.uniforms.uTime)
+  }
+
+  // ── 假光照：夜間看台、車庫、橋塔用頂點光量疊加，不增加即時燈光數（燈數改變會讓全場 shader 重編）──
+  function setLampAttr(geo, fn) {
+    const P = geo.attributes.position, N = geo.attributes.normal, a = new Float32Array(P.count)
+    for (let i = 0; i < P.count; i++) a[i] = fn(P.getX(i), P.getY(i), P.getZ(i), N.getX(i), N.getY(i), N.getZ(i))
+    geo.setAttribute('aLamp', new THREE.BufferAttribute(a, 1))
+  }
+  // mode：attr＝逐頂點光量；crowd＝人與座椅（燈在前上方，依物件法線計算）
+  function lampGlow(mat, mode, k, color = '#ffe9cf') {
+    const prev = mat.onBeforeCompile, prevKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey() : 'std'
+    const own = Object.prototype.hasOwnProperty.call(mat, 'onBeforeCompile')
+    const uK = { value: k }, uC = { value: new THREE.Color(color) }
+    mat.onBeforeCompile = (sh, rend) => {
+      if (own) prev.call(mat, sh, rend)
+      else wxAttach(sh)
+      sh.uniforms.uLampK = uK
+      sh.uniforms.uLampC = uC
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying float vLamp;' + (mode === 'attr' ? '\nattribute float aLamp;' : ''))
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLamp = ' + (mode === 'attr' ? 'aLamp;' : '0.34 + 0.42 * max(0.0, objectNormal.y) + 0.5 * max(0.0, objectNormal.z);'))
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vLamp;\nuniform float uLampK;\nuniform vec3 uLampC;')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uLampC * (vLamp * uLampK);')
+    }
+    mat.customProgramCacheKey = () => 'lamp-' + mode + '-' + prevKey
+    return mat
+  }
+
+  // ── 東京灣斜張橋 ──
+  function buildCableBridge(curve, WL, halfW, u0) {
+    const up = new THREE.Vector3(0, 1, 0)
+    const at = (m, lat, y) => {
+      const u = u0 + m / WL, p = curve.getPointAt(u)
+      const rt = new THREE.Vector3().crossVectors(curve.getTangentAt(u).normalize(), up).normalize()
+      return [p.x + rt.x * lat, p.y + y, p.z + rt.z * lat]
+    }
+    const tan = curve.getTangentAt(u0).normalize(), yaw = Math.atan2(tan.x, tan.z)
+    const ty = createYard(), cy = createYard(), gy = createYard()
+    const steel = '#c8d0da', dark = '#7f8a98'
+    const foot = halfW + 4.2, headLat = halfW + 2.4, H = 64
+    const legLat = (y) => foot + (headLat - foot) * Math.max(0, Math.min(1, y / H))
+    // 塔柱分段收分；兩道橫梁＋塔頂梁
+    for (const s of [-1, 1]) {
+      ty.box(at(0, s * foot, 0), [3.8, 3.4, 5.2], dark, 0.15, [0, yaw, 0])
+      for (let q = 0; q < 8; q++) {
+        const y0 = (q * H) / 8, y1 = ((q + 1) * H) / 8, w = 2.5 - q * 0.1
+        const a = at(0, s * legLat(y0), y0), b = at(0, s * legLat(y1), y1 + 0.02)
+        ty.rod(a, b, w * 0.72, steel, (w - 0.1) * 0.72, 4)
+      }
+      ty.box(at(0, s * legLat(H), H + 0.5), [2.6, 1.2, 3], dark, 0.1, [0, yaw, 0])
+      gy.rod(at(0, s * legLat(H), H + 1), at(0, s * legLat(H), H + 2.6), 0.28, '#ff3b30', 0.28, 8)
+    }
+    for (const [y, h] of [[10.5, 1.7], [36, 1.5], [H - 2.4, 1.8]]) {
+      ty.box(at(0, 0, y), [legLat(y) * 2, h, 1.9], steel, 0.08, [0, yaw, 0])
+      ty.box(at(0, 0, y - h * 0.5 - 0.06), [legLat(y) * 2, 0.12, 1.5], dark, 0, [0, yaw, 0])
+    }
+    // 半扇形索面：近塔的索錨低處、遠端的索錨高處，塔上與橋面錨距固定
+    const N = 11, edge = halfW + 2.5
+    for (const s of [-1, 1]) for (const d of [-1, 1]) {
+      for (let k = 0; k < N; k++) {
+        const m = d * (14 + k * 8), yT = 33 + k * 2.55
+        const a = at(d * 0.9, s * legLat(yT), yT), b = at(m, s * edge, 0.55)
+        cy.rod(a, b, 0.085, '#dfe6ee', 0.085, 5)
+        const e = [b[0] + (a[0] - b[0]) * 0.035, b[1] + (a[1] - b[1]) * 0.035, b[2] + (a[2] - b[2]) * 0.035]
+        ty.rod(b, e, 0.2, dark, 0.14, 7) // 橋面錨管與減振套
+        const mt = curve.getTangentAt(u0 + m / WL).normalize()
+        ty.box(at(m, s * edge, 0.2), [0.75, 0.75, 1.5], dark, 0.05, [0, Math.atan2(mt.x, mt.z), 0])
+        ty.rod(a, [a[0] + (b[0] - a[0]) * 0.02, a[1] + (b[1] - a[1]) * 0.02, a[2] + (b[2] - a[2]) * 0.02], 0.2, dark, 0.16, 7)
+      }
+      // 邊梁把各錨點連成連續構件
+      for (let m = 0; m < 14 + N * 8; m += 4) ty.rod(at(d * m, s * edge, 0.02), at(d * (m + 4.05), s * edge, 0.02), 0.34, dark, 0.34, 4)
+    }
+    const deckY = curve.getPointAt(u0).y
+    const tg = ty.finish(), cg = cy.finish()
+    setLampAttr(tg, (x, y) => { const h = y - deckY; return h < 1.2 ? 0.12 : 0.16 + 0.75 * Math.exp(-h / 15) + 0.4 * Math.exp(-Math.abs(h - H) / 9) })
+    setLampAttr(cg, (x, y) => 0.22 + 0.3 * Math.exp(-(y - deckY) / 14))
+    const tower = new THREE.Mesh(tg, lampGlow(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.25, roughness: 0.5 }), 'attr', 0.85, '#dbe9ff'))
+    const cables = new THREE.Mesh(cg, lampGlow(new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.3, roughness: 0.4 }), 'attr', 0.8, '#dbe9ff'))
+    const beacons = new THREE.Mesh(gy.finish(), new THREE.MeshStandardMaterial({ color: '#000', emissive: '#ff3b30', emissiveIntensity: 7 }))
+    trackGroup.add(tower, cables, beacons)
+  }
+
+  // ── 維修區：計時台、維修道、八間車庫、二樓貴賓看台。座標為起跑直線局部座標，d＝離路緣距離（右側），之後隨賽道彎曲 ──
+  const PIT = { z0: -21, bay: 9.75, n: 8, front: 9.6, back: 16.2, stands: [-12, 10, 30, 49] }
+  function buildPitComplex(group, halfW, theme) {
+    const X = (d) => -(halfW + d)
+    const y = createYard(), lamp = createYard(), scr = createYard()
+    const night = theme.night, low = quality === 'low'
+    const len = PIT.bay * PIT.n, zc = PIT.z0 + len / 2
+    const bx = (d, yy, z, sd, sy, sz, c, rd = 0, rot) => y.box([X(d), yy, z], [sd, sy, sz], c, rd, rot)
+    // 輪胎：軸向 x 或直立堆疊，含胎肩、輪圈、胎壁色帶
+    const tyre = (d, yy, z, axis, band) => {
+      const c = [X(d), yy, z], o = (t) => (axis === 'y' ? [c[0], c[1] + t, c[2]] : axis === 'z' ? [c[0], c[1], c[2] + t] : [c[0] + t, c[1], c[2]])
+      y.rod(o(-0.1), o(0.1), 0.335, '#17181b', 0.335, 14)
+      y.rod(o(0.1), o(0.145), 0.335, '#202226', 0.27, 14)
+      y.rod(o(-0.145), o(-0.1), 0.27, '#202226', 0.335, 14)
+      y.rod(o(-0.15), o(0.15), 0.225, '#9aa1a9', 0.225, 10)
+      y.rod(o(-0.155), o(0.155), 0.075, '#2a2d32', 0.075, 6)
+      if (band) y.rod(o(-0.147), o(0.147), 0.262, band, 0.262, 14)
+    }
+    // 地坪：柏油維修道、速限線、車庫前工作區、隊伍停車格
+    bx(5.1, -0.06, zc, 8.9, 0.08, 98, night ? '#2b2f36' : '#54575b')
+    bx(3.3, -0.012, zc, 0.12, 0.02, 96, '#e9e9e4')
+    bx(6.5, -0.012, zc, 0.12, 0.02, 96, '#e9e9e4')
+    for (const z of [PIT.z0 - 5, PIT.z0 + len + 5]) { bx(4.9, -0.01, z, 3.1, 0.02, 0.35, '#d0342c'); bx(4.9, -0.01, z + 0.5, 3.1, 0.02, 0.18, '#f0f0ec') }
+    for (let k = 0; k < 12; k++) bx(4.9, -0.011, PIT.z0 + 3 + k * 6.6, 0.1, 0.02, 2.4, '#d8b13a')
+    // 維修道兩端：消能桶與紅綠燈
+    for (const z of [-30.5, 66.5]) {
+      for (let k = 0; k < 7; k++) y.rod([X(2.2 + k * 1.1), -0.02, z], [X(2.2 + k * 1.1), 0.95, z], 0.42, k % 2 ? '#e8e8e4' : '#c8372d', 0.4, 10)
+      y.rod([X(9.4), 0, z], [X(9.4), 3.2, z], 0.06, '#59616b', 0.06, 6)
+      bx(9.4, 3.1, z, 0.3, 0.8, 0.34, '#15181d', 0.03)
+      scr.box([X(9.22), 3.28, z], [0.04, 0.2, 0.2], '#4a1210', 0)
+      scr.box([X(9.22), 2.92, z], [0.04, 0.2, 0.2], '#35ff7a', 0)
+    }
+    // 計時台：底座、頂棚、螢幕牆、高腳椅
+    for (const z of PIT.stands) {
+      const tm = PIT_TEAMS[Math.min(7, Math.floor((z - PIT.z0) / PIT.bay))][1]
+      bx(2.15, 0.12, z, 1.9, 0.24, 4.6, '#3b4149')
+      bx(1.5, 0.75, z, 0.5, 1.02, 4.4, tm, 0.04)
+      bx(1.72, 1.29, z, 0.75, 0.06, 4.4, '#d5d9de')
+      for (const dz of [-2.15, 2.15]) { y.rod([X(1.4), 0.2, z + dz], [X(1.4), 2.75, z + dz], 0.045, '#aab1ba', 0.045, 6); y.rod([X(2.9), 0.2, z + dz], [X(2.9), 2.6, z + dz], 0.045, '#aab1ba', 0.045, 6) }
+      bx(2.1, 2.78, z, 2.3, 0.1, 4.9, tm, 0.03, [0, 0, 0.06])
+      bx(0.98, 2.78, z, 0.06, 0.34, 4.9, '#f1f2f4')
+      lamp.box([X(2.1), 2.68, z], [0.1, 0.04, 4.1], '#ffffff', 0)
+      for (let k = 0; k < 5; k++) {
+        const sz = z - 1.72 + k * 0.86
+        bx(1.5, 1.72, sz, 0.07, 0.5, 0.78, '#14171b', 0.02)
+        scr.box([X(1.545), 1.72, sz], [0.02, 0.43, 0.71], '#0b2233', 0)
+        for (let q = 0; q < 5; q++) scr.box([X(1.56), 1.87 - q * 0.075, sz - 0.1 + ((q * 7 + k * 3) % 5) * 0.03], [0.01, 0.03, 0.3 + ((q * 5 + k) % 4) * 0.07], ['#54d1ff', '#f3d34a', '#7cf29a', '#ffffff', '#ff6a5e'][(q + k) % 5], 0)
+      }
+      for (let k = 0; k < 3; k++) { const sz = z - 1.3 + k * 1.3; y.rod([X(2.5), 0.24, sz], [X(2.5), 0.72, sz], 0.04, '#8a929c', 0.04, 6); bx(2.5, 0.74, sz, 0.4, 0.07, 0.42, '#20242a', 0.02) }
+    }
+    // 車庫
+    const wall = night ? '#a2a9b2' : '#a4abb3', seam = night ? '#6f7780' : '#7d858e'
+    for (let b = 0; b < PIT.n; b++) {
+      const z0 = PIT.z0 + b * PIT.bay, zm = z0 + PIT.bay / 2, z1 = z0 + PIT.bay, [, tc] = PIT_TEAMS[b]
+      bx(12.9, -0.005, zm, 6.6, 0.05, PIT.bay, '#8f969d')
+      bx(12.2, 0.022, zm, 4.9, 0.012, 2.7, tc)
+      bx(12.2, 0.026, zm, 4.66, 0.012, 2.46, '#a9afb6')
+      // 停車格：黃框＋隊色頂線
+      for (const dz of [-2.1, 2.1]) bx(8, -0.008, zm + dz, 2.6, 0.02, 0.1, '#e0b93a')
+      bx(6.75, -0.008, zm, 0.1, 0.02, 4.3, tc)
+      // 隔間牆、門柱、後牆、踢腳、捲門箱
+      bx(12.9, 2.1, z0, 6.6, 4.25, 0.22, wall)
+      bx(9.75, 2.1, z0, 0.36, 4.25, 0.62, '#cdd2d7', 0.03)
+      // 牆板分縫、線槽、插座箱、安全標示
+      for (let q = 1; q < 5; q++) bx(9.7 + q * 1.28, 2.1, z0, 0.025, 4.2, 0.235, seam)
+      bx(12.9, 2.62, z0, 6.3, 0.07, 0.27, '#5d656e')
+      for (const dz of [-0.15, 0.15]) {
+        bx(12.6, 1.35, z0 + dz, 0.5, 0.42, 0.1, '#d9dde1', 0.02)
+        for (let q = 0; q < 3; q++) y.rod([X(12.45 + q * 0.15), 1.35, z0 + dz * 1.32], [X(12.45 + q * 0.15), 1.35, z0 + dz * 1.5], 0.045, ['#2b62b0', '#c7372c', '#2b62b0'][q], 0.045, 7)
+        bx(10.5, 2.0, z0 + dz * 0.85, 0.34, 0.34, 0.02, '#1f8a4c'); bx(11.1, 2.0, z0 + dz * 0.85, 0.34, 0.34, 0.02, '#e0b93a')
+      }
+      for (let q = 1; q < 6; q++) bx(16.04, 2.1, z0 + (q * PIT.bay) / 6, 0.02, 4.2, 0.03, seam)
+      bx(16.15, 2.1, zm, 0.2, 4.25, PIT.bay, wall)
+      bx(16.0, 3.25, zm, 0.06, 1.0, PIT.bay - 0.5, tc)
+      bx(16.0, 0.12, zm, 0.06, 0.24, PIT.bay - 0.4, '#4a5058')
+      for (const dz of [0.13, PIT.bay - 0.13]) bx(12.9, 1.0, z0 + dz, 6.2, 0.1, 0.03, tc)
+      bx(9.95, 4.05, zm, 0.42, 0.42, PIT.bay - 0.6, '#8b939d', 0.04)
+      bx(12.9, 4.3, zm, 6.6, 0.12, PIT.bay, '#8e959d')
+      for (const dz of [-3.1, 0, 3.1]) { bx(12.7, 4.2, zm + dz, 4.8, 0.08, 0.3, '#7d858f'); lamp.box([X(12.7), 4.14, zm + dz], [4.6, 0.04, 0.2], '#ffffff', 0) }
+      // 工具櫃：抽屜縫與把手
+      for (let q = 0; q < 4; q++) {
+        const cz = zm - 2.5 + q * 1.2
+        bx(15.55, 0.58, cz, 0.72, 0.96, 1.12, q % 2 ? '#2b3037' : tc, 0.03)
+        for (let h = 0; h < 5; h++) { bx(15.185, 0.24 + h * 0.175, cz, 0.012, 0.014, 1.04, '#0f1114'); bx(15.17, 0.32 + h * 0.175, cz, 0.03, 0.022, 0.56, '#c5cbd2') }
+        bx(15.55, 1.09, cz, 0.76, 0.05, 1.16, '#3f454d')
+        if (q !== 1) bx(15.6, 1.22, cz - 0.2, 0.26, 0.22, 0.42, ['#c7372c', '#2a2e34', '#d9a52c'][q % 3], 0.02)
+        for (const w of [-0.42, 0.42]) y.rod([X(15.3), 0.06, cz + w - 0.03], [X(15.3), 0.06, cz + w + 0.03], 0.06, '#111316', 0.06, 8)
+      }
+      // 洞洞板與掛具、壁掛螢幕
+      bx(16.0, 1.95, zm - 1.4, 0.05, 1.1, 3.6, '#565e68')
+      for (let q = 0; q < 12; q++) bx(15.95, 1.75 + ((q * 5) % 4) * 0.18, zm - 3 + q * 0.29, 0.05, 0.2 + (q % 3) * 0.09, 0.05, q % 4 ? '#c9ced4' : '#d8432f')
+      for (const dz of [1.6, 3.1]) {
+        bx(15.96, 2.1, zm + dz, 0.08, 0.82, 1.36, '#111418', 0.02)
+        scr.box([X(15.91), 2.1, zm + dz], [0.02, 0.72, 1.26], '#0a2030', 0)
+        for (let q = 0; q < 7; q++) scr.box([X(15.895), 2.36 - q * 0.085, zm + dz - 0.12], [0.01, 0.035, 0.45 + ((q * 3 + b) % 5) * 0.1], ['#54d1ff', '#ffffff', '#7cf29a', '#f3d34a'][(q + b) % 4], 0)
+      }
+      // 輪胎架：兩層，靠隔間牆；門口另有四疊待換胎
+      const bands = ['#e8e8e8', '#e3b62b', '#d63a2f']
+      for (const ry of [0.42, 1.2]) {
+        y.rod([X(11.2), ry - 0.28, z1 - 0.85], [X(14.7), ry - 0.28, z1 - 0.85], 0.025, '#b9c0c8', 0.025, 5)
+        y.rod([X(11.2), ry - 0.28, z1 - 0.35], [X(14.7), ry - 0.28, z1 - 0.35], 0.025, '#b9c0c8', 0.025, 5)
+        for (let q = 0; q < (low ? 2 : 5); q++) tyre(11.5 + q * 0.71, ry + 0.06, z1 - 0.6, 'z', bands[(b + (ry > 1 ? 1 : 0)) % 3])
+      }
+      for (const dd of [11.2, 14.7]) for (const dz of [0.85, 0.35]) y.rod([X(dd), 0, z1 - dz], [X(dd), 1.75, z1 - dz], 0.03, '#b9c0c8', 0.03, 5)
+      for (let q = 0; q < 2; q++) for (let h = 0; h < (low ? 1 : 4); h++) tyre(9.05 - q * 0.06, 0.17 + h * 0.3, z0 + 0.75 + q * 0.74, 'y', bands[b % 3])
+      // 換胎吊臂與氣管、氣瓶、千斤頂、滅火器、三角錐、手推車
+      y.rod([X(10), 3.6, zm + 2.6], [X(6.9), 3.75, zm + 2.6], 0.06, '#c3c9d0', 0.05, 6)
+      y.rod([X(6.95), 3.75, zm - 2.2], [X(6.95), 3.75, zm + 2.7], 0.045, '#c3c9d0', 0.045, 6)
+      for (const dz of [-2, 2.4]) {
+        y.wire([[X(6.95), 3.7, zm + dz], [X(7.1), 2.6, zm + dz + 0.1], [X(7.25), 1.1, zm + dz], [X(7.5), 0.4, zm + dz + 0.25], [X(7.4), 0.06, zm + dz + 0.5]], 0.013, b % 2 ? '#d8432f' : '#e3b62b', 16, false, 6)
+        bx(7.4, 0.12, zm + dz + 0.55, 0.34, 0.16, 0.1, '#2a2d32', 0.02)
+      }
+      for (let q = 0; q < 2; q++) { y.rod([X(10.5 + q * 0.34), 0.02, z0 + 0.36], [X(10.5 + q * 0.34), 1.35, z0 + 0.36], 0.13, q ? '#2f6fb0' : '#4b525b', 0.13, 9); y.rod([X(10.5 + q * 0.34), 1.35, z0 + 0.36], [X(10.5 + q * 0.34), 1.52, z0 + 0.36], 0.12, '#c9ced4', 0.04, 8) }
+      y.rod([X(9.5), 0.5, z0 + 0.44], [X(9.5), 0.98, z0 + 0.44], 0.085, '#d0281f', 0.085, 8)
+      y.rod([X(9.5), 0.98, z0 + 0.44], [X(9.5), 1.1, z0 + 0.44], 0.03, '#15171a', 0.03, 5)
+      bx(8.6, 0.12, zm - 2.9, 1.5, 0.1, 0.34, '#c9372c', 0.03); y.rod([X(9.3), 0.14, zm - 2.9], [X(9.9), 0.95, zm - 2.9], 0.03, '#d8dce1', 0.03, 6)
+      for (const dz of [-3.6, 3.6]) { bx(6.9, 0.0, zm + dz, 0.36, 0.04, 0.36, '#1d1f22'); y.rod([X(6.9), 0.02, zm + dz], [X(6.9), 0.55, zm + dz], 0.14, '#ee6a22', 0.03, 8) }
+      bx(13.9, 0.55, zm - 3.7, 1.3, 0.06, 0.7, '#c3c9d0', 0.02); bx(13.9, 0.95, zm - 3.7, 1.3, 0.05, 0.7, '#c3c9d0', 0.02)
+      bx(13.7, 0.7, zm - 3.7, 0.5, 0.24, 0.4, '#31363d', 0.02); bx(14.1, 1.08, zm - 3.7, 0.34, 0.2, 0.44, tc, 0.02)
+      for (const dd of [13.3, 14.5]) for (const dz of [-4, -3.4]) y.rod([X(dd), 0.06, zm + dz], [X(dd), 1.2, zm + dz], 0.022, '#8d959f', 0.022, 5)
+      // 二樓：樓板、玻璃帷幕、室內背牆、欄杆
+      bx(12.2, 4.92, zm, 7.8, 0.26, PIT.bay, night ? '#8b939d' : '#e3e6e9')
+      bx(15.9, 6.4, zm, 0.4, 2.8, PIT.bay, night ? '#6d7580' : '#b9bfc6')
+      bx(10.75, 6.35, zm, 0.05, 2.6, PIT.bay, night ? '#8f7c58' : '#3d5363')
+      for (let q = 0; q < 5; q++) bx(10.7, 6.35, z0 + q * 1.95, 0.14, 2.6, 0.09, '#eceff2')
+      for (const hy of [5.1, 5.95, 7.6]) bx(10.7, hy, zm, 0.12, 0.08, PIT.bay, '#eceff2')
+      bx(8.45, 5.98, zm, 0.07, 0.06, PIT.bay, '#dfe4e9')
+      for (let q = 0; q < 5; q++) y.rod([X(8.45), 5.05, z0 + q * 1.95], [X(8.45), 5.98, z0 + q * 1.95], 0.025, '#dfe4e9', 0.025, 5)
+      bx(8.45, 5.48, zm, 0.02, 0.78, PIT.bay - 0.1, night ? '#51606e' : '#9db4c2')
+      lamp.box([X(9.5), 7.66, zm], [0.12, 0.04, PIT.bay - 1.5], '#ffffff', 0)
+      // 屋頂、紅色飾條、空調
+      bx(12.1, 7.88, zm, 8.6, 0.3, PIT.bay, night ? '#59626f' : '#cfd4d9')
+      bx(7.78, 7.92, zm, 0.12, 0.5, PIT.bay, '#c62b22')
+      bx(13.2, 8.45, zm, 1.9, 0.85, 2.6, '#8b939d', 0.04); bx(13.2, 8.9, zm, 1.4, 0.08, 2.0, '#33393f')
+      y.rod([X(11.2), 8.0, zm + 3], [X(11.2), 8.9, zm + 3], 0.18, '#a6adb5', 0.18, 8)
+    }
+    bx(12.9, 2.1, PIT.z0 + len, 6.6, 4.25, 0.22, wall); bx(9.75, 2.1, PIT.z0 + len, 0.36, 4.25, 0.62, '#cdd2d7', 0.03)
+    bx(16.4, 3.9, zc, 0.24, 7.9, len, '#8a929c')
+    for (const z of [PIT.z0 - 0.06, PIT.z0 + len + 0.06]) bx(13.4, 6.3, z, 5.4, 3.1, 0.14, '#c7ccd1')
+
+    const g = y.finish()
+    // 光量：車庫內部最亮，燈光由門口向維修道遞減；二樓室內暖光
+    setLampAttr(g, (x, yy, z, nx, ny) => {
+      const d = -x - halfW
+      if (yy > 4.6) return yy > 7.75 ? 0.03 : d > 10.6 && d < 10.9 ? 0.75 : 0.34 + 0.3 * Math.max(0, ny) + 0.2 * Math.max(0, nx)
+      if (d > 16.22) return 0.04
+      if (d > 9.62) return 0.22 + 0.075 * Math.min(4, yy) + 0.34 * Math.max(0, ny) + 0.22 * Math.max(0, nx)
+      return (0.16 + 0.42 * Math.max(0, ny) + 0.12 * Math.abs(nx)) * (0.45 + 0.55 * Math.max(0, (d - 2) / 7.6))
+    })
+    const body = new THREE.Mesh(g, lampGlow(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.06 }), 'attr', night ? 1 : 0.3, '#fff3e2'))
+    body.receiveShadow = true
+    const lampMesh = new THREE.Mesh(lamp.finish(), new THREE.MeshStandardMaterial({ color: '#000', emissive: '#fff4e4', emissiveIntensity: night ? 4.5 : 2 }))
+    const scrMesh = new THREE.Mesh(scr.finish(), new THREE.MeshBasicMaterial({ vertexColors: true }))
+    const sign = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.86, len, 1, 1, 16),
+      new THREE.MeshStandardMaterial({ map: getPitSignTex(), roughness: 0.5, emissive: '#ffffff', emissiveMap: getPitSignTex(), emissiveIntensity: night ? 0.85 : 0.12 })
+    )
+    sign.position.set(X(8.35), 4.75, zc)
+    group.add(body, lampMesh, scrMesh, sign)
+  }
+
+  // 車庫內停放的賽車：沿用對手車模，整車併成少數網格；幾何與材質跨賽道共用
+  const parkedCars = []
+  function addPitCars(frame, worldLength, halfW) {
+    const bays = quality === 'high' ? [1, 3, 4, 6] : quality === 'medium' ? [3, 4] : []
+    bays.forEach((b, k) => {
+      if (!parkedCars[k]) {
+        const car = createCarMesh([1, 3, 4, 2][k], '').root
+        const drop = []
+        car.traverse((o) => { if (o.isLight || o.isSprite || o.isPoints || o.isLine) drop.push(o) })
+        for (const o of drop) o.removeFromParent()
+        collapseMeshes(car)
+        car.traverse((o) => { if (o.isMesh) { o.geometry.userData.shared = true; o.material.userData.shared = true; o.castShadow = false } })
+        parkedCars[k] = car
+      }
+      const car = parkedCars[k], f = frame(0.006 + (PIT.z0 + (b + 0.5) * PIT.bay) / worldLength), lat = -(halfW + 12.3)
+      car.position.set(f.p.x + f.l.x * lat, f.p.y + 0.035, f.p.z + f.l.z * lat)
+      car.rotation.set(0, Math.atan2(-f.l.x, -f.l.z), 0) // 車頭朝維修道
+      trackGroup.add(car)
+    })
   }
 
   // ── 右側山脊可用寬度：沿法線外推，直到最近的中心線不再是自己這一站 ──
@@ -5489,27 +5800,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     straightGroup.position.copy(pS)
     straightGroup.lookAt(pS.clone().add(tS))
 
-    const pitMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(5.6, 6.6, 78, 1, 1, 16),
-      new THREE.MeshStandardMaterial({ map: getPitGaragesTex(), roughness: 0.65 })
-    )
-    pitMesh.position.set(-halfW - 4.8, 3.3, 18)
-    straightGroup.add(pitMesh)
+    buildPitComplex(straightGroup, halfW, theme)
     // 遠鏡頭可見的屋頂／背面：Pit 屋頂板＋空調機組、看台與 Pit 下方的實體地坪
     const py = createYard()
     const concrete = theme.night ? '#2b3446' : '#9aa0a6'
     const roofCol = theme.night ? '#3b4558' : '#b9bfc6'
     py.box([halfW + 8.4, -3.1, 18], [15.6, 6, 100], concrete, 0)
-    py.box([-halfW - 8.4, -3.1, 18], [15.6, 6, 100], concrete, 0)
-    py.box([-halfW - 4.8, 6.72, 18], [5.9, 0.26, 78.6], roofCol, 0)
-    py.box([-halfW - 1.95, 6.95, 18], [0.2, 0.5, 78.6], '#dc2626', 0)
-    py.box([-halfW - 7.65, 6.95, 18], [0.2, 0.5, 78.6], '#dc2626', 0)
-    py.box([-halfW - 7.7, 3.3, 18], [0.16, 6.6, 78.2], '#64748b', 0)
-    for (let k = 0; k < 9; k++) {
-      const az = -17 + k * 8.8
-      py.box([-halfW - 5.4, 7.3, az], [1.9, 0.95, 2.6], '#8b939d', 0)
-      py.box([-halfW - 5.4, 7.82, az], [1.5, 0.1, 2.1], '#374151', 0)
-    }
+    py.box([-halfW - 9.4, -3.12, 18], [17.6, 6, 100], concrete, 0)
     // 看台背牆、出入口、各階端面封板
     py.box([halfW + 10.12, 3.35, 18], [0.3, 6.7, 86.6], roofCol, 0)
     for (let k = 0; k < 8; k++) {
@@ -5540,27 +5837,24 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     // 頂排後方屏風、棚下燈帶與檁條
     py.box([halfW + 10.16, 7.35, 18], [0.12, 1.5, 86], theme.night ? '#253047' : '#5d6b7c', 0)
     for (let k = 0; k < 9; k++) py.box([halfW + 5.8, 8.78, -20 + k * 9.5], [8.2, 0.16, 0.16], '#59636f', 0, [0, 0, -0.14])
-    for (const lx of [2.6, 6.6]) py.box([halfW + lx, 9.2 - (lx - 5.8) * 0.141 - 0.26, 18], [0.16, 0.07, 80], '#fff6df', 0)
+    // 棚下投光燈：燈具本體＋發光面（照明以頂點光量模擬，不增加即時燈光）
+    const standLamps = createYard()
+    for (const lx of [2.2, 5.4, 8.6]) for (let k = 0; k < 14; k++) {
+      const lz = -22 + k * 6.15, ly = 9.2 - (lx - 5.8) * 0.141 - 0.3
+      py.box([halfW + lx, ly, lz], [0.5, 0.16, 1.5], '#3a4048', 0)
+      standLamps.box([halfW + lx, ly - 0.1, lz], [0.36, 0.05, 1.3], '#ffffff', 0)
+    }
+    const standLampMesh = new THREE.Mesh(standLamps.finish(), new THREE.MeshStandardMaterial({ color: '#000', emissive: '#ffedd0', emissiveIntensity: theme.night ? 5.5 : 1.4 }))
+    straightGroup.add(standLampMesh)
     const standShell = new THREE.Mesh(py.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }))
     applySurface(standShell.material, 'stone', { scale: 0.8, tint: '#7a7a74', cover: 0 })
+    setLampAttr(standShell.geometry, (x, y, z, nx, ny) => (x < halfW + 1 || x > halfW + 10.4 || y < 0.3 ? 0 : y > 8.4 ? 0.22 : 0.34 + 0.5 * Math.max(0, ny) + 0.4 * Math.max(0, -nx)))
+    lampGlow(standShell.material, 'attr', theme.night ? 1 : 0.16)
     standShell.receiveShadow = true
     straightGroup.add(standShell)
-    const pitAwning = new THREE.Mesh(
-      new THREE.BoxGeometry(2.6, 0.24, 79, 1, 1, 16),
-      new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.45, metalness: 0.3 })
-    )
-    pitAwning.position.set(-halfW - 1.9, 5.15, 18)
-    pitAwning.rotation.z = 0.12
-    const pitWallStand = new THREE.Mesh(
-      new THREE.BoxGeometry(0.55, 1.15, 62, 1, 1, 13),
-      new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.5, metalness: 0.4 })
-    )
-    pitWallStand.position.set(-halfW - 0.85, 0.58, 18)
-    straightGroup.add(pitAwning, pitWallStand)
-
     const standFascia = new THREE.Mesh(
       new THREE.BoxGeometry(0.12, 1.0, 86, 1, 1, 18),
-      new THREE.MeshStandardMaterial({ map: getStandFasciaTex(trackId, theme), roughness: 0.6 })
+      new THREE.MeshStandardMaterial({ map: getStandFasciaTex(trackId, theme), roughness: 0.6, emissive: '#ffffff', emissiveMap: getStandFasciaTex(trackId, theme), emissiveIntensity: theme.night ? 0.55 : 0.04 })
     )
     standFascia.position.set(halfW + 1.95, ST.y0 - 0.42, 18)
     straightGroup.add(standFascia)
@@ -5938,6 +6232,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         let placed = null
         for (const trySide of [side, -side]) {
           let dist = trySide < 0 ? (halfW + 22 + (i % 4) * 11.5) : (halfW + 20 + (i % 4) * 6)
+          // 起跑區右側讓出維修道與車庫、東京斜張橋右側讓出索面
+          const um = (u > 0.5 ? u - 1 : u) * worldLength
+          if (trySide > 0 && um > -60 && um < 100) dist = Math.max(dist, halfW + 21 + width * 0.6)
+          if (trySide > 0 && trackId === 'tokyo' && Math.abs(u - 0.365) * worldLength < 112) dist = Math.max(dist, halfW + 9 + width * 0.6)
           let bx = 0, bz = 0, ok = false
           for (let guard = 0; guard < 4; guard++) {
             if (guard === 0 && isMacauVenue && trySide > 0 && openRight(u) > 0.2) dist += 26
@@ -6813,34 +7111,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       beacon.position.set(hx, pH.y + 31.3, hz)
       trackGroup.add(guiaMesh, beacon)
     } else if (trackId === 'tokyo') {
-      // 彩虹大橋雙塔斜張橋（u = 0.365）
-      const pB = curve.getPointAt(0.365)
-      const tB = curve.getTangentAt(0.365).normalize()
-      const bridgeGrp = new THREE.Group()
-      bridgeGrp.position.copy(pB)
-      bridgeGrp.lookAt(pB.clone().add(tB))
-      const by = createYard()
-      for (const sx of [-halfW - 3.5, halfW + 3.5]) {
-        by.box([sx, 28, 0], [2.4, 62, 2.8], '#cbd5e1', 0.2)
-        for (let k = 1; k <= 5; k++) {
-          const ay = 14 + k * 9 // 錨點沿塔身展開（23→59），扇形更自然
-          by.rod([sx, ay, 0], [sx, 4, k * 13], 0.14, '#e2e8f0', 0.14, 6)
-          by.rod([sx, ay, 0], [sx, 4, -k * 13], 0.14, '#e2e8f0', 0.14, 6)
-        }
-      }
-      bridgeGrp.add(new THREE.Mesh(
-        by.finish(),
-        new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.6, roughness: 0.35 })
-      ))
-      for (const sx of [-halfW - 3.5, halfW + 3.5]) {
-        const av = new THREE.Mesh(
-          new THREE.SphereGeometry(0.55, 8, 8),
-          new THREE.MeshStandardMaterial({ color: '#ef4444', emissive: '#ef4444', emissiveIntensity: 7.0 })
-        )
-        av.position.set(sx, 60, 0)
-        bridgeGrp.add(av)
-      }
-      trackGroup.add(bridgeGrp)
+      // 斜張橋（u = 0.365）：H 形橋塔跨過路面，索面沿彎道逐根錨在橋面邊緣
+      buildCableBridge(curve, worldLength, halfW, 0.365)
     } else if (trackId === 'sunset') {
       // 夕陽海岬燈塔（u = 0.38）
       const pC = curve.getPointAt(0.38)
@@ -12609,6 +12881,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     if (waterUniforms) waterUniforms.uTime.value = tNow
     surfaceTime.value = tNow % 1000
     for (const tu of foliageTimeUniforms) tu.value = tNow
+    for (const pc of parkedCars) pc.visible = pc.position.distanceToSquared(camera.position) < 22500 // 遠處看不見車庫內部
     const wetAmt = activeTrack.venue === 'tokyo' && qualityCfg.wetLens ? Math.min(1.0, 0.56 + (local.sprayWash || 0) * 0.36) : wxGlassOn() && isCockpit && qualityCfg.wetLens ? wxGlassWet(0) : 0.0
     let wiperRadUv = 0.42
     if (isCockpit && playerCar.cockpit && playerCar.cockpit.wiperBaseMarker) {
