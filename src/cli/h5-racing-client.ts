@@ -1045,6 +1045,34 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     } catch {}
   }
 
+  // 大廳天候選擇（單人澳門限定）：一個獨立小區塊，掛在賽道列旁；選擇存 localStorage
+  const WX_UI_KEY = 'race.wx.mode'
+  try {
+    const m = localStorage.getItem(WX_UI_KEY)
+    if (m === 'dry' || m === 'dynamic' || m === 'wet') { wx.mode = m; wx.userMode = true }
+  } catch {}
+  let wxUiEl = null
+  function wxLobbyUi() {
+    if (!wxUiEl) {
+      const anchor = document.querySelector('[data-rtrack="macau"]')
+      if (!anchor || !anchor.parentNode) return
+      wxUiEl = document.createElement('span')
+      wxUiEl.style.cssText = 'margin-left:8px;display:none'
+      wxUiEl.innerHTML = '<span class="muted">天氣：</span>' + [['dry', '乾燥'], ['dynamic', '多變'], ['wet', '雨天']].map((c) => '<button class="btn sm" data-wxmode="' + c[0] + '">' + c[1] + '</button>').join('')
+      anchor.parentNode.appendChild(wxUiEl)
+      wxUiEl.addEventListener('click', (ev) => {
+        const b = ev.target && ev.target.closest ? ev.target.closest('[data-wxmode]') : null
+        if (!b) return
+        weather.setMode(b.getAttribute('data-wxmode'))
+        try { localStorage.setItem(WX_UI_KEY, wx.mode) } catch {}
+        wxLobbyUi()
+      })
+    }
+    const show = standaloneSolo && roomState && venueOf(roomState.trackId) === 'macau' && (roomState.status === 'lobby' || roomState.status === 'finished')
+    wxUiEl.style.display = show ? '' : 'none'
+    if (show) for (const b of wxUiEl.querySelectorAll('[data-wxmode]')) b.classList.toggle('pri', b.getAttribute('data-wxmode') === wx.mode)
+  }
+
   // 單一更新函式：時間 → 狀態 → 一次套用到所有材質
   function wxFrame(dt) {
     const tNowSec = performance.now() * 0.001
@@ -1088,11 +1116,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     wx.dusk = lerp(k0.dusk, k1.dusk)
     // 2. 天候（閉式函式，只取決於賽事時鐘）
     let wetT = 0, rainT = 0, coverT = 0.28
-    if (wx.mode === 'dynamic') {
+    const wxMode = standaloneSolo ? wx.mode : 'dry' // 多人房一律乾燥，避免各端天候不一致
+    if (wxMode === 'dynamic') {
       wetT = wxCurve(WX_CURVES.wet, p)
       rainT = wxCurve(WX_CURVES.rain, p)
       coverT = wxCurve(WX_CURVES.cover, p)
-    } else if (wx.mode === 'wet') {
+    } else if (wxMode === 'wet') {
       wetT = 0.95; rainT = 0.55; coverT = 0.85
     }
     wx.wet = wetT
@@ -10153,6 +10182,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
   function renderRaceUI() {
     if (!roomState) return
+    wxLobbyUi() // LIGHT-WX
     const me = getDriver()
     const players = Object.values(roomState.players || {})
     const joined = Boolean(roomState.players && roomState.players[me.uid])
