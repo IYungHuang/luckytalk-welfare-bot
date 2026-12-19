@@ -706,6 +706,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     targets: [], sharedSunDir: null, skyMat: null, puddles: [], roadW: 11.4, usableW: 4.45,
     env: { job: null, lastP: 0, lastOver: 0, lastAt: 0, azBake: 30, pmrem: null, doneOnce: false },
     resetDone: true,
+    log: [],
   }
   const _wxA = new THREE.Color()
   const _wxB = new THREE.Color()
@@ -801,13 +802,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       if (isSky) wx.skyMat = m
     })
     wxBuildPuddles(group, curve, samplePts, SAMPLES, halfW, worldLength)
-    // 預熱 PMREM 的 cubemap 轉換 program，之後重烘焙不會在賽中編譯 shader
+    // 預跑一次完整重烘焙：編譯 cube 面 program、PMREM 轉換 program，並配置備用目標
     try {
       if (!wx.env.pmrem) wx.env.pmrem = new THREE.PMREMGenerator(renderer)
-      const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType })
-      const w = wx.env.pmrem.fromCubemap(rt.texture)
-      w.dispose()
-      rt.dispose()
+      wxEnvPrepare()
     } catch {}
   }
   // 窪地積水：取路面高程的局部低點，濕度越高越早出現（與 gripMul 同一份清單）
@@ -869,9 +867,18 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
 
   // 環境圖重烘焙：每幀只畫 cube 的一個面，最後一幀做 PMREM；尺寸與初次烘焙相同（256），不觸發材質重編
-  function wxEnvStart() {
+  function wxLog(tag, t0) {
+    const ms = performance.now() - t0
+    if (ms > 2) { wx.log.push(tag + ':' + ms.toFixed(1)); if (wx.log.length > 60) wx.log.shift() }
+  }
+  // 環境圖重烘焙用的場景／cube RT／相機整場只建一次，並在建置時完整預跑一次（編譯 program、配置 PMREM 備用目標）
+  function wxEnvPrepare() {
     const e = wx.env
-    if (e.job || !wx.skyMat) return
+    if (e.rt) {
+      e.rt.dispose()
+      for (const o of e.own) o.dispose()
+      if (e.spare) e.spare.dispose()
+    }
     const scn = new THREE.Scene()
     const own = []
     const add = (geo, mat, y = 0) => {
@@ -895,30 +902,47 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     cam.coordinateSystem = renderer.coordinateSystem
     cam.updateCoordinateSystem()
     cam.updateMatrixWorld(true)
-    e.job = { scn, own, rt, cam, face: 0 }
+    e.scn = scn
+    e.own = own
+    e.rt = rt
+    e.cam = cam
+    for (let f = 0; f < 6; f++) {
+      renderer.setRenderTarget(rt, f)
+      renderer.render(scn, cam.children[f])
+    }
+    renderer.setRenderTarget(null)
+    e.spare = e.pmrem.fromCubemap(rt.texture)
+  }
+  function wxEnvStart() {
+    const e = wx.env
+    if (e.job || !e.rt) return
+    e.job = { face: 0 }
   }
   function wxEnvStep() {
     const e = wx.env, job = e.job
     if (!job) return
+    const t0 = performance.now()
     if (job.face < 6) {
-      renderer.setRenderTarget(job.rt, job.face)
-      renderer.render(job.scn, job.cam.children[job.face])
+      renderer.setRenderTarget(e.rt, job.face)
+      renderer.render(e.scn, e.cam.children[job.face])
       renderer.setRenderTarget(null)
       job.face++
+      wxLog('face' + job.face, t0)
       return
     }
+    // 轉成 cubeUV 寫入備用目標（不配置新貼圖），舊目標退為備用
     const prev = envTarget
-    envTarget = e.pmrem.fromCubemap(job.rt.texture)
+    envTarget = e.pmrem.fromCubemap(e.rt.texture, e.spare)
+    e.spare = prev
+    wxLog('pmrem', t0)
     scene.environment = envTarget.texture
-    if (prev) prev.dispose()
-    job.rt.dispose()
-    for (const o of job.own) o.dispose()
     e.job = null
     e.azBake = wx.az
     e.lastP = wx.p
     e.lastOver = wx.overcast
     e.lastAt = performance.now()
     e.doneOnce = true
+    wxLog('swap', t0)
   }
 
   // 單一更新函式：時間 → 狀態 → 一次套用到所有材質
