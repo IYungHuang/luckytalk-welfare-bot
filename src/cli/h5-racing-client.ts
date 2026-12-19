@@ -73,6 +73,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       hemiGnd: '#2b323d',
       hemiInt: 1.06,
       night: false,
+      weather: 'dry', // dry | dynamic | wet（LIGHT-WX；預設乾燥）
       barrierType: 'macau',
       wallType: 'stone',
       propType: 'macau',
@@ -412,7 +413,49 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       uSize: { value: new THREE.Vector2(1, 1) },
     })
 
+    // LIGHT-WX：自動曝光測光（1x1 RT 取 HDR frame 低處 40 點的對數亮度均值，非同步回讀，不卡 GPU）
+    const lumaRT = new THREE.WebGLRenderTarget(1, 1, { type: THREE.UnsignedByteType, depthBuffer: false })
+    const lumaQuad = fullScreen(
+      [
+        'varying vec2 vUv;',
+        'uniform sampler2D frame;',
+        'void main() {',
+        '  float s = 0.0;',
+        '  for (int j = 0; j < 5; j++) {',
+        '    for (int i = 0; i < 8; i++) {',
+        '      vec2 uv = vec2(0.10 + 0.80 * (float(i) + 0.5) / 8.0, 0.07 + 0.50 * (float(j) + 0.5) / 5.0);',
+        '      s += log2(max(dot(texture2D(frame, uv).rgb, vec3(0.25, 0.61, 0.14)), 0.002));',
+        '    }',
+        '  }',
+        '  gl_FragColor = vec4(clamp((s / 40.0 + 10.0) / 14.0, 0.0, 1.0), 0.0, 0.0, 1.0);',
+        '}',
+      ].join('\n'),
+      { frame: { value: frame.texture } }
+    )
+    const lumaBuf = new Uint8Array(4)
+    let lumaBusy = false, lumaDead = false, lumaLast = 0, lumaVal = 0
+    function lumaPoll(nowMs) {
+      if (lumaBusy || lumaDead || nowMs - lumaLast < 220) return
+      lumaBusy = true
+      lumaLast = nowMs
+      renderer.setRenderTarget(lumaRT)
+      renderer.render(lumaQuad, clipCam)
+      renderer.setRenderTarget(null)
+      try {
+        renderer.readRenderTargetPixelsAsync(lumaRT, 0, 0, 1, 1, lumaBuf).then(
+          (b) => { lumaVal = Math.pow(2, (b[0] / 255) * 14 - 10); lumaBusy = false },
+          () => { lumaDead = true; lumaBusy = false }
+        )
+      } catch {
+        lumaDead = true
+        lumaBusy = false
+      }
+    }
+
     return {
+      lumaOn: false,
+      setExposure(v) { final.material.uniforms.uExposure.value = v },
+      takeLuma() { const v = lumaVal; lumaVal = 0; return v },
       setQuality(cfg) {
         const maxS = isWebGL2 ? Math.min(4, renderer.capabilities.maxSamples || 0) : 0
         const wanted = Math.max(0, Math.min(maxS, cfg.msaa || 0))
@@ -473,6 +516,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         }
         renderer.setRenderTarget(null)
         renderer.render(final, clipCam)
+        if (this.lumaOn) lumaPoll(performance.now())
       },
     }
   }
@@ -540,6 +584,498 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   const sparkLight = new THREE.PointLight('#ff9e2c', 0, 18)
   scene.add(sparkLight)
 
+  // ════════ LIGHT-WX BEGIN：澳門時間推移・雲影・動態天候・空氣透視 ════════
+  // 單一狀態物件 wx、單一更新函式 wxFrame；所有材質（含自訂 shader、水、天空）一律由 wxApply
+  // 自同一狀態複製，不各自演算，因此不會漂移。時間與天候只由賽事時鐘決定（多人一致）。
+  const wxU = {
+    uWxCloud: { value: new THREE.Vector4(0, 0, 0, 0.0034) }, // xy 風移偏移(m)、z 雲影濃度、w 空間頻率
+    uWxWet: { value: 0 }, // 路面／地表濕度 0..1
+    uWxLine: { value: 0 }, // 乾燥racing line強度 0..1
+    uWxRain: { value: 0 }, // 降雨強度 0..1
+    uWxAir: { value: new THREE.Vector4(0, 8, 0.012, 0) }, // x 空氣透視強度、y 基準高度、z 高度衰減
+    uWxSunW: { value: new THREE.Vector3(0, 1, 0) },
+    uWxWarm: { value: new THREE.Color('#ffd0a0') },
+    uWxCool: { value: new THREE.Color('#9fb8d8') },
+  }
+  const WX_NOISE_GLSL = [
+    'uniform vec4 uWxCloud;',
+    'float wxH(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
+    'float wxN(vec2 p) {',
+    '  vec2 i = floor(p), f = fract(p);',
+    '  f = f * f * (3.0 - 2.0 * f);',
+    '  return mix(mix(wxH(i), wxH(i + vec2(1.0, 0.0)), f.x), mix(wxH(i + vec2(0.0, 1.0)), wxH(i + vec2(1.0, 1.0)), f.x), f.y);',
+    '}',
+    '// 世界座標雲影：三層噪聲，只乘進直射陽光',
+    'float wxCloudAt(vec3 w) {',
+    '  if (uWxCloud.z < 0.002) return 1.0;',
+    '  vec2 p = (w.xz + uWxCloud.xy) * uWxCloud.w;',
+    '  float n = wxN(p) * 0.60 + wxN(p * 2.37 + 7.1) * 0.28 + wxN(p * 5.3 + 3.3) * 0.12;',
+    '  return 1.0 - uWxCloud.z * smoothstep(0.46, 0.66, n);',
+    '}',
+  ].join('\n')
+  const WX_AIR_GLSL = [
+    'uniform vec4 uWxAir;',
+    'uniform vec3 uWxSunW, uWxWarm, uWxCool;',
+    '// 空氣透視：低處霧較濃（遠景塔樓頂與山稜浮出霧層）、背陽面偏冷、朝陽面偏暖',
+    'vec3 wxAerial(vec3 col, vec3 fogCol, float f, vec3 wp) {',
+    '  if (uWxAir.x < 0.002) return mix(col, fogCol, clamp(f, 0.0, 1.0));',
+    '  vec3 vd = normalize(wp - cameraPosition);',
+    '  float hz = exp(-max(wp.y - uWxAir.y, 0.0) * uWxAir.z);',
+    '  float ff = clamp(f * mix(1.0, 0.52 + 0.92 * hz, uWxAir.x), 0.0, 1.0);',
+    '  float sc = pow(max(dot(vd, uWxSunW), 0.0), 3.0);',
+    '  vec3 fc = mix(mix(fogCol, uWxCool, 0.5 * (1.0 - sc)), uWxWarm, sc * 0.8);',
+    '  return mix(col, mix(fogCol, fc, uWxAir.x), ff);',
+    '}',
+  ].join('\n')
+  // 全域 chunk 補丁（必須早於任何材質編譯）：標準材質的直射光乘雲影、霧改走 wxAerial
+  {
+    const SC = THREE.ShaderChunk
+    const pars0 = SC.lights_pars_begin
+    const fb0 = SC.lights_fragment_begin
+    const fogP0 = SC.fog_pars_fragment
+    const fogF0 = SC.fog_fragment
+    if (
+      pars0.indexOf('getDirectionalLightInfo') >= 0 &&
+      fb0.indexOf('getDirectionalLightInfo( directionalLight, directLight );') >= 0 &&
+      fogF0.indexOf('gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );') >= 0
+    ) {
+      SC.lights_pars_begin =
+        pars0 + '\n' + WX_NOISE_GLSL + '\nfloat wxCloudShade(vec3 viewPos) { return wxCloudAt(cameraPosition + viewPos * mat3(viewMatrix)); }'
+      SC.lights_fragment_begin = fb0.replace(
+        'getDirectionalLightInfo( directionalLight, directLight );',
+        'getDirectionalLightInfo( directionalLight, directLight );\n\t\tdirectLight.color *= wxCloudShade( geometryPosition );'
+      )
+      SC.fog_pars_vertex = SC.fog_pars_vertex.replace('varying float vFogDepth;', 'varying float vFogDepth;\n\tvarying vec3 vWxFogV;')
+      SC.fog_vertex = SC.fog_vertex.replace('vFogDepth = - mvPosition.z;', 'vFogDepth = - mvPosition.z;\n\tvWxFogV = mvPosition.xyz;')
+      SC.fog_pars_fragment = fogP0.replace('varying float vFogDepth;', 'varying float vFogDepth;\n\tvarying vec3 vWxFogV;\n' + WX_AIR_GLSL)
+      SC.fog_fragment = fogF0.replace(
+        'gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
+        'gl_FragColor.rgb = wxAerial( gl_FragColor.rgb, fogColor, fogFactor, cameraPosition + vWxFogV * mat3( viewMatrix ) );'
+      )
+      // 標準材質預設把共享 uniform 掛上（自帶 onBeforeCompile 的材質另行呼叫 wxAttach）
+      THREE.Material.prototype.onBeforeCompile = function (sh) {
+        if (sh && sh.uniforms) Object.assign(sh.uniforms, wxU)
+      }
+    }
+  }
+  function wxAttach(sh) {
+    Object.assign(sh.uniforms, wxU)
+  }
+
+  // 時間推移關鍵影格：p=0 與原 macau 主題完全相同，之後走向黃金時刻
+  const WX_LAP_SEC = 60 // 以每圈約 60 秒估算整場時長（3 圈 ≈ 3 分鐘 ≙ 遊戲內 25 分鐘）
+  const WX_CLOCK0 = 16 * 60 + 30 // 遊戲內起始 16:30
+  const WX_CLOCK_SPAN = 25
+  const WX_KEYS = [
+    { p: 0, el: 25.0, az: 30, sun: '#fff5e0', sunInt: 2.42, hemi: '#c7e2fb', gnd: '#2b323d', hemiInt: 1.06, fog: '#bfd4e8', dens: 0.0011, top: '#1b5aa0', bot: '#7db5e6', exp: 1.06, dusk: 0 },
+    { p: 0.5, el: 18.0, az: 44, sun: '#ffe0b0', sunInt: 2.34, hemi: '#dfe0e6', gnd: '#35322f', hemiInt: 1.02, fog: '#d2cdc6', dens: 0.00122, top: '#235ba0', bot: '#bcc3cf', exp: 1.05, dusk: 0.4 },
+    { p: 1, el: 11.0, az: 60, sun: '#ffa862', sunInt: 2.28, hemi: '#f2cba8', gnd: '#3b3030', hemiInt: 0.97, fog: '#e2b595', dens: 0.00135, top: '#2a4a86', bot: '#f2a670', exp: 1.0, dusk: 1 },
+  ]
+  for (const k of WX_KEYS) for (const n of ['sun', 'hemi', 'gnd', 'fog', 'top', 'bot']) k[n + 'C'] = new THREE.Color(k[n])
+  const WX_GREY = { fog: new THREE.Color('#9aa5ae'), top: new THREE.Color('#5d6a78'), bot: new THREE.Color('#a8b0b8'), hemi: new THREE.Color('#aeb8c2'), sun: new THREE.Color('#e9e6e0') }
+  const WX_CURVES = {
+    rain: [[0, 0], [0.22, 0], [0.34, 0.45], [0.46, 0.7], [0.58, 0.62], [0.68, 0.2], [0.74, 0]],
+    wet: [[0, 0], [0.22, 0], [0.34, 0.5], [0.46, 0.92], [0.6, 1], [0.72, 0.9], [0.86, 0.5], [1, 0.2]],
+    cover: [[0, 0.28], [0.15, 0.34], [0.3, 0.75], [0.42, 0.95], [0.6, 0.9], [0.72, 0.55], [0.86, 0.35], [1, 0.3]],
+  }
+  function wxCurve(keys, f) {
+    if (f <= keys[0][0]) return keys[0][1]
+    for (let i = 1; i < keys.length; i++) {
+      if (f <= keys[i][0]) {
+        const a = keys[i - 1], b = keys[i], t = (f - a[0]) / (b[0] - a[0])
+        return a[1] + (b[1] - a[1]) * (t * t * (3 - 2 * t))
+      }
+    }
+    return keys[keys.length - 1][1]
+  }
+  const wx = {
+    on: false,
+    mode: 'dry', // dry | dynamic | wet
+    userMode: false,
+    todForce: null,
+    p: 0,
+    clockMin: WX_CLOCK0,
+    wet: 0, rain: 0, cover: 0.28, line: 0, overcast: 0, sunVis: 1,
+    sunDir: new THREE.Vector3(0.45, 0.42, -0.78).normalize(),
+    az: 30,
+    sunC: new THREE.Color(), sunLit: new THREE.Color(), hemiC: new THREE.Color(), gndC: new THREE.Color(),
+    fogC: new THREE.Color(), topC: new THREE.Color(), botC: new THREE.Color(), skyFillC: new THREE.Color(),
+    warmC: new THREE.Color(), coolC: new THREE.Color(),
+    sunInt: 2.42, hemiInt: 1.06, sunIntEff: 2.42, hemiIntEff: 1.06, dens: 0.0011, exposure: 1.06, dusk: 0,
+    auto: 1, autoRef: 0, lumaS: 0,
+    targets: [], sharedSunDir: null, skyMat: null, puddles: [], roadW: 11.4, usableW: 4.45,
+    env: { job: null, lastP: 0, lastOver: 0, lastAt: 0, azBake: 30, pmrem: null, doneOnce: false },
+    resetDone: true,
+  }
+  const _wxA = new THREE.Color()
+  const _wxB = new THREE.Color()
+  function wxLerpKey(name, out, i, t) {
+    out.copy(WX_KEYS[i][name + 'C']).lerp(WX_KEYS[i + 1][name + 'C'], t)
+    return out
+  }
+  function wxClockP() {
+    if (wx.todForce !== null) return wx.todForce
+    const rs = roomState
+    if (!rs || !(rs.status === 'racing' || rs.status === 'finished' || rs.status === 'countdown')) return 0
+    const t0 = rs.startedAt || rs.countdownEndAt
+    if (!t0) return 0
+    return Math.max(0, Math.min(1, (Date.now() + serverOffsetMs - t0) / 1000 / ((rs.laps || 3) * WX_LAP_SEC)))
+  }
+  // 路面 shader 的胎痕帶（距路心占路寬 0.19）；lat 與 local.x 同單位（±1 ≈ 可用半寬）
+  function wxLineMask(lat) {
+    const ax = (Math.abs(lat) * wx.usableW) / wx.roadW
+    const d = (ax - 0.19) / 0.07
+    return Math.exp(-d * d)
+  }
+  const weather = {
+    // 目前整體濕度 0..1（乾燥預設為 0）
+    wetness: () => (wx.on ? wx.wet : 0),
+    rainAmount: () => (wx.on ? wx.rain : 0),
+    // 抓地係數：u 為圈內進度 0..1，lateralNorm 同 local.x。racing line 先乾、窪地最滑；乾燥時恆為 1
+    gripMul(u, lateralNorm) {
+      if (!wx.on || wx.wet < 0.01) return 1
+      const lw = Math.max(0, Math.min(1, wx.wet - wx.line * wxLineMask(lateralNorm) * 0.85))
+      let g = 1 - 0.26 * lw
+      for (const pd of wx.puddles) {
+        let du = Math.abs(u - pd.u)
+        if (du > 0.5) du = 1 - du
+        const dl = Math.abs(lateralNorm - pd.lat)
+        if (du < pd.halfU && dl < pd.halfLat) {
+          const depth = Math.max(0, Math.min(1, (wx.wet - pd.th) * 3))
+          g -= 0.22 * depth * Math.sqrt((1 - du / pd.halfU) * (1 - dl / pd.halfLat))
+        }
+      }
+      return Math.max(0.5, g)
+    },
+    // 測試用：dry | dynamic | wet；null 回到主題預設
+    setMode(m) {
+      if (m === null || m === undefined) { wx.userMode = false; return }
+      if (m === 'dry' || m === 'dynamic' || m === 'wet') { wx.mode = m; wx.userMode = true }
+    },
+    // 測試用：固定時間進度 0..1（null 回到賽事時鐘）
+    setTime(p) {
+      wx.todForce = p === null || p === undefined ? null : Math.max(0, Math.min(1, p))
+    },
+    state: () => wx,
+  }
+  window.raceWeather = weather
+
+  // 賽道建置後的單行掛鉤：登錄所有自訂 shader 的顏色 uniform，建立窪地積水
+  function wxOnBuild(trackId, theme, group, skySunDir, curve, samplePts, SAMPLES, halfW, worldLength) {
+    wx.on = trackId === 'macau'
+    wx.targets = []
+    wx.puddles = []
+    wx.skyMat = null
+    wx.sharedSunDir = skySunDir
+    wx.env.job = null
+    wx.env.lastP = 0
+    wx.env.lastOver = 0
+    wx.env.lastAt = 0
+    wx.env.azBake = 30
+    wx.auto = 1
+    wx.autoRef = 0
+    wx.resetDone = false
+    if (!wx.on) return
+    if (!wx.userMode) {
+      let q = ''
+      try { q = new URLSearchParams(location.search).get('wx') || '' } catch {}
+      wx.mode = q === 'dynamic' || q === 'wet' || q === 'dry' ? q : theme.weather || 'dry'
+    }
+    wx.roadW = theme.roadWidth
+    wx.usableW = Math.max(2.6, halfW - 1.25)
+    const seen = new Set()
+    group.traverse((o) => {
+      const m = o.material
+      if (!m || !m.isShaderMaterial || seen.has(m)) return
+      seen.add(m)
+      const u = m.uniforms
+      const isSky = Boolean(u.uTop)
+      const add = (name, key) => { if (u[name] && u[name].value && u[name].value.isColor) wx.targets.push([u[name].value, key]) }
+      add('uSunCol', isSky ? 'sunC' : 'sunLit')
+      add('uSkyCol', 'skyFillC')
+      add('uFog', 'fogC')
+      add('uTop', 'topC')
+      add('uBot', 'botC')
+      add('uSkyTop', 'topC')
+      add('uSkyBot', 'botC')
+      if (isSky) wx.skyMat = m
+    })
+    wxBuildPuddles(group, curve, samplePts, SAMPLES, halfW, worldLength)
+    // 預熱 PMREM 的 cubemap 轉換 program，之後重烘焙不會在賽中編譯 shader
+    try {
+      if (!wx.env.pmrem) wx.env.pmrem = new THREE.PMREMGenerator(renderer)
+      const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType })
+      const w = wx.env.pmrem.fromCubemap(rt.texture)
+      w.dispose()
+      rt.dispose()
+    } catch {}
+  }
+  // 窪地積水：取路面高程的局部低點，濕度越高越早出現（與 gripMul 同一份清單）
+  function wxBuildPuddles(group, curve, samplePts, N, halfW, worldLength) {
+    const ys = samplePts.map((p) => p.y)
+    const cands = []
+    for (let i = 0; i < N; i++) {
+      let lo = true, hi = -1e9
+      for (let d = -14; d <= 14; d++) if (ys[(i + d + N) % N] < ys[i]) { lo = false; break }
+      if (!lo) continue
+      for (let d = -60; d <= 60; d++) hi = Math.max(hi, ys[(i + d + N) % N])
+      cands.push({ i, score: hi - ys[i] })
+    }
+    cands.sort((a, b) => b.score - a.score)
+    const picks = []
+    const far = (i) => picks.every((q) => Math.min(Math.abs(q - i), N - Math.abs(q - i)) >= 36)
+    for (const c of cands) if (picks.length < 9 && far(c.i)) picks.push(c.i)
+    // 地形太平時補上等距點，確保一圈有足夠窪地
+    for (let k = 0; picks.length < 7 && k < 24; k++) {
+      const i = Math.round(((k * 0.381966 + 0.07) % 1) * N) % N
+      if (far(i)) picks.push(i)
+    }
+    const maskTex = getPuddleMaskTex()
+    const UP = new THREE.Vector3(0, 1, 0)
+    const usableW = Math.max(2.6, halfW - 1.25)
+    const sides = [-0.52, 0.08, 0.5, -0.12, 0.44, -0.46, 0.2, -0.3, 0.38]
+    picks.forEach((i, k) => {
+      const u = i / N
+      const halfU = 11 / worldLength
+      const lat = sides[k % sides.length]
+      const halfLat = 0.3 + (k % 3) * 0.04
+      const th = 0.1 + (k / Math.max(1, picks.length)) * 0.5
+      const mat = new THREE.MeshStandardMaterial({
+        color: '#0b1018', alphaMap: maskTex, transparent: true, opacity: 0, roughness: 0.03, metalness: 0.9, envMapIntensity: 2.2, depthWrite: false,
+      })
+      const steps = 8
+      const pos = [], uv = [], idx = []
+      for (let s = 0; s <= steps; s++) {
+        const fu = s / steps
+        const pu = (u - halfU + fu * halfU * 2 + 1) % 1
+        const pp = curve.getPointAt(pu)
+        const pt = curve.getTangentAt(pu).normalize()
+        const pr = new THREE.Vector3().crossVectors(pt, UP).normalize()
+        const a = (lat - halfLat) * usableW, b = (lat + halfLat) * usableW
+        pos.push(pp.x + pr.x * a, pp.y + 0.026, pp.z + pr.z * a, pp.x + pr.x * b, pp.y + 0.026, pp.z + pr.z * b)
+        uv.push(0, fu, 1, fu)
+        if (s < steps) { const q = s * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2) }
+      }
+      const geo = new THREE.BufferGeometry()
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
+      geo.setIndex(idx)
+      geo.computeVertexNormals()
+      const mesh = new THREE.Mesh(geo, mat)
+      mesh.renderOrder = 2
+      group.add(mesh)
+      wx.puddles.push({ u, lat, halfU, halfLat, th, mat })
+    })
+  }
+
+  // 環境圖重烘焙：每幀只畫 cube 的一個面，最後一幀做 PMREM；尺寸與初次烘焙相同（256），不觸發材質重編
+  function wxEnvStart() {
+    const e = wx.env
+    if (e.job || !wx.skyMat) return
+    const scn = new THREE.Scene()
+    const own = []
+    const add = (geo, mat, y = 0) => {
+      const m = new THREE.Mesh(geo, mat)
+      m.position.y = y
+      scn.add(m)
+      own.push(geo)
+      return m
+    }
+    const flat = (r, g, b, side = THREE.FrontSide) => {
+      const m = new THREE.MeshBasicMaterial({ side })
+      m.color.setRGB(r, g, b)
+      own.push(m)
+      return m
+    }
+    add(new THREE.SphereGeometry(40, 32, 20), wx.skyMat)
+    add(new THREE.CircleGeometry(39, 40), flat(0.085, 0.09, 0.1), -1.1).rotation.x = -Math.PI / 2
+    add(new THREE.CylinderGeometry(30, 30, 4.2, 40, 1, true), flat(0.1, 0.12, 0.11, THREE.BackSide), 0.6)
+    const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType })
+    const cam = new THREE.CubeCamera(0.1, 100, rt)
+    cam.coordinateSystem = renderer.coordinateSystem
+    cam.updateCoordinateSystem()
+    cam.updateMatrixWorld(true)
+    e.job = { scn, own, rt, cam, face: 0 }
+  }
+  function wxEnvStep() {
+    const e = wx.env, job = e.job
+    if (!job) return
+    if (job.face < 6) {
+      renderer.setRenderTarget(job.rt, job.face)
+      renderer.render(job.scn, job.cam.children[job.face])
+      renderer.setRenderTarget(null)
+      job.face++
+      return
+    }
+    const prev = envTarget
+    envTarget = e.pmrem.fromCubemap(job.rt.texture)
+    scene.environment = envTarget.texture
+    if (prev) prev.dispose()
+    job.rt.dispose()
+    for (const o of job.own) o.dispose()
+    e.job = null
+    e.azBake = wx.az
+    e.lastP = wx.p
+    e.lastOver = wx.overcast
+    e.lastAt = performance.now()
+    e.doneOnce = true
+  }
+
+  // 單一更新函式：時間 → 狀態 → 一次套用到所有材質
+  function wxFrame(dt) {
+    const tNowSec = performance.now() * 0.001
+    if (!wx.on) {
+      if (!wx.resetDone) {
+        wx.resetDone = true
+        wxU.uWxCloud.value.z = 0
+        wxU.uWxWet.value = 0
+        wxU.uWxRain.value = 0
+        wxU.uWxLine.value = 0
+        wxU.uWxAir.value.x = 0
+        scene.environmentRotation.y = 0
+        scene.environmentIntensity = 1
+        hdrPipeline.setExposure(1.06)
+        hdrPipeline.lumaOn = false
+        if (rainGeo) rainGeo.setDrawRange(0, Infinity)
+        if (rainSystem) rainSystem.material.opacity = 0.27
+      }
+      return
+    }
+    const p = wxClockP()
+    wx.p = p
+    wx.clockMin = WX_CLOCK0 + p * WX_CLOCK_SPAN
+    // 1. 太陽與天色（關鍵影格內插）
+    const seg = p < 0.5 ? 0 : 1
+    const t = seg === 0 ? p / 0.5 : (p - 0.5) / 0.5
+    const k0 = WX_KEYS[seg], k1 = WX_KEYS[seg + 1]
+    const lerp = (a, b) => a + (b - a) * t
+    const el = (lerp(k0.el, k1.el) * Math.PI) / 180
+    wx.az = lerp(k0.az, k1.az)
+    const az = (wx.az * Math.PI) / 180
+    wx.sunDir.set(Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az))
+    wxLerpKey('sun', wx.sunC, seg, t)
+    wxLerpKey('hemi', wx.hemiC, seg, t)
+    wxLerpKey('gnd', wx.gndC, seg, t)
+    wxLerpKey('fog', wx.fogC, seg, t)
+    wxLerpKey('top', wx.topC, seg, t)
+    wxLerpKey('bot', wx.botC, seg, t)
+    wx.sunInt = lerp(k0.sunInt, k1.sunInt)
+    wx.hemiInt = lerp(k0.hemiInt, k1.hemiInt)
+    wx.dens = lerp(k0.dens, k1.dens)
+    wx.exposure = lerp(k0.exp, k1.exp)
+    wx.dusk = lerp(k0.dusk, k1.dusk)
+    // 2. 天候（閉式函式，只取決於賽事時鐘）
+    let wetT = 0, rainT = 0, coverT = 0.28
+    if (wx.mode === 'dynamic') {
+      wetT = wxCurve(WX_CURVES.wet, p)
+      rainT = wxCurve(WX_CURVES.rain, p)
+      coverT = wxCurve(WX_CURVES.cover, p)
+    } else if (wx.mode === 'wet') {
+      wetT = 0.95; rainT = 0.55; coverT = 0.85
+    }
+    wx.wet = wetT
+    wx.rain = rainT
+    wx.cover = coverT
+    wx.overcast = Math.max(0, Math.min(1, (coverT - 0.35) / 0.5))
+    wx.line = Math.max(0, Math.min(1, (0.45 - rainT) / 0.35)) * Math.max(0, Math.min(1, (wetT - 0.08) / 0.27))
+    wx.sunVis = 1 - 0.72 * wx.overcast
+    const oc = wx.overcast
+    if (oc > 0) {
+      wx.fogC.lerp(WX_GREY.fog, oc * 0.6)
+      wx.topC.lerp(WX_GREY.top, oc * 0.85)
+      wx.botC.lerp(WX_GREY.bot, oc * 0.8)
+      wx.hemiC.lerp(WX_GREY.hemi, oc * 0.55)
+      wx.sunC.lerp(WX_GREY.sun, oc * 0.5)
+    }
+    // 3. 派生顏色（陽光、天空補光、空氣透視暖冷色）
+    wx.sunLit.copy(wx.sunC).multiplyScalar(wx.sunVis)
+    wx.skyFillC.copy(wx.hemiC)
+    wx.warmC.copy(wx.sunC).lerp(wx.fogC, 0.35)
+    wx.coolC.copy(wx.fogC).lerp(wx.topC, 0.45)
+    // 4. 一次套用
+    if (wx.sharedSunDir) wx.sharedSunDir.copy(wx.sunDir)
+    activeTrack.sunDir.copy(wx.sunDir)
+    sunLight.color.copy(wx.sunC)
+    hemiLight.color.copy(wx.hemiC)
+    hemiLight.groundColor.copy(wx.gndC)
+    wx.sunIntEff = wx.sunInt * wx.sunVis
+    wx.hemiIntEff = wx.hemiInt * (1 + 0.14 * oc)
+    if (scene.fog) {
+      scene.fog.color.copy(wx.fogC)
+      scene.fog.density = wx.dens * (1 + 0.55 * oc + 0.25 * wx.rain)
+    }
+    for (const tg of wx.targets) tg[0].copy(wx[tg[1]])
+    if (typeof smokeMat !== 'undefined') {
+      smokeMat.uniforms.uSunCol.value.copy(wx.sunLit)
+      smokeMat.uniforms.uSkyCol.value.copy(wx.skyFillC)
+      smokeMat.uniforms.uFog.value.copy(wx.fogC)
+    }
+    if (skyUniforms) {
+      skyUniforms.uDusk.value = wx.dusk
+      skyUniforms.uCover.value = Math.max(0, Math.min(1, (wx.cover - 0.3) / 0.7))
+      skyUniforms.uAir.value = 1
+    }
+    // 雲影：風移偏移取自賽事時鐘（多人一致），賽前以本機時間緩移
+    const rs = roomState
+    const racing = rs && (rs.status === 'racing' || rs.status === 'finished') && rs.startedAt
+    const clk = racing ? Math.max(0, (Date.now() + serverOffsetMs - rs.startedAt) / 1000) : tNowSec
+    const cu = wxU.uWxCloud.value
+    cu.x = clk * 6.4
+    cu.y = clk * 3.1
+    cu.z = 0.7 * Math.max(0, Math.min(1, (wx.cover - 0.12) / 0.3)) * (1 - 0.85 * oc)
+    for (const pd of wx.puddles) pd.mat.opacity = Math.max(0, Math.min(1, (wx.wet - pd.th) * 3)) * 0.9
+    wxU.uWxWet.value = wx.wet
+    wxU.uWxRain.value = wx.rain
+    wxU.uWxLine.value = wx.line
+    wxU.uWxSunW.value.copy(wx.sunDir)
+    wxU.uWxWarm.value.copy(wx.warmC)
+    wxU.uWxCool.value.copy(wx.coolC)
+    wxU.uWxAir.value.x = 1
+    // 雨絲（沿用既有相機跟隨雨絲；乾燥時繪製數為 0 但保持可見，避免首次顯示才編譯 program）
+    if (rainSystem) {
+      rainGeo.setDrawRange(0, Math.round(RAIN_COUNT * Math.max(0, Math.min(1, wx.rain * 1.3))) * 2)
+      rainSystem.material.opacity = 0.12 + 0.2 * wx.rain
+    }
+    if (qualityCfg.shadows !== false) sunLight.shadow.intensity = 1 - 0.55 * oc
+    // 環境圖：旋轉跟著太陽方位；強度隨陰雲；rarely 重烘焙（跨 0.34／0.67／1.0 或陰晴大幅變化）
+    const e = wx.env
+    scene.environmentRotation.y = ((wx.az - e.azBake) * Math.PI) / 180
+    scene.environmentIntensity = 1 - 0.3 * oc
+    if (quality !== 'low' && compileState === 'idle') {
+      if (e.job) wxEnvStep()
+      else if (performance.now() - e.lastAt > 20000 && (Math.floor(p * 2.94) !== Math.floor(e.lastP * 2.94) || Math.abs(oc - e.lastOver) > 0.4)) wxEnvStart()
+    }
+    // 5. 曝光：時段曝光 × 自動曝光（只在中／高畫質；死區＋速率限制，避免抽動）
+    hdrPipeline.lumaOn = quality !== 'low'
+    const L = hdrPipeline.takeLuma()
+    if (L > 0) {
+      wx.lumaS = wx.lumaS > 0 ? wx.lumaS + (L - wx.lumaS) * 0.35 : L
+      wx.autoRef = wx.autoRef > 0 ? wx.autoRef + (wx.lumaS - wx.autoRef) * (1 - Math.exp(-0.22 / 45)) : wx.lumaS
+    }
+    if (wx.autoRef > 0) {
+      let want = Math.pow(wx.autoRef / Math.max(wx.lumaS, 1e-4), 0.3)
+      want = Math.max(0.86, Math.min(1.18, want))
+      if (Math.abs(want / wx.auto - 1) < 0.035) want = wx.auto
+      const tau = want > wx.auto ? 2.6 : 1.2
+      let nx = wx.auto + (want - wx.auto) * (1 - Math.exp(-dt / tau))
+      const step = 0.1 * dt
+      nx = Math.max(wx.auto - step, Math.min(wx.auto + step, nx))
+      wx.auto = nx
+    } else wx.auto = 1
+    hdrPipeline.setExposure(wx.exposure * wx.auto * (1 + 0.05 * oc))
+  }
+  function wxSunBase() {
+    return wx.on ? wx.sunIntEff : activeTrack.theme.sunInt
+  }
+  function wxHemiBase() {
+    return wx.on ? wx.hemiIntEff : activeTrack.theme.hemiInt
+  }
+  // 車輪水霧：雨天澳門比照東京的尾流水霧，量隨濕度
+  function wxSprayK() {
+    return wx.on ? Math.max(0, Math.min(1, (wx.wet - 0.25) * 1.5)) : 0
+  }
+  // ════════ LIGHT-WX END ════════
+
   function syncRendererSize() {
     const rect = stage.getBoundingClientRect()
     const w = Math.max(320, Math.floor(rect.width))
@@ -552,7 +1088,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
   function refreshWeatherVisibility() {
     if (!raceWeatherReady) return
-    if (rainSystem) rainSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.venue === 'tokyo')
+    if (rainSystem) rainSystem.visible = Boolean(qualityCfg.weather && activeTrack && (activeTrack.venue === 'tokyo' || wx.on))
     if (snowSystem) snowSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.venue === 'alpine')
     if (leafSystem) leafSystem.visible = Boolean(qualityCfg.weather && activeTrack && activeTrack.venue === 'macau')
   }
@@ -843,6 +1379,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     'uniform sampler2D uSfA, uSfB;',
     'uniform vec3 uSfTint;',
     'uniform float uSfScale, uSfWet, uSfCover, uSfTime, uSfOn;',
+    'uniform float uWxWet, uWxLine, uWxRain;',
     'vec3 sfTriW(vec3 n) { vec3 w = n * n; w = w * w + 1e-5; return w / (w.x + w.y + w.z); }',
     'vec4 sfTri(sampler2D t, vec3 p, vec3 w, out vec3 g) {',
     '  vec4 a = texture2D(t, p.xz), b = texture2D(t, p.zy), c = texture2D(t, p.xy);',
@@ -881,15 +1418,20 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  float dust = uSfCover * smoothstep(0.34, 0.49, ax + (mid.r - 0.5) * 0.17 + (mac - 0.5) * 0.10);',
       '  c = mix(c, uSfTint * (0.75 + 0.5 * agg.r), dust * 0.62);',
       '  // 水膜：先填滿骨料縫隙（變暗、變滑），低窪處成為平滑鏡面',
-      '  float film = uSfWet * smoothstep(0.40, 0.60, mac * 0.62 + mid.r * 0.40 + rubber * 0.10);',
-      '  c *= 1.0 - 0.30 * uSfWet - 0.28 * film;',
+      '  // 天候濕度（uWxWet>0 才生效）：胎痕帶先乾、低窪與骨料縫先積水',
+      '  float wxL = exp(-pow((ax - 0.19) / 0.07, 2.0)) * uWxLine;',
+      '  float wl = clamp(uWxWet - wxL * 0.85, 0.0, 1.0);',
+      '  float wxPot = mac * 0.62 + mid.r * 0.40 + rubber * 0.10;',
+      '  float wxFilm = wl * smoothstep(0.66 - 0.26 * wl, 0.82 - 0.26 * wl, wxPot);',
+      '  float film = max(uSfWet * smoothstep(0.40, 0.60, wxPot), wxFilm);',
+      '  c *= 1.0 - 0.30 * uSfWet - 0.28 * film - 0.30 * wl;',
       '  diffuseColor.rgb = c;',
-      '  sfRoughMul = (0.84 + 0.26 * agg.r) * (1.0 - 0.26 * rubber);',
+      '  sfRoughMul = (0.84 + 0.26 * agg.r) * (1.0 - 0.26 * rubber) * (1.0 - 0.5 * wl);',
       '  sfRoughMix = max(dust * 0.7 * (1.0 - film), film);',
       '  sfRoughTo = mix(0.95, 0.13, film);',
       '  sfG = vec3(agg.g - 0.502, 0.0, agg.b - 0.502) * 1.25 * fade + vec3(mid.g - 0.502, 0.0, mid.b - 0.502) * 0.34;',
       '  sfG *= (1.0 - 0.94 * film) * (1.0 - 0.35 * rubber);',
-      '  if (uSfWet > 0.5 && fade > 0.02) {',
+      '  if ((uSfWet > 0.5 || uWxRain > 0.04) && fade > 0.02) {',
       '    // 雨滴漣漪：每格一圈、相位錯開',
       '    for (int k = 0; k < 2; k++) {',
       '      vec2 rp = q * (k == 0 ? 2.3 : 3.4) + float(k) * 7.7;',
@@ -987,6 +1529,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, uni)
+      wxAttach(sh)
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vSfP, vSfN;')
         .replace('#include <begin_vertex>', [
@@ -1002,8 +1545,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         ].join('\n'))
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\n' + SURFACE_DECL)
-        .replace('#include <color_fragment>', '#include <color_fragment>\n' + SURFACE_GLSL[kind])
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(roughnessFactor * sfRoughMul, sfRoughTo, sfRoughMix), 0.04, 1.0);')
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + SURFACE_GLSL[kind] + (kind === 'road' ? '' : '\ndiffuseColor.rgb *= 1.0 - 0.24 * uWxWet;'))
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(roughnessFactor * sfRoughMul, sfRoughTo, sfRoughMix), 0.04, 1.0);' + (kind === 'road' ? '' : '\nroughnessFactor = max(0.04, roughnessFactor * (1.0 - 0.34 * uWxWet));'))
         // 光滑水膜的高光可能超過半浮點上限（65504）變成 Inf，調色後成為黑點
         .replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(48.0));\n#include <opaque_fragment>')
         .replace('#include <normal_fragment_maps>', [
@@ -1566,6 +2109,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       'uniform float uNight;',
       'uniform vec3 uSunDir, uSunCol, uSkyCol, uFog;',
       'uniform sampler2D uDetail;',
+      'uniform float uWxWet;',
+      WX_NOISE_GLSL,
+      WX_AIR_GLSL,
       'float h12(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
       'float sq(float x) { return x * x; }',
       'float sat(float x) { return clamp(x, 0.0, 1.0); }',
@@ -1627,7 +2173,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  float D = a2 / (3.14159 * sq((nh * a2 - nh) * nh + 1.0) + 1e-5);',
       '  // 天空補光降低飽和，避免夕陽陰影面整片變洋紅',
       '  vec3 skyFill = mix(vec3(dot(uSkyCol, vec3(0.3, 0.59, 0.11))) * vec3(1.12, 0.98, 1.0), uSkyCol, uNight > 0.5 ? 1.0 : 0.35);',
-      '  vec3 diffLit = wallCol * (skyFill * (0.28 + 0.14 * nBump.y) + uSunCol * nl * 0.72) * sillAo + uSunCol * D * 0.04 * nl;',
+      '  vec3 sunC = uSunCol * wxCloudAt(vWorld);',
+      '  wallCol *= 1.0 - 0.2 * uWxWet;',
+      '  vec3 diffLit = wallCol * (skyFill * (0.28 + 0.14 * nBump.y) + sunC * nl * 0.72) * sillAo + sunC * D * (0.04 + 0.10 * uWxWet) * nl;',
       '  vec3 finalCol = diffLit;',
       '  if (inWin > 0.5) {',
       '    // 2.5D Ray-Box Interior Mapping behind window pane',
@@ -1674,7 +2222,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  }',
       '  float dist = length(cameraPosition - vWorld);',
       '  float fogF = 1.0 - exp(-pow(dist * 0.00105, 2.0));',
-      '  finalCol = mix(finalCol, uFog, clamp(fogF, 0.0, 1.0));',
+      '  finalCol = wxAerial(finalCol, uFog, fogF, vWorld);',
       '  gl_FragColor = vec4(finalCol, 1.0);',
       '}',
     ].join('\n')
@@ -1686,6 +2234,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         uSkyCol: { value: new THREE.Color(theme.hemiSky) },
         uFog: { value: new THREE.Color(theme.fogColor) },
         uDetail: { value: detailTex },
+        ...wxU,
       },
       vertexShader: bldgVert,
       fragmentShader: bldgFrag,
@@ -1910,6 +2459,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       'uniform sampler2D uMap;',
       'uniform vec3 uSunDir, uSunCol, uSkyCol, uFog;',
       'uniform float uIsPine;',
+      'uniform float uWxWet;',
+      WX_NOISE_GLSL,
+      WX_AIR_GLSL,
       'void main() {',
       '  vec4 tex = texture2D(uMap, vUv);',
       '  if (tex.a < 0.38) discard;',
@@ -1928,11 +2480,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  float sss = pow(max(0.0, dot(view, -uSunDir + n * 0.3)), 3.0) * (1.0 - uIsPine * 0.55);',
       '  vec3 h = normalize(uSunDir + view);',
       '  float spec = pow(max(0.0, dot(n, h)), 36.0) * 0.18 * nl;',
-      '  vec3 albedo = tex.rgb * vLeafCol;',
-      '  vec3 col = albedo * (uSkyCol * (0.34 + 0.18 * n.y) + uSunCol * wrapNl * 0.82) + albedo * uSunCol * sss * 0.55 + uSunCol * spec;',
+      '  vec3 albedo = tex.rgb * vLeafCol * (1.0 - 0.16 * uWxWet);',
+      '  vec3 sunC = uSunCol * wxCloudAt(vWorld);',
+      '  vec3 col = albedo * (uSkyCol * (0.34 + 0.18 * n.y) + sunC * wrapNl * 0.82) + albedo * sunC * sss * 0.55 + sunC * spec;',
       '  float dist = length(cameraPosition - vWorld);',
       '  float fogF = 1.0 - exp(-pow(dist * 0.00105, 2.0));',
-      '  col = mix(col, uFog, clamp(fogF, 0.0, 1.0));',
+      '  col = wxAerial(col, uFog, fogF, vWorld);',
       '  gl_FragColor = vec4(col, 1.0);',
       '}',
     ].join('\n')
@@ -1945,6 +2498,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         uSkyCol: { value: new THREE.Color(theme.hemiSky) },
         uFog: { value: new THREE.Color(theme.fogColor) },
         uIsPine: { value: isPine ? 1.0 : 0.0 },
+        ...wxU,
       },
       vertexShader: folVert,
       fragmentShader: folFrag,
@@ -2644,7 +3198,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const skyFrag = [
       'varying vec3 vWorldPos;',
       'uniform vec3 uTop, uBot, uFog, uSunDir, uSunCol;',
-      'uniform float uNight, uSunset, uTime, uGlow;',
+      'uniform float uNight, uSunset, uTime, uGlow, uDusk, uCover, uAir;',
       'float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
       'float vn(vec2 p) {',
       '  vec2 i = floor(p), f = fract(p);',
@@ -2668,13 +3222,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  float d0 = fbmSky(cuv * 2.1 + fbmSky(cuv * 1.1) * 0.65);',
       '  float dSun = fbmSky((cuv + uSunDir.xz * 0.045) * 2.1 + fbmSky(cuv * 1.1) * 0.65);',
       '  // 雲量隨時間呼吸式變化（疏密輪替，非靜態）',
-      '  float clLo = 0.46 - 0.08 * uGlow;',
-      '  float clHi = 0.75 - 0.07 * uGlow;',
+      '  float clLo = 0.46 - 0.08 * uGlow - 0.30 * uCover;',
+      '  float clHi = 0.75 - 0.07 * uGlow - 0.22 * uCover;',
       '  float cloudMask = smoothstep(clLo, clHi, d0) * smoothstep(0.015, 0.14, h);',
       '  float selfShade = clamp((d0 - dSun) * 4.5 + 0.58, 0.0, 1.0);',
       '  float mu = max(0.0, dot(dir, uSunDir));',
-      '  vec3 cDark = uNight > 0.5 ? vec3(0.04, 0.07, 0.14) : (uSunset > 0.5 ? vec3(0.24, 0.12, 0.26) : vec3(0.32, 0.42, 0.56));',
-      '  vec3 cLit  = uNight > 0.5 ? vec3(0.12, 0.18, 0.30) : (uSunset > 0.5 ? vec3(1.12, 0.66, 0.36) : vec3(1.14, 1.13, 1.08));',
+      '  vec3 cDark = uNight > 0.5 ? vec3(0.04, 0.07, 0.14) : (uSunset > 0.5 ? vec3(0.24, 0.12, 0.26) : mix(vec3(0.32, 0.42, 0.56), vec3(0.34, 0.25, 0.34), uDusk) * (1.0 - 0.35 * uCover));',
+      '  vec3 cLit  = uNight > 0.5 ? vec3(0.12, 0.18, 0.30) : (uSunset > 0.5 ? vec3(1.12, 0.66, 0.36) : mix(vec3(1.14, 1.13, 1.08), vec3(1.14, 0.78, 0.50), uDusk) * (1.0 - 0.5 * uCover));',
       '  vec3 cloudCol = mix(cDark, cLit, selfShade) + uSunCol * pow(mu, 14.0) * (1.0 - cloudMask * 0.35) * 0.45 * (0.80 + 0.5 * uGlow);',
       '  col = mix(col, cloudCol, cloudMask * (uNight > 0.5 ? 0.65 : 0.88));',
       '  // 雲縫耶穌光 (Crepuscular Sunbeams)',
@@ -2689,7 +3243,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  // 太陽光暈呼吸＋日輪亮度脈動（天空光彩動態化）',
       '  float shimmer = 0.72 + 0.55 * uGlow;',
       '  col += uSunCol * pow(mu, 6.0) * 0.10 * shimmer;',
-      '  col += uSunCol * (beam * (uNight > 0.5 ? 0.08 : 0.32) * shimmer + pow(mu, 160.0) * 1.9 * (0.78 + 0.55 * uGlow));',
+      '  col += (1.0 - 0.92 * uCover) * uSunCol * (beam * (uNight > 0.5 ? 0.08 : 0.32) * shimmer + pow(mu, 160.0) * 1.9 * (0.78 + 0.55 * uGlow));',
+      '  // LIGHT-WX：更遠一層淡山稜（空氣透視分層），僅澳門啟用',
+      '  if (uAir > 0.5) {',
+      '    float mtnH2 = 0.040 + 0.034 * fbmSky(vec2(dir.x * 1.9 + 3.7, dir.z * 1.9 + 1.9));',
+      '    float mtnMask2 = 1.0 - smoothstep(mtnH2 - 0.007, mtnH2 + 0.007, dir.y);',
+      '    vec3 mtnCol2 = mix(uFog, uTop * 0.6, 0.12) + uSunCol * pow(mu, 3.0) * 0.05;',
+      '    col = mix(col, mtnCol2, mtnMask2 * 0.55 * smoothstep(-0.04, 0.0, dir.y));',
+      '  }',
       '  // 遠方地平線低山脈剪影',
       '  float mtnH = 0.018 + 0.022 * fbmSky(vec2(dir.x * 2.6, dir.z * 2.6 + 7.31));',
       '  float mtnMask = 1.0 - smoothstep(mtnH - 0.006, mtnH + 0.006, dir.y);',
@@ -2710,6 +3271,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       uSunset: { value: trackId === 'sunset' ? 1.0 : 0.0 },
       uTime: { value: 0 },
       uGlow: { value: 0.5 },
+      uDusk: { value: 0 },
+      uCover: { value: 0 },
+      uAir: { value: 0 },
     }
     const skyMesh = new THREE.Mesh(
       new THREE.SphereGeometry(1150, 36, 22),
@@ -5275,6 +5839,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       return lutPts[i0].y + (lutPts[(i0 + 1) % LUT_N].y - lutPts[i0].y) * t
     }
 
+    wxOnBuild(trackId, theme, trackGroup, skySunDir, curve, samplePts, SAMPLES, halfW, worldLength) // LIGHT-WX
     activeTrack = {
       id: fullTrackId,
       venue: trackId,
@@ -10433,6 +10998,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
   function renderFrame(dt) {
     if (!activeTrack) return
+    wxFrame(dt) // LIGHT-WX
 
     const alpha = local.physAlpha !== undefined ? local.physAlpha : 1
     const renderZ = local.prevZ + (local.totalZ - local.prevZ) * alpha
@@ -10547,8 +11113,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
 
     const activeOpponents = new Set()
-    const isTokyoWet = activeTrack.venue === 'tokyo' && roomState && roomState.status === 'racing'
-    if (pTrans && isTokyoWet && local.speed > 750 && Math.random() < 0.55) {
+    const isTokyoWet = (activeTrack.venue === 'tokyo' || wxSprayK() > 0.05) && roomState && roomState.status === 'racing'
+    if (pTrans && isTokyoWet && local.speed > 750 && Math.random() < 0.55 * (wx.on ? wxSprayK() : 1)) {
       emitWetRoostSpray(pTrans.pos, pTrans.tan, pTrans.right, Math.min(1, local.speed / MAX_SPEED), isBraking ? 1.0 : 0.25)
     }
     for (const r of [...remoteCars.values(), ...aiCars]) {
@@ -10571,7 +11137,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const rRoll = r.prevRoll !== undefined ? (r.prevRoll + ((r.roll || 0) - r.prevRoll) * alpha) : (r.roll || 0)
       const rPitch = r.prevPitch !== undefined ? (r.prevPitch + ((r.pitch || 0) - r.prevPitch) * alpha) : (r.pitch || 0)
       const oTrans = placeCarOnTrack(mesh, rZ, rX, r.steer || 0, rPsi, r.speed || 0, Boolean(r.nitro), Boolean(r.braking), rRoll, rPitch, dt)
-      if (oTrans && isTokyoWet && (r.speed || 0) > 800 && Math.random() < 0.28) {
+      if (oTrans && isTokyoWet && (r.speed || 0) > 800 && Math.random() < 0.28 * (wx.on ? wxSprayK() : 1)) {
         emitWetRoostSpray(oTrans.pos, oTrans.tan, oTrans.right, Math.min(1, (r.speed || 0) / MAX_SPEED), r.braking ? 0.9 : 0.2)
       }
     }
@@ -10784,8 +11350,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       skyUniforms.uGlow.value = skyGlow
     }
     if (activeTrack) {
-      sunLight.intensity = activeTrack.theme.sunInt * (0.93 + 0.14 * skyGlow)
-      hemiLight.intensity = activeTrack.theme.hemiInt * (0.95 + 0.10 * skyGlow)
+      sunLight.intensity = wxSunBase() * (0.93 + 0.14 * skyGlow)
+      hemiLight.intensity = wxHemiBase() * (0.95 + 0.10 * skyGlow)
     }
     if (waterUniforms) waterUniforms.uTime.value = tNow
     surfaceTime.value = tNow % 1000
