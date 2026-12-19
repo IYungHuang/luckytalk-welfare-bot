@@ -892,6 +892,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     add(new THREE.CylinderGeometry(30, 30, 4.2, 40, 1, true), flat(0.1, 0.12, 0.11, THREE.BackSide), 0.6)
     const rt = new THREE.WebGLCubeRenderTarget(256, { type: THREE.HalfFloatType })
     const cam = new THREE.CubeCamera(0.1, 100, rt)
+    cam.coordinateSystem = renderer.coordinateSystem
     cam.updateCoordinateSystem()
     cam.updateMatrixWorld(true)
     e.job = { scn, own, rt, cam, face: 0 }
