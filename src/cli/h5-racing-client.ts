@@ -10257,6 +10257,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const cornerCut = (Math.abs(kappaAhead) * 9.5 * (1 + 3 * dnAhead)) / lfAi
       let aiTargetMax = Math.min(ai.baseMax, MAX_SPEED * Math.max(0.54, 1.0 - cornerCut) * (isTokyoWetTrack ? 0.89 : 1.0))
       if (sinAi > 0) aiTargetMax *= 1 - 0.8 * Math.min(0.2, sinAi)
+      if (wx.on && !isTokyoWetTrack) {
+        // 濕滑：彎速依抓地下修，直線略降
+        const gAi = weather.gripMul(uAi, ai.x)
+        if (gAi < 1) aiTargetMax *= Math.max(0.55, 1 - (1 - gAi) * (0.35 + Math.min(1, Math.abs(kappaAhead) * 60)))
+      }
 
       // AI 主動煞車防追撞＋變道超車避讓（偵測前方 15m 內同道慢車）
       let avoidTarget = 0
@@ -10348,10 +10353,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const steerRate = steerInput !== 0 ? 14.0 : 18.0
       local.steer += (steerInput - local.steer) * (1 - Math.exp(-dt * steerRate))
 
-      const brake = keys.down || Boolean(gp && (gp.lt > 0.25 || gp.b))
-      const gas = !brake && (keys.up || autoGas || Boolean(gp && (gp.rt > 0.25 || gp.a)))
-      local.throttlePedal += ((gas ? 1 : 0) - local.throttlePedal) * (1 - Math.exp(-dt * 12))
-      local.brakePedal += ((brake ? 1 : 0) - local.brakePedal) * (1 - Math.exp(-dt * 18))
+      // 類比扳機：死區 0.06 後線性重映射；鍵盤／按鈕仍是 0/1
+      const trig = (v) => (v > 0.06 ? Math.min(1, (v - 0.06) / 0.88) : 0)
+      const brakeT = keys.down || Boolean(gp && gp.b) ? 1 : gp ? trig(gp.lt) : 0
+      const brake = brakeT > 0.02
+      const gasT = brake ? 0 : keys.up || autoGas || Boolean(gp && gp.a) ? 1 : gp ? trig(gp.rt) : 0
+      const gas = gasT > 0.02
+      local.throttlePedal += (gasT - local.throttlePedal) * (1 - Math.exp(-dt * 12))
+      local.brakePedal += (brakeT - local.brakePedal) * (1 - Math.exp(-dt * 18))
 
       const wantNitro = (keys.nitro || Boolean(gp && (gp.x || gp.rb))) && local.nitro > 4
       local.nitroActive = wantNitro && gas
@@ -10372,6 +10381,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const vlT = Math.max(0.55, Math.min(1.4, 1 + (vMs0 * vMs0 * trk.vCurv) / GRAV_ARC))
       local.vLoad += (vlT - local.vLoad) * (1 - Math.exp(-dt * 9))
       const vLoad = local.vLoad
+      // 天氣抓地（Tokyo 用自己的濕地模型，不重複套用；乾燥恆為 1）
+      const gripW = wx.on && !isTokyoWetTrack ? weather.gripMul(uCur, local.x) : 1
+      // 煞車隨坡度：下坡明顯變長、上坡縮短
+      const brakeSlope = Math.max(0.72, Math.min(1.3, 1 + 0.7 * sinG))
       const waterL = sampleSurfaceWater(uCur, local.x - 0.16)
       const waterR = sampleSurfaceWater(uCur, local.x + 0.16)
       const surfaceWater = Math.max(waterL, waterR)
@@ -10390,9 +10403,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           local.absActive = true
           brakeMu *= 0.86 + 0.14 * Math.sin(nowServer * 0.115)
         }
-        local.speed += BRAKE * brakeMu * vLoad * local.brakePedal * (0.85 + 0.25 * Math.min(1, spdRatio0)) * dt
+        local.speed += BRAKE * brakeMu * vLoad * gripW * brakeSlope * local.brakePedal * (0.85 + 0.25 * Math.min(1, spdRatio0)) * dt
       } else if (local.throttlePedal > 0.02) {
-        let torque = (1.32 - 0.52 * Math.min(1, spdRatio0)) * (local.nitroActive ? NITRO_ACCEL : ACCEL) * local.throttlePedal
+        let torque = (1.32 - 0.52 * Math.min(1, spdRatio0)) * (local.nitroActive ? NITRO_ACCEL : ACCEL) * local.throttlePedal * (1 - (1 - gripW) * 0.6)
         if (isTokyoWetTrack && (local.throttlePedal > 0.72 || local.nitroActive) && (Math.abs(local.steer) > 0.36 || Math.abs(local.psi) > 0.14 || local.onKerb || aquaFactor > 0.15)) {
           local.tcActive = true
           torque *= 0.74
@@ -10439,7 +10452,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       if (v >= 0.4) {
         const steerAuthority = (1.75 / (1.0 + spdRatio * spdRatio * 1.45)) * (1.0 - aquaFactor * 0.46) * (0.88 + 0.12 * vLoad)
         const cmdYawRate = local.steer * steerAuthority * Math.min(1, v / 4.5)
-        let maxLatAcc = (2.25 - 0.30 * local.brakePedal) * 9.81 * vLoad * (isTokyoWetTrack ? (0.86 - aquaFactor * 0.22) : 1.0)
+        let maxLatAcc = (2.25 - 0.30 * local.brakePedal) * 9.81 * vLoad * gripW * (isTokyoWetTrack ? (0.86 - aquaFactor * 0.22) : 1.0)
         if (isTokyoWetTrack && local.onKerb) maxLatAcc *= 0.84
         const reqLatAcc = Math.abs(cmdYawRate * v)
         if (reqLatAcc > maxLatAcc) {
