@@ -1885,6 +1885,101 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '}',
     ].join('\n'),
   }
+  // 沖流帶：海面與沙灘共用同一節奏。每道浪衝上、退下各有遠近，沙子依「多久前被水蓋過」決定深淺
+  const SWASH_GLSL = [
+    'const float SW_T = 7.0;', // 一道浪的週期（秒）
+    'const float SW_P = 0.30;', // 衝到最高點的時刻
+    'const float SW_B = 1.5;', // 退到靜水線外的距離（公尺）
+    'float swPhase(vec2 xz, float t) {',
+    '  return t / SW_T + 0.36 * sin(xz.x * 0.021 + xz.y * 0.013) + 0.20 * sin(xz.y * 0.037 - xz.x * 0.017);',
+    '}',
+    'float swShape(float x) {',
+    '  float d = x < SW_P ? (SW_P - x) / SW_P : (x - SW_P) / (1.0 - SW_P);',
+    '  return 1.0 - d * d;',
+    '}',
+    'float swAmp(float n, vec2 xz) {',
+    '  float a = 0.5 + 0.5 * sin(n * 2.399 + xz.x * 0.031 + xz.y * 0.019), b = 0.5 + 0.5 * sin(n * 4.13 + 1.3 - xz.x * 0.013 + xz.y * 0.047);',
+    '  return 2.4 + 8.2 * a * sqrt(a) * (0.35 + 0.65 * b);',
+    '}',
+  ].join('\n')
+  // l 為靜水線往岸上的距離（公尺），由幾何頂點給定
+  function makeBeachMat(timeU, detailTex) {
+    const mat = new THREE.MeshStandardMaterial({ color: '#d6b88e', roughness: 0.95, side: THREE.DoubleSide })
+    const sf = getSurfaceTex()
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, { uBTime: timeU, uBDetail: { value: detailTex }, uBAgg: { value: sf.agg }, uBGrain: { value: sf.grain } })
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aShore;\nvarying float vShore;\nvarying vec3 vBP;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShore = aShore;\nvBP = (modelMatrix * vec4(position, 1.0)).xyz;')
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uBTime;\nuniform sampler2D uBDetail, uBAgg, uBGrain;\nvarying float vShore;\nvarying vec3 vBP;\n' + SWASH_GLSL)
+        .replace('#include <color_fragment>', [
+          '#include <color_fragment>',
+          'vec2 bq = vBP.xz;',
+          'float bDist = length(vViewPosition);',
+          'vec4 bFine = texture2D(uBAgg, bq * 0.62), bMid = texture2D(uBGrain, bq * 0.16);',
+          'vec3 bMac = texture2D(uBDetail, bq * 0.013).rgb;',
+          'float edge = (texture2D(uBDetail, bq * 0.045).r - 0.5) * 4.2 + (texture2D(uBDetail, bq * 0.17).g - 0.5) * 1.3;',
+          'float L = vShore + edge;',
+          'float ph = swPhase(bq, uBTime), n0 = floor(ph), x0 = ph - n0;',
+          '// 往回看 5 道浪，找出最近一次被水蓋過的時間',
+          'float since = 99.0, line = 0.0;',
+          'for (int k = 0; k < 5; k++) {',
+          '  float fk = float(k), top = swAmp(n0 - fk, bq);',
+          '  float u = (L + SW_B) / (top + SW_B);',
+          '  if (u < 1.0) {',
+          '    float r = sqrt(clamp(1.0 - u, 0.0, 1.0));',
+          '    float xin = SW_P * (1.0 - r), xout = SW_P + (1.0 - SW_P) * r;',
+          '    float age = (x0 + fk - xout) * SW_T;',
+          '    if (k == 0 && x0 < xin) age = 99.0;',
+          '    since = min(since, max(0.0, age));',
+          '  }',
+          '  // 每道浪最高處留下的一線殘沫',
+          '  float old = (x0 + fk - SW_P) * SW_T;',
+          '  if (old > 0.0) line = max(line, exp(-pow((L - top + 0.12) / 0.16, 2.0)) * exp(-old / 5.0));',
+          '}',
+          'if (vShore < 0.0) since = min(since, 0.6);',
+          'float front = -SW_B + (swAmp(n0, bq) + SW_B) * swShape(x0);',
+          'float cover = smoothstep(0.0, 0.25, front - L);',
+          'float damp = exp(-since / 10.0);', // 沙色變深，約半分鐘乾回原色
+          'float gloss = max(cover, exp(-since / 2.6));', // 水膜反光消退較快
+          '// 乾沙：顆粒、風紋、乾濕不均的色塊',
+          'float bFade = 1.0 - smoothstep(20.0, 90.0, bDist);',
+          'float ripple = sin((vShore + (bMac.r - 0.5) * 16.0 + (bMid.r - 0.5) * 1.4) * 9.0) * smoothstep(5.0, 11.0, vShore) * (1.0 - smoothstep(10.0, 34.0, bDist));',
+          'vec3 dry = diffuseColor.rgb * (0.80 + 0.40 * bMid.r) * (0.80 + 0.40 * bMac.g) * mix(1.0, 0.62 + 0.76 * bFine.r, bFade) * (1.0 + 0.07 * ripple);',
+          'vec3 wetC = dry * vec3(0.40, 0.36, 0.35);',
+          'diffuseColor.rgb = mix(dry, wetC, smoothstep(0.02, 0.75, damp));',
+          '// 水膜與泡沫',
+          'float lace = texture2D(uBDetail, bq * 0.21 + vec2(uBTime * 0.012, 0.0)).g * 0.55 + texture2D(uBDetail, bq * 0.53).r * 0.45;',
+          'float rise = 1.0 - smoothstep(SW_P, 0.75, x0);',
+          'float head = cover * (1.0 - smoothstep(0.15, 0.5 + 1.1 * rise, front - L));',
+          'float web = cover * smoothstep(0.50 + 0.10 * (1.0 - rise), 0.62 + 0.08 * (1.0 - rise), lace) * (0.35 + 0.55 * rise);',
+          'float bFoam = clamp(max(head * smoothstep(0.30, 0.52, lace + 0.16 * rise), max(web, line * smoothstep(0.42, 0.60, lace) * 0.8)), 0.0, 1.0);',
+          'diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 0.88, 0.92), cover * 0.8);',
+        ].join('\n'))
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(mix(0.95, 0.62, damp), mix(0.16, 0.07, cover), gloss * (1.0 - bFoam));')
+        .replace('#include <normal_fragment_maps>', [
+          '#include <normal_fragment_maps>',
+          'vec3 bN = normalize((vec4(normal, 0.0) * viewMatrix).xyz);',
+          'if (bN.y < 0.0) bN = -bN;',
+          'float bDry = (1.0 - gloss);',
+          'vec2 bG = (vec2(bMid.g, bMid.b) - 0.502) * 0.6 * bDry + (vec2(bFine.g, bFine.b) - 0.502) * 0.7 * bFade * bDry;',
+          'vec2 bw = texture2D(uBDetail, bq * 0.35 + uBTime * vec2(0.03, 0.02)).rg - 0.5;',
+          'bG += bw * 0.10 * cover;',
+          'normal = normalize((viewMatrix * vec4(normalize(bN - vec3(bG.x, 0.0, bG.y)), 0.0)).xyz);',
+        ].join('\n'))
+        .replace('#include <opaque_fragment>', [
+          'outgoingLight = min(outgoingLight, vec3(48.0));',
+          '// 泡沫與淺水用海面著色器的同一組顏色，兩片網格才接得起來',
+          'float shal = cover * (1.0 - smoothstep(1.2, 6.5, vShore));',
+          'outgoingLight = mix(outgoingLight, vec3(0.150, 0.066, 0.046) + reflectedLight.indirectSpecular, shal * 0.92);',
+          'outgoingLight = mix(outgoingLight, vec3(0.95, 0.74, 0.60), bFoam * 0.86);',
+          '#include <opaque_fragment>',
+        ].join('\n'))
+    }
+    mat.customProgramCacheKey = () => 'beach-swash'
+    return mat
+  }
   const surfaceOn = { value: qualityCfg.surface === false ? 0 : 1 }
   const surfaceTime = { value: 0 }
   function applySurface(mat, kind, opts = {}) {
@@ -4984,6 +5079,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       ].join('\n')
       const waterVert = [
         shoreGlsl,
+        SWASH_GLSL,
         crossGlsl,
         'varying vec3 vWorld;',
         'varying vec2 vXZ;',
@@ -5009,7 +5105,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         '  // 交會點擠成尖峰',
         '  wp.y += 0.55 * smoothstep(0.09, 0.21, crossing(xz, uTime) * gAmp) * (1.0 - smoothstep(1.5, 5.0, gStep));',
         '  float nearB = uBeach * (1.0 - smoothstep(4.0, 46.0, sd));',
-        '  if (sd > -30.0) wp.y += nearB * (0.10 + 0.30 * sin(uTime * 0.95 + xz.x * 0.021 + xz.y * 0.034));',
+        '  if (sd > -30.0) wp.y += nearB * (-0.16 + 0.42 * swShape(fract(swPhase(xz, uTime))));',
         '  vWorld = wp; vXZ = xz; vCrest = gCrest;',
         '  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);',
         '}',
@@ -5111,11 +5207,20 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         '  float cap = max(f0 * smoothstep(0.60 - 0.13 * f0, 0.74 - 0.10 * f0, fine), smoothstep(0.02, 0.5, trail) * smoothstep(0.63 - 0.20 * trail, 0.73 - 0.14 * trail, fine) * 0.75);',
         '  float surge = 0.5 + 0.5 * sin(uTime * 1.2 + d1.r * 9.0 + (vWorld.x + vWorld.z) * 0.05);',
         '  float reach = mix(1.4, 3.2, surge) * mix(1.0, 1.7, uBeach);',
-        '  float contact = (1.0 - smoothstep(0.0, reach, sh)) * mix(0.50, 1.0, lace);',
+        '  float contact = (1.0 - smoothstep(0.0, reach, sh)) * mix(mix(0.50, 0.10, uBeach), 1.0, lace);',
         '  float ridge = fract(sh / mix(3.4, 7.5, uBeach) + uTime * mix(0.40, 0.28, uBeach) + (d1.g - 0.5) * 1.5);',
         '  float breaker = smoothstep(0.55, 0.93, ridge) * (1.0 - smoothstep(0.95, 1.0, ridge));',
         '  breaker *= (1.0 - smoothstep(bandW * 0.35, bandW, sh)) * lace * smoothstep(0.30, 0.55, d1.b + 0.12);',
-        '  col = mix(col, foamCol, clamp(cap * 0.85 + contact * 0.92 + breaker * 0.75, 0.0, 0.95));',
+        '  if (uBeach > 0.5) {',
+      '    // 沙灘淺水：越靠岸越透出濕沙，泡沫花紋與沙灘上的水膜共用',
+      '    float see = 0.95 * (1.0 - smoothstep(0.5, 8.0, sh));',
+      '    col = mix(col, mix(vec3(0.150, 0.066, 0.046), sky, F * 0.8), see);',
+      '    float bl = texture2D(uDetail, vXZ * 0.21 + vec2(uTime * 0.012, 0.0)).g * 0.55 + texture2D(uDetail, vXZ * 0.53).r * 0.45;',
+      '    float near = 1.0 - smoothstep(1.0, 5.0, sh);',
+      '    contact = mix(contact, smoothstep(0.47, 0.60, bl) * 0.75, near);',
+      '    breaker *= 1.0 - near * 0.6;',
+      '  }',
+      '  col = mix(col, foamCol, clamp(cap * 0.85 + contact * 0.92 + breaker * 0.75, 0.0, 0.95));',
         '  float fogF = 1.0 - exp(-pow(dist * 0.00088, 2.0));',
         '  col = mix(col, uFog, clamp(fogF, 0.0, 1.0));',
         '  gl_FragColor = vec4(col, 1.0);',
@@ -5608,7 +5713,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const lhPos = [], lhUv = [], lhIdx = []
     const swCopPos = [], swCopIdx = []
     const cityPos = [], cityUv = [], cityIdx = []
-    const beachPos = [], beachUv = [], beachIdx = []
+    const beachPos = [], beachShore = [], beachUv = [], beachIdx = []
     const seawallStonePbr = getStoneWallPbr()
     // 澳門外側海崖：多列網格＋地層色帶、岩階凸出、壁面植被與濕潤水線（取代單張拉伸的垂直牆）
     const CL_ROWS = 14
@@ -5663,6 +5768,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           beachPos.push(p.x - r.x * (outerOff + 19 + bWave), -1.85, p.z - r.z * (outerOff + 19 + bWave))
           beachPos.push(p.x - r.x * (outerOff + 36 + bWave), -4.2, p.z - r.z * (outerOff + 36 + bWave))
           beachUv.push(0, i * 0.22, 0.5, i * 0.22, 1, i * 0.22)
+          beachShore.push(22.3 + bWave, 3.6, -13.4)
         }
         if (trackId === 'macau') {
           // 澳門東望洋左側市區段 (u=0.14..0.44)：連續都市街區柏油與人行道平台
@@ -5864,11 +5970,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         const beachGeo = new THREE.BufferGeometry()
         beachGeo.setAttribute('position', new THREE.Float32BufferAttribute(beachPos, 3))
         beachGeo.setAttribute('uv', new THREE.Float32BufferAttribute(beachUv, 2))
+        beachGeo.setAttribute('aShore', new THREE.Float32BufferAttribute(beachShore, 1))
         beachGeo.setIndex(beachIdx)
         beachGeo.computeVertexNormals()
         trackGroup.add(new THREE.Mesh(
           beachGeo,
-          new THREE.MeshStandardMaterial({ color: '#d6b88e', roughness: 0.95, side: THREE.DoubleSide })
+          makeBeachMat(waterUniforms.uTime, getDetailNoiseTex())
         ))
       }
       if (trackId === 'tokyo') {
