@@ -22,7 +22,7 @@ import { createServer as createHttpsServer } from 'node:https'
 import { pathToFileURL } from 'node:url'
 import { verifyInitData } from './h5-demo.js'
 import { handleTttRequest } from './h5-ttt.js'
-import { attachArcadeWebSocket, handleArcadeRequest, renderArcadeHtml } from './h5-arcade.js'
+import { attachArcadeWebSocket, getMetalClientJs, handleArcadeRequest, renderArcadeHtml } from './h5-arcade.js'
 
 const isProduction = process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE)
 const token = process.env.BOT_TOKEN ?? (isProduction ? '' : 'ltbot-dev')
@@ -486,7 +486,7 @@ window.LuckyTalkWebApp = {
 };
 setInterval(async () => { try { const d = await window.LuckyTalkWebApp.getInitData(); history.replaceState(null, '', location.pathname + location.search + '#ltWebAppData=' + encodeURIComponent(d)); } catch {} }, 120000);
 </script>`
-		const html = renderArcadeHtml()
+		const html = renderArcadeHtml(await getMetalClientJs())
 		const at = html.indexOf('<script>')
 		res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
 		res.end(html.slice(0, at) + shim + html.slice(at))
