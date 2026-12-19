@@ -3564,6 +3564,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize())
         add(new THREE.CylinderGeometry(tip, r, len, steps), hex, [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5], q)
       },
+      ball(p, r, hex, scale) {
+        add(new THREE.SphereGeometry(r, 28, 18), hex, p, null, scale)
+      },
       wire(pts, r, hex, segs = pts.length * 4, closed = false, sides = 6) {
         const curve = new THREE.CatmullRomCurve3(pts.map((pt) => new THREE.Vector3(pt[0], pt[1], pt[2])), closed)
         add(new THREE.TubeGeometry(curve, segs, r, sides, closed), hex)
@@ -8164,6 +8167,68 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }, 1, 1, true)
   }
 
+  // 車內標籤圖集：一張貼圖、一次繪製收掉所有銘牌、警示貼與接觸陰影；[x, y, w, h]（像素）
+  const CAB_DECALS = {
+    shadow: [0, 0, 256, 256], fire: [256, 0, 256, 128], fuse: [512, 0, 512, 256], cage: [256, 128, 256, 64],
+    unit: [256, 192, 256, 64], timer: [0, 256, 256, 64], gear: [256, 256, 128, 256], bias: [384, 256, 256, 256], door: [640, 256, 384, 128], tag: [640, 384, 256, 128],
+  }
+  function getCabDecalTex() {
+    return makeCanvasTex('cockpit_decals_v1', 1024, 512, (g, w, h) => {
+      g.clearRect(0, 0, w, h)
+      const sh = g.createRadialGradient(128, 128, 10, 128, 128, 126)
+      sh.addColorStop(0, 'rgba(0,0,0,0.85)')
+      sh.addColorStop(0.5, 'rgba(0,0,0,0.45)')
+      sh.addColorStop(1, 'rgba(0,0,0,0)')
+      g.fillStyle = sh
+      g.fillRect(0, 0, 256, 256)
+      g.textAlign = 'center'
+      g.textBaseline = 'middle'
+      const plate = (r, bg, edge) => {
+        g.fillStyle = bg
+        g.fillRect(r[0] + 2, r[1] + 2, r[2] - 4, r[3] - 4)
+        if (edge) { g.strokeStyle = edge; g.lineWidth = 4; g.strokeRect(r[0] + 8, r[1] + 8, r[2] - 16, r[3] - 16) }
+      }
+      const text = (s, x, y, size, col, align = 'center') => {
+        g.textAlign = align
+        g.fillStyle = col
+        g.font = '800 ' + size + 'px system-ui,sans-serif'
+        g.fillText(s, x, y)
+      }
+      const D = CAB_DECALS
+      plate(D.fire, '#b3161b', '#f4f1ec')
+      text('FIRE', 384, 46, 50, '#f7f4ef')
+      text('PULL TO ACTIVATE', 384, 92, 20, '#f7f4ef')
+      plate(D.fuse, '#1a1c21', '#6b7380')
+      ;['ECU', 'ABS', 'PUMP', 'LIGHT', 'RADIO', 'AUX'].forEach((s, i) => {
+        text(s, 512 + 92 + (i % 3) * 164, i < 3 ? 108 : 226, 26, '#e3e8ee')
+      })
+      plate(D.cage, '#e9ecef', '#9aa2ad')
+      text('CDS 45 x 2.5  No. 0073', 384, 161, 18, '#2a2e35')
+      text('APEX DATA UNIT', 384, 225, 27, '#b9c1cc')
+      text('LAP TIMER', 128, 289, 34, '#c4cbd6')
+      ;['1', '2', '3', '4', '5', '6'].forEach((s, i) => text(s, 320, 282 + i * 42, 30, i === 0 ? '#ff9a2e' : '#dfe5ec'))
+      // 煞車比例旋鈕刻度
+      for (let i = 0; i <= 20; i++) {
+        const a = Math.PI * 0.75 + (i / 20) * Math.PI * 1.5
+        g.strokeStyle = i % 5 === 0 ? '#f2f5f8' : '#9aa4b1'
+        g.lineWidth = i % 5 === 0 ? 5 : 3
+        g.beginPath()
+        g.moveTo(512 + Math.cos(a) * 84, 384 + Math.sin(a) * 84)
+        g.lineTo(512 + Math.cos(a) * 102, 384 + Math.sin(a) * 102)
+        g.stroke()
+      }
+      text('BRAKE BIAS', 512, 490, 25, '#f2f5f8')
+      text('R', 428, 478, 24, '#9fd0ff')
+      text('F', 596, 478, 24, '#ffb08a')
+      plate(D.door, '#14161a', '')
+      text('APEX', 832, 306, 58, '#c9ced6')
+      text('MOTORSPORT', 832, 352, 25, '#8b93a0')
+      plate(D.tag, '#f0b21c', '#1a1a1a')
+      text('EXIT', 768, 430, 46, '#16181b')
+      text('PULL STRAP', 768, 474, 22, '#16181b')
+    }, 1, 1, true)
+  }
+
   // 中控開關面板：黑色陽極鋁板＋雷雕標示
   function getSwitchPanelTex() {
     return makeCanvasTex('cockpit_switch_panel_v1', 768, 576, (g, w, h) => {
@@ -8448,7 +8513,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
   // ── GT3 第一人稱全包覆碳纖維/麂皮駕駛艙建模器（車手手套＋連桿換檔撥片＋512px MoTeC DDU＋VBOX OLED＋聯動雨刷）──
   // ── 駕駛艙內裝材質：內裝由程序幾何拼成、沒有 UV，改以物件座標逐像素產生材質紋理 ──
-  const CABIN_KIND = { alcantara: 0, carbon: 1, plastic: 2, powder: 3, perforated: 4, brushed: 5 }
+  const CABIN_KIND = { alcantara: 0, carbon: 1, plastic: 2, powder: 3, perforated: 4, brushed: 5, weave: 6 }
   const CABIN_DECL = [
     'varying vec3 vCabP, vCabN, vCabX, vCabY, vCabZ;',
     'uniform sampler2D uSfA, uSfB;',
@@ -8513,11 +8578,22 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     '  diffuseColor.rgb *= (0.97 + 0.06 * f1.r) * mix(vec3(1.0), vec3(0.78, 0.76, 0.72), grime * 0.30);',
     '  cg = (f1.gb - 0.502) * 0.10;',
     '  cabRough = 0.34 + 0.16 * grime;',
-    '} else {',
+    '} else if (uCabKind < 5.5) {',
     '  // 髮絲紋鋁',
     '  float br = texture2D(uSfB, cq * vec2(5.0, 210.0)).r;',
     '  diffuseColor.rgb *= 0.78 + 0.44 * br;',
     '  cabRough = 0.26 + 0.24 * br;',
+    '} else {',
+    '  // 尼龍織帶／防火布套：平織粗紗，紗線隆起、縫隙偏暗',
+    '  vec2 t = cq / 0.0016;',
+    '  vec2 c = floor(t), f = fract(t) - 0.5;',
+    '  float over = mod(c.x + c.y, 2.0);',
+    '  float vis = 1.0 - smoothstep(0.0005, 0.0016, px);',
+    '  float e = over > 0.5 ? f.y : f.x;',
+    '  diffuseColor.rgb *= mix(0.92, (1.25 - 2.6 * e * e) * (0.86 + 0.28 * over), vis) * (0.78 + 0.44 * smoothstep(0.25, 0.75, soft.r));',
+    '  cg = (over > 0.5 ? vec2(0.0, f.y) : vec2(f.x, 0.0)) * 0.7 * vis + (soft.gb - 0.502) * 0.5;',
+    '  cabRough = 0.80;',
+    '  cabSheen = 0.8;',
     '}',
     'cabG = cg.x * (cabA.y > cabA.x && cabA.y > cabA.z ? vCabX : (cabA.x > cabA.z ? vCabZ : vCabX)) + cg.y * (cabA.y > cabA.x && cabA.y > cabA.z ? vCabZ : vCabY);',
   ].join('\n')
@@ -8635,6 +8711,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const cabinPlasticMat = cabinMat('plastic', { color: '#3c3f46', vertexColors: true, metalness: 0 })
     const metal = createYard() // 髮絲鋁件、螺絲
     const yardDdu = createYard()
+    const yard2 = createYard() // 線材、孔洞等深色小件
     const trim2 = createYard() // 儀表座、排檔座等塑膠件
     const lamps = createYard() // 指示燈
     const screw = (p, r = 0.0032) => {
@@ -8660,9 +8737,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       for (let s = 0; s < 4; s++) trim.box([v * 0.14, 0.7885, -0.860 + s * 0.013], [0.088, 0.0035, 0.004], '#1b1d21', 0, [0.6, 0, 0])
     }
     // 儀表台中央碳纖飾板與快拆扣
-    shell.box([0.30, 0.776, -0.66], [0.40, 0.010, 0.20], '#ffffff', 0.004, [0.10, 0, 0])
+    shell.box([0.30, 0.763, -0.66], [0.40, 0.010, 0.20], '#ffffff', 0.004, [0.10, 0, 0])
     for (const [qx, qz] of [[0.13, -0.585], [0.47, -0.585], [0.13, -0.735], [0.47, -0.735]]) {
-      const qy = 0.782 + (-0.66 - qz) * -0.10
+      const qy = 0.769 + (-0.66 - qz) * -0.10
       metal.rod([qx, qy - 0.001, qz], [qx, qy + 0.0022, qz], 0.0075, '#b9bfc8', 0.0068, 20)
       metal.box([qx, qy + 0.0025, qz], [0.0095, 0.0008, 0.0016], '#1c1e22', 0, [0, 0.7, 0])
     }
@@ -8685,80 +8762,220 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         trim.box([-0.6 + i * 0.016, 0.7515 + dz * 0.1, -0.554 - dz], [0.010, 0.0024, 0.0024], col.hex, 0)
       }
     }
-    group.add(new THREE.Mesh(tub.finish(), alcantaraMat), new THREE.Mesh(shell.finish(), cabinCarbonMat), new THREE.Mesh(trim.finish(), cabinPlasticMat))
 
     // 右側副駕深藍灰門板＋內凹門把與銀色門鎖拉柄
-    const doorCardMat = cabinMat('plastic', { color: '#2a4460', metalness: 0 }, false)
-    const doorCard = new THREE.Mesh(makeRoundedBoxGeo(0.05, 0.22, 1.02, 0.012, 1), doorCardMat)
-    doorCard.position.set(0.59, 0.63, -0.24)
-    const doorPocket = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.06, 0.28), carbonMat)
-    doorPocket.position.set(0.56, 0.62, -0.18)
-    const doorLatch = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.022, 0.07), new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.85, roughness: 0.2 }))
-    doorLatch.position.set(0.56, 0.69, -0.06)
-    group.add(doorCard, doorPocket, doorLatch)
+    const weave = createYard() // 織帶、布套
+    const door = createYard(), doorSuede = createYard()
+    for (const s of [-1, 1]) {
+      // 碳纖門板：上緣圓角扶手、內凹麂皮面、橡膠封條與一排固定螺絲
+      door.box([s * 0.602, 0.612, -0.24], [0.040, 0.20, 1.06], '#ffffff', 0.012)
+      door.box([s * 0.590, 0.716, -0.24], [0.058, 0.026, 1.06], '#ffffff', 0.012)
+      doorSuede.box([s * 0.580, 0.640, -0.20], [0.010, 0.085, 0.62], '#ffffff', 0.004)
+      trim2.rod([s * 0.612, 0.733, -0.76], [s * 0.612, 0.733, 0.28], 0.0062, '#5b5f68', 0.0062, 10)
+      for (let i = 0; i < 7; i++) {
+        const bz = -0.66 + i * 0.14
+        metal.rod([s * 0.583, 0.7285, bz], [s * 0.583, 0.7312, bz], 0.0058, '#c9ced6', 0.0050, 14)
+        metal.rod([s * 0.583, 0.7305, bz], [s * 0.583, 0.7318, bz], 0.0026, '#17191c', 0.0026, 6)
+      }
+      for (let i = 0; i < 44; i++) trim.box([s * 0.5742, 0.6855, -0.50 + i * 0.0140], [0.0016, 0.0016, 0.0088], col.hex, 0)
+      // 拉帶與門鎖把手
+      weave.wire([[s * 0.578, 0.690, -0.34], [s * 0.545, 0.688, -0.31], [s * 0.540, 0.688, -0.25], [s * 0.578, 0.690, -0.22]], 0.0062, '#c22a2a', 30, false, 8)
+      metal.rod([s * 0.580, 0.690, -0.345], [s * 0.573, 0.690, -0.345], 0.0075, '#c9ced6', 0.0068, 16)
+      metal.rod([s * 0.580, 0.690, -0.215], [s * 0.573, 0.690, -0.215], 0.0075, '#c9ced6', 0.0068, 16)
+      metal.box([s * 0.572, 0.694, -0.44], [0.010, 0.016, 0.075], '#b5bcc6', 0.004, [0.12, 0, 0])
+      metal.rod([s * 0.582, 0.694, -0.472], [s * 0.566, 0.694, -0.472], 0.0105, '#8d949e', 0.0105, 24)
+    }
+    group.add(new THREE.Mesh(door.finish(), cabinCarbonMat), new THREE.Mesh(doorSuede.finish(), alcantaraMat))
 
     // 3. 白色粉體塗裝 FIA 防滾籠、左側安全尼龍網、左右車外白色空氣力學後視鏡與右上方橢圓內後視鏡
     const cageMat = cabinMat('powder', { color: '#ffffff', vertexColors: true, metalness: 0 })
     const cageYard = createYard()
     // 左／右 A 柱主鋼管 + 補強角撐 + 副駕側斜向防撞桿與下橫桿 + 車頂縱桿與前橫桿
-    cageYard.rod([-0.56, 0.71, -0.72], [-0.49, 1.135, -0.33], 0.024, '#edf2f7', 0.024, 16)
-    cageYard.rod([-0.56, 0.71, -0.50], [-0.50, 1.09, -0.34], 0.017, '#edf2f7', 0.017, 16)
-    cageYard.rod([ 0.56, 0.71, -0.72], [ 0.49, 1.135, -0.33], 0.024, '#edf2f7', 0.024, 16)
-    cageYard.rod([ 0.56, 0.72, -0.70], [ 0.53, 1.04, -0.02], 0.019, '#edf2f7', 0.019, 16)
-    cageYard.rod([ 0.56, 0.68, -0.70], [ 0.55, 0.74,  0.15], 0.018, '#edf2f7', 0.018, 16)
-    cageYard.rod([-0.49, 1.135, -0.33], [ 0.49, 1.135, -0.33], 0.022, '#edf2f7', 0.022, 16)
-    cageYard.rod([-0.49, 1.135, -0.33], [-0.49, 1.145,  0.35], 0.022, '#edf2f7', 0.022, 16)
-    cageYard.rod([ 0.49, 1.135, -0.33], [ 0.49, 1.145,  0.35], 0.022, '#edf2f7', 0.022, 16)
+    cageYard.rod([-0.56, 0.71, -0.72], [-0.49, 1.135, -0.33], 0.024, '#edf2f7', 0.024, 28)
+    cageYard.rod([-0.56, 0.71, -0.50], [-0.50, 1.09, -0.34], 0.017, '#edf2f7', 0.017, 24)
+    cageYard.rod([ 0.56, 0.71, -0.72], [ 0.49, 1.135, -0.33], 0.024, '#edf2f7', 0.024, 28)
+    cageYard.rod([ 0.56, 0.72, -0.70], [ 0.53, 1.04, -0.02], 0.019, '#edf2f7', 0.019, 24)
+    cageYard.rod([ 0.535, 0.765, -0.69], [ 0.535, 0.800, 0.30], 0.018, '#edf2f7', 0.018, 24)
+    cageYard.rod([-0.49, 1.135, -0.33], [ 0.49, 1.135, -0.33], 0.022, '#edf2f7', 0.022, 24)
+    cageYard.rod([-0.49, 1.135, -0.33], [-0.49, 1.145,  0.35], 0.022, '#edf2f7', 0.022, 24)
+    cageYard.rod([ 0.49, 1.135, -0.33], [ 0.49, 1.145,  0.35], 0.022, '#edf2f7', 0.022, 24)
     // 管件接點的焊道與鞍板，避免管口直接截斷
-    for (const sx of [-1, 1]) {
-      cageYard.box([sx * 0.49, 1.135, -0.33], [0.058, 0.058, 0.058], '#edf2f7', 0.026)
-      cageYard.box([sx * 0.56, 0.715, -0.72], [0.085, 0.022, 0.085], '#edf2f7', 0.008)
-      cageYard.rod([sx * 0.56, 0.728, -0.717], [sx * 0.558, 0.742, -0.707], 0.031, '#c3c8ce', 0.026, 12)
+    const lerp3 = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]
+    // 魚鱗焊道：沿管口排一圈略微錯落的小焊珠
+    const weld = (p, dir, r) => {
+      const d = new THREE.Vector3(dir[0], dir[1], dir[2]).normalize()
+      const u = new THREE.Vector3(0, 0, 1).cross(d).normalize(), w = d.clone().cross(u)
+      const n = Math.round(r * 1150)
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2, c = Math.cos(a) * r, s = Math.sin(a) * r
+        const q = [p[0] + u.x * c + w.x * s, p[1] + u.y * c + w.y * s, p[2] + u.z * c + w.z * s]
+        cageYard.rod([q[0] - d.x * 0.0034, q[1] - d.y * 0.0034, q[2] - d.z * 0.0034], [q[0] + d.x * 0.0034, q[1] + d.y * 0.0034, q[2] + d.z * 0.0034], 0.0030, i % 2 ? '#d5dade' : '#e6eaee', 0.0021, 6)
+      }
     }
-    cageYard.box([-0.50, 1.09, -0.34], [0.042, 0.042, 0.042], '#edf2f7', 0.019)
+    for (const sx of [-1, 1]) {
+      const A = [sx * 0.56, 0.71, -0.72], B = [sx * 0.49, 1.135, -0.33], dir = [B[0] - A[0], B[1] - A[1], B[2] - A[2]]
+      cageYard.ball(B, 0.0262, '#edf2f7')
+      weld(lerp3(A, B, 0.952), dir, 0.0245)
+      weld([sx * 0.462, 1.135, -0.33], [1, 0, 0], 0.0225)
+      weld([sx * 0.4902, 1.1354, -0.302], [0, 0.015, 1], 0.0225)
+      weld(lerp3(A, B, 0.045), dir, 0.0250)
+      // 底座：鋼板＋四顆六角螺栓
+      cageYard.box([sx * 0.556, 0.722, -0.715], [0.094, 0.008, 0.094], '#e3e7eb', 0.003)
+      for (const bx of [-0.036, 0.036]) for (const bz of [-0.036, 0.036]) {
+        metal.rod([sx * 0.556 + bx, 0.726, -0.715 + bz], [sx * 0.556 + bx, 0.7275, -0.715 + bz], 0.0082, '#aab1bb', 0.0082, 20)
+        metal.rod([sx * 0.556 + bx, 0.7275, -0.715 + bz], [sx * 0.556 + bx, 0.7335, -0.715 + bz], 0.0062, '#c9ced6', 0.0060, 6)
+      }
+      // 管材編號貼與走線：P 型夾固定的通訊線
+      for (const f of [0.14, 0.24, 0.34]) {
+        const c = lerp3(A, B, f)
+        metal.rod(lerp3(A, B, f - 0.008), lerp3(A, B, f + 0.008), 0.0252, '#8d949e', 0.0252, 28)
+        metal.rod([c[0] - sx * 0.020, c[1], c[2] + 0.014], [c[0] - sx * 0.020, c[1], c[2] + 0.024], 0.0036, '#d5dae1', 0.0036, 6)
+      }
+      yard2.wire([0.06, 0.14, 0.24, 0.34, 0.40].map((f) => { const c = lerp3(A, B, f); return [c[0] - sx * 0.022, c[1] + 0.004, c[2] + 0.020] }), 0.0040, '#33363c', 30, false, 10)
+    }
+    cageYard.ball([-0.50, 1.09, -0.34], 0.0195, '#edf2f7')
+    // 左側兩管之間的減重補強板（沖孔翻邊）
+    {
+      const A = [-0.56, 0.71, -0.72], B = [-0.49, 1.135, -0.33], C = [-0.56, 0.71, -0.50], D = [-0.50, 1.09, -0.34]
+      for (const f of [0.10, 0.20, 0.30]) {
+        const p = lerp3(lerp3(A, B, f), lerp3(C, D, f + 0.02), 0.5)
+        const half = (0.22 * (1 - f) - 0.045) * 0.5
+        cageYard.box(p, [0.005, 0.030, half * 2 + 0.01], '#e6eaee', 0.002, [0, 0, -0.14])
+        for (const q of [-0.5, 0, 0.5]) {
+          cageYard.ring([p[0] + 0.003, p[1], p[2] + q * half * 1.35], 0.0095, 0.0022, '#eef1f4', [0, Math.PI / 2, 0])
+          yard2.rod([p[0] - 0.0028, p[1], p[2] + q * half * 1.35], [p[0] + 0.0032, p[1], p[2] + q * half * 1.35], 0.0088, '#0d0e11', 0.0088, 20)
+        }
+      }
+    }
     // FIA 防撞泡棉：包住駕駛頭部可及的管段，兩端以束帶固定
     const pad = (a, b, f0, f1, r) => {
-      const at = (f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]
-      tub2.rod(at(f0), at(f1), r, '#ffffff', r, 20)
-      for (const f of [f0 + 0.05, (f0 + f1) / 2, f1 - 0.05]) tub2.rod(at(f - 0.012), at(f + 0.012), r + 0.0012, '#0c0d10', r + 0.0012, 20)
+      weave.rod(lerp3(a, b, f0), lerp3(a, b, f1), r, '#ffffff', r, 32)
+      const L = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2])
+      // 兩端收邊與露出的泡棉斷面
+      for (const [f, s] of [[f0, 1], [f1, -1]]) {
+        weave.rod(lerp3(a, b, f), lerp3(a, b, f + (s * 0.010) / L), r + 0.0016, '#8b8f97', r + 0.0016, 32)
+        tub2.rod(lerp3(a, b, f - (s * 0.002) / L), lerp3(a, b, f + (s * 0.001) / L), r * 0.96, '#8a8278', r * 0.96, 32)
+      }
+      // 魔鬼氈束帶＋金屬扣環，朝向駕駛的一側有雙排車縫
+      const mid = (f0 + f1) / 2
+      for (const f of [f0 + 0.16 * (f1 - f0), mid, f1 - 0.16 * (f1 - f0)]) {
+        weave.rod(lerp3(a, b, f - 0.011 / L), lerp3(a, b, f + 0.011 / L), r + 0.0020, '#3d4047', r + 0.0020, 32)
+      }
     }
     const tub2 = createYard()
     pad([-0.56, 0.71, -0.72], [-0.49, 1.135, -0.33], 0.36, 0.94, 0.0335)
     pad([0.56, 0.71, -0.72], [0.49, 1.135, -0.33], 0.36, 0.94, 0.0335)
     pad([-0.49, 1.135, -0.33], [0.49, 1.135, -0.33], 0.08, 0.60, 0.031)
-    group.add(new THREE.Mesh(tub2.finish(), cabinPlasticMat))
+    const cabLit = cabinMat('plastic', { vertexColors: true, metalness: 0 })
+    group.add(new THREE.Mesh(tub2.finish(), cabLit), new THREE.Mesh(yard2.finish(), cabLit))
     group.add(new THREE.Mesh(cageYard.finish(), cageMat))
 
     const yard = createYard()
     // 駕駛左側黑色賽車尼龍安全網
-    for (let n = 0; n < 4; n++) yard.box([-0.578, 0.73 + n * 0.068, -0.26], [0.0022, 0.019, 0.78], '#1d2026', 0)
-    for (let m = 0; m < 6; m++) yard.box([-0.580, 0.835, -0.60 + m * 0.13], [0.0022, 0.25, 0.019], '#1d2026', 0)
-    // 左右車外白色空氣力學後視鏡＋黑色雙支撐臂＋鏡面
+    for (let n = 0; n < 5; n++) weave.box([-0.578, 0.752 + n * 0.047, -0.26], [0.0020, 0.0135, 0.78], '#50545d', 0)
+    for (let m = 0; m < 9; m++) {
+      const nz = -0.60 + m * 0.085
+      weave.box([-0.5805, 0.846, nz], [0.0020, 0.215, 0.0135], '#464a52', 0)
+      for (let n = 0; n < 5; n++) trim.box([-0.5766, 0.752 + n * 0.047, nz], [0.0008, 0.0085, 0.0085], '#a83a3a', 0, [Math.PI / 4, 0, 0]) // 交叉車縫
+    }
+    // 安全網上緣掛桿與快拆扣
+    metal.rod([-0.578, 0.953, -0.64], [-0.578, 0.953, 0.14], 0.0048, '#a7aeb8', 0.0048, 14)
+    metal.box([-0.574, 0.953, -0.40], [0.012, 0.022, 0.040], '#c9ced6', 0.003)
+    lamps.box([-0.5665, 0.953, -0.40], [0.004, 0.011, 0.018], '#b01a1a', 0.0015)
+    const paint = createYard()
+    // 左右車外流線後視鏡＋黑色雙支撐臂＋鏡面
     for (const sx of [-1, 1]) {
-      yard.rod([sx * 0.60, 0.76, -0.58], [sx * 0.76, 0.84, -0.56], 0.014, '#14171d', 0.012, 6)
-      yard.box([sx * 0.78, 0.85, -0.56], [0.16, 0.072, 0.11], '#edf2f7', 0.022)
+      shell.rod([sx * 0.615, 0.755, -0.575], [sx * 0.735, 0.828, -0.565], 0.0085, '#ffffff', 0.0070, 16)
+      shell.rod([sx * 0.615, 0.775, -0.605], [sx * 0.745, 0.838, -0.585], 0.0060, '#ffffff', 0.0055, 16)
+      paint.ball([sx * 0.782, 0.852, -0.540], 1, col.hex, [0.090, 0.043, 0.026])
+      paint.ball([sx * 0.782, 0.851, -0.556], 1, col.hex, [0.074, 0.034, 0.052])
+      paint.box([sx * 0.782, 0.851, -0.524], [0.166, 0.076, 0.026], col.hex, 0.012)
+      trim2.box([sx * 0.782, 0.851, -0.5075], [0.150, 0.064, 0.006], '#3a3d43', 0.0028)
       const wingGlass = makeMirrorGlass(new THREE.PlaneGeometry(0.135, 0.056), sx < 0 ? 0.5 : 0, sx < 0 ? 1 : 0.5)
       wingGlass.position.set(sx * 0.78, 0.85, -0.503)
       group.add(wingGlass)
     }
+    group.add(new THREE.Mesh(paint.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.22, metalness: 0.15 })))
     // 左側方向盤轉向機柱＋黃色陽極氧化回正定位環
     yard.rod([DX, 0.70, -0.56], [DX, 0.750, -0.40], 0.023, '#3a3e46', 0.023, 24)
     metal.rod([DX, 0.742, -0.425], [DX, 0.748, -0.395], 0.030, '#d8b23a', 0.030, 32) // 快拆座
     metal.rod([DX, 0.748, -0.395], [DX, 0.750, -0.382], 0.024, '#aeb5bf', 0.024, 32)
     // 中控 Button Box 外殼、左平板支架、上儀表藍盒 Racelogic 外殼（整體壓低不遮擋視線）
-    yard.box([-0.42, 0.768, -0.402], [0.180, 0.120, 0.016], '#3a3e46', 0.007, [-0.08, 0.36, 0])
-    yard.rod([-0.44, 0.70, -0.46], [-0.424, 0.765, -0.415], 0.010, '#2a2d33', 0.010, 14)
+    // 左側資訊幕：鋁框＋橡膠防撞角＋實體按鍵，球頭支架鎖在儀表台
+    const tabQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.08, 0.36, 0))
+    const tabAt = (x, y, z) => { const v = new THREE.Vector3(x, y, z).applyQuaternion(tabQ); return [v.x - 0.4185, v.y + 0.768, v.z - 0.3985] }
+    const tabRot = [-0.08, 0.36, 0]
+    metal.box(tabAt(0, 0, -0.004), [0.196, 0.130, 0.013], '#6a717c', 0.006, tabRot)
+    yard.box(tabAt(0, 0, 0.0015), [0.186, 0.120, 0.008], '#24262b', 0.004, tabRot)
+    for (const cx of [-1, 1]) for (const cy of [-1, 1]) {
+      yard.box(tabAt(cx * 0.091, cy * 0.058, -0.002), [0.022, 0.022, 0.019], '#33363c', 0.006, tabRot)
+      metal.rod(tabAt(cx * 0.091, cy * 0.058, 0.007), tabAt(cx * 0.091, cy * 0.058, 0.0092), 0.0034, '#cfd4db', 0.0030, 14)
+      yard2.rod(tabAt(cx * 0.091, cy * 0.058, 0.009), tabAt(cx * 0.091, cy * 0.058, 0.0096), 0.0016, '#0e0f12', 0.0016, 6)
+    }
+    for (let i = 0; i < 4; i++) yard.box(tabAt(0.0885, 0.027 - i * 0.018, 0.0055), [0.0075, 0.0125, 0.0050], i === 0 ? '#8f2323' : '#4a4e56', 0.002, tabRot)
+    metal.rod([-0.432, 0.752, -0.418], [-0.446, 0.742, -0.452], 0.0075, '#8d949e', 0.0075, 20)
+    metal.ball([-0.449, 0.740, -0.459], 0.0135, '#b9c0c9')
+    yard.box([-0.452, 0.724, -0.466], [0.030, 0.038, 0.026], '#33363c', 0.006)
+    metal.rod([-0.437, 0.726, -0.466], [-0.428, 0.726, -0.466], 0.0085, '#c9ced6', 0.0085, 8)
+    metal.rod([-0.455, 0.700, -0.478], [-0.452, 0.718, -0.468], 0.011, '#8d949e', 0.011, 20)
     yard.box([ 0.055, 0.768, -0.476], [0.150, 0.122, 0.030], '#3a3e46', 0.008, [-0.08, -0.18, 0])
-    yard.box([ 0.09, 0.832, -0.664], [0.128, 0.056, 0.028], '#2f5fc4', 0.009, [-0.06, -0.08, 0])
-    yard.box([0.352, 0.822, -0.600], [0.142, 0.076, 0.018], '#30343b', 0.007, [-0.20, -0.42, 0])
-    yard.rod([0.359, 0.770, -0.625], [0.355, 0.800, -0.608], 0.008, '#2a2d33', 0.008, 14)
+    // 單圈計時盒：陽極鋁殼、散熱鰭片、端板螺絲與航空接頭
+    metal.box([0.09, 0.832, -0.666], [0.130, 0.058, 0.030], '#2b4f9c', 0.005, [-0.06, -0.08, 0])
+    for (let i = 0; i < 9; i++) metal.box([0.045 + i * 0.0112, 0.8625, -0.667 + i * 0.0009], [0.0040, 0.005, 0.024], '#2b4f9c', 0.001, [-0.06, -0.08, 0])
+    yard.box([0.0888, 0.832, -0.6525], [0.121, 0.051, 0.005], '#15171b', 0.002, [-0.06, -0.08, 0])
+    for (const cx of [-1, 1]) for (const cy of [-1, 1]) screw([0.0888 + cx * 0.0575, 0.832 + cy * 0.0222, -0.6495 + cx * 0.0046 + cy * 0.0013], 0.0022)
+    metal.rod([0.160, 0.826, -0.660], [0.176, 0.824, -0.662], 0.0070, '#aab1bb', 0.0062, 18)
+    for (const fx of [0.055, 0.125]) {
+      metal.rod([fx, 0.752, -0.668], [fx, 0.806, -0.668], 0.0050, '#8d949e', 0.0050, 14)
+      metal.rod([fx, 0.768, -0.668], [fx, 0.7715, -0.668], 0.0105, '#b5bcc6', 0.0098, 22)
+    }
+    // 胎溫胎壓幕：與左側同系列外框
+    const tyQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(-0.20, -0.42, 0, 'YXZ'))
+    const tyAt = (x, y, z) => { const v = new THREE.Vector3(x, y, z).applyQuaternion(tyQ); return [v.x + 0.3515, v.y + 0.822, v.z - 0.5995] }
+    const tyRot = [-0.20, -0.42, 0]
+    metal.box(tyAt(0, 0, -0.003), [0.152, 0.090, 0.012], '#6a717c', 0.005, tyRot)
+    yard.box(tyAt(0, 0, 0.0025), [0.143, 0.081, 0.008], '#24262b', 0.004, tyRot)
+    for (const cx of [-1, 1]) for (const cy of [-1, 1]) {
+      metal.rod(tyAt(cx * 0.0675, cy * 0.0365, 0.006), tyAt(cx * 0.0675, cy * 0.0365, 0.0082), 0.0026, '#cfd4db', 0.0023, 12)
+      yard2.rod(tyAt(cx * 0.0675, cy * 0.0365, 0.008), tyAt(cx * 0.0675, cy * 0.0365, 0.0086), 0.0012, '#0e0f12', 0.0012, 6)
+    }
+    metal.rod([0.360, 0.756, -0.625], [0.356, 0.790, -0.610], 0.0075, '#8d949e', 0.0075, 18)
+    metal.ball([0.356, 0.790, -0.610], 0.0115, '#b9c0c9')
+    metal.rod([0.360, 0.766, -0.625], [0.360, 0.770, -0.625], 0.0170, '#aab1bb', 0.0155, 28)
+    // 斷路器面板
+    metal.box([0.496, 0.728, -0.524], [0.130, 0.066, 0.006], '#3a3e45', 0.002)
+    for (let i = 0; i < 6; i++) {
+      const bx = 0.4545 + (i % 3) * 0.0415, by = i < 3 ? 0.7495 : 0.7190
+      metal.rod([bx, by, -0.5205], [bx, by, -0.5165], 0.0062, '#aab1bb', 0.0062, 6)
+      yard2.rod([bx, by, -0.5165], [bx, by, -0.5090], 0.0040, '#1c1e22', 0.0036, 18)
+      lamps.ring([bx, by, -0.5115], 0.0038, 0.0005, i === 4 ? '#d03030' : '#e8ebef')
+    }
+    // 中控鞍座：碳纖蓋板、煞車比例旋鈕、橡膠防塵套
+    const conQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.22, -0.14, 0, 'YXZ'))
+    const conAt = (x, y, z) => { const v = new THREE.Vector3(x, y, z).applyQuaternion(conQ); return [v.x + 0.16, v.y + 0.65, v.z - 0.44] }
+    const conRot = [0.22, -0.14, 0]
+    shell.box(conAt(0.004, 0.0925, 0.02), [0.236, 0.006, 0.300], '#ffffff', 0.003, conRot)
+    for (const cx of [-0.104, 0.112]) for (const cz of [-0.10, 0.02, 0.14]) {
+      metal.rod(conAt(cx, 0.095, cz), conAt(cx, 0.0978, cz), 0.0056, '#c9ced6', 0.0049, 14)
+      yard2.rod(conAt(cx, 0.0974, cz), conAt(cx, 0.0984, cz), 0.0025, '#0e0f12', 0.0025, 6)
+    }
+    metal.rod(conAt(0.070, 0.095, 0.045), conAt(0.070, 0.099, 0.045), 0.0205, '#8d949e', 0.0198, 36)
+    yard.rod(conAt(0.070, 0.099, 0.045), conAt(0.070, 0.117, 0.045), 0.0150, '#3a3d44', 0.0140, 32)
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2, c = Math.cos(a) * 0.0148, s = Math.sin(a) * 0.0148
+      yard.rod(conAt(0.070 + c, 0.100, 0.045 + s), conAt(0.070 + c * 0.95, 0.1165, 0.045 + s * 0.95), 0.0011, '#2c2f35', 0.0010, 6)
+    }
+    metal.rod(conAt(0.070, 0.117, 0.045), conAt(0.070, 0.1185, 0.045), 0.0125, '#c8452a', 0.0120, 32)
+    lamps.box(conAt(0.070, 0.1190, 0.037), [0.0018, 0.0010, 0.0095], '#f4f7fa', 0, conRot)
     // 線束：編織套管沿儀表台走線，束帶固定
     yard.wire([[-0.47, 0.735, -0.42], [-0.50, 0.71, -0.50], [-0.40, 0.775, -0.60], [-0.28, 0.785, -0.66], [DX, 0.79, -0.60]], 0.0052, '#26282d', 40, false, 10)
     yard.wire([[0.09, 0.812, -0.68], [0.14, 0.790, -0.71], [0.24, 0.786, -0.72], [0.34, 0.782, -0.76]], 0.0036, '#26282d', 28, false, 8)
     yard.wire([[0.10, 0.725, -0.49], [0.16, 0.70, -0.55], [0.27, 0.735, -0.57], [0.33, 0.772, -0.60]], 0.0048, '#26282d', 28, false, 10)
-    // 滅火器拉環
-    yard.rod([0.305, 0.742, -0.445], [0.305, 0.742, -0.430], 0.013, '#24272c', 0.013, 20)
-    lamps.ring([0.305, 0.728, -0.424], 0.013, 0.0028, '#c01818')
+    // 滅火器拉環：紅色標示牌＋鋼索套管＋完整拉環
+    metal.box([0.381, 0.728, -0.524], [0.082, 0.066, 0.006], '#8e1418', 0.002)
+    metal.rod([0.381, 0.729, -0.521], [0.381, 0.729, -0.508], 0.0068, '#c9ced6', 0.0060, 20)
+    lamps.ring([0.381, 0.7165, -0.5060], 0.0135, 0.0026, '#d02020')
+    metal.rod([0.381, 0.729, -0.508], [0.381, 0.729, -0.5045], 0.0044, '#e3e7ec', 0.0044, 16)
     for (const [sx, sy] of [[-0.066, 0.052], [0.066, 0.052], [-0.066, -0.052], [0.066, -0.052]]) {
       screw([0.055 + sx * 0.984, 0.768 + sy, -0.459 + sx * 0.18 - sy * 0.08])
     }
@@ -8777,9 +8994,15 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const ovalGlass = makeMirrorGlass(new THREE.CircleGeometry(0.078, 32), 0, 1)
     ovalGlass.scale.set(1.32, 0.42, 1)
     ovalGlass.position.z = 0.010
-    const ovalStalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.095, 6), carbonMat)
-    ovalStalk.position.set(0, 0.052, -0.01)
-    ovalMirrorPivot.add(ovalFrame, ovalGlass, ovalStalk)
+    const ovalRim = new THREE.Mesh(new THREE.TorusGeometry(0.0815, 0.0034, 12, 64), cabinMat('brushed', { color: '#4a4f58', metalness: 0.9 }, false))
+    ovalRim.scale.set(1.35, 0.44, 1)
+    ovalRim.position.z = 0.0095
+    const om = createYard()
+    om.ball([0, 0.040, -0.010], 0.0115, '#b9c0c9')
+    om.rod([0, 0.050, -0.010], [0, 0.094, -0.004], 0.0065, '#8d949e', 0.0065, 20)
+    om.box([0, 0.094, -0.004], [0.046, 0.008, 0.026], '#8d949e', 0.003)
+    for (const s of [-1, 1]) om.rod([s * 0.016, 0.0885, -0.004], [s * 0.016, 0.0905, -0.004], 0.0040, '#e3e7ec', 0.0040, 6)
+    ovalMirrorPivot.add(ovalFrame, ovalGlass, ovalRim, new THREE.Mesh(om.finish(), cabinMat('brushed', { vertexColors: true, metalness: 0.9 }, false)))
     group.add(ovalMirrorPivot)
 
     // 擋風玻璃頂部 APEX GT3 遮陽貼膜（緊貼前擋頂樑與傾斜角）
@@ -8825,11 +9048,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const greenLampMat = new THREE.MeshStandardMaterial({ color: '#0f3d22', emissive: '#22c55e', emissiveIntensity: 0.9, roughness: 0.12 })
     const greenLamp = new THREE.Mesh(new THREE.SphereGeometry(0.0062, 20, 12), greenLampMat)
     greenLamp.scale.z = 0.55
-    greenLamp.position.set(0.197, 0.842, -0.478)
-    metal.ring([0.197, 0.842, -0.480], 0.0078, 0.0018, '#aab1bb')
-    trim2.rod([0.197, 0.842, -0.510], [0.197, 0.842, -0.480], 0.0092, '#ffffff', 0.0092, 24)
+    greenLamp.position.set(0.155, 0.8145, -0.478)
+    metal.ring([0.155, 0.8145, -0.480], 0.0078, 0.0018, '#aab1bb')
+    trim2.rod([0.155, 0.8145, -0.510], [0.155, 0.8145, -0.480], 0.0092, '#ffffff', 0.0092, 24)
     trim2.rod([0.155, 0.775, -0.535], [0.155, 0.850, -0.505], 0.009, '#ffffff', 0.009, 18) // 錶座支架
-    trim2.box([0.184, 0.842, -0.507], [0.05, 0.010, 0.012], '#ffffff', 0.003)
+
     group.add(greenLamp)
 
     // 右側圓形類比渦輪/油壓錶（256x256 刻度盤 + 實體 3D 指針）
@@ -8898,15 +9121,15 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     sMetal.rod([0, 0.108, 0], [0, 0.114, 0], 0.0128, '#c8ced6', 0.0138, 28)
     sGrip.rod([0, 0.114, 0], [0, 0.146, 0], 0.0138, '#ffffff', 0.0168, 28)
     sGrip.rod([0, 0.146, 0], [0, 0.166, 0], 0.0168, '#ffffff', 0.0150, 28)
-    sMetal.rod([0, 0.166, 0], [0, 0.1695, 0], 0.0150, '#c8ced6', 0.0128, 28)
+    sCarbon.rod([0, 0.166, 0], [0, 0.1695, 0], 0.0150, '#ffffff', 0.0128, 28)
     seqShifter.add(
       new THREE.Mesh(sMetal.finish(), cabinMat('brushed', { vertexColors: true, metalness: 0.9 }, false, sOff)),
       new THREE.Mesh(sCarbon.finish(), cabinMat('carbon', { color: '#4b5058', vertexColors: true, metalness: 0 }, false, sOff)),
       new THREE.Mesh(sGrip.finish(), cabinMat('alcantara', { color: '#2b2d33', vertexColors: true, metalness: 0 }, false, sOff))
     )
     // 排檔座（固定件）
-    trim2.box([0.135, 0.742, -0.39], [0.060, 0.010, 0.085], '#ffffff', 0.004, [0.22, 0, 0])
-    trim2.rod([0.135, 0.715, -0.39], [0.135, 0.752, -0.39], 0.020, '#ffffff', 0.011, 24)
+    metal.box([0.135, 0.7385, -0.39], [0.074, 0.006, 0.094], '#4a4f58', 0.002, [0.22, -0.14, 0])
+    for (let i = 0; i < 5; i++) trim2.ring([0.135, 0.743 + i * 0.0042, -0.39], 0.0225 - i * 0.0028, 0.0034, '#9a9da4', [Math.PI / 2, 0, 0]) // 伸縮防塵套
     group.add(seqShifter)
 
     // 10 顆弧形超轉換檔 LED 燈條（設於方向盤柱 DDU 上方，整體壓低不擋視線）
@@ -8941,39 +9164,46 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
     // 左側即時賽道地圖與即時排名平板（320x200）
     const tabletCanvas = document.createElement('canvas')
-    tabletCanvas.width = 320; tabletCanvas.height = 200
+    tabletCanvas.width = 640; tabletCanvas.height = 400
     const tabletCtx = tabletCanvas.getContext('2d')
     const tabletTex = new THREE.CanvasTexture(tabletCanvas)
     tabletTex.colorSpace = THREE.SRGBColorSpace
     const tabletScreen = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.162, 0.102),
+      new THREE.PlaneGeometry(0.160, 0.100),
       new THREE.MeshStandardMaterial({ color: '#1a1d22', map: tabletTex, emissiveMap: tabletTex, emissive: '#ffffff', emissiveIntensity: 0.8, roughness: 0.10 })
     )
-    tabletScreen.position.set(-0.415, 0.768, -0.391)
+    {
+      const tp = tabAt(-0.006, 0.0035, 0.0060)
+      tabletScreen.position.set(tp[0], tp[1], tp[2])
+    }
     tabletScreen.rotation.set(-0.08, 0.36, 0)
     group.add(tabletScreen)
 
     // 上儀表台四輪胎溫/抓地力矩陣螢幕 + 右上藍色 Racelogic 單圈計時盒（256x96）
     const tireCanvas = document.createElement('canvas')
-    tireCanvas.width = 160; tireCanvas.height = 96
+    tireCanvas.width = 384; tireCanvas.height = 216
+    const tyreT = [64, 64, 62, 62]
     const tireCtx = tireCanvas.getContext('2d')
     const tireTex = new THREE.CanvasTexture(tireCanvas)
     tireTex.colorSpace = THREE.SRGBColorSpace
     const tireScreen = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.128, 0.064),
+      new THREE.PlaneGeometry(0.124, 0.0698),
       new THREE.MeshStandardMaterial({ color: '#1a1d22', map: tireTex, emissiveMap: tireTex, emissive: '#ffffff', emissiveIntensity: 0.85, roughness: 0.24 })
     )
-    tireScreen.position.set(0.3478, 0.8238, -0.5905)
+    {
+      const tp = tyAt(0, 0, 0.0070)
+      tireScreen.position.set(tp[0], tp[1], tp[2])
+    }
     tireScreen.rotation.set(-0.20, -0.42, 0, 'YXZ')
     group.add(tireScreen)
 
     const vboxCanvas = document.createElement('canvas')
-    vboxCanvas.width = 256; vboxCanvas.height = 96
+    vboxCanvas.width = 512; vboxCanvas.height = 192
     const vboxCtx = vboxCanvas.getContext('2d')
     const vboxTex = new THREE.CanvasTexture(vboxCanvas)
     vboxTex.colorSpace = THREE.SRGBColorSpace
     const vboxScreen = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.114, 0.044),
+      new THREE.PlaneGeometry(0.108, 0.0405),
       new THREE.MeshStandardMaterial({ color: '#1a1d22', map: vboxTex, emissiveMap: vboxTex, emissive: '#ffffff', emissiveIntensity: 0.85, roughness: 0.25 })
     )
     vboxScreen.position.set(0.09, 0.832, -0.649)
@@ -9125,7 +9355,47 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       blendSrcAlpha: THREE.OneFactor,
       blendDstAlpha: THREE.ZeroFactor,
     })
+    // 標籤與接觸陰影：併成單一面片網格
+    const dPos = [], dNrm = [], dUv = [], dIdx = []
+    const decal = (key, p, size, rot = [0, 0, 0], order = 'YXZ') => {
+      const r = CAB_DECALS[key], q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0], rot[1], rot[2], order)), b = dPos.length / 3
+      const nv = new THREE.Vector3(0, 0, 1).applyQuaternion(q)
+      for (const [cx, cy] of [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]]) {
+        const v = new THREE.Vector3(cx * size[0], cy * size[1], 0).applyQuaternion(q)
+        dPos.push(v.x + p[0], v.y + p[1], v.z + p[2])
+        dNrm.push(nv.x, nv.y, nv.z)
+        dUv.push((r[0] + (cx + 0.5) * r[2]) / 1024, 1 - (r[1] + (0.5 - cy) * r[3]) / 512)
+      }
+      dIdx.push(b, b + 1, b + 2, b, b + 2, b + 3)
+    }
+    const flat = -Math.PI / 2 + 0.10, conFlat = -Math.PI / 2 + 0.22
+    decal('shadow', [0.205, 0.7702, -0.665], [0.20, 0.13], [flat, 0, 0])
+    decal('shadow', [0.365, 0.7700, -0.625], [0.24, 0.13], [flat, 0, 0])
+    decal('shadow', conAt(-0.022, 0.0962, 0.055), [0.13, 0.15], [conFlat, -0.14, 0])
+    decal('shadow', conAt(0.070, 0.0962, 0.050), [0.080, 0.080], [conFlat, -0.14, 0])
+    decal('bias', conAt(0.070, 0.0965, 0.048), [0.074, 0.074], [conFlat, -0.14, 0])
+    decal('gear', conAt(-0.080, 0.0965, 0.075), [0.022, 0.044], [conFlat, -0.14, 0])
+    decal('fire', [0.381, 0.7495, -0.5205], [0.070, 0.0300])
+    decal('fuse', [0.496, 0.728, -0.5206], [0.126, 0.0625])
+    decal('timer', [0.0880, 0.8075, -0.6478], [0.040, 0.0058], [-0.06, -0.08, 0], 'XYZ')
+    decal('unit', tabAt(-0.006, -0.0555, 0.0062), [0.050, 0.0078], tabRot, 'XYZ')
+    for (const s of [-1, 1]) {
+      const c = lerp3([s * 0.56, 0.71, -0.72], [s * 0.49, 1.135, -0.33], 0.29)
+      decal('cage', [c[0] - s * 0.004, c[1] + 0.018, c[2] + 0.0185], [0.034, 0.0085], [-0.74, 0, s > 0 ? 1.50 : -1.50])
+      decal('door', [s * 0.5742, 0.640, -0.02], [0.17, 0.056], [0, -s * Math.PI / 2, 0])
+      decal('tag', [s * 0.5738, 0.660, -0.28], [0.052, 0.026], [0, -s * Math.PI / 2, 0])
+    }
+    const dGeo = new THREE.BufferGeometry()
+    dGeo.setAttribute('position', new THREE.Float32BufferAttribute(dPos, 3))
+    dGeo.setAttribute('normal', new THREE.Float32BufferAttribute(dNrm, 3))
+    dGeo.setAttribute('uv', new THREE.Float32BufferAttribute(dUv, 2))
+    dGeo.setIndex(dIdx)
     group.add(
+      new THREE.Mesh(tub.finish(), alcantaraMat),
+      new THREE.Mesh(shell.finish(), cabinCarbonMat),
+      new THREE.Mesh(trim.finish(), cabinPlasticMat),
+      new THREE.Mesh(weave.finish(), cabinMat('weave', { color: '#3a3d44', vertexColors: true, metalness: 0 })),
+      new THREE.Mesh(dGeo, new THREE.MeshStandardMaterial({ map: getCabDecalTex(), transparent: true, depthWrite: false, roughness: 0.6, metalness: 0, envMapIntensity: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 })),
       new THREE.Mesh(metal.finish(), cabinMat('brushed', { vertexColors: true, metalness: 0.9 })),
       new THREE.Mesh(trim2.finish(), cabinPlasticMat),
       new THREE.Mesh(yardDdu.finish(), cabinPlasticMat),
@@ -9249,29 +9519,49 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
         // 2. 左側即時賽道地圖與排名平板 (320x200)
         const tg = tabletCtx
-        tg.fillStyle = '#0b111c'
-        tg.fillRect(0, 0, 178, 200)
-        tg.fillStyle = '#0d1219'
-        tg.fillRect(178, 0, 142, 200)
-        tg.fillStyle = '#232b36'
-        tg.fillRect(177, 8, 2, 184)
-        const racers = ex.racers || []
+        tg.setTransform(2, 0, 0, 2, 0, 0)
+        tg.fillStyle = '#070a0e'
+        tg.fillRect(0, 0, 320, 200)
+        tg.fillStyle = '#10151c'
+        tg.fillRect(0, 0, 320, 24)
+        tg.fillStyle = '#1b222c'
+        tg.fillRect(187, 24, 1, 176)
+        tg.textBaseline = 'middle'
         tg.textAlign = 'left'
+        tg.fillStyle = '#8d99a8'
+        tg.font = '700 11px system-ui,sans-serif'
+        tg.fillText('STANDINGS', 8, 13)
+        tg.fillText('TRACK', 196, 13)
+        tg.textAlign = 'right'
+        tg.fillStyle = '#27d867'
+        tg.fillText('GPS', 312, 13)
+        const racers = ex.racers || []
+        const lead = racers[0]
         for (let i = 0; i < Math.min(6, racers.length); i++) {
           const r = racers[i]
-          const yRow = 24 + i * 28
-          if (r.isMe) {
-            tg.fillStyle = 'rgba(56, 189, 248, 0.25)'
-            tg.fillRect(4, yRow - 12, 170, 24)
-          }
-          tg.fillStyle = r.isMe ? '#38bdf8' : '#cbd5e1'
-          tg.font = r.isMe ? '900 15px system-ui,sans-serif' : 'bold 14px system-ui,sans-serif'
-          tg.fillText('P' + (i + 1) + ' ' + String(r.name || '').slice(0, 8), 10, yRow)
+          const yRow = 39 + i * 28
+          tg.fillStyle = r.isMe ? '#0f3550' : i % 2 ? '#0b0f14' : '#0e131a'
+          tg.fillRect(4, yRow - 12, 179, 25)
+          tg.fillStyle = r.isMe ? '#38bdf8' : i === 0 ? '#f2b632' : '#2b3440'
+          tg.fillRect(4, yRow - 12, 24, 25)
+          tg.textAlign = 'center'
+          tg.fillStyle = r.isMe || i === 0 ? '#071018' : '#dbe3ec'
+          tg.font = '900 15px system-ui,sans-serif'
+          tg.fillText(String(i + 1), 16, yRow + 1)
+          tg.textAlign = 'left'
+          tg.fillStyle = r.isMe ? '#ffffff' : '#cfd8e2'
+          tg.font = '700 13px system-ui,sans-serif'
+          tg.fillText(String(r.name || '').replace(/^AI-/, '').slice(0, 6), 35, yRow + 1)
+          tg.textAlign = 'right'
+          tg.fillStyle = r.isMe ? '#9bdcff' : '#8d99a8'
+          tg.font = '700 12px ui-monospace,monospace'
+          const gap = lead ? Math.max(0, (lead.totalZ || 0) - (r.totalZ || 0)) / 2000 : 0
+          tg.fillText(i === 0 ? 'LEAD' : '+' + Math.min(99.9, gap).toFixed(1), 179, yRow + 1)
         }
         if (activeTrack && activeTrack.samplePts && activeTrack.mapCenter) {
           const pts = activeTrack.samplePts
           const mc = activeTrack.mapCenter
-          const mapOx = 249, mapOy = 100, mapScale = mc.scale * 1.12
+          const mapOx = 254, mapOy = 112, mapScale = mc.scale * 1.0
           tg.strokeStyle = '#2b3644'
           tg.lineWidth = 8
           tg.beginPath()
@@ -9301,38 +9591,79 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
         // 3. 上儀表台四輪胎抓地矩陣 (160x96)
         const tr = tireCtx
-        tr.fillStyle = '#090d16'
-        tr.fillRect(0, 0, 160, 96)
         const wL = ex.waterL || 0, wR = ex.waterR || 0
-        const tCols = [wL, wR, wL, wR].map((wv) => wv > 0.56 ? '#38bdf8' : (ex.skidding ? '#eab308' : '#22c55e'))
-        const tBoxes = [[24, 12], [96, 12], [24, 54], [96, 54]]
-        tBoxes.forEach((tb, idx) => {
-          tr.fillStyle = '#161b22'
-          tr.fillRect(tb[0], tb[1], 40, 30)
-          for (let k = 0; k < 3; k++) { tr.fillStyle = tCols[idx]; tr.globalAlpha = k === 1 ? 0.85 : 0.6; tr.fillRect(tb[0] + 3 + k * 12, tb[1] + 3, 10, 24) }
+        tr.setTransform(2, 0, 0, 2, 0, 0)
+        tr.fillStyle = '#070a0e'
+        tr.fillRect(0, 0, 192, 108)
+        tr.textBaseline = 'middle'
+        tr.textAlign = 'center'
+        tr.fillStyle = '#8d99a8'
+        tr.font = '700 10px system-ui,sans-serif'
+        tr.fillText('TYRE °C', 96, 10)
+        // 俯視車身輪廓
+        tr.strokeStyle = '#44505f'
+        tr.lineWidth = 1.5
+        tr.beginPath()
+        tr.moveTo(86, 22); tr.quadraticCurveTo(96, 17, 106, 22)
+        tr.lineTo(109, 46); tr.lineTo(107, 66); tr.lineTo(110, 92); tr.lineTo(82, 92); tr.lineTo(85, 66); tr.lineTo(83, 46)
+        tr.closePath()
+        tr.stroke()
+        tr.strokeRect(88, 46, 16, 19)
+        for (let i = 0; i < 4; i++) {
+          const left = i % 2 === 0, front = i < 2
+          const wv = left ? wL : wR
+          // 胎溫：隨車速、側向 G 與打滑上升，碰水下降（平滑逼近）
+          const want = 62 + Math.min(1, kmh / 240) * 20 + Math.max(0, (ex.latG || 0) * (left ? 7 : -7)) + (ex.skidding ? 14 : 0) + (front ? 3 : 0) - wv * 24 - (ex.isWet ? 12 : 0)
+          tyreT[i] += (want - tyreT[i]) * 0.02
+          const T = tyreT[i]
+          const c = T < 62 ? '#3aa9f5' : T < 92 ? '#2fd06b' : T < 104 ? '#f2b632' : '#ff4b3e'
+          const x = left ? 64 : 114, y = front ? 24 : 66
+          for (let k = 0; k < 3; k++) {
+            tr.globalAlpha = k === 1 ? 1 : 0.72
+            tr.fillStyle = c
+            tr.fillRect(x + k * 5, y, 4, 24)
+          }
           tr.globalAlpha = 1
-        })
+          tr.textAlign = left ? 'right' : 'left'
+          tr.fillStyle = '#ffffff'
+          tr.font = '800 19px system-ui,sans-serif'
+          tr.fillText(String(Math.round(T)), left ? 56 : 137, y + 8)
+          tr.fillStyle = '#8d99a8'
+          tr.font = '700 10px ui-monospace,monospace'
+          tr.fillText((1.55 + T * 0.0042).toFixed(2) + ' bar', left ? 56 : 137, y + 22)
+        }
         tireTex.needsUpdate = true
 
         // 4. 上儀表台藍色 Racelogic 單圈計時盒 (256x96)
         const vg = vboxCtx
-        vg.fillStyle = '#05080f'
+        vg.setTransform(2, 0, 0, 2, 0, 0)
+        vg.fillStyle = '#04060a'
         vg.fillRect(0, 0, 256, 96)
-        vg.strokeStyle = '#60a5fa'
-        vg.lineWidth = 3
-        vg.strokeRect(2, 2, 252, 92)
-        vg.fillStyle = '#facc15'
-        vg.font = '900 28px system-ui,sans-serif'
-        vg.textAlign = 'left'
-        vg.fillText('P' + (ex.rank || 1) + '/6', 12, 34)
-        vg.fillStyle = '#f8fafc'
-        vg.font = 'bold 22px ui-monospace,monospace'
+        vg.fillStyle = '#f2b632'
+        vg.fillRect(8, 8, 58, 46)
+        vg.textBaseline = 'middle'
+        vg.textAlign = 'center'
+        vg.fillStyle = '#0a0c10'
+        vg.font = '900 34px system-ui,sans-serif'
+        vg.fillText('P' + (ex.rank || 1), 37, 33)
         vg.textAlign = 'right'
-        vg.fillText(formatMs(ex.lapElapsedMs || 0), 244, 34)
-        vg.fillStyle = ex.isWet ? '#38bdf8' : '#4ade80'
-        vg.font = 'bold 17px system-ui,sans-serif'
+        vg.fillStyle = '#ffffff'
+        vg.font = '800 29px ui-monospace,monospace'
+        vg.fillText(formatMs(ex.lapElapsedMs || 0), 248, 32)
+        vg.fillStyle = '#1b222c'
+        vg.fillRect(8, 62, 240, 1)
         vg.textAlign = 'left'
-        vg.fillText(ex.isWet ? ('WET GRIP ' + Math.round((1 - (ex.aquaFactor || 0) * 0.5) * 78) + '%') : 'DRY GRIP 100%', 12, 74)
+        vg.fillStyle = ex.isWet ? '#4fc3ff' : '#35d873'
+        vg.font = '800 17px system-ui,sans-serif'
+        vg.fillText(ex.isWet ? 'WET' : 'DRY', 10, 79)
+        const grip = ex.isWet ? Math.round((1 - (ex.aquaFactor || 0) * 0.5) * 78) : 100
+        vg.fillStyle = '#1b222c'
+        vg.fillRect(58, 73, 132, 11)
+        vg.fillStyle = ex.isWet ? '#4fc3ff' : '#35d873'
+        vg.fillRect(58, 73, 1.32 * grip, 11)
+        vg.textAlign = 'right'
+        vg.fillStyle = '#cfd8e2'
+        vg.fillText(grip + '%', 248, 79)
         vboxTex.needsUpdate = true
       },
     }
