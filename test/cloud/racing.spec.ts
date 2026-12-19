@@ -197,5 +197,13 @@ describe('racing room engine', () => {
 		expect(RACING_CLIENT_JS).toContain('attribute vec3 aBldgCol;')
 		expect(RACING_CLIENT_JS).toContain('BLDG_ROOFS[bp.styleId]')
 		expect(RACING_CLIENT_JS).toContain("'bot_pine_bough_v2'")
+		// 體驗層：駕照挑戰資料表、三段計時、重播機位射線檢查、成績單
+		expect(RACING_CLIENT_JS).toContain('const RX_CHALLENGES = [')
+		expect(RACING_CLIENT_JS).toContain('__RACE_CHALLENGES__')
+		expect(RACING_CLIENT_JS).toContain('function rxSectorCross(')
+		expect(RACING_CLIENT_JS).toContain('function rxCamValid(')
+		expect(RACING_CLIENT_JS).toContain('function rxShowResults(')
+		expect(RACING_CLIENT_JS).toContain('rxReplayStep(frameDt)')
+		expect(RACING_CLIENT_JS).toContain('rx-chal-btn')
 	})
 })
