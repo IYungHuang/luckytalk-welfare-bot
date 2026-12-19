@@ -11643,7 +11643,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     { id: 'wet', name: '雨夜芝浦迴旋', track: 'tokyo', u0: 0.49, x0: 0, kmh0: 120, u1: 0.625,
       gates: [{ u: 0.55, vmax: 170 }], medals: [9500, 10800, 12500],
       tip: '濕滑路面提前輕煞，彎中不要突然收油或猛打方向。' },
-    { id: 'clean', name: '無碰撞全圈', track: 'sunset', u0: 0.0, x0: 0, kmh0: 100, u1: 0.985,
+    { id: 'clean', name: '無碰撞全圈', track: 'sunset', u0: 0.012, x0: 0, kmh0: 100, u1: 0.985,
       gates: [], medals: [55000, 60000, 68000],
       tip: '穩定比極限重要：每個彎固定同一個切入點，整圈不碰牆、不壓出邊線。' },
   ]
@@ -11686,8 +11686,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '.rx-flash{position:absolute;top:66px;left:50%;transform:translateX(-50%);padding:5px 14px;border-radius:6px;background:rgba(10,14,22,.82);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.14);font:800 13px ui-monospace,Menlo,monospace;color:#e2e8f0;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap}',
       '.rx-flash.on{opacity:1}.rx-flash.g{border-color:#4ade80;color:#4ade80}.rx-flash.r{border-color:#f87171;color:#f87171}.rx-flash.p{border-color:#c4b5fd;color:#c4b5fd}',
       '.rx-brief{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);max-width:86%;text-align:center;padding:8px 14px;border-radius:8px;background:rgba(10,14,22,.84);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.12);color:#e2e8f0;font:600 12px ui-sans-serif,system-ui,sans-serif;opacity:0;transition:opacity .35s;pointer-events:none}',
-      '.rx-brief.on{opacity:1}.rx-brief b{display:block;font-size:14px;color:#fff;margin-bottom:2px}.rx-brief i{display:block;font-style:normal;color:#7dd3fc;margin-top:3px}',
-      '.rx-bar{position:absolute;right:12px;bottom:12px;display:none;gap:6px;z-index:6}.rx-bar.on{display:flex}',
+      '.rx-brief.on{opacity:1}.rx-brief b{display:block;font-size:14px;color:#fff;margin-bottom:2px}.rx-brief .tm{font:700 11px ui-monospace,Menlo,monospace;color:#e8c25a;margin-top:3px}.rx-brief i{display:block;font-style:normal;color:#7dd3fc;margin-top:3px}',
+      '.rx-bar{position:absolute;right:12px;top:50px;display:none;gap:6px;z-index:6}.rx-bar.on{display:flex}',
+      '.rx-tim.ph{position:absolute;left:50%;bottom:6px;transform:translateX(-50%);width:126px;background:rgba(10,14,22,.78);border:1px solid rgba(255,255,255,.1);border-radius:6px;padding:3px 6px;z-index:5;pointer-events:none}.rx-tim.ph .rx-sec i{display:none}.rx-tim.ph .rx-sec{margin:0}',
+      '@media (hover:none){.rx-chip{display:none!important}}',
+      '@media (orientation:landscape) and (hover:none) and (pointer:coarse){.rx-tim.ph{bottom:56px}.rx-bar{top:48px;right:10px}}',
+      '@media (hover:hover) and (pointer:fine) and (min-width:701px){body.rx-fit .race-console:not(:fullscreen) .race-stage{width:min(100%,calc((100vh - 20px) * 16 / 9));width:min(100%,calc((100dvh - 20px) * 16 / 9));margin-left:auto;margin-right:auto}}',
       '.rx-btn{font:700 12px ui-sans-serif,system-ui,sans-serif;color:#e2e8f0;background:rgba(15,20,28,.86);border:1px solid rgba(255,255,255,.18);border-radius:8px;padding:9px 14px;min-height:40px;cursor:pointer;backdrop-filter:blur(6px)}',
       '.rx-btn:hover{border-color:#7dd3fc;color:#fff}.rx-btn.pri{background:#0e7490;border-color:#22d3ee;color:#fff}.rx-btn small{opacity:.6;margin-left:6px;font-weight:600}',
       '.rx-chip{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:none;z-index:6}.rx-chip.on{display:block}',
@@ -11702,8 +11706,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '.rx-tbl{width:100%;border-collapse:collapse;font:600 13px ui-monospace,Menlo,monospace;margin-bottom:12px}.rx-tbl th{font:700 10px ui-sans-serif,sans-serif;color:#94a3b8;text-align:right;padding:3px 6px;letter-spacing:.06em}.rx-tbl td{text-align:right;padding:4px 6px;border-top:1px solid rgba(255,255,255,.07)}.rx-tbl td:first-child,.rx-tbl th:first-child{text-align:left;color:#94a3b8}.rx-tbl td.p{color:#c4b5fd}.rx-tbl td.g{color:#4ade80}',
       '.rx-tiers{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.rx-tiers div{border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:7px 9px;font:700 12px ui-monospace,Menlo,monospace;color:#94a3b8}.rx-tiers div.hit{border-color:#7dd3fc;color:#fff;background:rgba(125,211,252,.1)}.rx-tiers i{display:block;font:700 10px ui-sans-serif,sans-serif;font-style:normal;margin-bottom:2px}',
       '.rx-tip{font-size:12px;color:#cbd5e1;margin:6px 0 12px;line-height:1.5}.rx-btns{display:flex;flex-wrap:wrap;gap:8px}.rx-btns .rx-btn{flex:1 1 120px}',
-      '.rx-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:12px}.rx-ch{text-align:left;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:10px 12px;color:#e2e8f0;cursor:pointer;font-family:inherit;min-height:64px}.rx-ch:hover{border-color:#7dd3fc}.rx-ch b{display:block;font-size:14px;color:#fff}.rx-ch span{display:block;font-size:11px;color:#94a3b8;margin-top:2px}.rx-ch em{font:700 11px ui-monospace,Menlo,monospace;font-style:normal;color:#7dd3fc}',
-      '@media (max-width:700px){.rx-modal{position:fixed;z-index:2100;align-items:flex-start;padding:10px}.rx-card{padding:14px}.rx-big{font-size:24px}.rx-pos{font-size:32px}.rx-grid{grid-template-columns:1fr}.rx-flash{top:50px;font-size:11px}.rx-bar{right:6px;bottom:6px}.rx-brief{bottom:46px;font-size:11px}}',
+      '.rx-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-top:12px}.rx-ch{text-align:left;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:10px 12px;color:#e2e8f0;cursor:pointer;font-family:inherit;min-height:64px}.rx-ch:hover{border-color:#7dd3fc}.rx-ch b{display:block;font-size:14px;color:#fff}.rx-ch span{display:block;font-size:11px;color:#94a3b8;margin-top:2px}.rx-ch .tm{font:600 10px ui-monospace,Menlo,monospace;color:#cbd5e1}.rx-ch em{font:700 11px ui-monospace,Menlo,monospace;font-style:normal;color:#7dd3fc}',
+      '@media (max-width:700px){.rx-bar{top:44px;right:6px}.rx-bar .rx-btn{min-height:32px;padding:5px 9px;font-size:11px}.rx-modal{position:fixed;z-index:2100;align-items:flex-start;padding:10px}.rx-card{padding:14px}.rx-big{font-size:24px}.rx-pos{font-size:32px}.rx-grid{grid-template-columns:1fr}.rx-flash{top:50px;font-size:11px}.rx-bar{right:6px;bottom:6px}.rx-brief{bottom:46px;font-size:11px}}',
       '@media (max-height:480px) and (orientation:landscape){.rx-card{padding:10px 14px}.rx-hero{margin:6px 0}.rx-big{font-size:22px}.rx-grid{grid-template-columns:repeat(3,1fr)}.rx-ch{min-height:0;padding:6px 8px}}',
     ].join('')
     const st = document.createElement('style')
@@ -11711,9 +11715,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     document.head.appendChild(st)
     const mk = (cls, parent) => { const d = document.createElement('div'); d.className = cls; (parent || stage).appendChild(d); return d }
     const tl = document.querySelector('.rh-tl')
-    const secBox = mk('rx-sec', tl)
+    const tim = mk('rx-tim', tl)
+    const secBox = mk('rx-sec', tim)
     secBox.innerHTML = '<span><i>S1</i><b>--</b></span><span><i>S2</i><b>--</b></span><span><i>S3</i><b>--</b></span>'
-    const delta = mk('rx-delta', tl)
+    const delta = mk('rx-delta', tim)
     delta.innerHTML = '<i>DELTA</i><b>--</b>'
     delta.style.display = 'none'
     const ui = { secBox, delta, cells: secBox.children, dB: delta.querySelector('b'), flash: mk('rx-flash'), brief: mk('rx-brief'), bar: mk('rx-bar'), chip: mk('rx-chip'), modal: mk('rx-modal') }
@@ -11722,6 +11727,27 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     for (const el of [ui.bar, ui.chip, ui.modal]) el.addEventListener('click', rxClick)
     ui.modal.addEventListener('click', (e) => e.stopPropagation())
     rx.ui = ui
+    // 手機（窄螢幕／橫向觸控）：計時列移出左上角面板，改放畫面底部中央（避開時速表、小地圖與觸控鍵）
+    const mq = window.matchMedia('(max-width:520px), (orientation:landscape) and (hover:none) and (pointer:coarse)')
+    const place = () => {
+      if (mq.matches) { if (tim.parentNode !== stage) { stage.appendChild(tim); tim.classList.add('ph') } }
+      else if (tim.parentNode !== tl) { tl.appendChild(tim); tim.classList.remove('ph') }
+    }
+    place()
+    if (mq.addEventListener) mq.addEventListener('change', place)
+    // 桌機：競速中讓整個舞台塞進視窗，並在開賽／縮放後把舞台捲進視野
+    let fitOn = false
+    const toView = () => {
+      const r = stage.getBoundingClientRect()
+      if (r.top < 0 || r.bottom > window.innerHeight) window.scrollBy({ top: r.top - Math.max(0, (window.innerHeight - r.height) / 2), behavior: 'instant' })
+    }
+    rx.setFit = (on) => {
+      if (on === fitOn) return
+      fitOn = on
+      document.body.classList.toggle('rx-fit', on)
+      if (on) requestAnimationFrame(() => requestAnimationFrame(toView))
+    }
+    window.addEventListener('resize', () => { if (fitOn) setTimeout(toView, 150) })
   })()
 
   // ── 計時引擎 ──
@@ -11736,6 +11762,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     rx.simMs = 0
     rx.lastZ = local.totalZ
     rx.chal = rx.pendingChal
+    if (rx.chal) rx.chal.retry = Boolean(rx.chal.retry)
     rx.pendingChal = null
     rx.finDone = false
     rx.results = null
@@ -11752,12 +11779,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     if (rx.chal) {
       const d = rx.chal.def, st = rxChalStore[d.id]
       rx.chal.z0 = d.u0 * L; rx.chal.z1 = d.u1 * L
-      rx.chal.phase = 'run'; rx.chal.acc = 0; rx.chal.samples = []; rx.chal.splits = [0, 0, 0]
+      rx.chal.phase = rx.chal.retry ? 'lead' : 'wait'; rx.chal.cd = 3.2; rx.chal.acc = 0; rx.chal.samples = []; rx.chal.splits = [0, 0, 0]
       rx.chal.gz = d.gates.map((g) => g.u * L); rx.chal.gdone = d.gates.map(() => false)
       rx.bestSec = st && st.splits ? st.splits.slice() : [0, 0, 0]
       rx.ghostSamples = st && st.ghost && st.ghost.length > 1 ? st.ghost : null
       rx.nextB = rx.chal.z0 + (rx.chal.z1 - rx.chal.z0) / 3
-      rx.chal.briefUntil = performance.now() + 3600
+      rx.chal.briefUntil = rx.chal.retry ? performance.now() + 2200 : Infinity
+      rx.cdTxt = ''
     } else {
       const s = rxSecStore[rx.track]
       rx.bestSec = Array.isArray(s) && s.length === 3 ? s.slice() : [0, 0, 0]
@@ -11819,7 +11847,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     if (rx.round !== roomState.round || rx.track !== activeTrack.id) rxBegin()
     if (rx.finDone) return
     const z = local.totalZ
-    rx.simMs += dt * 1000
+    const cp = rx.chal && rx.chal.phase
+    if (cp === 'wait' || cp === 'lead') {
+      // 開場：wait＝凍結倒數；lead＝滾動助跑（可操控、時鐘未啟動），過起點線才開始計時
+      const r = rxChalPre(dt, z)
+      if (r === 0) { rx.lastZ = local.totalZ; return }
+    } else rx.simMs += dt * 1000
     if (z >= rx.nextB && rx.secIdx < 3) rxSectorCross(dt, z)
     if (rx.recOn) rxRecStep(dt)
     if (rx.chal) rxChalStep(dt, z)
@@ -11828,14 +11861,34 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
 
   // ── 挑戰流程 ──
+  // 回傳 0＝仍在開場；1＝剛過起點線（simMs 已設為過線後的零頭，本步不再累加）
+  function rxChalPre(dt, z) {
+    const c = rx.chal
+    if (c.phase === 'wait') {
+      rxChalPose(c.def)
+      c.cd -= dt
+      if (c.cd <= 0) { c.phase = 'lead'; c.goUntil = performance.now() + 700; c.briefUntil = performance.now() + 1800; playTone(880, 0.25, 'sawtooth', 0.1) }
+      else if (Math.ceil(c.cd) !== c.beep) { c.beep = Math.ceil(c.cd); if (c.cd < 3) playTone(440, 0.1, 'square', 0.08) }
+      return 0
+    }
+    if (Math.abs(local.x) >= 0.8795) { rx.simMs = 0; rxChalEnd(false, '撞到護欄', 0, dt); return 0 }
+    if (z < c.z0) return 0
+    const span = z - rx.lastZ
+    const f = span > 1e-6 ? Math.min(1, Math.max(0, (z - c.z0) / span)) : 0
+    rx.simMs = dt * 1000 * f
+    c.phase = 'run'
+    rx.lastZ = c.z0
+    return 1
+  }
   function rxChalPose(d) {
     const L = activeTrack.trackLength
-    local.totalZ = local.prevZ = d.u0 * L
+    const spd = d.kmh0 * RX_KMH2Z
+    local.totalZ = local.prevZ = Math.max(0, d.u0 * L - spd * 0.9)
     local.x = local.prevX = d.x0 || 0
     local.psi = local.prevPsi = 0
     local.yawRate = 0; local.latVel = 0; local.vx = 0; local.steer = 0
     local.roll = local.prevRoll = 0; local.pitch = local.prevPitch = 0
-    local.speed = d.kmh0 * RX_KMH2Z
+    local.speed = spd
     local.throttlePedal = 1; local.brakePedal = 0
     local.nitro = 65; local.nitroActive = false
     local.finished = false; local.finishMs = null
@@ -11843,12 +11896,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     local.lapStartMs = Date.now()
     camInit = false; local.camBlendT = 0
   }
-  function rxChalStart(id) {
+  function rxChalStart(id, retry) {
     const d = rxDef(id)
     if (!d) return
     rx.lock = true
     rx.chal = null
-    rx.pendingChal = { def: d }
+    rx.pendingChal = { def: d, retry: Boolean(retry) }
     rx.lastChal = null
     rx.results = null
     standaloneSolo = true
@@ -11983,7 +12036,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
     rx.ui.modal.innerHTML = h + '</div>'
     rx.ui.modal.className = 'rx-modal show'
-    if (rx.recN > 1) setTimeout(rxPrepReplay, 300)
+    rxPrepAsync()
   }
   function rxNextTrack() {
     const v = ['macau', 'sunset', 'tokyo', 'alpine'], cur = venueOf(rx.track)
@@ -11995,7 +12048,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     let h = '<div class="rx-card"><div class="rx-eye">駕照挑戰<span>短測驗・即時重試・幽靈車</span></div><div class="rx-grid">'
     for (const d of RX_CHALLENGES) {
       const b = rxChalStore[d.id]
-      h += '<button class="rx-ch" data-rx-chal="' + d.id + '"><b>' + esc(d.name) + '</b><span>' + esc(rxTrackName(d.track)) + '・' + esc(rxRule(d)) + '</span><em>' + (b ? RX_MEDAL_NAME[rxMedalOf(d, b.ms)] + '  ' + rxFmt(b.ms) : '尚未挑戰') + '</em></button>'
+      h += '<button class="rx-ch" data-rx-chal="' + d.id + '"><b>' + esc(d.name) + '</b><span>' + esc(rxTrackName(d.track)) + '・' + esc(rxRule(d)) + '</span><span class="tm">金 ' + rxSecFmt(d.medals[0]) + '　銀 ' + rxSecFmt(d.medals[1]) + '　銅 ' + rxSecFmt(d.medals[2]) + ' 秒</span><em>' + (b ? '最佳 ' + RX_MEDAL_NAME[rxMedalOf(d, b.ms)] + '　' + rxFmt(b.ms) : '尚未挑戰') + '</em></button>'
     }
     h += '</div><div class="rx-btns" style="margin-top:12px">' + rxBtnHtml('close', '關閉', 'Esc') + '</div></div>'
     rx.ui.modal.innerHTML = h
@@ -12008,7 +12061,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
   function rxAct(a) {
     if (a === 'retry') {
-      if (rx.chal) rxChalStart(rx.chal.def.id)
+      if (rx.chal) rxChalStart(rx.chal.def.id, true)
       else if (rx.results && rx.results.kind === 'race') { rxCloseModal(); rx.results = null; startSoloRace() }
     } else if (a === 'next') {
       if (rx.chal) rxChalStart(RX_CHALLENGES[(RX_CHALLENGES.indexOf(rx.chal.def) + 1) % RX_CHALLENGES.length].id)
@@ -12032,9 +12085,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const tag = e.target && e.target.tagName
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
     const k = e.key.toLowerCase()
-    const active = rx.modal || rx.chal || rx.pendingChal
+    const active = rx.modal || rx.chal || rx.pendingChal || (rx.results && roomState && roomState.status === 'finished')
     if (rx.replayOn && rx.replayOn()) {
       if (k === 'escape' || k === ' ' || k === 'enter') { rxReplayStop(true); e.preventDefault(); e.stopImmediatePropagation() }
+      else if (k === 'r') { rxReplayStop(false); rxAct('retry'); e.preventDefault(); e.stopImmediatePropagation() }
       return
     }
     if (!active) return
@@ -12044,7 +12098,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     else if (k === 'v' && rx.modal === 'results') a = 'replay'
     else if (k === 'escape') a = rx.modal === 'menu' ? 'close' : rx.chal && !rx.modal ? 'menu' : rx.modal === 'results' && rx.results && rx.results.kind === 'race' ? 'menu' : 'menu'
     if (!a) return
-    if (a === 'retry' && !rx.chal && !(rx.results && rx.modal === 'results')) return
+    if (a === 'retry' && !rx.chal && !rx.results) return
     e.preventDefault(); e.stopImmediatePropagation()
     rxAct(a)
   }, true)
@@ -12063,6 +12117,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       ui.bar.classList.toggle('on', mode === 'c')
     }
     ui.chip.classList.toggle('on', st === 'lobby' && !rx.modal && !mode)
+    rx.setFit(isTabActive() && (st === 'racing' || st === 'countdown' || Boolean(rx.modal) || Boolean(rx.results) || Boolean(mode) || (rx.replayOn && rx.replayOn())))
     if (rx.flashUntil && now > rx.flashUntil) { rx.flashUntil = 0; ui.flash.classList.remove('on') }
     if (rx.cellHold && now > rx.cellHold) { rx.cellHold = 0; for (let i = 0; i < 3; i++) { rx.cellCls[i] = ''; rx.cellTxt[i] = '--' } rx.cellDirty = true }
     if (rx.cellDirty) {
@@ -12089,21 +12144,27 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       const d = c.def
       $('rh-lap').textContent = d.name
       $('rh-sec').textContent = Math.max(0, Math.min(100, Math.round(((local.totalZ - c.z0) / (c.z1 - c.z0)) * 100))) + '%'
-      $('rh-time').textContent = rxFmt(c.phase === 'run' ? rx.simMs : local.finishMs)
+      $('rh-time').textContent = rxFmt(c.phase === 'done' || c.phase === 'fail' ? local.finishMs : c.phase === 'run' ? rx.simMs : 0)
       const b = rxChalStore[d.id]
       $('rh-best').textContent = b ? '最佳 ' + rxFmt(b.ms) : '最佳 --:--'
       const nm = c.phase !== 'run' ? 0 : rx.simMs <= d.medals[0] ? 3 : rx.simMs <= d.medals[1] ? 2 : rx.simMs <= d.medals[2] ? 1 : 0
       $('rh-pos').textContent = nm ? '目標 ' + RX_MEDAL_NAME[nm] : '已超時'
-      centerOverlay.classList.add('hidden')
+      const cdTxt = c.phase === 'wait' ? String(Math.max(1, Math.ceil(c.cd))) : now < (c.goUntil || 0) ? 'GO' : ''
+      if (cdTxt) {
+        centerOverlay.classList.remove('hidden')
+        if (cdTxt !== rx.cdTxt) { centerTitle.innerHTML = '<span class="rh-cd-num" style="color:' + (cdTxt === 'GO' || cdTxt === '1' ? '#22c55e' : '#facc15') + '">' + cdTxt + '</span>'; centerSub.textContent = cdTxt === 'GO' ? '' : '時鐘將在過起點線時開始' }
+      } else centerOverlay.classList.add('hidden')
+      rx.cdTxt = cdTxt
       const br = ui.brief
       const on = now < (c.briefUntil || 0)
       if (on !== br.classList.contains('on')) {
         br.classList.toggle('on', on)
-        if (on) br.innerHTML = '<b>' + esc(d.name) + '</b>' + esc(rxRule(d)) + '<i>' + esc(d.tip) + '</i>'
+        if (on) br.innerHTML = '<b>' + esc(d.name) + '</b>' + esc(rxRule(d)) + '<div class="tm">金 ' + rxFmt(d.medals[0]) + '　銀 ' + rxFmt(d.medals[1]) + '　銅 ' + rxFmt(d.medals[2]) + (b ? '　最佳 ' + rxFmt(b.ms) : '') + '</div><i>' + esc(d.tip) + '</i>'
       }
     } else if (ui.brief.classList.contains('on')) ui.brief.classList.remove('on')
   }
   function rxRenderHook(dt) {
+    if (rp.on && ghostMesh) ghostMesh.root.visible = false
     const c = rx.chal
     if (!c || !ghostMesh) return
     const show = ghostEnabled && c.phase === 'run' && rx.ghostSamples
@@ -12139,7 +12200,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   // RX 區塊 B：賽後 TV 轉播式重播（20 Hz 緊湊紀錄＋賽道旁機位，已用射線檢查）
   // 掛鉤：rxReplayStep（updatePhysics 開頭）、rxRenderHook（renderFrame 鏡頭之後）、rxReplayBrake（煞車燈）
   // ═══════════════════════════════════════════════════════════════════
-  const RX_HZ = 20, RX_MAXF = 8400, RX_STRIDE = 36
+  const RX_HZ = 20, RX_MAXF = 8400, RX_STRIDE = 54
   let rxRec = null
   let rxReplayBrake = false
   rx.recN = 0
@@ -12165,11 +12226,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const a = rxRec, o = rx.recN * RX_STRIDE
     a[o] = local.totalZ; a[o + 1] = local.x; a[o + 2] = local.psi; a[o + 3] = local.speed; a[o + 4] = local.steer
     a[o + 5] = (local.brakePedal > 0.4 ? 1 : 0) + (local.nitroActive ? 2 : 0)
+    a[o + 6] = local.roll; a[o + 7] = local.pitch; a[o + 8] = local.heave || 0
     for (let i = 0; i < rx.recCars - 1; i++) {
-      const c = aiCars[i], p = o + 6 + i * 6
+      const c = aiCars[i], p = o + 9 + i * 9
       if (!c) break
       a[p] = c.totalZ; a[p + 1] = c.x; a[p + 2] = c.psi || 0; a[p + 3] = c.speed || 0; a[p + 4] = c.steer || 0
       a[p + 5] = (c.braking ? 1 : 0) + (c.nitro ? 2 : 0)
+      a[p + 6] = c.roll || 0; a[p + 7] = c.pitch || 0
     }
     rx.recN++
   }
@@ -12181,10 +12244,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     c.psi = c.prevPsi = A[o0 + 2] + (A[o1 + 2] - A[o0 + 2]) * a
     c.speed = A[o0 + 3] + (A[o1 + 3] - A[o0 + 3]) * a
     c.steer = A[o0 + 4] + (A[o1 + 4] - A[o0 + 4]) * a
-    c.roll = c.prevRoll = -c.steer * Math.min(1, c.speed / MAX_SPEED) * 0.045
-    c.pitch = c.prevPitch = 0
+    c.roll = c.prevRoll = A[o0 + 6] + (A[o1 + 6] - A[o0 + 6]) * a
+    c.pitch = c.prevPitch = A[o0 + 7] + (A[o1 + 7] - A[o0 + 7]) * a
     const fl = A[o0 + 5]
-    if (me) { local.nitroActive = (fl & 2) !== 0; rxReplayBrake = (fl & 1) !== 0; local.physAlpha = 1; local.skidding = false }
+    if (me) { local.nitroActive = (fl & 2) !== 0; rxReplayBrake = (fl & 1) !== 0; local.physAlpha = 1; local.skidding = false; local.heave = A[o0 + 8] + (A[o1 + 8] - A[o0 + 8]) * a }
     else { c.braking = (fl & 1) !== 0; c.nitro = (fl & 2) !== 0 }
   }
   // hook：updatePhysics 開頭；回傳 true 代表本幀由重播接管
@@ -12196,9 +12259,28 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const f = Math.min(rp.t, last) / (1000 / RX_HZ)
     const i0 = Math.max(0, Math.min(rx.recN - 2, Math.floor(f))), a = Math.min(1, f - i0)
     rxApplyCar(local, i0 * RX_STRIDE, (i0 + 1) * RX_STRIDE, a, true)
-    for (let i = 0; i < rx.recCars - 1 && i < aiCars.length; i++) rxApplyCar(aiCars[i], i0 * RX_STRIDE + 6 + i * 6, (i0 + 1) * RX_STRIDE + 6 + i * 6, a, false)
-    updateEngineAudio(0, false, false)
+    for (let i = 0; i < rx.recCars - 1 && i < aiCars.length; i++) rxApplyCar(aiCars[i], i0 * RX_STRIDE + 9 + i * 9, (i0 + 1) * RX_STRIDE + 9 + i * 9, a, false)
+    rxReplayAudio(i0 * RX_STRIDE, (i0 + 1) * RX_STRIDE)
     return true
+  }
+  // 以重播狀態驅動音訊 v2（引擎轉速、對手、風噪、路緣等全部走既有 raFrame）
+  const RX_GEAR_B = [0, 58, 98, 140, 182, 222, 262]
+  function rxReplayAudio(o0, o1) {
+    const kmh = Math.round((local.speed / MAX_SPEED) * 248)
+    let g = 1
+    for (let i = 1; i <= 6; i++) if (kmh >= RX_GEAR_B[i - 1]) g = i
+    const ratio = Math.min(1, Math.max(0.24, (kmh - RX_GEAR_B[g - 1]) / Math.max(1, RX_GEAR_B[g] - RX_GEAR_B[g - 1])))
+    local.gear = g
+    local.rpm = Math.round(3200 + ratio * 5250)
+    local.throttlePedal = rxReplayBrake ? 0 : rxRec[o1 + 3] - rxRec[o0 + 3] >= -2 ? 1 : 0.2
+    local.brakePedal = rxReplayBrake ? 1 : 0
+    local.latG = local.steer * Math.min(1, local.speed / MAX_SPEED) * 1.4
+    const st = roomState.status, fin = local.finished
+    roomState.status = 'racing'
+    local.finished = false
+    updateEngineAudio(ratio, local.nitroActive, true, Math.min(1.3, local.speed / MAX_SPEED))
+    roomState.status = st
+    local.finished = fin
   }
 
   // ── 射線檢查：機位不得在地下、牆後或物件內 ──
@@ -12279,7 +12361,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     rxTrackAt(u + 25 / WL, 0, 0, rxTP, b, r)
     return (b.x - a.x) * r.x + (b.z - a.z) * r.z > 0 ? -1 : 1
   }
-  function rxBuildStations() {
+  function* rxBuildStations() {
     const T = activeTrack, hw = T.halfW, WL = T.worldLength
     const cand = [{ u: rp.endU + 0.004, kind: 0, side: 1, name: '終點線', keep: true }]
     for (const c of T.corners) {
@@ -12300,15 +12382,17 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         const s = T.sampleTrack(c.u)
         const lat = c.side * (hw + off)
         const x = s.pos.x + s.right.x * lat, y = s.pos.y + h, z = s.pos.z + s.right.z * lat
-        if (rxCamValid(c, x, y, z, c.kind)) { c.x = x; c.y = y; c.z = z; ok.push(c); break }
+        const good = rxCamValid(c, x, y, z, c.kind)
+        yield
+        if (good) { c.x = x; c.y = y; c.z = z; ok.push(c); break }
       }
     }
     ok.sort((a, b) => a.u - b.u)
     rp.st = ok
-    rp.report = { candidates: kept.length, valid: ok.length, variants: tries, meshes: rxMeshes.length }
+    rp.report = { candidates: kept.length, valid: ok.length, variants: tries, meshes: rxMeshes.length, losCuts: 0 }
   }
   const rxWrap = (x) => ((((x + 0.5) % 1) + 1) % 1) - 0.5
-  function rxBuildShots() {
+  function* rxBuildShots() {
     const L = activeTrack.trackLength, WL = activeTrack.worldLength, S = RX_STRIDE, st = rp.st
     const shots = rp.shots
     shots.length = 0
@@ -12336,6 +12420,25 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       if (next) { if (cur.si >= 0) lastSi = cur.si; cur.t1 = t; cur = next; shots.push(cur) }
     }
     cur.t1 = rx.recN * (1000 / RX_HZ) + 2000
+    // 逐鏡頭視線檢查：沿鏡頭時段每 0.1 秒射線檢查機位到車手，被柵欄／桿件擋住就提早切走或改追尾
+    const hw = activeTrack.halfW, lastT = (rx.recN - 1) * (1000 / RX_HZ)
+    for (let k = 0; k < shots.length; k++) {
+      const sh = shots[k]
+      if (sh.si < 0) continue
+      const c = st[sh.si]
+      let tb = -1
+      for (let t = sh.t0; t < sh.t1 && t <= lastT; t += 100) {
+        const i = Math.min(rx.recN - 1, Math.round(t / (1000 / RX_HZ)))
+        rxTrackAt(rxRec[i * S] / L, rxRec[i * S + 1] * (hw - 1.25), 0.8, rxTP)
+        const dx = rxTP.x - c.x, dy = rxTP.y - c.y, dz = rxTP.z - c.z, len = Math.hypot(dx, dy, dz)
+        if (len > 1 && rxRayHit(c.x, c.y, c.z, dx / len, dy / len, dz / len, len - 0.6) >= 0) { tb = t; break }
+      }
+      yield
+      if (tb < 0) continue
+      rp.report.losCuts++
+      if (tb - sh.t0 < 1200) { sh.kind = 3; sh.si = -1 }
+      else { const old = sh.t1; sh.t1 = tb; shots.splice(k + 1, 0, { t0: tb, t1: old, kind: 3, si: -1 }) }
+    }
   }
   const rxLook = new THREE.Vector3(), rxCP = new THREE.Vector3()
   function rxReplayCamera(dt) {
@@ -12388,15 +12491,34 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     rp.ui = { lbl: ov.querySelector('.l'), time: ov.querySelector('.tm') }
   })()
   // 建機位與鏡頭表（含射線檢查，約 1 秒）：成績單出現後延遲預先建好，按「重播」時才不會卡頓
+  function* rxPrepGen(key) {
+    const t0 = performance.now()
+    rp.endU = ((((rxRec[(rx.recN - 1) * RX_STRIDE] % activeTrack.trackLength) + activeTrack.trackLength) % activeTrack.trackLength) / activeTrack.trackLength)
+    yield* rxBuildStations()
+    yield* rxBuildShots()
+    rp.report.buildMs = Math.round(performance.now() - t0)
+    rp.key = key
+  }
+  // 同步補完（按下重播時若背景預建尚未完成）
   function rxPrepReplay() {
     const key = rx.round + ':' + rx.recN
     if (rp.key === key) return
-    const t0 = performance.now()
-    rp.endU = ((((rxRec[(rx.recN - 1) * RX_STRIDE] % activeTrack.trackLength) + activeTrack.trackLength) % activeTrack.trackLength) / activeTrack.trackLength)
-    rxBuildStations()
-    rxBuildShots()
-    rp.report.buildMs = Math.round(performance.now() - t0)
-    rp.key = key
+    if (!rp.gen || rp.genKey !== key) { rp.gen = rxPrepGen(key); rp.genKey = key }
+    while (!rp.gen.next().done) { /* run to end */ }
+    rp.gen = null
+  }
+  // 成績單出現後在背景分片預建（每片約 6 ms，不卡畫面）
+  function rxPrepAsync() {
+    const key = rx.round + ':' + rx.recN
+    if (rp.key === key || rx.recN < 2 || rp.gen) return
+    rp.gen = rxPrepGen(key); rp.genKey = key
+    const step = () => {
+      if (!rp.gen || rp.genKey !== key || rx.round + ':' + rx.recN !== key) { if (rp.genKey === key) rp.gen = null; return }
+      const t0 = performance.now()
+      while (performance.now() - t0 < 6) { if (rp.gen.next().done) { rp.gen = null; return } }
+      setTimeout(step, 0)
+    }
+    setTimeout(step, 200)
   }
   function rxReplayStart() {
     if (rp.on || rx.recN < 2) return
