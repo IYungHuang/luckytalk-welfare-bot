@@ -9437,6 +9437,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
   function updatePhysics(frameDt) {
     if (!roomState || !activeTrack) return
+    if (rxReplayStep(frameDt)) return
     updateParticles(frameDt)
 
     const nowServer = Date.now() + serverOffsetMs
@@ -9585,7 +9586,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const renderRoll = local.prevRoll + (local.roll - local.prevRoll) * alpha
     const renderPitch = local.prevPitch + (local.pitch - local.prevPitch) * alpha
 
-    const isBraking = keys.down && roomState && roomState.status === 'racing'
+    const isBraking = (keys.down && roomState && roomState.status === 'racing') || rxReplayBrake
     const pTrans = placeCarOnTrack(
       playerCar,
       renderZ,
@@ -9861,6 +9862,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
 
     rxRenderHook(dt)
+    if (rp.on) rxReplayCamera(dt)
     if (rainSystem && rainSystem.visible) {
       const posAttr = rainGeo.attributes.position
       const arr = posAttr.array
@@ -10308,6 +10310,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     rx.finDone = false
     rx.results = null
     rx.recOn = standaloneSolo
+    if (rx.recOn) rxRecInit()
     rxCloseModal()
     const L = activeTrack.trackLength
     rx.secIdx = 0; rx.lapIdx = 0; rx.lapStart = 0; rx.secStart = 0; rx.laps.length = 0
@@ -10379,13 +10382,16 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
   // 每個固定物理步呼叫（hook：updatePhysics 內 stepPhysics 之後）
   function rxStep(dt) {
-    if (!roomState || !activeTrack || roomState.status !== 'racing') return
+    if (!roomState || !activeTrack) return
+    // 完賽那一步 stepPhysics 已把狀態改成 finished，仍要處理最後一步
+    if (roomState.status !== 'racing' && !(roomState.status === 'finished' && !rx.finDone && rx.round === roomState.round)) return
     if (rx.pendingChal && compileState !== 'idle') { rxChalPose(rx.pendingChal.def); return }
     if (rx.round !== roomState.round || rx.track !== activeTrack.id) rxBegin()
     if (rx.finDone) return
     const z = local.totalZ
     rx.simMs += dt * 1000
     if (z >= rx.nextB && rx.secIdx < 3) rxSectorCross(dt, z)
+    if (rx.recOn) rxRecStep(dt)
     if (rx.chal) rxChalStep(dt, z)
     rx.lastZ = z
     if (local.finished && !rx.finDone && !rx.chal) rxFinish()
@@ -10434,6 +10440,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     local.finished = true
     local.finishMs = tMs
     rx.finDone = true
+    rxRecord()
     const prev = rxChalStore[d.id]
     let isBest = false
     if (ok) {
@@ -10484,6 +10491,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   function rxFinish() {
     rx.finDone = true
     if (!rx.recOn) return
+    rxRecord()
     const st = roomState.finalStandings || [], me = getDriver()
     const idx = Math.max(0, st.findIndex((s) => s.uid === me.uid))
     const rank = idx + 1
@@ -10545,6 +10553,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
     rx.ui.modal.innerHTML = h + '</div>'
     rx.ui.modal.className = 'rx-modal show'
+    if (rx.recN > 1) setTimeout(rxPrepReplay, 300)
   }
   function rxNextTrack() {
     const v = ['macau', 'sunset', 'tokyo', 'alpine'], cur = venueOf(rx.track)
@@ -10695,6 +10704,290 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     },
     reset() { try { localStorage.removeItem(RX_TIMES_KEY); localStorage.removeItem(RX_CHAL_KEY) } catch (e) {} },
   }
+
+  // ═══════════════════════════════════════════════════════════════════
+  // RX 區塊 B：賽後 TV 轉播式重播（20 Hz 緊湊紀錄＋賽道旁機位，已用射線檢查）
+  // 掛鉤：rxReplayStep（updatePhysics 開頭）、rxRenderHook（renderFrame 鏡頭之後）、rxReplayBrake（煞車燈）
+  // ═══════════════════════════════════════════════════════════════════
+  const RX_HZ = 20, RX_MAXF = 8400, RX_STRIDE = 36
+  let rxRec = null
+  let rxReplayBrake = false
+  rx.recN = 0
+  rx.recAcc = 0
+  rx.recCars = 1
+  const rp = { on: false, t: 0, shots: [], st: [], si: -1, cut: true, camSaved: 0, report: null, endU: 0, fov: 50, ui: null, label: '' }
+  rx.replayOn = () => rp.on
+
+  function rxRecInit() {
+    if (!rxRec) rxRec = new Float32Array(RX_MAXF * RX_STRIDE)
+    rx.recN = 0
+    rx.recAcc = 1 / RX_HZ
+    rx.recCars = Math.min(6, 1 + aiCars.length)
+  }
+  function rxRecStep(dt) {
+    rx.recAcc += dt
+    if (rx.recAcc < 1 / RX_HZ - 1e-6) return
+    rx.recAcc -= 1 / RX_HZ
+    rxRecord()
+  }
+  function rxRecord() {
+    if (!rxRec || rx.recN >= RX_MAXF) return
+    const a = rxRec, o = rx.recN * RX_STRIDE
+    a[o] = local.totalZ; a[o + 1] = local.x; a[o + 2] = local.psi; a[o + 3] = local.speed; a[o + 4] = local.steer
+    a[o + 5] = (local.brakePedal > 0.4 ? 1 : 0) + (local.nitroActive ? 2 : 0)
+    for (let i = 0; i < rx.recCars - 1; i++) {
+      const c = aiCars[i], p = o + 6 + i * 6
+      if (!c) break
+      a[p] = c.totalZ; a[p + 1] = c.x; a[p + 2] = c.psi || 0; a[p + 3] = c.speed || 0; a[p + 4] = c.steer || 0
+      a[p + 5] = (c.braking ? 1 : 0) + (c.nitro ? 2 : 0)
+    }
+    rx.recN++
+  }
+  function rxApplyCar(c, o0, o1, a, me) {
+    const A = rxRec
+    const z = A[o0] + (A[o1] - A[o0]) * a
+    c.totalZ = c.prevZ = z
+    c.x = c.prevX = A[o0 + 1] + (A[o1 + 1] - A[o0 + 1]) * a
+    c.psi = c.prevPsi = A[o0 + 2] + (A[o1 + 2] - A[o0 + 2]) * a
+    c.speed = A[o0 + 3] + (A[o1 + 3] - A[o0 + 3]) * a
+    c.steer = A[o0 + 4] + (A[o1 + 4] - A[o0 + 4]) * a
+    c.roll = c.prevRoll = -c.steer * Math.min(1, c.speed / MAX_SPEED) * 0.045
+    c.pitch = c.prevPitch = 0
+    const fl = A[o0 + 5]
+    if (me) { local.nitroActive = (fl & 2) !== 0; rxReplayBrake = (fl & 1) !== 0; local.physAlpha = 1; local.skidding = false }
+    else { c.braking = (fl & 1) !== 0; c.nitro = (fl & 2) !== 0 }
+  }
+  // hook：updatePhysics 開頭；回傳 true 代表本幀由重播接管
+  function rxReplayStep(dt) {
+    if (!rp.on) return false
+    rp.t += dt * 1000
+    const last = (rx.recN - 1) * (1000 / RX_HZ)
+    if (rp.t > last + 1400) { rxReplayStop(true); return false }
+    const f = Math.min(rp.t, last) / (1000 / RX_HZ)
+    const i0 = Math.max(0, Math.min(rx.recN - 2, Math.floor(f))), a = Math.min(1, f - i0)
+    rxApplyCar(local, i0 * RX_STRIDE, (i0 + 1) * RX_STRIDE, a, true)
+    for (let i = 0; i < rx.recCars - 1 && i < aiCars.length; i++) rxApplyCar(aiCars[i], i0 * RX_STRIDE + 6 + i * 6, (i0 + 1) * RX_STRIDE + 6 + i * 6, a, false)
+    updateEngineAudio(0, false, false)
+    return true
+  }
+
+  // ── 射線檢查：機位不得在地下、牆後或物件內 ──
+  const rxRay = new THREE.Raycaster()
+  const rxO = new THREE.Vector3(), rxD = new THREE.Vector3(), rxHits = []
+  function rxRayHit(ox, oy, oz, dx, dy, dz, len) {
+    rxRay.set(rxO.set(ox, oy, oz), rxD.set(dx, dy, dz))
+    rxRay.near = 0; rxRay.far = len
+    rxHits.length = 0
+    // 只測與線段外接球相交的網格（InstancedMesh 以分塊球體粗篩），其餘走 Three 內建 raycast
+    const cx = ox + dx * len * 0.5, cy = oy + dy * len * 0.5, cz = oz + dz * len * 0.5, hl = len * 0.5
+    for (let i = 0; i < rxMeshes.length; i++) {
+      const m = rxMeshes[i], ddx = m.cx - cx, ddy = m.cy - cy, ddz = m.cz - cz, rr = m.r + hl
+      if (ddx * ddx + ddy * ddy + ddz * ddz > rr * rr) continue
+      m.o.raycast(rxRay, rxHits)
+    }
+    rxHits.sort((a, b) => a.distance - b.distance)
+    for (let i = 0; i < rxHits.length; i++) {
+      const o = rxHits[i].object, m = o.material
+      if (o.isPoints || o.isLine || o.isSprite || o.visible === false) continue
+      if (m && !Array.isArray(m) && m.transparent && m.depthWrite === false) continue
+      return rxHits[i].distance
+    }
+    return -1
+  }
+  let rxMeshes = []
+  const rxSph = new THREE.Sphere()
+  function rxCollectMeshes() {
+    rxMeshes = []
+    trackGroup.updateMatrixWorld(true)
+    trackGroup.traverse((o) => {
+      if (!o.isMesh || !o.geometry) return
+      if (o.isInstancedMesh) { if (!o.boundingSphere) o.computeBoundingSphere() } else if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere()
+      rxSph.copy(o.isInstancedMesh ? o.boundingSphere : o.geometry.boundingSphere).applyMatrix4(o.matrixWorld)
+      rxMeshes.push({ o, cx: rxSph.center.x, cy: rxSph.center.y, cz: rxSph.center.z, r: rxSph.radius })
+    })
+  }
+  const rxTP = new THREE.Vector3(), rxTT = new THREE.Vector3(), rxTR = new THREE.Vector3()
+  function rxTrackAt(u, lat, h, pos, tan, rgt) {
+    const s = activeTrack.sampleTrack(u)
+    if (tan) tan.copy(s.tan)
+    if (rgt) rgt.copy(s.right)
+    pos.set(s.pos.x + s.right.x * lat, s.pos.y + h, s.pos.z + s.right.z * lat)
+    return pos
+  }
+  const RX_VAR = [
+    [[4.6, 2.6], [3.2, 3.3], [6.5, 4.4], [8.5, 5.5]], // 0 路邊立桿：護欄外側距離, 高度
+    [[-0.8, 0.42], [-1.1, 0.5], [-1.4, 0.6]], // 1 低位路緣：護欄內側
+    [[9, 12], [6, 16], [12, 20]], // 2 高位俯瞰
+  ]
+  function rxCamValid(st, x, y, z, kind) {
+    const WL = activeTrack.worldLength
+    // 1) 地面：下方 0.25 m 內不得有面，且上方不得被地面蓋住
+    const d1 = rxRayHit(x, y + 0.6, z, 0, -1, 0, 30)
+    if (d1 < 0.6 + 0.25) return false
+    if (kind !== 1) { const d2 = rxRayHit(x, y + 40, z, 0, -1, 0, 80); if (d2 >= 0 && y + 40 - d2 > y - 0.1) return false }
+    // 2) 物件內：四向近距探針由外朝機位打
+    const pl = kind === 1 ? 0.45 : 1.2
+    for (let k = 0; k < 4; k++) {
+      const dx = k === 0 ? 1 : k === 1 ? -1 : 0, dz = k === 2 ? 1 : k === 3 ? -1 : 0
+      if (rxRayHit(x + dx * pl, y, z + dz * pl, -dx, 0, -dz, pl - 0.02) >= 0) return false
+    }
+    if (rxRayHit(x, y + pl, z, 0, -1, 0, pl - 0.02) >= 0) return false
+    // 3) 視線：機位到賽道上數個被攝點不得被遮擋
+    for (const du of [-90, -35, 0]) {
+      for (const lat of [-3, 3]) {
+        rxTrackAt(st.u + du / WL, lat, 0.85, rxTP)
+        const dx = x - rxTP.x, dy = y - rxTP.y, dz = z - rxTP.z, len = Math.hypot(dx, dy, dz)
+        if (len < 1) continue
+        if (rxRayHit(rxTP.x, rxTP.y, rxTP.z, dx / len, dy / len, dz / len, len - 0.5) >= 0) return false
+      }
+    }
+    return true
+  }
+  function rxOutside(u) {
+    const WL = activeTrack.worldLength, a = new THREE.Vector3(), b = new THREE.Vector3(), r = new THREE.Vector3()
+    rxTrackAt(u - 25 / WL, 0, 0, rxTP, a, null)
+    rxTrackAt(u + 25 / WL, 0, 0, rxTP, b, r)
+    return (b.x - a.x) * r.x + (b.z - a.z) * r.z > 0 ? -1 : 1
+  }
+  function rxBuildStations() {
+    const T = activeTrack, hw = T.halfW, WL = T.worldLength
+    const cand = [{ u: rp.endU + 0.004, kind: 0, side: 1, name: '終點線', keep: true }]
+    for (const c of T.corners) {
+      const o = rxOutside(c.u)
+      cand.push({ u: c.u - 0.022, kind: 0, side: o, name: c.name + '・入彎' }, { u: c.u + 0.002, kind: 1, side: -o, name: c.name + '・低位' }, { u: c.u + 0.024, kind: 2, side: o, name: c.name + '・俯瞰' })
+    }
+    const kept = []
+    const near = (a, b) => { let d = Math.abs(a - b) % 1; if (d > 0.5) d = 1 - d; return d * WL < 40 }
+    for (const c of cand) if (c.keep) kept.push(c)
+    for (const c of cand) if (!c.keep && !kept.some((k) => near(k.u, c.u))) kept.push(c)
+    const ok = []
+    let tries = 0
+    rxCollectMeshes()
+    for (const c of kept) {
+      c.u = ((c.u % 1) + 1) % 1
+      for (const [off, h] of RX_VAR[c.kind]) {
+        tries++
+        const s = T.sampleTrack(c.u)
+        const lat = c.side * (hw + off)
+        const x = s.pos.x + s.right.x * lat, y = s.pos.y + h, z = s.pos.z + s.right.z * lat
+        if (rxCamValid(c, x, y, z, c.kind)) { c.x = x; c.y = y; c.z = z; ok.push(c); break }
+      }
+    }
+    ok.sort((a, b) => a.u - b.u)
+    rp.st = ok
+    rp.report = { candidates: kept.length, valid: ok.length, variants: tries, meshes: rxMeshes.length }
+  }
+  const rxWrap = (x) => ((((x + 0.5) % 1) + 1) % 1) - 0.5
+  function rxBuildShots() {
+    const L = activeTrack.trackLength, WL = activeTrack.worldLength, S = RX_STRIDE, st = rp.st
+    const shots = rp.shots
+    shots.length = 0
+    let cur = { t0: 0, kind: 3, si: -1 }
+    shots.push(cur)
+    let fol = 4, lastSi = -1
+    for (let i = 1; i < rx.recN; i++) {
+      const t = (i * 1000) / RX_HZ, dur = t - cur.t0
+      if (dur < 1600) continue
+      const u = ((rxRec[i * S] % L) + L) % L / L
+      let end = false
+      if (cur.si >= 0) end = rxWrap(u - st[cur.si].u) * WL > 40 || dur > 6500
+      else end = dur > 3300
+      let want = -1, bd = 1e9
+      if (cur.si < 0 || end) {
+        for (let k = 0; k < st.length; k++) {
+          if (k === lastSi && cur.si >= 0) continue
+          const ahead = rxWrap(st[k].u - u) * WL
+          if (ahead > 10 && ahead < 125 && ahead < bd) { bd = ahead; want = k }
+        }
+      }
+      let next = null
+      if (want >= 0 && want !== cur.si) next = { t0: t, kind: st[want].kind, si: want }
+      else if (end) { fol = fol === 4 ? 3 : 4; next = { t0: t, kind: fol, si: -1 } }
+      if (next) { if (cur.si >= 0) lastSi = cur.si; cur.t1 = t; cur = next; shots.push(cur) }
+    }
+    cur.t1 = rx.recN * (1000 / RX_HZ) + 2000
+  }
+  const rxLook = new THREE.Vector3(), rxCP = new THREE.Vector3()
+  function rxReplayCamera(dt) {
+    let idx = rp.si
+    if (idx < 0 || rp.t < rp.shots[idx].t0 || (rp.shots[idx].t1 && rp.t >= rp.shots[idx].t1)) {
+      idx = 0
+      while (idx < rp.shots.length - 1 && rp.t >= rp.shots[idx].t1) idx++
+      rp.si = idx; rp.cut = true
+      const sh = rp.shots[idx]
+      rp.label = (sh.kind === 3 ? '追尾' : sh.kind === 4 ? '保險桿' : rp.st[sh.si].name) + '　' + (idx + 1) + '/' + rp.shots.length
+      rp.ui.lbl.textContent = rp.label
+    }
+    const sh = rp.shots[idx], L = activeTrack.trackLength, WL = activeTrack.worldLength, hw = activeTrack.halfW
+    const car = playerCar.root.position
+    const u = (((local.totalZ % L) + L) % L) / L
+    let fovT = 50
+    if (sh.kind <= 2) {
+      const s = rp.st[sh.si]
+      camera.position.set(s.x, s.y, s.z)
+      rxCP.set(car.x, car.y + 0.6, car.z)
+      const dist = camera.position.distanceTo(rxCP)
+      fovT = Math.max(11, Math.min(sh.kind === 1 ? 46 : 40, 2 * Math.atan(3.4 / Math.max(2, dist)) * 57.3))
+      if (sh.kind === 1 && dist < 1.9) { sh.kind = 3 }
+    } else if (sh.kind === 3) {
+      const lat = Math.max(-(hw - 1.2), Math.min(hw - 1.2, local.x * (hw - 1.25) * 0.8))
+      rxTrackAt(u - 8.4 / WL, lat, 2.1, camera.position, rxTT, null)
+      rxCP.set(car.x + rxTT.x * 5, car.y + 0.9, car.z + rxTT.z * 5)
+      fovT = 58
+    } else {
+      rxTrackAt(u + 2.9 / WL, local.x * (hw - 1.25), 0.55, camera.position, rxTT, null)
+      rxCP.set(camera.position.x + rxTT.x * 30, camera.position.y + 0.6, camera.position.z + rxTT.z * 30)
+      fovT = 70
+    }
+    if (rp.cut) { rxLook.copy(rxCP); camera.fov = fovT; rp.cut = false }
+    else { rxLook.lerp(rxCP, 1 - Math.exp(-dt * (sh.kind >= 3 ? 20 : 12))); camera.fov += (fovT - camera.fov) * (1 - Math.exp(-dt * 6)) }
+    camera.lookAt(rxLook)
+    camera.updateProjectionMatrix()
+    const sec = Math.floor(rp.t / 1000)
+    if (sec !== rp.sec) { rp.sec = sec; rp.ui.time.textContent = rxFmt(rp.t).slice(0, 8) + ' / ' + rxFmt((rx.recN - 1) * 50).slice(0, 8) }
+  }
+  // ── 重播 UI ──
+  ;(function () {
+    const mk = (cls, html) => { const d = document.createElement('div'); d.className = cls; if (html) d.innerHTML = html; stage.appendChild(d); return d }
+    const st = document.createElement('style')
+    st.textContent = '.rx-lb{position:absolute;left:0;right:0;height:11%;background:#000;z-index:30;pointer-events:none;transition:transform .5s}.rx-lb.t{top:0;transform:translateY(-100%)}.rx-lb.b{bottom:0;transform:translateY(100%)}.rx-replay .rx-lb{transform:none}.rx-replay .race-hud{visibility:hidden}body.rx-replay-on .race-touch{visibility:hidden}.rx-rp{position:absolute;inset:0;z-index:31;display:none;cursor:pointer}.rx-replay .rx-rp{display:block}.rx-rp .tag{position:absolute;left:3%;top:calc(11% + 10px);font:800 12px ui-sans-serif,sans-serif;letter-spacing:.14em;color:#fff;text-shadow:0 1px 6px #000}.rx-rp .tag i{font-style:normal;color:#ef4444;margin-right:6px}.rx-rp .tm{position:absolute;left:3%;bottom:calc(11% + 10px);font:700 12px ui-monospace,Menlo,monospace;color:#e2e8f0;text-shadow:0 1px 6px #000}.rx-rp .rx-btn{position:absolute;right:3%;bottom:calc(11% + 8px)}'
+    document.head.appendChild(st)
+    mk('rx-lb t'); mk('rx-lb b')
+    const ov = mk('rx-rp', '<div class="tag"><i>重播</i><span class="l"></span></div><div class="tm"></div><button class="rx-btn pri" data-rxrp="skip">跳過<small>Space</small></button>')
+    ov.addEventListener('click', (e) => { e.stopPropagation(); rxReplayStop(true) })
+    rp.ui = { lbl: ov.querySelector('.l'), time: ov.querySelector('.tm') }
+  })()
+  // 建機位與鏡頭表（含射線檢查，約 1 秒）：成績單出現後延遲預先建好，按「重播」時才不會卡頓
+  function rxPrepReplay() {
+    const key = rx.round + ':' + rx.recN
+    if (rp.key === key) return
+    const t0 = performance.now()
+    rp.endU = ((((rxRec[(rx.recN - 1) * RX_STRIDE] % activeTrack.trackLength) + activeTrack.trackLength) % activeTrack.trackLength) / activeTrack.trackLength)
+    rxBuildStations()
+    rxBuildShots()
+    rp.report.buildMs = Math.round(performance.now() - t0)
+    rp.key = key
+  }
+  function rxReplayStart() {
+    if (rp.on || rx.recN < 2) return
+    rx.lock = true
+    rxCloseModal()
+    rxPrepReplay()
+    rp.on = true; rp.t = 0; rp.si = -1; rp.cut = true; rp.sec = -1
+    rp.camSaved = camMode; camMode = 0
+    if (racingLineMesh) racingLineMesh.visible = false
+    stage.classList.add('rx-replay'); document.body.classList.add('rx-replay-on')
+  }
+  function rxReplayStop(toResults) {
+    if (!rp.on) return
+    rp.on = false
+    camMode = rp.camSaved; rxReplayBrake = false
+    if (racingLineMesh) racingLineMesh.visible = showRacingLine
+    camInit = false
+    stage.classList.remove('rx-replay'); document.body.classList.remove('rx-replay-on')
+    if (toResults && rx.results) rxShowResults()
+  }
+  window.__RACE_REPLAY__ = { state: () => rp, start: () => rxReplayStart(), stop: () => rxReplayStop(true), frames: () => rx.recN }
 
   // ── 主迴圈 ──
   let lastTs = performance.now()
