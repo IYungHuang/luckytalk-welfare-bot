@@ -7819,6 +7819,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
 
   // ── SVG 小地圖（含黃色分段點與車頭方向紅色三角形指標）──
   const minimapEl = $('race-minimap')
+  const raceHudEl = $('race-hud')
   function buildMinimapSvg() {
     if (!minimapEl || !activeTrack) return
     const { samplePts, curve, mapCenter } = activeTrack
@@ -13647,6 +13648,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
     const tNow = performance.now() * 0.001
     const isCockpit = camMode === 2 && !cm
+    raceHudEl.classList.toggle('in-cockpit', isCockpit)
     if (playerCar.extMirrors) playerCar.extMirrors.visible = !isCockpit
     playerCar.cabinGlass.visible = !isCockpit
     if (playerCar.cabinFrame) playerCar.cabinFrame.visible = !isCockpit
@@ -14178,6 +14180,10 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       : local.drafting
       ? '⚡ 尾流吸氣中！'
       : (activeTrack.venue === 'tokyo' ? 'ABS · TC · WET' : 'ABS · TC · AT')
+    $('rh-assist').classList.toggle(
+      'idle',
+      !((local.aquaFactor || 0) > 0.18 || local.absActive || local.tcActive || (local.sprayWash || 0) > 0.35 || local.drafting)
+    )
 
     updateMinimap(racers)
 
