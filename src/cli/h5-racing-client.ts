@@ -1701,6 +1701,83 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }, 1, 1)
   }
 
+  // 澳門填海台地街道貼圖：沿路大道＋人行道＋橫街＋縱向幹道＋街廓綠地（y 方向每 57 m 重複）
+  function getMacauStreetTex() {
+    const t = makeCanvasTex('macau_street_v1', 512, 512, (c, w, h) => {
+      c.fillStyle = '#7f838a'
+      c.fillRect(0, 0, w, h)
+      for (let k = 0; k < 160; k++) {
+        c.globalAlpha = 0.12
+        c.fillStyle = k % 2 ? '#6c7078' : '#9a9da2'
+        c.fillRect(((k * 97) % 460) + 30, (k * 53) % 500, 24 + (k % 5) * 9, 14 + (k % 4) * 8)
+      }
+      c.globalAlpha = 1
+      // 街廓綠地
+      c.fillStyle = '#5f8447'
+      c.fillRect(96, 96, 176, 130)
+      c.fillRect(340, 300, 150, 150)
+      c.fillStyle = '#4c6e38'
+      c.fillRect(104, 104, 160, 114)
+      // 縱向幹道與橫街（柏油）
+      c.fillStyle = '#3b3f46'
+      c.fillRect(287, 0, 36, h)
+      c.fillRect(86, 0, w - 86, 64)
+      c.fillRect(86, 256, w - 86, 36)
+      // 大道（柏油）、車道線、人行道、路緣
+      c.fillRect(0, 0, 66, h)
+      c.fillStyle = '#e9e6dc'
+      for (let y = 0; y < h; y += 40) c.fillRect(31, y, 4, 22)
+      c.fillRect(2, 0, 3, h)
+      c.fillStyle = '#b9b7ae'
+      c.fillRect(66, 0, 20, h)
+      c.fillStyle = '#e9e6dc'
+      c.fillRect(65, 0, 2, h)
+      // 斑馬線
+      for (let k = 0; k < 8; k++) c.fillRect(92 + k * 9, 4, 5, 56)
+      for (let x = 100; x < w; x += 44) {
+        c.fillRect(x, 30, 20, 3)
+        c.fillRect(x, 272, 20, 3)
+      }
+      for (let y = 20; y < h; y += 44) c.fillRect(303, y, 3, 20)
+    }, 1, 0.5)
+    t.wrapS = THREE.ClampToEdgeWrapping
+    return t
+  }
+
+  // 澳門小廣場：葡式黑白波浪碎石路鋪面＋圓形噴泉＋外框
+  function getMacauPlazaTex() {
+    return makeCanvasTex('macau_plaza_v1', 1024, 384, (c, w, h) => {
+      c.fillStyle = '#efe9da'
+      c.fillRect(0, 0, w, h)
+      c.fillStyle = '#25272c'
+      for (let y = 0; y < h; y += 16) {
+        for (let x = 0; x < w; x += 16) {
+          const wv = Math.sin(x * 0.045 + y * 0.03) * 8
+          if ((Math.floor((y + wv) / 16) + Math.floor(x / 16)) % 2 === 0) c.fillRect(x, y, 16, 16)
+        }
+      }
+      c.fillStyle = '#efe9da'
+      c.beginPath()
+      c.arc(w / 2, h / 2, 128, 0, 7)
+      c.fill()
+      c.fillStyle = '#9a9488'
+      c.beginPath()
+      c.arc(w / 2, h / 2, 100, 0, 7)
+      c.fill()
+      c.fillStyle = '#3a78b8'
+      c.beginPath()
+      c.arc(w / 2, h / 2, 82, 0, 7)
+      c.fill()
+      c.fillStyle = '#dfeaf5'
+      c.beginPath()
+      c.arc(w / 2, h / 2, 18, 0, 7)
+      c.fill()
+      c.strokeStyle = '#8f8a7e'
+      c.lineWidth = 12
+      c.strokeRect(6, 6, w - 12, h - 12)
+    })
+  }
+
   function getStoneWallPbr() {
     return makeCoupledPbrMaps('pbr_stone_wall_v2', 512, 256, (gA, gR, gB, _e, w, h) => {
       const rows = 8
@@ -3944,6 +4021,16 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const cityPos = [], cityUv = [], cityIdx = []
     const beachPos = [], beachUv = [], beachIdx = []
     const seawallStonePbr = getStoneWallPbr()
+    // 澳門外側海崖：多列網格＋地層色帶、岩階凸出、壁面植被與濕潤水線（取代單張拉伸的垂直牆）
+    const CL_ROWS = 14
+    const clPos = [], clUv = [], clCol = [], clIdx = []
+    const cliffBulge = (i, j, dep) =>
+      Math.max(
+        0,
+        3.2 * (1 - Math.exp(-dep / 26)) * (0.55 + 0.45 * Math.sin(i * 0.37 + j * 1.7)) +
+          (j % 2 ? 1.4 : 0) * smoothStep01(6, 20, dep) +
+          0.7 * Math.sin(i * 0.9 + j * 2.3) * smoothStep01(2, 10, dep)
+      )
 
     for (let i = 0; i <= SAMPLES; i++) {
       const u = (i % SAMPLES) / SAMPLES
@@ -3955,9 +4042,26 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       lvUv.push(0, i * 0.45, 1, i * 0.45)
 
       if (isCoastalUrban) {
-        lhPos.push(p.x - r.x * outerOff, p.y - 0.14, p.z - r.z * outerOff)
-        lhPos.push(p.x - r.x * (outerOff + 0.45), -8.0, p.z - r.z * (outerOff + 0.45))
-        lhUv.push(0, i * 0.25, 1, i * 0.25)
+        if (isMacauVenue) {
+          const top = p.y - 0.14
+          const inSlab = u >= 0.13 && u <= 0.44
+          for (let j = 0; j < CL_ROWS; j++) {
+            const y = top + (-8 - top) * (j / (CL_ROWS - 1))
+            const dep = top - y
+            const off = outerOff + (inSlab ? 0.1 * (j / (CL_ROWS - 1)) : cliffBulge(i, j, dep))
+            clPos.push(p.x - r.x * off, y, p.z - r.z * off)
+            clUv.push(i * 0.13, dep * 0.06)
+            const band = Math.floor(dep / 6 + hash2(i >> 3, j) * 0.6) % 3
+            let cr = [0.88, 0.84, 0.76][band], cg = [0.84, 0.82, 0.74][band], cb = [0.76, 0.8, 0.72][band]
+            if (j % 2 === 1 && dep > 2 && y > 0 && hash2(i >> 1, j + 40) > 0.5) { cr = 0.5; cg = 0.78; cb = 0.38 }
+            if (y < -1) { cr = 0.5; cg = 0.56; cb = 0.6 }
+            clCol.push(cr, cg, cb)
+          }
+        } else {
+          lhPos.push(p.x - r.x * outerOff, p.y - 0.14, p.z - r.z * outerOff)
+          lhPos.push(p.x - r.x * (outerOff + 0.45), -8.0, p.z - r.z * (outerOff + 0.45))
+          lhUv.push(0, i * 0.25, 1, i * 0.25)
+        }
 
         swCopPos.push(p.x - r.x * (outerOff - 0.45), p.y + 0.22, p.z - r.z * (outerOff - 0.45))
         swCopPos.push(p.x - r.x * (outerOff + 0.25), p.y + 0.22, p.z - r.z * (outerOff + 0.25))
@@ -4001,6 +4105,12 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         const a = i * 2, b = a + 1, c = a + 2, d = a + 3
         lvIdx.push(a, c, b, b, c, d)
         lhIdx.push(a, c, b, b, c, d)
+        if (isMacauVenue) {
+          for (let j = 0; j < CL_ROWS - 1; j++) {
+            const q0 = i * CL_ROWS + j, q1 = q0 + 1, q2 = q0 + CL_ROWS, q3 = q2 + 1
+            clIdx.push(q0, q2, q1, q1, q2, q3)
+          }
+        }
         if (isCoastalUrban) {
           const sb = i * 3, sn = (i + 1) * 3
           swCopIdx.push(sb, sn, sb + 1, sb + 1, sn, sn + 1, sb + 1, sn + 1, sb + 2, sb + 2, sn + 1, sn + 2)
@@ -4030,7 +4140,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     lhGeo.setAttribute('uv', new THREE.Float32BufferAttribute(lhUv, 2))
     lhGeo.setIndex(lhIdx)
     lhGeo.computeVertexNormals()
-    trackGroup.add(new THREE.Mesh(
+    if (!isMacauVenue) trackGroup.add(new THREE.Mesh(
       lhGeo,
       isCoastalUrban
         ? applySurface(new THREE.MeshStandardMaterial({
@@ -4049,6 +4159,51 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
             side: THREE.DoubleSide,
           })
     ))
+    if (isMacauVenue) {
+      const clGeo = new THREE.BufferGeometry()
+      clGeo.setAttribute('position', new THREE.Float32BufferAttribute(clPos, 3))
+      clGeo.setAttribute('uv', new THREE.Float32BufferAttribute(clUv, 2))
+      clGeo.setAttribute('color', new THREE.Float32BufferAttribute(clCol, 3))
+      clGeo.setIndex(clIdx)
+      clGeo.computeVertexNormals()
+      trackGroup.add(new THREE.Mesh(
+        clGeo,
+        applySurface(new THREE.MeshStandardMaterial({
+          map: seawallStonePbr.map,
+          roughnessMap: seawallStonePbr.roughnessMap,
+          bumpMap: seawallStonePbr.bumpMap,
+          bumpScale: 0.08,
+          vertexColors: true,
+          roughness: 0.92,
+          side: THREE.DoubleSide,
+        }), 'stone')
+      ))
+      // 水線礫岩：沿海崖腳的碎石（低畫質略過）
+      if (quality !== 'low') {
+        const rocks = []
+        for (let i = 0; i < SAMPLES; i += 2) {
+          const u = i / SAMPLES
+          if ((u >= 0.13 && u <= 0.44) || u < 0.05 || u > 0.95) continue
+          const hv = hash2(i, 101), top = samplePts[i].y - 0.14
+          rocks.push([i, hv, cliffBulge(i, CL_ROWS - 1, top + 8) + hv * 2.8 + 0.5])
+        }
+        const rockInst = new THREE.InstancedMesh(
+          new THREE.DodecahedronGeometry(1, 0),
+          new THREE.MeshStandardMaterial({ color: '#7d7a72', roughness: 0.95, flatShading: true }),
+          rocks.length
+        )
+        const rd = new THREE.Object3D()
+        rocks.forEach(([i, hv, lat], k) => {
+          const p = samplePts[i], r = sampleRights[i]
+          rd.position.set(p.x - r.x * (halfW + 8.2 + lat), -2.7 + hv * 1.3, p.z - r.z * (halfW + 8.2 + lat))
+          rd.rotation.set(hv * 5, hv * 11, hv * 3)
+          rd.scale.set(0.9 + hv * 1.6, 0.6 + hv * 1.0, 0.9 + ((hv * 7) % 1) * 1.4)
+          rd.updateMatrix()
+          rockInst.setMatrixAt(k, rd.matrix)
+        })
+        trackGroup.add(rockInst)
+      }
+    }
     if (isCoastalUrban) {
       const swCopGeo = new THREE.BufferGeometry()
       swCopGeo.setAttribute('position', new THREE.Float32BufferAttribute(swCopPos, 3))
@@ -4067,11 +4222,55 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       trackGroup.add(new THREE.Mesh(
         cityGeo,
         applySurface(new THREE.MeshStandardMaterial({
-          color: theme.night ? '#141a26' : (trackId === 'sunset' ? '#8c8376' : '#575d66'),
+          color: isMacauVenue ? '#ffffff' : theme.night ? '#141a26' : (trackId === 'sunset' ? '#8c8376' : '#575d66'),
+          map: isMacauVenue ? getMacauStreetTex() : null,
           roughness: 0.90,
           side: THREE.DoubleSide,
         }), 'stone')
       ))
+      if (isMacauVenue) {
+        // 人行道路緣（凸起 0.16 m）與小廣場（葡式碎石路鋪面），皆貼合台地隨縱坡與下沉
+        const slabL = 75.6
+        const latAt = (x) => halfW + 8.4 + x * slabL
+        const slabYAt = (i, x) => samplePts[i].y - 0.16 - slabDrop(i / SAMPLES) - 0.2 * x
+        const i0 = Math.ceil(0.14 * SAMPLES), i1 = Math.floor(0.43 * SAMPLES)
+        const kP = [], kI = []
+        for (let i = i0; i <= i1; i++) {
+          const p = samplePts[i], r = sampleRights[i]
+          for (const [x, dy] of [[0.13, 0], [0.13, 0.16], [0.17, 0.16], [0.17, 0]]) {
+            kP.push(p.x - r.x * latAt(x), slabYAt(i, x) + dy, p.z - r.z * latAt(x))
+          }
+          if (i < i1) {
+            const b = (i - i0) * 4, n = b + 4
+            kI.push(b, n, b + 1, b + 1, n, n + 1, b + 1, n + 1, b + 2, b + 2, n + 1, n + 2, b + 2, n + 2, b + 3, b + 3, n + 2, n + 3)
+          }
+        }
+        const kGeo = new THREE.BufferGeometry()
+        kGeo.setAttribute('position', new THREE.Float32BufferAttribute(kP, 3))
+        kGeo.setIndex(kI)
+        kGeo.computeVertexNormals()
+        trackGroup.add(new THREE.Mesh(kGeo, new THREE.MeshStandardMaterial({ color: '#c4c1b6', roughness: 0.85, side: THREE.DoubleSide })))
+        const pP = [], pU = [], pI = []
+        const pa = Math.ceil(0.366 * SAMPLES), pb = Math.floor(0.394 * SAMPLES)
+        for (let i = pa; i <= pb; i++) {
+          const p = samplePts[i], r = sampleRights[i]
+          const v = (i - pa) / (pb - pa)
+          for (const [x, ux] of [[0.4, 0], [0.78, 1]]) {
+            pP.push(p.x - r.x * latAt(x), slabYAt(i, x) + 0.06, p.z - r.z * latAt(x))
+            pU.push(ux, v)
+          }
+          if (i < pb) {
+            const b = (i - pa) * 2
+            pI.push(b, b + 2, b + 1, b + 1, b + 2, b + 3)
+          }
+        }
+        const pGeo = new THREE.BufferGeometry()
+        pGeo.setAttribute('position', new THREE.Float32BufferAttribute(pP, 3))
+        pGeo.setAttribute('uv', new THREE.Float32BufferAttribute(pU, 2))
+        pGeo.setIndex(pI)
+        pGeo.computeVertexNormals()
+        trackGroup.add(new THREE.Mesh(pGeo, new THREE.MeshStandardMaterial({ map: getMacauPlazaTex(), roughness: 0.8, side: THREE.DoubleSide })))
+      }
       if (trackId === 'sunset') {
         const beachGeo = new THREE.BufferGeometry()
         beachGeo.setAttribute('position', new THREE.Float32BufferAttribute(beachPos, 3))
@@ -5084,6 +5283,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
             dist += 10
           }
           if (!ok) continue
+          // 小廣場（u 0.36–0.40）不蓋樓
+          if (isMacauVenue && trySide < 0 && u > 0.355 && u < 0.405 && dist < halfW + 72) continue
           const yNear = bldgLandY(u, p, r, trySide, dist - width / 2)
           const yFar = bldgLandY(u, p, r, trySide, dist + width / 2)
           const yMid = bldgLandY(u, p, r, trySide, dist)
@@ -5380,7 +5581,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
           const r = new THREE.Vector3().crossVectors(curve.getTangentAt(u).normalize(), UP).normalize()
           for (const off of [58, 74]) {
             const x = q.x - r.x * (halfW + off), z = q.z - r.z * (halfW + off), w = 9.5
-            if (Math.abs(u - 0.295) < 0.02 || insideLoop(x, z)) continue
+            if (Math.abs(u - 0.295) < 0.02 || insideLoop(x, z) || (u > 0.355 && u < 0.405 && off === 58)) continue
             if (towerSpots.some((t) => Math.hypot(t.bx - x, t.bz - z) < t.width * 0.75 + 8)) continue
             if (houses.some((o) => Math.hypot(o.x - x, o.z - z) < 14)) continue
             houses.push({ x, z, w, h: 6 + rnd2(k, off) * 12, c: rnd2(k, off + 1), y: q.y - 0.3 - slabDrop(u) })
