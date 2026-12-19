@@ -1700,7 +1700,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     'varying vec3 vSfP, vSfN;',
     'uniform sampler2D uSfA, uSfB;',
     'uniform vec3 uSfTint;',
-    'uniform float uSfScale, uSfWet, uSfCover, uSfTime, uSfOn;',
+    'uniform float uSfScale, uSfWet, uSfCover, uSfTime, uSfOn, uSfExpo;',
     'uniform float uWxWet, uWxLine, uWxRain;',
     'vec3 sfTriW(vec3 n) { vec3 w = n * n; w = w * w + 1e-5; return w / (w.x + w.y + w.z); }',
     'vec4 sfTri(sampler2D t, vec3 p, vec3 w, out vec3 g) {',
@@ -1784,6 +1784,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     stone: [
       'vec3 sfG = vec3(0.0);',
       'float sfRoughMul = 1.0, sfRoughMix = 0.0, sfRoughTo = 0.9;',
+      'float sfWetK = max(uWxWet, uSfWet) * uSfExpo, sfSoak = sfWetK, sfFilm = 0.0;',
       'if (uSfOn > 0.5) {',
       '  vec3 w = sfTriW(vSfN), g1, g2;',
       '  float fade = 1.0 - smoothstep(18.0 / uSfScale, 95.0 / uSfScale, length(vViewPosition));',
@@ -1799,15 +1800,20 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  // 覆蓋層（苔／草／積雪）依坡度與噪聲附著',
       '  float cover = uSfCover * smoothstep(0.50, 0.72, abs(vSfN.y) * 0.62 + mid.r * 0.36 + (mac - 0.5) * 0.45 + (fine.r - 0.5) * 0.12);',
       '  c = mix(c, uSfTint * (0.66 + 0.46 * fine.r + 0.22 * mid.r), cover);',
+      '  // 淋濕：先成片吸水變暗，再於水痕與朝上的面形成水膜',
+      '  float wn = mid.r * 0.6 + mac * 0.4;',
+      '  sfSoak = smoothstep(0.0, 1.0, sfWetK * 1.7 - wn * 0.7);',
+      '  sfFilm = sfWetK * smoothstep(0.50, 0.95, wn * 0.75 + leak * 0.30 + w.y * 0.40) * 0.80;',
       '  diffuseColor.rgb = c;',
       '  sfRoughMul = (0.88 + 0.22 * fine.r) * (1.0 - 0.28 * leak);',
       '  sfRoughMix = cover * 0.7;',
-      '  sfG = (g1 * 0.62 * fade + g2 * 0.75) * (1.0 - 0.55 * cover);',
+      '  sfG = (g1 * 0.62 * fade + g2 * 0.75) * (1.0 - 0.55 * cover) * (1.0 - 0.7 * sfFilm);',
       '}',
     ].join('\n'),
     metal: [
       'vec3 sfG = vec3(0.0);',
       'float sfRoughMul = 1.0, sfRoughMix = 0.0, sfRoughTo = 0.9;',
+      'float sfWetK = max(uWxWet, uSfWet) * uSfExpo, sfSoak = sfWetK, sfFilm = 0.0;',
       'if (uSfOn > 0.5) {',
       '  vec3 w = sfTriW(vSfN), g1;',
       '  float fade = 1.0 - smoothstep(12.0, 60.0, length(vViewPosition));',
@@ -1823,10 +1829,13 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       '  c = mix(c, mix(vec3(0.30, 0.31, 0.33), vec3(0.21, 0.09, 0.04), smoothstep(0.4, 0.6, fine.a + mac * 0.5)), chip * 0.70 * fade);',
       '  c = mix(c, uSfTint, uSfCover * smoothstep(0.35, 0.75, mac) * 0.30);',
       '  diffuseColor.rgb = c;',
+      '  // 漆面不吸水：水膜成片附著、往下拉出水痕，缺漆處較粗',
+      '  float run = texture2D(uSfB, vec2(hz * 0.62, vSfP.y * 0.05)).r;',
+      '  sfFilm = sfWetK * smoothstep(0.34, 0.70, run * 0.6 + mac * 0.35 + w.y * 0.25) * (1.0 - 0.5 * chip);',
       '  sfRoughMul = 0.72 + 0.50 * mac;',
       '  sfRoughMix = max(scratch * 0.6, chip * 0.5);',
       '  sfRoughTo = 0.78;',
-      '  sfG = g1 * 0.16 * fade;',
+      '  sfG = g1 * 0.16 * fade * (1.0 - 0.7 * sfFilm);',
       '}',
     ].join('\n'),
     // 高山：岩層色帶、依坡度／凹凸／高度積雪、林線以下的暗色林帶；vMt = (日照可見度, 凹陷度)
@@ -1982,6 +1991,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
   }
   const surfaceOn = { value: qualityCfg.surface === false ? 0 : 1 }
   const surfaceTime = { value: 0 }
+  // 整場下雨的賽道（東京）：石材與金屬共用的淋濕程度，建場時設定；動態天氣另由 uWxWet 疊加
+  const venueWet = { value: 0 }
   function applySurface(mat, kind, opts = {}) {
     const tex = getSurfaceTex()
     const uni = {
@@ -1990,10 +2001,14 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       uSfTint: { value: new THREE.Color(opts.tint || '#888888') },
       uSfScale: { value: opts.scale || 1 },
       uSfCover: { value: opts.cover || 0 },
-      uSfWet: { value: opts.wet || 0 },
+      uSfWet: opts.wet === undefined ? venueWet : { value: opts.wet },
+      uSfExpo: { value: opts.expo === undefined ? 1 : opts.expo }, // 淋雨程度：棚下 < 1
       uSfTime: surfaceTime,
       uSfOn: surfaceOn,
     }
+    const local = kind === 'stone' || kind === 'metal' // 有分區濕痕；其餘維持整片變暗
+    const wetColor = kind === 'road' ? '' : local ? '\ndiffuseColor.rgb *= 1.0 - ' + (kind === 'stone' ? '0.34' : '0.14') + ' * sfSoak;' : '\ndiffuseColor.rgb *= 1.0 - 0.24 * uWxWet;'
+    const wetRough = kind === 'road' ? '' : local ? '\nroughnessFactor = max(0.04, mix(roughnessFactor * (1.0 - 0.34 * sfSoak), 0.12, sfFilm));' : '\nroughnessFactor = max(0.04, roughnessFactor * (1.0 - 0.34 * uWxWet));'
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, uni)
       wxAttach(sh)
@@ -2012,8 +2027,8 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         ].concat(kind === 'road' ? ['vWxLine = aWxLine;'] : kind === 'mountain' ? ['vMt = aMt;'] : []).join('\n'))
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', '#include <common>\n' + SURFACE_DECL + (kind === 'road' ? '\nvarying float vWxLine;' : kind === 'mountain' ? '\nvarying vec2 vMt;' : ''))
-        .replace('#include <color_fragment>', '#include <color_fragment>\n' + SURFACE_GLSL[kind] + (kind === 'road' ? '' : '\ndiffuseColor.rgb *= 1.0 - 0.24 * uWxWet;'))
-        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(roughnessFactor * sfRoughMul, sfRoughTo, sfRoughMix), 0.04, 1.0);' + (kind === 'road' ? '' : '\nroughnessFactor = max(0.04, roughnessFactor * (1.0 - 0.34 * uWxWet));'))
+        .replace('#include <color_fragment>', '#include <color_fragment>\n' + SURFACE_GLSL[kind] + wetColor)
+        .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(mix(roughnessFactor * sfRoughMul, sfRoughTo, sfRoughMix), 0.04, 1.0);' + wetRough)
         // 光滑水膜的高光可能超過半浮點上限（65504）變成 Inf，調色後成為黑點
         .replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(48.0));\n#include <opaque_fragment>')
         .replace('#include <normal_fragment_maps>', [
@@ -4897,6 +4912,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const fullTrackId = TRACK_DEFS[trackId] ? trackId : 'macau'
     trackId = venueOf(fullTrackId)
     const theme = TRACK_THEMES[trackId] || TRACK_THEMES.macau
+    venueWet.value = trackId === 'tokyo' ? 0.85 : 0
     const def = TRACK_DEFS[fullTrackId]
     const segCount = TRACK_SEGMENTS[fullTrackId] || 460
     const trackLength = segCount * SEGMENT_LENGTH
@@ -6037,7 +6053,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
       pGeo.setAttribute('position', new THREE.Float32BufferAttribute(pPos, 3))
       pGeo.setIndex(pIdx)
       pGeo.computeVertexNormals()
-      const plinth = new THREE.Mesh(pGeo, new THREE.MeshStandardMaterial({ color: '#cac5b8', roughness: 0.85, side: THREE.DoubleSide }))
+      const plinth = new THREE.Mesh(pGeo, applySurface(new THREE.MeshStandardMaterial({ color: '#cac5b8', roughness: 0.85, side: THREE.DoubleSide }), 'stone'))
       plinth.receiveShadow = true
       trackGroup.add(plinth)
 
@@ -6437,7 +6453,7 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     const standLampMesh = new THREE.Mesh(standLamps.finish(), new THREE.MeshStandardMaterial({ color: '#000', emissive: '#ffedd0', emissiveIntensity: theme.night ? 5.5 : 1.4 }))
     straightGroup.add(standLampMesh)
     const standShell = new THREE.Mesh(py.finish(), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 }))
-    applySurface(standShell.material, 'stone', { scale: 0.8, tint: '#7a7a74', cover: 0 })
+    applySurface(standShell.material, 'stone', { scale: 0.8, tint: '#7a7a74', cover: 0, expo: 0.3 })
     setLampAttr(standShell.geometry, (x, y, z, nx, ny) => (x < halfW + 1 || x > halfW + 10.4 || y < 0.3 ? 0 : y > 8.4 ? 0.22 : 0.34 + 0.5 * Math.max(0, ny) + 0.4 * Math.max(0, -nx)))
     lampGlow(standShell.material, 'attr', theme.night ? 1 : 0.16)
     standShell.receiveShadow = true
