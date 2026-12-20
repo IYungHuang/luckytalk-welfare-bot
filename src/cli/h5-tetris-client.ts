@@ -447,27 +447,53 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       }
     }
 
-    stopMusic() {
+    stopMusic(fadeSec = 0) {
       this.playing = false
       if (this.seqTimer) { clearTimeout(this.seqTimer); this.seqTimer = null }
+      if (this.stopTimer) { clearTimeout(this.stopTimer); this.stopTimer = null }
+      const toStop = []
       for (let i = 0; i < 4; i++) {
-        if (this.stemSources[i]) {
-          try { this.stemSources[i].stop() } catch {}
-          this.stemSources[i] = null
-        }
+        if (this.stemSources[i]) { toStop.push(this.stemSources[i]); this.stemSources[i] = null }
       }
-      for (const s of this._fadingSources) {
-        try { s.stop() } catch {}
-      }
+      for (const s of this._fadingSources) toStop.push(s)
       this._fadingSources = []
       this._activeFadeGain = null
+      const ctx = this.ctx
+      const hardStop = () => { for (const s of toStop) { try { s.stop() } catch {} } }
+      if (fadeSec > 0 && ctx) {
+        // music-out：4 軌一起淡出，留下自然尾音
+        const now = ctx.currentTime
+        for (let i = 0; i < 4; i++) {
+          if (this.stemGains[i]) this.stemGains[i].gain.setTargetAtTime(0.0001, now, Math.max(0.08, fadeSec / 5))
+        }
+        this.stopTimer = setTimeout(() => {
+          this.stopTimer = null
+          if (!this.playing && this.ctx) {
+            for (let i = 0; i < 4; i++) {
+              if (this.stemGains[i]) this.stemGains[i].gain.setValueAtTime(1.0, this.ctx.currentTime)
+            }
+          }
+          hardStop()
+        }, (fadeSec + 0.25) * 1000)
+      } else {
+        hardStop()
+      }
     }
 
     // 依等級、消行、波浪階段與 ZONE 狀態動態混音 4 軌音量與濾波器
     updateMix(level, lines, combo, inZone, wavePhase = 0) {
       if (!this.ctx) return
       const now = this.ctx.currentTime
-      this.bpm = Math.min(152, 116 + (level - 1) * 2.6)
+      const baseBpm = Math.min(152, 116 + (level - 1) * 2.6)
+      this.zoneActive = !!inZone
+      // ZONE 慢板：72% 速度（「時間停滯」感）；離開 ZONE 自動回復
+      this.bpm = inZone ? Math.max(70, baseBpm * 0.72) : baseBpm
+      // 外部 stem：ZONE 降速拉長
+      for (let i = 0; i < 4; i++) {
+        if (this.stemSources[i]) {
+          try { this.stemSources[i].playbackRate.setTargetAtTime(inZone ? 0.78 : 1.0, now, 0.35) } catch {}
+        }
+      }
       const g0 = 1.0
       const g1 = (wavePhase >= 1 || combo >= 1 || inZone) ? 1.0 : 0.52
       const g2 = (wavePhase >= 2 || inZone) ? 1.0 : (wavePhase === 1 || combo >= 2 ? 0.88 : 0.30)
@@ -588,6 +614,18 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         osc.connect(g); g.connect(this.stemGains[3])
         osc.start(now); osc.stop(now + stepDur * 1.7)
       }
+
+      // 4: ZONE 專屬 — 每步疊一層高八度微光（慢板光暈）
+      if (this.zoneActive) {
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(arpScale[(s * 3 + 2) % arpScale.length] * 2, now)
+        g.gain.setValueAtTime(0.05, now)
+        g.gain.exponentialRampToValueAtTime(0.0008, now + stepDur * 1.4)
+        osc.connect(g); g.connect(this.stemGains[3])
+        osc.start(now); osc.stop(now + stepDur * 1.5)
+      }
     }
 
     // 質感空間系操作音效（柔化濾波＋殘響融合，不搶走原曲風采）
@@ -640,16 +678,19 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         playSoftTap(523.25, 0.15, 0.32)
         playSoftTap(783.99, 0.20, 0.26, 0.04)
       } else if (type === 'drop') {
+        // 參數 = 落地距離，落得越遠衝擊越重
+        const dist = Math.max(0, param)
         const osc = ctx.createOscillator()
         const g = ctx.createGain()
         osc.type = 'sine'
-        osc.frequency.setValueAtTime(135, now)
-        osc.frequency.exponentialRampToValueAtTime(38, now + 0.15)
-        g.gain.setValueAtTime(0.68, now)
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.17)
+        osc.frequency.setValueAtTime(150, now)
+        osc.frequency.exponentialRampToValueAtTime(34, now + 0.16)
+        g.gain.setValueAtTime(Math.min(1, 0.55 + dist * 0.028), now)
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
         osc.connect(g); g.connect(this.sfxGain)
-        osc.start(now); osc.stop(now + 0.19)
-        playAirNoise(950, 1.1, 0.09, 0.36)
+        osc.start(now); osc.stop(now + 0.2)
+        playAirNoise(900 + Math.min(350, dist * 10), 1.1, 0.09, Math.min(0.55, 0.3 + dist * 0.012))
+        playSoftTap(170 + Math.min(140, dist * 4), 0.07, 0.2)
       } else if (type === 'clear') {
         const count = Math.max(1, Math.min(4, param))
         playAirNoise(1400 + count * 350, 0.9, 0.30, 0.34)
@@ -1502,17 +1543,43 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   const ZONE_DURATION = 8.5
   let zoneLines = 0
 
+  // 目標模式（TE 式目標關卡：消行／TETRIS 目標＋時間限制，失敗重來該目標）
+  let goalMode = false
+  const GOALS = [
+    { type: 'lines', target: 10, time: 45 },
+    { type: 'tetris', target: 1, time: 50 },
+    { type: 'lines', target: 16, time: 50 },
+    { type: 'tetris', target: 2, time: 60 },
+    { type: 'lines', target: 24, time: 55 },
+  ]
+  let goalStage = 0 // 1..GOALS.length；0 = 未開啟或已全部達成
+  let goalDeadline = 0
+  let goalProgress = 0
+  let goalWon = false
+
+  // 每日挑戰：固定 seed（同一天所有人的 7-bag 順序相同）
+  let dailyMode = false
+  let bagRand = Math.random
+
   // 視覺粒子與光束
   const sparks = []
   const beams = []
+  let hitPause = 0
+  let boardShake = 0
   let clearFlash = 0
+  let deathT = -1 // game over「崩解」演出剩餘秒數（-1 = 未在演出）
+  let lastHudScore = -1
+  let lastHudLines = -1
+  let fpsWin = 0
+  let fpsCnt = 0
+  let lowFpsHits = 0
   let calloutText = ''
   let calloutAlpha = 0
 
   function refillBag() {
     const arr = [0, 1, 2, 3, 4, 5, 6]
     for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1))
+      const j = Math.floor(bagRand() * (i + 1))
       ;[arr[i], arr[j]] = [arr[j], arr[i]]
     }
     bag.push(...arr)
@@ -1615,8 +1682,26 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   }
 
   function updateHud() {
-    if ($('tet-sc')) $('tet-sc').textContent = String(score)
-    if ($('tet-ln')) $('tet-ln').textContent = String(lines)
+    const scEl = $('tet-sc')
+    if (scEl) {
+      scEl.textContent = String(score)
+      if (score > lastHudScore) {
+        scEl.classList.remove('bump')
+        void scEl.offsetWidth
+        scEl.classList.add('bump')
+      }
+    }
+    lastHudScore = score
+    const lnEl = $('tet-ln')
+    if (lnEl) {
+      lnEl.textContent = String(lines)
+      if (lines > lastHudLines) {
+        lnEl.classList.remove('bump')
+        void lnEl.offsetWidth
+        lnEl.classList.add('bump')
+      }
+    }
+    lastHudLines = lines
     const lvEl = $('tet-lv')
     if (lvEl) {
       lvEl.textContent = 'SPD ' + level + ' · ' + waveLabel
@@ -1632,6 +1717,18 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       zBtn.textContent = inZone
         ? '⚡ ZONE ' + zoneTimer.toFixed(1) + 's'
         : (zoneMeter >= 100 ? '⚡ 發動 ZONE (E)' : '⚡ ZONE ' + Math.round(zoneMeter) + '%')
+    }
+    const gm = $('tet-goalmode')
+    if (gm) {
+      gm.classList.toggle('pri', goalMode)
+      gm.textContent = goalMode
+        ? (goalStage >= 1 ? '🎯 目標開 ' + goalStage + '/' + GOALS.length : '🎯 目標開 ✓ 達成')
+        : '🎯 目標：關'
+    }
+    const dm = $('tet-daily')
+    if (dm) {
+      dm.classList.toggle('pri', dailyMode)
+      dm.textContent = dailyMode ? '📅 每日開 ' + todayLabel() : '📅 每日挑戰'
     }
     const w = WORLDS[worldIdx]
     if ($('tet-world-lbl')) $('tet-world-lbl').textContent = w.name
@@ -1662,8 +1759,13 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       if (inZone) exitZone()
       running = false
       cur = null
+      // game over 演出：白閃＋強震＋棋盤崩解＋舞台凝滯
+      deathT = 1.4
+      clearFlash = 0.5
+      if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, 0.5)
+      bg3d.triggerPulse(2.4, 0.55)
       audio.playSfx('gameover')
-      audio.stopMusic()
+      audio.stopMusic(1.4)
       if ($('tet-start')) {
         $('tet-start').textContent = '開始／重來'
         $('tet-start').classList.add('pri')
@@ -1681,6 +1783,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     zoneLines = 0
     audio.playSfx('zone_in')
     bg3d.triggerPulse(1.4, 0.3)
+    clearFlash = 0.3
+    if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, 0.3)
     showCallout('⚡ ZONE ACTIVATED')
     updateHud()
   }
@@ -1701,6 +1805,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     }
     audio.playSfx('zone_out')
     bg3d.triggerPulse(1.6, 0.4)
+    clearFlash = Math.max(clearFlash, 0.45)
+    if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, 0.4)
     if (cleared > 0) {
       const bonus = cleared * cleared * 150 * level
       score += bonus
@@ -1708,9 +1814,152 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       const label = cleared >= 12 ? 'ULTIMATRIS!!' : cleared >= 8 ? 'OCTARIS!' : cleared >= 4 ? 'TETRIS ZONE!' : 'ZONE CLEAR!'
       showCallout(label + ' +' + bonus)
       api.post('tetris/score', { score, linesDelta: cleared, mini: encodeMini(), alive: true })
+      bumpGoal(cleared)
     }
     syncWaveProgression(true)
     updateHud()
+  }
+
+  function goalText(g) {
+    return g.type === 'lines' ? '消 ' + g.target + ' 行' : 'TETRIS ×' + g.target
+  }
+
+  function goalStageClear() {
+    const bonus = Math.round(Math.max(0, goalDeadline) * 80) + goalStage * 500
+    score += bonus
+    clearFlash = Math.max(clearFlash, 0.3)
+    bg3d.triggerPulse(1.25, 0.3)
+    if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, 0.25)
+    audio.playSfx('clear', 4)
+    if (goalStage >= GOALS.length) {
+      goalStage = 0
+      goalWon = true
+      running = false
+      audio.playSfx('zone_out')
+      audio.stopMusic(1.6)
+      showCallout('🏆 全目標達成！ +' + bonus)
+      api.toast('🏆 全部 ' + GOALS.length + ' 個目標達成！總分 ' + score)
+      if ($('tet-start')) {
+        $('tet-start').textContent = '開始／重來'
+        $('tet-start').classList.add('pri')
+      }
+      api.post('tetris/score', { score, linesDelta: 0, mini: encodeMini(), alive: false })
+    } else {
+      goalStage++
+      goalProgress = 0
+      goalDeadline = GOALS[goalStage - 1].time
+      showCallout('🎯 目標 ' + goalStage + ' / ' + GOALS.length + '：' + goalText(GOALS[goalStage - 1]))
+      api.post('tetris/score', { score, linesDelta: 0, mini: encodeMini(), alive: true })
+    }
+    updateHud()
+  }
+
+  function goalFail() {
+    if (goalStage < 1) return
+    running = false
+    audio.playSfx('gameover')
+    audio.stopMusic(1.4)
+    showCallout('⏰ 時間到！目標未達成')
+    api.toast('目標 ' + goalStage + ' 未達成 — 按「重來」再挑戰這個目標')
+    if ($('tet-start')) {
+      $('tet-start').textContent = '↻ 重來目標 ' + goalStage
+      $('tet-start').classList.add('pri')
+    }
+    api.post('tetris/score', { score, linesDelta: 0, mini: encodeMini(), alive: false })
+    updateHud()
+  }
+
+  // 只計入「與當前目標類型相符」的成績（避免 TETRIS 一消同時灌進下一個目標）
+  function bumpGoal(cleared) {
+    if (!goalMode || goalStage < 1 || goalStage > GOALS.length) return
+    const g = GOALS[goalStage - 1]
+    if (g.type === 'lines') goalProgress += cleared
+    else if (g.type === 'tetris' && cleared >= 4) goalProgress++
+    if (goalProgress >= g.target) goalStageClear()
+  }
+
+  function setGoalMode(on) {
+    goalMode = !!on
+    if (goalMode) {
+      goalWon = false
+      if (goalStage < 1 || goalStage > GOALS.length) goalStage = 1
+      goalProgress = 0
+      goalDeadline = GOALS[goalStage - 1].time
+      if (running) showCallout('🎯 目標 ' + goalStage + ' / ' + GOALS.length + '：' + goalText(GOALS[goalStage - 1]))
+    } else {
+      goalStage = 0
+      goalProgress = 0
+      goalDeadline = 0
+    }
+    updateHud()
+  }
+
+  // ── 每日挑戰（固定 seed 7-bag）──
+  function mulberry32(a) {
+    return function () {
+      a |= 0
+      a = (a + 0x6d2b79f5) | 0
+      let t = Math.imul(a ^ (a >>> 15), 1 | a)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+  }
+  function todaySeed() {
+    const d = new Date()
+    return ((d.getFullYear() * 100 + d.getMonth() + 1) * 100 + d.getDate()) ^ 0x9e3779b9
+  }
+  function todayLabel() {
+    const d = new Date()
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+  }
+  function dailySequence(n) {
+    const r = mulberry32(todaySeed())
+    const b = []
+    const out = []
+    for (let i = 0; i < n; i++) {
+      if (b.length === 0) {
+        const arr = [0, 1, 2, 3, 4, 5, 6]
+        for (let k = arr.length - 1; k > 0; k--) {
+          const j = Math.floor(r() * (k + 1))
+          ;[arr[k], arr[j]] = [arr[j], arr[k]]
+        }
+        b.push(...arr)
+      }
+      out.push(b.shift())
+    }
+    return out
+  }
+  function setDailyMode(on) {
+    dailyMode = !!on
+    if (on) {
+      bagRand = mulberry32(todaySeed())
+      setGoalMode(true)
+      if (!running) startGame()
+      showCallout('📅 每日挑戰 ' + todayLabel() + '（固定出題）')
+    } else {
+      bagRand = Math.random
+      setGoalMode(false)
+      showCallout('每日挑戰已關閉')
+    }
+    updateHud()
+  }
+
+  // 自動節能：連續 3 個 2 秒窗 FPS < 22 就降 3D 品質
+  function autoDowngradeIfLow(fps) {
+    if (fps < 22 && bg3d.highQuality) {
+      lowFpsHits++
+      if (lowFpsHits >= 3) {
+        bg3d.highQuality = false
+        tetPrefs.highQuality = false
+        saveTetPrefs()
+        syncTetPrefsUi()
+        api.toast('⚡ 已自動切節能模式（偵測到 FPS 偏低）')
+        return 'downgraded'
+      }
+    } else {
+      lowFpsHits = 0
+    }
+    return 'ok'
   }
 
   function lockPiece() {
@@ -1744,6 +1993,13 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       clearFlash = 0.28
       audio.playSfx('clear', cleared)
       bg3d.triggerPulse(0.45 + cleared * 0.28, 0.08 + cleared * 0.07)
+      if (cleared >= 4) {
+        // TETRIS 四連：白閃＋強烈震動，儀式感
+        clearFlash = Math.max(clearFlash, 0.42)
+        if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, 0.36)
+      } else if (!(api.reducedMotion && api.reducedMotion())) {
+        boardShake = Math.max(boardShake, 0.04 + cleared * 0.05)
+      }
       if (!inZone) {
         lines += cleared
         let remainOffset = cleared
@@ -1769,6 +2025,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         }
         syncWaveProgression(true)
         api.post('tetris/score', { score, linesDelta: cleared, attackLines: netCleared, mini: encodeMini(), alive: true })
+        bumpGoal(cleared)
       } else {
         showCallout('ZONE +' + zoneLines + ' LINES')
       }
@@ -1847,6 +2104,9 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     const dist = Math.max(0, gy - startY)
     cur.y = gy
     score += dist * 2
+    // 落地衝擊：hit-pause（落得越遠凍得越久）＋棋盤震動
+    hitPause = Math.min(0.09, 0.04 + dist * 0.004)
+    if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.min(0.42, 0.14 + dist * 0.022)
     // 新增光束拖尾特效
     cur.m.forEach((r, dy) => r.forEach((v, dx) => {
       if (v) {
@@ -1859,8 +2119,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         })
       }
     }))
-    audio.playSfx('drop')
-    bg3d.triggerPulse(0.32, 0.06)
+    audio.playSfx('drop', dist)
+    bg3d.triggerPulse(0.32 + Math.min(0.5, dist * 0.025), 0.06)
     lockPiece()
   }
 
@@ -1912,8 +2172,22 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     paused = false
     running = true
     pendingGarbage.length = 0
+    // 目標模式：失敗重來維持原目標；達成後重開從目標 1 開始
+    if (goalMode) {
+      goalWon = false
+      if (goalStage < 1 || goalStage > GOALS.length) goalStage = 1
+      goalProgress = 0
+      goalDeadline = GOALS[goalStage - 1].time
+    }
+    // 每日挑戰：每次重開都從同一天的固定出題順序開始
+    if (dailyMode) bagRand = mulberry32(todaySeed())
     sparks.length = 0
     beams.length = 0
+    hitPause = 0
+    boardShake = 0
+    deathT = -1
+    lastHudScore = -1
+    lastHudLines = -1
     bg3d.setWorld(worldIdx)
     if ($('tet-start')) {
       $('tet-start').textContent = '↻ 重來'
@@ -1921,6 +2195,9 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     }
     if ($('tet-pause')) $('tet-pause').textContent = '暫停'
     spawnPiece()
+    if (goalMode && goalStage >= 1 && goalStage <= GOALS.length) {
+      showCallout('🎯 目標 ' + goalStage + ' / ' + GOALS.length + '：' + goalText(GOALS[goalStage - 1]))
+    }
     updateHud()
     audio.startMusic()
     if (journeyMode && audio.serverTracks.length > 0 && audio.externalTrackName !== audio.serverTracks[0].name) {
@@ -1972,6 +2249,15 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     const W = COLS * CELL
     const H = ROWS * CELL
 
+    // 棋盤級鏡頭震動（hard drop / TETRIS / ZONE 衝擊）
+    if (boardShake > 0.002) {
+      boardShake *= Math.pow(0.008, dt)
+      const nowMs = performance.now()
+      ctx.translate(Math.sin(nowMs * 0.062) * boardShake * 11, Math.cos(nowMs * 0.055) * boardShake * 9)
+    } else {
+      boardShake = 0
+    }
+
     // 半透明玻璃棋盤底，讓後方 3D 宇宙透出
     ctx.clearRect(0, 0, W, H)
     ctx.fillStyle = inZone ? 'rgba(12, 18, 30, 0.82)' : 'rgba(5, 9, 18, 0.70)'
@@ -2001,12 +2287,33 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       ctx.restore()
     }
 
-    // 已鎖定方塊
+    // 已鎖定方塊（game over 時整盤崩解：逐行墜落＋變淡）
     if (grid) {
+      const dying = deathT >= 0
+      const dt2 = dying ? 1.4 - deathT : 0
       for (let y = 0; y < ROWS; y++) {
-        for (let x = 0; x < COLS; x++) {
-          if (grid[y][x]) drawBlock(x, y, grid[y][x])
+        let fall = 0
+        let alpha = 1
+        if (dying) {
+          fall = 16 * dt2 * dt2 * (0.35 + ((ROWS - y) / ROWS) * 1.3) * CELL
+          alpha = Math.max(0, 1 - dt2 / 1.4)
         }
+        if (fall > 0.5 || dying) {
+          ctx.save()
+          ctx.translate(0, fall)
+          for (let x = 0; x < COLS; x++) {
+            if (grid[y][x]) drawBlock(x, y, grid[y][x], alpha)
+          }
+          ctx.restore()
+        } else {
+          for (let x = 0; x < COLS; x++) {
+            if (grid[y][x]) drawBlock(x, y, grid[y][x])
+          }
+        }
+      }
+      if (dying) {
+        ctx.fillStyle = 'rgba(2, 4, 10, ' + Math.min(0.6, dt2 * 0.5).toFixed(3) + ')'
+        ctx.fillRect(0, 0, W, H)
       }
     }
 
@@ -2022,6 +2329,33 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         if (v && cur.y + dy >= 0) drawBlock(cur.x + dx, cur.y + dy, cur.c, 1, false)
       }))
     }
+    // 目標模式：頂部目標橫幅＋倒數＋進度
+    if (goalMode && goalStage >= 1 && goalStage <= GOALS.length) {
+      const g = GOALS[goalStage - 1]
+      const prog = Math.min(1, goalProgress / g.target)
+      ctx.save()
+      ctx.fillStyle = 'rgba(8, 12, 24, 0.78)'
+      ctx.fillRect(0, 0, W, 26)
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)'
+      ctx.lineWidth = 1
+      ctx.strokeRect(0.5, 0.5, W - 1, 25)
+      ctx.fillStyle = '#e0f2fe'
+      ctx.font = 'bold 11px monospace'
+      ctx.textAlign = 'left'
+      ctx.fillText('🎯 ' + goalStage + '/' + GOALS.length + ' ' + goalText(g), 8, 17)
+      ctx.textAlign = 'right'
+      const urgent = goalDeadline < 8
+      if (urgent) ctx.globalAlpha = 0.55 + 0.45 * Math.sin(performance.now() * 0.014)
+      ctx.fillStyle = urgent ? '#f87171' : '#7dd3fc'
+      ctx.fillText(goalDeadline.toFixed(1) + 's', W - 8, 17)
+      ctx.globalAlpha = 1
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.22)'
+      ctx.fillRect(0, 22, W, 4)
+      ctx.fillStyle = 'rgba(125, 211, 252, 0.92)'
+      ctx.fillRect(0, 22, W * prog, 4)
+      ctx.restore()
+    }
+
     // 左側對戰垃圾行預告條（高度對應待落行數＋倒數秒數）
     if (pendingGarbage.length > 0) {
       const totalG = pendingGarbage.reduce((acc, g) => acc + g.lines, 0)
@@ -2185,6 +2519,10 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     const energy = audio.sampleEnergy()
 
     if (running && !paused && cur) {
+      if (hitPause > 0) {
+        // 落地 hit-pause：整個模擬瞬間凍結（TE 的「衝擊幀」手感）
+        hitPause = Math.max(0, hitPause - dt)
+      } else {
       currentGrav += (targetGrav - currentGrav) * Math.min(1, dt * 4.5)
       if (inZone) {
         zoneTimer -= dt
@@ -2199,6 +2537,14 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           } else {
             break
           }
+        }
+      }
+      // 目標模式倒數（ZONE 時間停滯期間不扣，符合「時間停滯」主題）
+      if (goalMode && goalStage >= 1 && goalStage <= GOALS.length && !inZone) {
+        goalDeadline -= dt
+        if (goalDeadline <= 0) {
+          goalDeadline = 0
+          goalFail()
         }
       }
       if (collide(cur.m, cur.x, cur.y + 1)) {
@@ -2219,9 +2565,25 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           }
         }
       }
+      }
     }
 
-    bg3d.render(ts / 1000, dt, energy, inZone, bgWaveSpeed)
+    // game over 崩解倒數（遊戲已停、演出繼續跑）
+    if (deathT > -1) {
+      deathT -= dt
+      if (deathT < -1) deathT = -1
+    }
+
+    // 自動節能：FPS 持續偏低就降 3D 品質（低行動裝置效能降級）
+    fpsWin += dt
+    fpsCnt++
+    if (fpsWin >= 2) {
+      autoDowngradeIfLow(fpsCnt / fpsWin)
+      fpsWin = 0
+      fpsCnt = 0
+    }
+
+    bg3d.render(ts / 1000, dt, energy, inZone, deathT >= 0 ? 0.15 : bgWaveSpeed)
     renderBoard(dt, energy)
   }
   requestAnimationFrame(loop)
@@ -2237,6 +2599,17 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     else audio.startMusic()
   }
   if ($('tet-zone-btn')) $('tet-zone-btn').onclick = (e) => { e.currentTarget?.blur?.(); enterZone() }
+  if ($('tet-goalmode')) $('tet-goalmode').onclick = (e) => {
+    e.currentTarget?.blur?.()
+    const on = !goalMode
+    setGoalMode(on)
+    if (on && !running) startGame()
+    else if (!on) showCallout('目標模式已關閉')
+  }
+  if ($('tet-daily')) $('tet-daily').onclick = (e) => {
+    e.currentTarget?.blur?.()
+    setDailyMode(!dailyMode)
+  }
   function syncTetPrefsUi() {
     if ($('tet-fx-btn')) $('tet-fx-btn').textContent = bg3d.highQuality ? '✨ 高畫質' : '⚡ 節能'
     if ($('tet-mute-btn')) $('tet-mute-btn').textContent = audio.muted ? '🔇 靜音' : '🔊 音樂'
@@ -2304,6 +2677,14 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   if ($('tet-sdf')) $('tet-sdf').oninput = (e) => {
     tetPrefs.sdf = Math.max(15, Math.min(80, Number(e.target.value) || 45))
     saveTetPrefs(); syncTetPrefsUi()
+  }
+  if ($('tet-preset')) $('tet-preset').onchange = (e) => {
+    const [d, a] = String(e.target.value).split(',').map(Number)
+    if (!Number.isFinite(d) || !Number.isFinite(a)) return
+    tetPrefs.das = Math.max(70, Math.min(220, d))
+    tetPrefs.arr = Math.max(0, Math.min(80, a))
+    saveTetPrefs(); syncTetPrefsUi()
+    if (e.target && 'value' in e.target) e.target.value = ''
   }
   if ($('tet-ghost-btn')) $('tet-ghost-btn').onclick = (e) => {
     e.currentTarget?.blur?.()
@@ -2513,6 +2894,63 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       pendingGarbage.push({ lines: te.lastGarbage.lines, timer: 2.6, fromName: te.lastGarbage.fromName })
       api.toast('⚔️ ' + te.lastGarbage.fromName + ' 來襲 ' + te.lastGarbage.lines + ' 行（2.6s 後落下，消行可抵銷！）')
     }
+  }
+
+  // QA／除錯用狀態快照（headless 截圖、自動測試）
+  window.__TETRIS_DEBUG__ = () => ({
+    running,
+    paused,
+    score,
+    lines,
+    level,
+    zoneMeter,
+    inZone,
+    combo,
+    cur: cur ? { i: cur.i, x: cur.x, y: cur.y, rot: cur.rot } : null,
+    stackRows: grid ? grid.filter((r) => r.some((v) => v > 0)).length : -1,
+    das: tetPrefs.das,
+    arr: tetPrefs.arr,
+    goalMode,
+    goalStage,
+    goalDeadline: Math.round(goalDeadline * 10) / 10,
+    goalProgress,
+    goalWon,
+    dailyMode,
+    dailyLabel: todayLabel(),
+    deathT: Math.round(deathT * 100) / 100,
+    highQuality: bg3d.highQuality,
+  })
+
+  // QA 用目標模式測試輔助（跳過實際消行直接驗收/倒數歸零）
+  window.__TETRIS_GOAL_TEST__ = {
+    // 一路打到當前目標完成（tetris×2 目標需要多次）
+    advance: () => {
+      if (goalStage < 1 || goalStage > GOALS.length) return 'not-in-goal'
+      const before = goalStage
+      for (let k = 0; k < 6 && goalStage === before; k++) bumpGoal(101)
+      return goalStage === 0 ? 'won' : 'stage-' + goalStage
+    },
+    setDeadline: (s) => { goalDeadline = Math.max(0, Number(s) || 0); updateHud() },
+  }
+
+  // QA 用每日挑戰測試輔助（固定 seed 的出題序列）
+  window.__TETRIS_DAILY_TEST__ = {
+    on: () => dailyMode,
+    seed: () => todaySeed(),
+    // 從固定 seed 重算前 n 個出題（不影響實際棋盤）
+    sequence: (n) => dailySequence(Number(n) || 14).join(''),
+    // 實際已發出的當前方塊＋ NEXT 隊列（用於比對確定性）
+    dealt: () => {
+      const d = [cur ? cur.i : -1]
+      for (let i = 0; i < nextQueue.length; i++) d.push(nextQueue[i])
+      return d.join('')
+    },
+  }
+
+  // QA 用打磨功能測試輔助（自動節能的確定性測試）
+  window.__TETRIS_POLISH_TEST__ = {
+    // 模擬一個「FPS 偏低」的 2 秒窗
+    tick: (fps) => autoDowngradeIfLow(Number(fps) || 0),
   }
 
   updateHud()

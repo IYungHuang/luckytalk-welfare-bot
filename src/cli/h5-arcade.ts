@@ -1210,6 +1210,8 @@ const ARCADE_HTML = `<!doctype html>
   .tet-zone-btn.ready{background:linear-gradient(90deg,#0891b2,#ca8a04)!important;color:#fff!important;border-color:#fde047!important;box-shadow:0 0 14px rgba(250,204,21,.55);animation:pulseZone 1.1s infinite alternate}
   .tet-zone-btn.active{background:#f8fafc!important;color:#0f172a!important;border-color:#fff!important;box-shadow:0 0 18px rgba(255,255,255,.75)}
   @keyframes pulseZone{from{transform:scale(1)}to{transform:scale(1.02)}}
+  .bump{display:inline-block;animation:tetBump .28s ease-out}
+  @keyframes tetBump{0%{transform:scale(1)}35%{transform:scale(1.5);text-shadow:0 0 12px rgba(125,211,252,.95)}100%{transform:scale(1)}}
   .tet-audio-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:11px;color:#94a3b8}
   .tet-pad{display:none;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;touch-action:none;user-select:none;-webkit-user-select:none}
   .tet-pad button{padding:12px 0;min-height:46px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(15,23,42,.82);color:#f8fafc;font-size:16px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
@@ -1686,6 +1688,14 @@ const ARCADE_HTML = `<!doctype html>
       <label>DAS <input type="range" id="tet-das" min="70" max="220" step="5" value="135"><span id="tet-das-v">135ms</span></label>
       <label>ARR <input type="range" id="tet-arr" min="0" max="80" step="5" value="35"><span id="tet-arr-v">35ms</span></label>
       <label>軟降 <input type="range" id="tet-sdf" min="15" max="80" step="5" value="45"><span id="tet-sdf-v">45ms</span></label>
+      <label>DAS/ARR 預設
+        <select id="tet-preset" style="vertical-align:middle">
+          <option value="">—</option>
+          <option value="160,0">Guideline (160/0)</option>
+          <option value="135,35">平衡 (135/35)</option>
+          <option value="90,15">快速 (90/15)</option>
+        </select>
+      </label>
       <button class="btn sm pri" id="tet-ghost-btn">👻 Ghost：開</button>
       <label>音量 <input type="range" id="tet-vol" min="0" max="100" step="5" value="80"><span id="tet-vol-v">80%</span></label>
     </div>
@@ -1725,6 +1735,8 @@ const ARCADE_HTML = `<!doctype html>
           <div class="muted" style="font-size:12px">分數：<b id="tet-sc" style="color:#fff">0</b>｜消行：<b id="tet-ln" style="color:#fff">0</b></div>
           <div class="row" style="justify-content:flex-start;margin-top:6px">
             <button class="btn sm" id="tet-goal">+10目標</button>
+            <button class="btn sm" id="tet-goalmode">🎯 目標：關</button>
+            <button class="btn sm" id="tet-daily" title="固定出題：同一天所有人的 7-bag 順序相同">📅 每日挑戰</button>
             <button class="btn sm" id="tet-load-btn" title="載入本機 4 軌分軌音檔 (Drums/Bass/Harmony/Lead)">🎵 載入4軌</button>
             <input type="file" id="tet-file-in" multiple accept="audio/*" style="display:none">
           </div>
