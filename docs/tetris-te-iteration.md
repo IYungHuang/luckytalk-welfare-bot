@@ -23,8 +23,8 @@
 - [x] 消行/等級/combo/ZONE 動態混音（`updateMix`）
 - [x] 背景 3D 舞台隨節拍呼吸（`sampleEnergy`）
 - [x] 4 個世界主題（色彩/舞台/音樂調性）
-- [ ] ZONE 期間音樂進入「慢板＋高潮鋪底」專曲段落 — 待 P2
-- [ ] 遊戲結尾 music-out 尾音（現在直接 stop）— 待 P2
+- [x] ZONE 期間音樂進入「慢板＋高潮鋪底」專曲段落（bpm×0.72＋playbackRate 0.78＋高八度微光 arp）
+- [x] 遊戲結尾 music-out 尾音（`stopMusic(fadeSec)` 4 軌淡出）
 - [ ] 使用者自帶音檔（已可載入多軌）與節拍偵測聯動 — 可選
 
 ### 儀式感／模式（P3）
@@ -52,7 +52,7 @@
 |---|---|---|
 | P0 | 基線截圖＋對標 checklist | ✅ |
 | P1 | 手感：hit-pause、震動、TETRIS/ZONE 儀式、音效、DAS 預設 | ✅ 本次 |
-| P2 | 音樂聯動強化：ZONE 專曲、music-out、節拍對齊 | ⬜ |
+| P2 | 音樂聯動強化：ZONE 慢板專曲、music-out 尾音、節拍對齊 | ✅ |
 | P3 | 模式：目標制關卡、每日挑戰、排行榜 | ⬜ |
 | P4 | 打磨：翻牌動畫、game over 演出、效能 | ⬜ |
 | P5 | 全量回歸＋實機驗證 | ⬜ |

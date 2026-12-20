@@ -447,27 +447,53 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       }
     }
 
-    stopMusic() {
+    stopMusic(fadeSec = 0) {
       this.playing = false
       if (this.seqTimer) { clearTimeout(this.seqTimer); this.seqTimer = null }
+      if (this.stopTimer) { clearTimeout(this.stopTimer); this.stopTimer = null }
+      const toStop = []
       for (let i = 0; i < 4; i++) {
-        if (this.stemSources[i]) {
-          try { this.stemSources[i].stop() } catch {}
-          this.stemSources[i] = null
-        }
+        if (this.stemSources[i]) { toStop.push(this.stemSources[i]); this.stemSources[i] = null }
       }
-      for (const s of this._fadingSources) {
-        try { s.stop() } catch {}
-      }
+      for (const s of this._fadingSources) toStop.push(s)
       this._fadingSources = []
       this._activeFadeGain = null
+      const ctx = this.ctx
+      const hardStop = () => { for (const s of toStop) { try { s.stop() } catch {} } }
+      if (fadeSec > 0 && ctx) {
+        // music-out：4 軌一起淡出，留下自然尾音
+        const now = ctx.currentTime
+        for (let i = 0; i < 4; i++) {
+          if (this.stemGains[i]) this.stemGains[i].gain.setTargetAtTime(0.0001, now, Math.max(0.08, fadeSec / 5))
+        }
+        this.stopTimer = setTimeout(() => {
+          this.stopTimer = null
+          if (!this.playing && this.ctx) {
+            for (let i = 0; i < 4; i++) {
+              if (this.stemGains[i]) this.stemGains[i].gain.setValueAtTime(1.0, this.ctx.currentTime)
+            }
+          }
+          hardStop()
+        }, (fadeSec + 0.25) * 1000)
+      } else {
+        hardStop()
+      }
     }
 
     // 依等級、消行、波浪階段與 ZONE 狀態動態混音 4 軌音量與濾波器
     updateMix(level, lines, combo, inZone, wavePhase = 0) {
       if (!this.ctx) return
       const now = this.ctx.currentTime
-      this.bpm = Math.min(152, 116 + (level - 1) * 2.6)
+      const baseBpm = Math.min(152, 116 + (level - 1) * 2.6)
+      this.zoneActive = !!inZone
+      // ZONE 慢板：72% 速度（「時間停滯」感）；離開 ZONE 自動回復
+      this.bpm = inZone ? Math.max(70, baseBpm * 0.72) : baseBpm
+      // 外部 stem：ZONE 降速拉長
+      for (let i = 0; i < 4; i++) {
+        if (this.stemSources[i]) {
+          try { this.stemSources[i].playbackRate.setTargetAtTime(inZone ? 0.78 : 1.0, now, 0.35) } catch {}
+        }
+      }
       const g0 = 1.0
       const g1 = (wavePhase >= 1 || combo >= 1 || inZone) ? 1.0 : 0.52
       const g2 = (wavePhase >= 2 || inZone) ? 1.0 : (wavePhase === 1 || combo >= 2 ? 0.88 : 0.30)
@@ -587,6 +613,18 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         g.gain.exponentialRampToValueAtTime(0.001, now + stepDur * 1.6)
         osc.connect(g); g.connect(this.stemGains[3])
         osc.start(now); osc.stop(now + stepDur * 1.7)
+      }
+
+      // 4: ZONE 專屬 — 每步疊一層高八度微光（慢板光暈）
+      if (this.zoneActive) {
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(arpScale[(s * 3 + 2) % arpScale.length] * 2, now)
+        g.gain.setValueAtTime(0.05, now)
+        g.gain.exponentialRampToValueAtTime(0.0008, now + stepDur * 1.4)
+        osc.connect(g); g.connect(this.stemGains[3])
+        osc.start(now); osc.stop(now + stepDur * 1.5)
       }
     }
 
@@ -1668,7 +1706,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       running = false
       cur = null
       audio.playSfx('gameover')
-      audio.stopMusic()
+      audio.stopMusic(1.4)
       if ($('tet-start')) {
         $('tet-start').textContent = '開始／重來'
         $('tet-start').classList.add('pri')
