@@ -1552,6 +1552,7 @@ const ARCADE_HTML = `<!doctype html>
         <span class="isl-stat">⭐ <b id="isl-coins">25</b></span>
         <span class="isl-stat">🐟 <b id="isl-fish">0</b></span>
         <span class="isl-stat">🍾 <b id="isl-bottles">0</b></span>
+        <span class="isl-stat" id="isl-feed-pill" style="cursor:pointer" title="飼料（可餵雞與餵魚）">🌾 <b id="isl-feed">0</b></span>
         <button class="btn sm" id="isl-time-btn">☀️ 日間</button>
       </div>
       <div class="isl-hud-tr">
@@ -1566,6 +1567,7 @@ const ARCADE_HTML = `<!doctype html>
             <span class="isl-fh-side" id="isl-fh-side-lbl">🌊 大池西側</span>
             <button type="button" class="btn sm" id="isl-fh-side-btn">🔄 換邊 (Q)</button>
             <button type="button" class="btn sm" id="isl-fh-view-btn">👁️ 第一人稱 (V)</button>
+            <button type="button" class="btn sm" id="isl-fh-feed-btn">🌾 撒餌 (0)</button>
           </div>
           <button type="button" class="btn sm" id="isl-fh-exit-btn">↩ 返回島嶼 (Esc)</button>
         </div>

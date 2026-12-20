@@ -47,9 +47,9 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     return
   }
 
-  // ── 存檔狀態（星幣、釣魚、漂流瓶、已解鎖建設）──
+  // ── 存檔狀態（星幣、釣魚、漂流瓶、飼料、已解鎖建設）──
   const SAVE_KEY = 'luckytalk_island_v1'
-  let save = { coins: 25, fish: 0, bottles: 0, upgrades: {} }
+  let save = { coins: 25, fish: 0, bottles: 0, feed: 0, upgrades: {} }
   try {
     const raw = localStorage.getItem(SAVE_KEY)
     if (raw) {
@@ -59,6 +59,7 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
           coins: typeof parsed.coins === 'number' && isFinite(parsed.coins) ? Math.max(0, Math.floor(parsed.coins)) : 25,
           fish: typeof parsed.fish === 'number' ? Math.max(0, Math.floor(parsed.fish)) : 0,
           bottles: typeof parsed.bottles === 'number' ? Math.max(0, Math.floor(parsed.bottles)) : 0,
+          feed: typeof parsed.feed === 'number' ? Math.max(0, Math.floor(parsed.feed)) : 0,
           upgrades: parsed.upgrades && typeof parsed.upgrades === 'object' ? parsed.upgrades : {},
         }
       }
@@ -69,10 +70,12 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     updateStatsHud()
   }
   function updateStatsHud() {
-    const cEl = $('isl-coins'), fEl = $('isl-fish'), bEl = $('isl-bottles')
+    const cEl = $('isl-coins'), fEl = $('isl-fish'), bEl = $('isl-bottles'), fdEl = $('isl-feed'), fhFd = $('isl-fh-feed-btn')
     if (cEl) cEl.textContent = String(save.coins)
     if (fEl) fEl.textContent = String(save.fish)
     if (bEl) bEl.textContent = String(save.bottles)
+    if (fdEl) fdEl.textContent = String(save.feed)
+    if (fhFd) fhFd.textContent = '🌾 撒餌 (' + save.feed + ')'
   }
   updateStatsHud()
 
@@ -112,11 +115,12 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     ;[523.25, 659.25, 783.99, 1046.5].forEach((f, i) => setTimeout(() => playChime(f, 0.22, 'triangle', 0.08), i * 70))
   }
 
-  // ── 島嶼地形高度與可行走範圍（半徑 +20%：13.45 m，8 字型大＋小雙池與貫通拱橋）──
+  // ── 島嶼地形高度與可行走範圍（半徑 13.45 m，放大 +20% 8 字型大＋小雙池與貫通拱橋＋飼料攤）──
   const ISLAND_R = 13.45
-  const POND_X = 2.6, POND_Z = 7.6, POND_R = 2.45
-  const POND_B_X = 6.1, POND_B_Z = 6.1, POND_B_R = 1.55
-  const POND_N_X = 4.62, POND_N_Z = 6.73, POND_N_R = 1.12
+  const POND_X = 2.6, POND_Z = 7.55, POND_R = 2.69
+  const POND_B_X = 6.42, POND_B_Z = 6.02, POND_B_R = 1.71
+  const POND_N_X = 4.80, POND_N_Z = 6.66, POND_N_R = 1.23
+  const FEED_STAND_X = -3.85, FEED_STAND_Z = 8.85, FEED_STAND_R = 2.35
   const PIER_HALF_W = 0.72
   const PIER_Z_MIN = POND_Z - POND_R - 0.65
   const PIER_Z_MAX = POND_Z + POND_R + 0.65
@@ -129,7 +133,7 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     const d1 = Math.hypot(x - POND_X, z - POND_Z) - POND_R
     const d2 = Math.hypot(x - POND_B_X, z - POND_B_Z) - POND_B_R
     const d3 = Math.hypot(x - POND_N_X, z - POND_N_Z) - POND_N_R
-    return _smin(_smin(d1, d2, 0.45), d3, 0.40)
+    return _smin(_smin(d1, d2, 0.49), d3, 0.44)
   }
   function bridgeDeckY(z) {
     const u = Math.max(0, Math.min(1, (z - PIER_Z_MIN) / Math.max(0.01, PIER_Z_MAX - PIER_Z_MIN)))
@@ -163,6 +167,7 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     [7.5, 1.3, 1.46],
     [-4.3, 6.3, 1.34],
     [-2.38, 6.66, 0.60],
+    [-3.85, 8.85, 0.64],
     [-3.9, -4.3, 0.38],
     [4.0, -4.2, 0.38],
     [-10.8, 4.4, 0.38],
@@ -459,16 +464,16 @@ const ISLAND_CLIENT_BODY = String.raw`
   ;[[-7.4, 0.9, 7], [-6.1, -5.3, 6], [6.3, -5.1, 6], [7.5, 1.3, 7], [-4.3, 6.3, 6], [0, -7.8, 7], [POND_X, PIER_Z_MIN - 0.25, 4]].forEach(([x, z, c]) => addSteppingPath(x, z, c))
 
   // 8 字型雙池塘鵝卵石岸邊（自動略過交界連通腰部與南北兩側木橋口）
-  for (let i = 0; i < 28; i++) {
-    const a = (i / 28) * Math.PI * 2
+  for (let i = 0; i < 32; i++) {
+    const a = (i / 32) * Math.PI * 2
     const px = POND_X + Math.cos(a) * (POND_R + 0.12)
     const pz = POND_Z + Math.sin(a) * (POND_R + 0.12)
     if (pondSignedDist(px, pz) < -0.02) continue
     if (Math.abs(px - POND_X) < 1.12 && (pz < POND_Z - 1.2 || pz > POND_Z + 1.2)) continue
     baseYard.rock([px, heightAt(px, pz) + 0.08, pz], 0.36, stoneCols[i % 3], [1.15, 0.65, 0.95], [0.2, -a, 0.1], 0.38)
   }
-  for (let i = 0; i < 20; i++) {
-    const a = (i / 20) * Math.PI * 2
+  for (let i = 0; i < 22; i++) {
+    const a = (i / 22) * Math.PI * 2
     const px = POND_B_X + Math.cos(a) * (POND_B_R + 0.12)
     const pz = POND_B_Z + Math.sin(a) * (POND_B_R + 0.12)
     if (pondSignedDist(px, pz) < -0.02) continue
@@ -612,6 +617,11 @@ const ISLAND_CLIENT_BODY = String.raw`
     POND_B_X,
     POND_B_Z,
     POND_B_R,
+    POND_N_X,
+    POND_N_Z,
+    POND_N_R,
+    FEED_STAND_X,
+    FEED_STAND_Z,
     PIER_Z_MIN,
     PIER_Z_MAX,
     pondSignedDist,
@@ -644,6 +654,22 @@ const ISLAND_CLIENT_BODY = String.raw`
   const pondCtrl = buildIslandPondAndDock(sharedBuildCtx)
   const { pierGroup, bobberGroup } = pondCtrl
 
+  const feedStandCtrl = buildFeedStand(sharedBuildCtx)
+  let feedStandLabelEl = null
+  let hoveredFeedStand = false
+  if (labelsEl) {
+    feedStandLabelEl = document.createElement('button')
+    feedStandLabelEl.type = 'button'
+    feedStandLabelEl.className = 'isl-label'
+    feedStandLabelEl.textContent = '🌾 幸運飼料攤 · ⭐5'
+    feedStandLabelEl.onclick = (e) => {
+      e.stopPropagation()
+      if (Math.hypot(pState.x - FEED_STAND_X, pState.z - FEED_STAND_Z) <= FEED_STAND_R + 0.4) buyFeedPack()
+      else walkToFeedStand(true)
+    }
+    labelsEl.appendChild(feedStandLabelEl)
+  }
+
   const landmarksCtrl = buildIslandLandmarks(sharedBuildCtx)
   const { landmarkAnimRefs, clickableLandmarks, labelNodes, animateLandmarks } = landmarksCtrl
 
@@ -653,9 +679,9 @@ const ISLAND_CLIENT_BODY = String.raw`
   // ── 動態建設障礙物與平滑繞障滑行解算（嚴密防護噴泉／地標／8字池塘／貫通拱橋護欄）──
   const dynamicObstacles = [
     { x: 9.9, z: -1.8, r: 1.15, active: () => Boolean(save.upgrades && save.upgrades.ferris) },
-    { x: -0.55, z: 7.55, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
-    { x: 8.35, z: 5.75, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
-    { x: -0.35, z: 10.05, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
+    { x: -0.85, z: 7.55, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
+    { x: 8.68, z: 5.75, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
+    { x: -0.55, z: 10.28, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
   ]
   function resolveWalkStep(curX, curZ, nextX, nextZ, pad, steerAround, customMaxR) {
     const p = pad !== undefined ? pad : 0.24
@@ -2232,7 +2258,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   bottleGroup.traverse((ch) => { if (ch.isMesh) ch.userData.isBottle = true })
   scene.add(bottleGroup)
   const BOTTLE_POCKETS = [
-    [1.18, 8.22], [4.02, 8.15], [5.28, 6.38], [5.58, 5.65],
+    [0.98, 8.38], [4.22, 8.20], [5.42, 6.38], [5.85, 5.42],
   ]
   let bottleTimer = 6.0, bottlePos = { x: BOTTLE_POCKETS[0][0], z: BOTTLE_POCKETS[0][1] }
   const FORTUNES = ['🍀 今日運勢：大吉！競速過彎特別順', '🧋 漂流瓶紙條：該揪一波下午茶團購了！', '⭐ 幸運祝福：下一局抽獎歐氣爆棚', '🎣 漁夫秘辛：金色鮪魚最愛傍晚現身', '🏆 勇者格言：與群友同場競技才是樂趣']
@@ -2279,6 +2305,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   const fhSideLbl = $('isl-fh-side-lbl')
   const fhSideBtn = $('isl-fh-side-btn')
   const fhViewBtn = $('isl-fh-view-btn')
+  const fhFeedBtn = $('isl-fh-feed-btn')
   const fhExitBtn = $('isl-fh-exit-btn')
   const fhDuelEl = $('isl-fh-duel')
   const fhStateEl = $('isl-fh-state')
@@ -2303,8 +2330,8 @@ const ISLAND_CLIENT_BODY = String.raw`
       eyeZ: 7.85,
       baseYaw: Math.PI * 0.45,
       basePitch: -0.78,
-      defAimX: 0.72,
-      defAimZ: 7.75,
+      defAimX: 0.65,
+      defAimZ: 7.68,
     },
     east: {
       label: '🪷 東側小池',
@@ -2315,8 +2342,8 @@ const ISLAND_CLIENT_BODY = String.raw`
       eyeZ: 7.35,
       baseYaw: -Math.PI * 0.40,
       basePitch: -0.44,
-      defAimX: 5.05,
-      defAimZ: 6.55,
+      defAimX: 5.20,
+      defAimZ: 6.50,
     },
   }
   const fishCam = {
@@ -2358,10 +2385,12 @@ const ISLAND_CLIENT_BODY = String.raw`
     lastCatch: null,
   }
   const FISH_LOOT = [
-    { name: '🐠 小丑魚', coins: 12, col: '#eb6b24', stripe: '#f4ece1', scale: 0.90, pull: 0.72 },
-    { name: '⭐ 琉璃錦鯉', coins: 18, col: '#f59e0b', stripe: '#fef08a', scale: 1.02, pull: 0.98 },
-    { name: '🐟 黃金鮪魚', coins: 30, col: '#eab308', stripe: '#fef08a', scale: 1.24, pull: 1.28 },
-    { name: '🧰 沉船秘寶魚', coins: 50, col: '#9333ea', stripe: '#dfa946', scale: 1.32, pull: 1.52 },
+    { tier: 0, species: 'clown', name: '🐠 小丑魚', coins: 12, col: '#f26a21', stripe: '#faf3e6', scale: 0.90, pull: 0.72 },
+    { tier: 0, species: 'puffer', name: '🐡 蜜桃河豚', coins: 15, col: '#f472b6', stripe: '#fef3c7', scale: 0.92, pull: 0.85 },
+    { tier: 1, species: 'koi', name: '⭐ 琉璃錦鯉', coins: 18, col: '#faf5eb', stripe: '#e63e2a', scale: 1.02, pull: 0.98 },
+    { tier: 1, species: 'angel', name: '💠 藍紋神仙魚', coins: 22, col: '#0284c7', stripe: '#facc15', scale: 0.98, pull: 1.08 },
+    { tier: 2, species: 'tuna', name: '🐟 黃金鮪魚', coins: 30, col: '#1d4ed8', stripe: '#facc15', scale: 1.20, pull: 1.28 },
+    { tier: 3, species: 'treasure', name: '🧰 沉船秘寶魚', coins: 50, col: '#7e22ce', stripe: '#dfa946', scale: 1.26, pull: 1.52 },
   ]
   const leapingLoots = []
   function spawnLeapingFish(sx, sz, tx, tz, colHex) {
@@ -2462,23 +2491,17 @@ const ISLAND_CLIENT_BODY = String.raw`
   const trophyPreviewGroup = new THREE.Group()
   trophyPreviewGroup.visible = false
   scene.add(trophyPreviewGroup)
-  function rebuildTrophyPreview(colHex, stripeHex, scaleVal) {
+  function rebuildTrophyPreview(loot) {
     while (trophyPreviewGroup.children.length > 0) trophyPreviewGroup.remove(trophyPreviewGroup.children[0])
-    const ty = createClayYard(THREE)
-    ty.sphere([0, 0, 0], 0.14, colHex || '#eab308', [0.74, 0.94, 1.52], null, 0.16)
-    ty.sphere([0, 0.01, 0.05], 0.132, stripeHex || '#fef08a', [0.78, 0.88, 0.34], null, 0.10)
-    ty.bevelBox([0, 0.13, -0.02], [0.032, 0.10, 0.16], stripeHex || '#fef08a', 0.012, [-0.25, 0, 0], 0.10)
-    for (const sx of [-1, 1]) {
-      ty.sphere([sx * 0.075, 0.045, 0.145], 0.024, '#1b1d24', null, null, 0.04)
-      ty.sphere([sx * 0.082, 0.055, 0.162], 0.008, '#ffffff', null, null, 0.0)
+    const spec = (loot && typeof loot === 'object') ? loot : FISH_LOOT[0]
+    if (pondCtrl.buildFishSpeciesModel) {
+      const model = pondCtrl.buildFishSpeciesModel(spec)
+      trophyPreviewGroup.add(model.group)
+      fishState.trophyRefs = model
+    } else {
+      fishState.trophyRefs = null
     }
-    const mesh = new THREE.Mesh(ty.finish(), vertexClayMat)
-    const tailGeo = new THREE.ConeGeometry(0.11, 0.18, 4)
-    tailGeo.rotateX(Math.PI * 0.5); tailGeo.scale(0.32, 1, 1)
-    const tail = new THREE.Mesh(tailGeo, clayMat(stripeHex || '#fef08a'))
-    tail.position.set(0, 0, -0.25)
-    trophyPreviewGroup.add(mesh, tail)
-    trophyPreviewGroup.scale.setScalar((scaleVal || 1.0) * 0.78)
+    trophyPreviewGroup.scale.setScalar((spec.scale || 1.0) * 0.76)
   }
 
   function releaseTargetFish() {
@@ -2630,6 +2653,184 @@ const ISLAND_CLIENT_BODY = String.raw`
   function releaseFishingPrimaryHold() {
     fishState.reelingHold = false
   }
+  // ── 幸運飼料攤購買、餵雞＆餵魚互動系統 ──
+  const FEED_COST = 5
+  const FEED_QTY = 3
+  const chickenFeedPatches = []
+  const fishFeedPatches = []
+  const pelletGeo = new THREE.SphereGeometry(0.055, 7, 6)
+  const grainMatA = clayMat('#f5c542', { roughness: 0.72 })
+  const grainMatB = clayMat('#eab308', { roughness: 0.76 })
+  const fishPelletMatA = clayMat('#d97736', { roughness: 0.65 })
+  const fishPelletMatB = clayMat('#f59e0b', { roughness: 0.68 })
+  let fishChumTimer = 0
+  let chickenFeedBonusCd = 0
+  let fishFeedBonusCd = 0
+
+  function walkToFeedStand(buyOnArrive) {
+    const safe = resolveWalkStep(pState.x, pState.z, -3.75, 9.65, 0.24, false)
+    pState.target = { x: safe.x, z: safe.z, buyFeedOnArrive: Boolean(buyOnArrive) }
+    pState.via = null
+    pState.chaseCritter = null
+    ripple.position.set(safe.x, heightAt(safe.x, safe.z) + 0.08, safe.z)
+    ripple.visible = true
+    rippleAge = 0
+    playChime(440, 0.07, 'sine', 0.04)
+  }
+
+  function buyFeedPack() {
+    if (save.coins < FEED_COST) {
+      api.toast('星幣不足（需要 ' + FEED_COST + ' ⭐），快去撿星幣或釣魚吧！')
+      playChime(240, 0.12, 'sawtooth', 0.04)
+      return
+    }
+    save.coins -= FEED_COST
+    save.feed += FEED_QTY
+    persistSave()
+    if (feedStandCtrl && feedStandCtrl.bounce) feedStandCtrl.bounce()
+    spawnBurst(FEED_STAND_X, heightAt(FEED_STAND_X, FEED_STAND_Z) + 1.05, FEED_STAND_Z, '#facc15', 14, 3.2)
+    playCoinSfx()
+    setTimeout(() => playChord([523.25, 659.25, 783.99], 0.14, 'sine', 0.04), 80)
+    showBubble(player, '買到香噴噴飼料 +' + FEED_QTY + ' 🌾！', 2200)
+    api.toast('🌾 購買成功！獲得 ' + FEED_QTY + ' 份飼料（可餵雞與餵魚）')
+    islandEvents.emit('feed:buy', { feed: save.feed })
+    renderActionBar()
+  }
+
+  function scatterChickenFeed() {
+    if (save.feed <= 0) {
+      api.toast('沒有飼料囉！去「福委珍奶烘焙坊」前方的幸運飼料攤買一些吧')
+      return
+    }
+    save.feed -= 1
+    persistSave()
+    const rawX = pState.x + Math.sin(pState.rot) * 1.05
+    const rawZ = pState.z + Math.cos(pState.rot) * 1.05
+    const safe = resolveWalkStep(pState.x, pState.z, rawX, rawZ, 0.22, false, ISLAND_R - 2.0)
+    const gy = heightAt(safe.x, safe.z)
+    const pellets = []
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + Math.random() * 0.45
+      const r = 0.08 + Math.random() * 0.34
+      const px = safe.x + Math.cos(a) * r
+      const pz = safe.z + Math.sin(a) * r
+      const pm = new THREE.Mesh(pelletGeo, i % 2 ? grainMatB : grainMatA)
+      pm.position.set(px, heightAt(px, pz) + 0.055, pz)
+      pm.castShadow = true
+      scene.add(pm)
+      pellets.push(pm)
+    }
+    chickenFeedPatches.push({ x: safe.x, z: safe.z, life: 5.2, pellets })
+    spawnBurst(safe.x, gy + 0.45, safe.z, '#facc15', 10, 2.2)
+    playChime(587.3, 0.08, 'triangle', 0.05)
+    setTimeout(() => playChime(784, 0.10, 'sine', 0.05), 60)
+    for (let i = 0; i < CRITTERS.length; i++) {
+      const c = CRITTERS[i]
+      if (heldCritter === c) continue
+      const ra = (i / Math.max(1, CRITTERS.length)) * Math.PI * 2
+      const rad = c.kind === 'chick' || c.kind === 'egg' ? 0.52 : 0.72
+      c.feedSpot = { x: safe.x + Math.cos(ra) * rad, z: safe.z + Math.sin(ra) * rad }
+      c.feedEatTimer = 4.4
+      c.fleeTimer = 0
+      c.wait = 0
+    }
+    if (chickenFeedBonusCd <= 0) {
+      chickenFeedBonusCd = 6.0
+      save.coins += 8
+      persistSave()
+      spawnBurst(pState.x, pState.y + 1.85, pState.z, '#fde047', 12, 3.4)
+      showBubble(player, '雞群開心回饋 +8 ⭐！', 2200)
+      api.toast('🐔 小雞與母雞跑來啄飼料囉！獲得 +8 ⭐')
+    } else {
+      api.toast('🌾 撒下金黃穀物飼料！')
+    }
+    islandEvents.emit('feed:chicken', { x: safe.x, z: safe.z })
+    renderActionBar()
+  }
+
+  function scatterFishFeed(customX, customZ) {
+    if (save.feed <= 0) {
+      api.toast('沒有飼料囉！去「福委珍奶烘焙坊」前方的幸運飼料攤買一些吧')
+      return
+    }
+    let wx, wz
+    if (customX !== undefined && customZ !== undefined) {
+      wx = customX; wz = customZ
+    } else {
+      const dBig = Math.hypot(pState.x - POND_X, pState.z - POND_Z)
+      const dSmall = Math.hypot(pState.x - POND_B_X, pState.z - POND_B_Z)
+      const cx = dSmall < dBig ? POND_B_X : POND_X
+      const cz = dSmall < dBig ? POND_B_Z : POND_Z
+      const ang = Math.atan2(cz - pState.z, cx - pState.x)
+      wx = pState.x + Math.cos(ang) * 1.45
+      wz = pState.z + Math.sin(ang) * 1.45
+      if (fishCam.active) { wx = fishState.aimX; wz = fishState.aimZ }
+    }
+    if (pondCtrl.clampPondSwimPos) {
+      const cl = pondCtrl.clampPondSwimPos(wx, wz, -1)
+      wx = cl.x; wz = cl.z
+    }
+    save.feed -= 1
+    persistSave()
+    const pellets = []
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + Math.random() * 0.5
+      const r = 0.08 + Math.random() * 0.36
+      const px = wx + Math.cos(a) * r
+      const pz = wz + Math.sin(a) * r
+      const pm = new THREE.Mesh(pelletGeo, i % 2 ? fishPelletMatB : fishPelletMatA)
+      pm.position.set(px, 0.77, pz)
+      scene.add(pm)
+      pellets.push({ mesh: pm, x: px, z: pz, phase: Math.random() * 6.28 })
+    }
+    fishFeedPatches.push({ x: wx, z: wz, life: 5.6, pellets })
+    if (pondCtrl.attractFishToFeed) pondCtrl.attractFishToFeed(wx, wz, 5.6)
+    if (pondCtrl.emitRipple) pondCtrl.emitRipple(wx, wz, '#fde047')
+    spawnBurst(wx, 0.92, wz, '#bae6fd', 10, 2.4)
+    playSplashSfx()
+    fishChumTimer = 20.0
+    if (fishFeedBonusCd <= 0) {
+      fishFeedBonusCd = 6.0
+      save.coins += 8
+      persistSave()
+      spawnBurst(wx, 1.35, wz, '#fde047', 12, 3.2)
+      if (!fishCam.active) showBubble(player, '魚群搶食祝福 +8 ⭐！', 2200)
+      api.toast('🐟 魚群游過來搶食囉！20秒內上鉤速度加倍（+8 ⭐）')
+    } else {
+      api.toast('🌾 撒下魚飼料！20秒內上鉤速度加倍')
+    }
+    islandEvents.emit('feed:fish', { x: wx, z: wz })
+    renderActionBar()
+  }
+
+  function triggerSmartFeedKey() {
+    if (save.feed <= 0) {
+      if (Math.hypot(pState.x - FEED_STAND_X, pState.z - FEED_STAND_Z) <= FEED_STAND_R + 0.3) buyFeedPack()
+      else api.toast('目前沒有飼料喔！去福委珍奶烘焙坊前方的「幸運飼料攤」購買吧')
+      return
+    }
+    if (fishCam.active) { scatterFishFeed(fishState.aimX, fishState.aimZ); return }
+    const onPier = Math.abs(pState.x - POND_X) <= PIER_HALF_W + 0.25 && pState.z >= PIER_Z_MIN + 0.4 && pState.z <= PIER_Z_MAX + 0.25
+    if (onPier || pondSignedDist(pState.x, pState.z) <= 1.75) {
+      scatterFishFeed()
+      return
+    }
+    scatterChickenFeed()
+  }
+
+  const feedPillEl = $('isl-feed-pill')
+  if (feedPillEl) {
+    feedPillEl.onclick = () => {
+      if (save.feed <= 0) {
+        if (Math.hypot(pState.x - FEED_STAND_X, pState.z - FEED_STAND_Z) <= FEED_STAND_R + 0.3) buyFeedPack()
+        else walkToFeedStand(true)
+      } else {
+        api.toast('目前有 ' + save.feed + ' 份飼料！靠近小雞或池塘／木橋即可按 G 或點擊按鈕餵食')
+      }
+    }
+  }
+  if (fhFeedBtn) fhFeedBtn.onclick = () => scatterFishFeed(fishState.aimX, fishState.aimZ)
+
   if (fhSideBtn) fhSideBtn.onclick = () => switchFishingSide()
   if (fhViewBtn) fhViewBtn.onclick = () => toggleFishingView()
   if (fhExitBtn) fhExitBtn.onclick = () => exitFishingMode()
@@ -2823,6 +3024,18 @@ const ISLAND_CLIENT_BODY = String.raw`
       },
     })
   }
+  if (feedStandCtrl && feedStandCtrl.group) {
+    registerInteractiveProp({
+      id: 'feed_stand',
+      target: feedStandCtrl.group,
+      cursor: 'pointer',
+      onHover() { hoveredFeedStand = true },
+      onClick() {
+        if (Math.hypot(pState.x - FEED_STAND_X, pState.z - FEED_STAND_Z) <= FEED_STAND_R + 0.35) buyFeedPack()
+        else walkToFeedStand(true)
+      },
+    })
+  }
   if (pondCtrl.turtleGroup) {
     registerInteractiveProp({
       id: 'pond_turtle',
@@ -2918,6 +3131,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     }
     hoveredLandmarkId = null
     hoveredCritterId = null
+    hoveredFeedStand = false
     for (let i = 0; i < interactiveProps.length; i++) {
       const p = interactiveProps[i]
       if (p.isActive && !p.isActive()) continue
@@ -3053,12 +3267,14 @@ const ISLAND_CLIENT_BODY = String.raw`
       if (e.key === 'Escape') { e.preventDefault(); exitFishingMode(); return }
       if (k === 'q' || e.key === 'Tab') { e.preventDefault(); switchFishingSide(); return }
       if (k === 'v') { e.preventDefault(); toggleFishingView(); return }
+      if (k === 'g') { e.preventDefault(); scatterFishFeed(fishState.aimX, fishState.aimZ); return }
       if (e.key === ' ') {
         e.preventDefault()
         if (!e.repeat) triggerFishingPrimaryPress()
       }
       return
     }
+    if (k === 'g') { e.preventDefault(); triggerSmartFeedKey(); return }
     if (k === 'w' || e.key === 'ArrowUp') keys.w = 1
     if (k === 's' || e.key === 'ArrowDown') keys.s = 1
     if (k === 'a' || e.key === 'ArrowLeft') keys.a = 1
@@ -3201,7 +3417,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     }
     const onPier = Math.abs(pState.x - POND_X) <= PIER_HALF_W + 0.25 && pState.z >= PIER_Z_MIN + 0.4 && pState.z <= PIER_Z_MAX + 0.25
     if (onPier) {
-      const key = 'fish:entry'
+      const key = 'fish:entry|' + (save.feed > 0 ? 'f' : '0')
       if (key === lastActionKey) return
       lastActionKey = key
       actionEl.textContent = ''
@@ -3212,9 +3428,20 @@ const ISLAND_CLIENT_BODY = String.raw`
       fb.textContent = '🎣 第一人稱垂釣'
       fb.onclick = () => enterFishingMode(pState.x > POND_X ? 'east' : 'west')
       actionEl.appendChild(fb)
+      if (save.feed > 0) {
+        const ffBtn = document.createElement('button')
+        ffBtn.type = 'button'
+        ffBtn.className = 'btn sm'
+        ffBtn.id = 'isl-feed-fish'
+        ffBtn.textContent = '🌾 撒飼料餵魚 (' + save.feed + ')'
+        ffBtn.onclick = () => scatterFishFeed()
+        actionEl.appendChild(ffBtn)
+      }
       actionEl.style.display = 'flex'
       return
     }
+    const nearFeedStand = Math.hypot(pState.x - FEED_STAND_X, pState.z - FEED_STAND_Z) <= FEED_STAND_R
+    const nearPondShore = !onPier && pondSignedDist(pState.x, pState.z) <= 1.75
     let nearest = null, bestD = 99
     for (let i = 0; i < LANDMARKS.length; i++) {
       const lm = LANDMARKS[i]
@@ -3222,20 +3449,36 @@ const ISLAND_CLIENT_BODY = String.raw`
       if (d <= lm.radius && d < bestD) { bestD = d; nearest = lm }
     }
     let nearCritter = null, nearCD = 2.25
+    let nearAnyPoultry = false
     for (let i = 0; i < CRITTERS.length; i++) {
       const c = CRITTERS[i]
       const d = Math.hypot(pState.x - c.x, pState.z - c.z)
+      if (d < 3.6) nearAnyPoultry = true
       if (d < nearCD) { nearCD = d; nearCritter = c }
     }
-    if (!nearest && !nearCritter) {
+    const showFeedChicken = nearAnyPoultry && save.feed > 0
+    const showFeedFish = nearPondShore && save.feed > 0
+    if (!nearFeedStand && !nearest && !nearCritter && !showFeedChicken && !showFeedFish) {
       if (lastActionKey !== '') { actionEl.style.display = 'none'; actionEl.textContent = ''; lastActionKey = '' }
       return
     }
-    const key = (nearest ? nearest.id : '') + '|' + (nearCritter ? nearCritter.id : '')
+    const key = (nearFeedStand ? 'fs:' + (save.coins >= FEED_COST ? '1' : '0') : '') + '|' + (nearest ? nearest.id : '') + '|' + (nearCritter ? nearCritter.id : '') + '|' + save.feed + '|' + (showFeedChicken ? 'c' : '') + '|' + (showFeedFish ? 'p' : '')
     if (lastActionKey === key) return
     lastActionKey = key
     actionEl.textContent = ''
-    if (nearest) {
+    if (nearFeedStand) {
+      const fSpan = document.createElement('span')
+      fSpan.className = 'isl-action-t'
+      fSpan.textContent = '🌾 幸運飼料攤'
+      actionEl.appendChild(fSpan)
+      const buyBtn = document.createElement('button')
+      buyBtn.type = 'button'
+      buyBtn.className = 'btn sm ' + (save.coins >= FEED_COST ? 'pri' : '')
+      buyBtn.id = 'isl-buy-feed'
+      buyBtn.textContent = '🌾 購買飼料 (+' + FEED_QTY + '份 · ⭐' + FEED_COST + ')'
+      buyBtn.onclick = () => buyFeedPack()
+      actionEl.appendChild(buyBtn)
+    } else if (nearest) {
       const titleSpan = document.createElement('span')
       titleSpan.className = 'isl-action-t'
       titleSpan.textContent = nearest.name
@@ -3254,10 +3497,28 @@ const ISLAND_CLIENT_BODY = String.raw`
         actionEl.appendChild(b)
       }
     }
+    if (showFeedFish) {
+      const ffBtn = document.createElement('button')
+      ffBtn.type = 'button'
+      ffBtn.className = 'btn sm ' + (!nearFeedStand && !nearest ? 'pri' : '')
+      ffBtn.id = 'isl-feed-fish'
+      ffBtn.textContent = '🌾 撒飼料餵魚 (' + save.feed + ')'
+      ffBtn.onclick = () => scatterFishFeed()
+      actionEl.appendChild(ffBtn)
+    }
+    if (showFeedChicken) {
+      const fcBtn = document.createElement('button')
+      fcBtn.type = 'button'
+      fcBtn.className = 'btn sm ' + (!nearFeedStand && !nearest && !showFeedFish ? 'pri' : '')
+      fcBtn.id = 'isl-feed-chicken'
+      fcBtn.textContent = '🌾 撒飼料餵雞 (' + save.feed + ')'
+      fcBtn.onclick = () => scatterChickenFeed()
+      actionEl.appendChild(fcBtn)
+    }
     if (nearCritter) {
       const cb = document.createElement('button')
       cb.type = 'button'
-      cb.className = 'btn sm ' + (nearest ? '' : 'pri')
+      cb.className = 'btn sm ' + (!nearFeedStand && !nearest && !showFeedChicken && !showFeedFish ? 'pri' : '')
       cb.id = 'isl-critter-catch'
       cb.textContent = '🤲 抓起 ' + nearCritter.icon + ' ' + nearCritter.name
       cb.onclick = () => catchCritter(nearCritter)
@@ -3310,6 +3571,14 @@ const ISLAND_CLIENT_BODY = String.raw`
         if (n > 0) { node.badge.textContent = String(n); node.badge.style.display = 'inline-flex' }
         else node.badge.style.display = 'none'
         pushLabelCandidate(node.el, lm.x, heightAt(lm.x, lm.z) + lm.labelHeight, lm.z, 0, 148, 28, hoveredLandmarkId === lm.id ? 3 : 1)
+      }
+    }
+    if (feedStandLabelEl) {
+      const fsNear = Math.hypot(pState.x - FEED_STAND_X, pState.z - FEED_STAND_Z) <= FEED_STAND_R + 0.65
+      const fsVis = hoveredFeedStand || fsNear
+      feedStandLabelEl.classList.toggle('show', fsVis)
+      if (fsVis) {
+        pushLabelCandidate(feedStandLabelEl, FEED_STAND_X, heightAt(FEED_STAND_X, FEED_STAND_Z) + 1.95, FEED_STAND_Z, 0, 152, 26, hoveredFeedStand ? 3 : 2)
       }
     }
 
@@ -3496,8 +3765,11 @@ const ISLAND_CLIENT_BODY = String.raw`
           pState.via = null
         } else {
           const enter = pState.target.enterLm
+          const buyFeed = pState.target.buyFeedOnArrive
           pState.target = null
-          if (enter && Math.hypot(pState.x - enter.x, pState.z - enter.z) <= enter.radius + 0.8) {
+          if (buyFeed && Math.hypot(pState.x - FEED_STAND_X, pState.z - FEED_STAND_Z) <= FEED_STAND_R + 0.8) {
+            buyFeedPack()
+          } else if (enter && Math.hypot(pState.x - enter.x, pState.z - enter.z) <= enter.radius + 0.8) {
             showBubble(player, enter.name + '！', 1800)
             playChime(659.25, 0.12, 'sine', 0.05)
           }
@@ -3511,6 +3783,38 @@ const ISLAND_CLIENT_BODY = String.raw`
         pState.rot = Math.atan2(dx, dz)
         moving = moved > 0.002
         if (!moving) { pState.via = null; pState.target = null }
+      }
+    }
+
+    if (fishChumTimer > 0) fishChumTimer = Math.max(0, fishChumTimer - dt)
+    if (chickenFeedBonusCd > 0) chickenFeedBonusCd = Math.max(0, chickenFeedBonusCd - dt)
+    if (fishFeedBonusCd > 0) fishFeedBonusCd = Math.max(0, fishFeedBonusCd - dt)
+    if (feedStandCtrl && feedStandCtrl.animate) feedStandCtrl.animate(t, dt)
+    for (let i = chickenFeedPatches.length - 1; i >= 0; i--) {
+      const fp = chickenFeedPatches[i]
+      fp.life -= dt
+      if (fp.life < 1.2) {
+        const sc = Math.max(0.01, fp.life / 1.2)
+        for (let j = 0; j < fp.pellets.length; j++) fp.pellets[j].scale.setScalar(sc)
+      }
+      if (fp.life <= 0) {
+        for (let j = 0; j < fp.pellets.length; j++) scene.remove(fp.pellets[j])
+        chickenFeedPatches.splice(i, 1)
+      }
+    }
+    for (let i = fishFeedPatches.length - 1; i >= 0; i--) {
+      const fp = fishFeedPatches[i]
+      fp.life -= dt
+      const sc = fp.life < 1.2 ? Math.max(0.01, fp.life / 1.2) : 1.0
+      for (let j = 0; j < fp.pellets.length; j++) {
+        const pl = fp.pellets[j]
+        const pw = pondCtrl.sampleWave ? pondCtrl.sampleWave(pl.x, pl.z) : { h: 0 }
+        pl.mesh.position.y = 0.76 + pw.h * 0.08 + Math.sin(t * 4.0 + pl.phase) * 0.015
+        pl.mesh.scale.setScalar(sc)
+      }
+      if (fp.life <= 0) {
+        for (let j = 0; j < fp.pellets.length; j++) scene.remove(fp.pellets[j].mesh)
+        fishFeedPatches.splice(i, 1)
       }
     }
 
@@ -3702,18 +4006,19 @@ const ISLAND_CLIENT_BODY = String.raw`
       if (tf) {
         const dx = fishState.aimX - tf.x, dz = fishState.aimZ - tf.z, d = Math.hypot(dx, dz)
         if (d > 0.36) {
-          tf.rot = stepCritterAngle(tf.rot, Math.atan2(dx, dz), 4.2 * dt).rot
-          tf.x += (dx / d) * 1.15 * dt; tf.z += (dz / d) * 1.15 * dt
+          const lureSpd = fishChumTimer > 0 ? 2.15 : 1.15
+          tf.rot = stepCritterAngle(tf.rot, Math.atan2(dx, dz), 4.8 * dt).rot
+          tf.x += (dx / d) * lureSpd * dt; tf.z += (dz / d) * lureSpd * dt
           tf.group.position.set(tf.x, 0.59, tf.z); tf.group.rotation.y = tf.rot
-          tf.tailPivot.rotation.y = Math.sin(t * 14) * 0.50
+          tf.tailPivot.rotation.y = Math.sin(t * (fishChumTimer > 0 ? 20 : 14)) * 0.50
         } else {
           fishState.mode = 'nibble'
-          fishState.nibbleLeft = 1 + Math.floor(Math.random() * 2)
-          fishState.timer = 0.80
+          fishState.nibbleLeft = fishChumTimer > 0 ? 1 : (1 + Math.floor(Math.random() * 2))
+          fishState.timer = fishChumTimer > 0 ? 0.45 : 0.80
           syncFishHud()
         }
       } else {
-        fishState.timer -= dt
+        fishState.timer -= dt * (fishChumTimer > 0 ? 2.0 : 1.0)
         if (fishState.timer <= 0) { fishState.mode = 'bite'; fishState.biteWindow = 1.45; syncFishHud() }
       }
     } else if (fishState.mode === 'nibble') {
@@ -3811,7 +4116,7 @@ const ISLAND_CLIENT_BODY = String.raw`
         api.toast('💨 脫鉤了，再試一次吧！')
         resetFishingToAim()
       } else if (fishState.progress >= 1.0) {
-        const loot = tf ? { name: tf.name, coins: tf.coins, col: tf.col, stripe: tf.stripe, scale: tf.scale } : FISH_LOOT[0]
+        const loot = tf ? { tier: tf.tier, species: tf.species, name: tf.name, coins: tf.coins, col: tf.col, stripe: tf.stripe, scale: tf.scale } : FISH_LOOT[0]
         const cm = Math.round(26 + loot.scale * 22 + Math.random() * 14)
         save.coins += loot.coins; save.fish += 1; persistSave()
         spawnBurst(fx, 1.15, fz, '#fde047', 16, 4.0)
@@ -3823,7 +4128,7 @@ const ISLAND_CLIENT_BODY = String.raw`
         fishState.mode = 'showcase'
         fishState.showcaseT = 0
         bobberGroup.visible = false
-        rebuildTrophyPreview(loot.col, loot.stripe, loot.scale)
+        rebuildTrophyPreview(loot)
         trophyPreviewGroup.visible = true
         if (fhCatchT) fhCatchT.textContent = loot.name
         if (fhCatchS) fhCatchS.textContent = '體長 ' + cm + ' cm・+' + loot.coins + ' ⭐'
@@ -3838,7 +4143,15 @@ const ISLAND_CLIENT_BODY = String.raw`
       trophyPreviewGroup.rotateY(Math.PI * 0.5 + Math.sin(t * 2.2) * 0.32)
       trophyPreviewGroup.rotateZ(Math.sin(t * 1.8) * 0.08)
       const pop = fishState.showcaseT < 0.35 ? easeOutBack(fishState.showcaseT / 0.35) : 1.0
-      trophyPreviewGroup.scale.setScalar(Math.max(0.05, pop * 0.78))
+      trophyPreviewGroup.scale.setScalar(Math.max(0.05, pop * 0.76))
+      if (fishState.trophyRefs) {
+        fishState.trophyRefs.tailPivot.rotation.y = Math.sin(t * 7.5) * 0.32
+        if (fishState.trophyRefs.finLPivot && fishState.trophyRefs.finRPivot) {
+          const ff = Math.sin(t * 5.8) * 0.25
+          fishState.trophyRefs.finLPivot.rotation.y = ff
+          fishState.trophyRefs.finRPivot.rotation.y = -ff
+        }
+      }
     }
 
     // 更新 20 點懸鏈線釣線
@@ -4054,8 +4367,23 @@ const ISLAND_CLIENT_BODY = String.raw`
           showCritterBubble(henObj, '咯咯！別追我家小雞～', 1500)
         }
       }
-      let spd = 0, moveX = 0, moveZ = 0
-      if (c.fleeTimer > 0) {
+      let spd = 0, moveX = 0, moveZ = 0, isPeckingFeed = false
+      if (c.feedSpot && c.feedEatTimer > 0) {
+        c.feedEatTimer -= dt
+        const fdx = c.feedSpot.x - c.x, fdz = c.feedSpot.z - c.z, fd = Math.hypot(fdx, fdz)
+        if (fd > 0.16) {
+          moveX = fdx / fd; moveZ = fdz / fd
+          spd = 1.95
+        } else {
+          isPeckingFeed = true
+          c.rot = stepCritterAngle(c.rot, Math.atan2(fdx || 0.01, fdz || 0.01), 6.0 * dt).rot
+          if (Math.random() < dt * 0.9) {
+            const lines = c.kind === 'chick' ? ['啾啾♪ 好香！', '好好吃喔！'] : c.kind === 'hen' ? ['咯咯！開飯囉～！'] : c.kind === 'rooster' ? ['咕咕！太美味了！'] : ['咔啦！點心！']
+            showCritterBubble(c, lines[Math.floor(Math.random() * lines.length)], 1400)
+          }
+        }
+        if (c.feedEatTimer <= 0) c.feedSpot = null
+      } else if (c.fleeTimer > 0) {
         c.fleeTimer = Math.max(0, c.fleeTimer - dt)
         let fx = c.x - pState.x, fz = c.z - pState.z, fl = Math.hypot(fx, fz) || 1
         fx /= fl; fz /= fl
@@ -4143,7 +4471,10 @@ const ISLAND_CLIENT_BODY = String.raw`
         c.bodyRig.rotation.z = 0
         c.legL.position.z = 0.02; c.legL.position.y = 0.07
         c.legR.position.z = 0.02; c.legR.position.y = 0.07
-        if (isPoultry) {
+        if (isPeckingFeed) {
+          c.bodyRig.rotation.x = Math.pow(Math.max(0, Math.sin(t * 22 + i)), 1.4) * 0.42
+          c.lookYaw = 0
+        } else if (isPoultry) {
           const pCyc = (t + i * 0.87) % 2.7
           if (pCyc < 0.56) {
             const u = pCyc / 0.56

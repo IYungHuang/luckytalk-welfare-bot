@@ -163,6 +163,7 @@ describe('lucky island 3D client & contracts', () => {
 			isWalkable: (x: number, z: number) => boolean
 		}
 		expect(ISLAND_R).toBeGreaterThanOrEqual(13.4)
+		expect(POND_R).toBeGreaterThanOrEqual(2.68)
 		expect(ISLAND_R - (Math.hypot(POND_X, POND_Z) + POND_R)).toBeGreaterThanOrEqual(2.2)
 		for (let z = POND_Z - 3.0; z <= POND_Z + 3.0; z += 0.15) {
 			expect(
@@ -171,7 +172,7 @@ describe('lucky island 3D client & contracts', () => {
 			).toBe(true)
 		}
 		expect(isWalkable(POND_X - 1.5, POND_Z), 'big pond west water must be blocked').toBe(false)
-		expect(isWalkable(6.1, 6.1), 'small figure-8 pond water must be blocked').toBe(false)
+		expect(isWalkable(6.42, 6.02), 'small figure-8 pond water must be blocked').toBe(false)
 	})
 
 	it('blocks walking through the central fountain and landmark footprints while keeping plaza walkable', () => {
@@ -249,6 +250,30 @@ describe('lucky island 3D client & contracts', () => {
 		expect(ISLAND_CLIENT_JS).toContain("'nibble'")
 		expect(ISLAND_CLIENT_JS).toContain("'reel'")
 		expect(ISLAND_CLIENT_JS).toContain("'showcase'")
+	})
+
+	it('wires enlarged pond, upgraded frog/turtle sculpts, feed stand in front of bakery, and chicken/fish feeding', () => {
+		const arcadeRaw = readFileSync(resolve(ROOT, ARCADE_TS_FILE), 'utf8')
+		expect(arcadeRaw).toContain('id="isl-feed"')
+		expect(arcadeRaw).toContain('id="isl-fh-feed-btn"')
+		expect(ISLAND_CLIENT_JS).toContain('POND_R = 2.69')
+		expect(ISLAND_CLIENT_JS).toContain('POND_B_R = 1.71')
+		expect(ISLAND_CLIENT_JS).toContain('FEED_STAND_X')
+		expect(ISLAND_CLIENT_JS).toContain('buildFeedStand')
+		expect(ISLAND_CLIENT_JS).toContain('buyFeedPack')
+		expect(ISLAND_CLIENT_JS).toContain('scatterChickenFeed')
+		expect(ISLAND_CLIENT_JS).toContain('scatterFishFeed')
+		expect(ISLAND_CLIENT_JS).toContain('attractFishToFeed')
+		expect(ISLAND_CLIENT_JS).toContain('frogThroat')
+		expect(ISLAND_CLIENT_JS).toContain('frogArmL')
+		expect(ISLAND_CLIENT_JS).toContain('turtleHeadPivot')
+		expect(ISLAND_CLIENT_JS).toContain('cuteEyeMat')
+		expect(ISLAND_CLIENT_JS).toContain('buildFishSpeciesModel')
+		for (const sp of ['clown', 'puffer', 'koi', 'angel', 'tuna', 'treasure']) {
+			expect(ISLAND_CLIENT_JS).toContain(`'${sp}'`)
+		}
+		expect(ISLAND_CLIENT_JS).toContain('蜜桃河豚')
+		expect(ISLAND_CLIENT_JS).toContain('藍紋神仙魚')
 	})
 
 	it('returns fresh coordinates from resolveWalkStep so pairwise separation never aliases or slingshots', () => {

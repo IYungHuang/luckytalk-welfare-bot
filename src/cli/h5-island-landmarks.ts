@@ -1378,11 +1378,14 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     const THREE = ctx.THREE
     const h = makeLandmarkHelpers(ctx)
     const POND_X = ctx.POND_X !== undefined ? ctx.POND_X : 2.6
-    const POND_Z = ctx.POND_Z !== undefined ? ctx.POND_Z : 7.6
-    const POND_R = ctx.POND_R !== undefined ? ctx.POND_R : 2.45
-    const POND_B_X = ctx.POND_B_X !== undefined ? ctx.POND_B_X : 6.1
-    const POND_B_Z = ctx.POND_B_Z !== undefined ? ctx.POND_B_Z : 6.1
-    const POND_B_R = ctx.POND_B_R !== undefined ? ctx.POND_B_R : 1.55
+    const POND_Z = ctx.POND_Z !== undefined ? ctx.POND_Z : 7.55
+    const POND_R = ctx.POND_R !== undefined ? ctx.POND_R : 2.69
+    const POND_B_X = ctx.POND_B_X !== undefined ? ctx.POND_B_X : 6.42
+    const POND_B_Z = ctx.POND_B_Z !== undefined ? ctx.POND_B_Z : 6.02
+    const POND_B_R = ctx.POND_B_R !== undefined ? ctx.POND_B_R : 1.71
+    const POND_N_X = ctx.POND_N_X !== undefined ? ctx.POND_N_X : 4.80
+    const POND_N_Z = ctx.POND_N_Z !== undefined ? ctx.POND_N_Z : 6.66
+    const POND_N_R = ctx.POND_N_R !== undefined ? ctx.POND_N_R : 1.23
     const PIER_Z_MIN = ctx.PIER_Z_MIN !== undefined ? ctx.PIER_Z_MIN : POND_Z - POND_R - 0.65
     const PIER_Z_MAX = ctx.PIER_Z_MAX !== undefined ? ctx.PIER_Z_MAX : POND_Z + POND_R + 0.65
     const pondDistFn = ctx.pondSignedDist || ((x, z) => Math.hypot(x - POND_X, z - POND_Z) - POND_R)
@@ -1390,15 +1393,15 @@ export const ISLAND_LANDMARKS_JS = String.raw`
 
     const pondGroup = new THREE.Group()
 
-    // 2D 淺水波 PDE 模擬器（覆蓋整個 8 字型大池＋小池＋連通腰部）
+    // 2D 淺水波 PDE 模擬器（覆蓋放大 +20% 面積的 8 字型大池＋小池＋連通腰部）
     const pondSim = ctx.createShallowWaterSim
       ? ctx.createShallowWaterSim(THREE, {
-        cols: 64,
-        rows: 48,
-        minX: -0.1,
-        maxX: 7.9,
-        minZ: 4.3,
-        maxZ: 10.3,
+        cols: 68,
+        rows: 52,
+        minX: -0.45,
+        maxX: 8.45,
+        minZ: 3.95,
+        maxZ: 10.60,
         insideFn: (x, z) => pondDistFn(x, z) <= 0.04,
       })
       : null
@@ -1409,14 +1412,14 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     bedBig.position.set(POND_X, 0.48, POND_Z)
     const bedSmall = new THREE.Mesh(new THREE.CylinderGeometry(POND_B_R + 0.04, POND_B_R - 0.18, 0.14, 24), bedMat)
     bedSmall.position.set(POND_B_X, 0.48, POND_B_Z)
-    const bedNeck = new THREE.Mesh(new THREE.CylinderGeometry(1.16, 1.0, 0.14, 20), bedMat)
-    bedNeck.position.set(4.62, 0.48, 6.73)
+    const bedNeck = new THREE.Mesh(new THREE.CylinderGeometry(POND_N_R + 0.04, POND_N_R - 0.14, 0.14, 20), bedMat)
+    bedNeck.position.set(POND_N_X, 0.48, POND_N_Z)
     pondGroup.add(bedBig, bedSmall, bedNeck)
 
-    // 細分 8 字型實體水體網格（80×60 裁剪至 pondSignedDist <= 0.08，讓水波真實起伏）
+    // 細分 8 字型實體水體網格（72×54 裁剪至 pondSignedDist <= 0.18，讓水波真實起伏）
     function makeFigure8WaterGeo() {
-      const nx = 68, nz = 50
-      const minX = -0.1, maxX = 7.9, minZ = 4.3, maxZ = 10.3
+      const nx = 72, nz = 54
+      const minX = -0.45, maxX = 8.45, minZ = 3.95, maxZ = 10.60
       const posArr = []
       const idxArr = []
       const insideVert = new Uint8Array((nx + 1) * (nz + 1))
@@ -1465,10 +1468,10 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     const padMatB = h.paperMat('#608e42')
     const petalMat = h.paperMat('#e892ac')
     const lotusSpecs = [
-      { x: 0.95, z: 7.35, hasBlossom: false },
-      { x: 4.18, z: 7.15, hasBlossom: true },
-      { x: 6.45, z: 5.55, hasBlossom: false },
-      { x: 6.55, z: 6.68, hasBlossom: true },
+      { x: 0.78, z: 7.32, hasBlossom: false },
+      { x: 4.25, z: 7.18, hasBlossom: true },
+      { x: 6.72, z: 5.38, hasBlossom: false },
+      { x: 6.88, z: 6.68, hasBlossom: true },
     ]
     const lilyPads = []
     for (let i = 0; i < lotusSpecs.length; i++) {
@@ -1501,7 +1504,7 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     // ── 貫通大池塘兩側的拱形雪松木橋（北岸廣場 <-> 南岸草地，13 塊斜切橋板＋弧形護欄）──
     const pierGroup = new THREE.Group()
     const pierYard = h.makeYard()
-    const plankCount = 13
+    const plankCount = 15
     for (let i = 0; i < plankCount; i++) {
       const frac = i / (plankCount - 1)
       const pz = PIER_Z_MIN + frac * (PIER_Z_MAX - PIER_Z_MIN)
@@ -1509,7 +1512,7 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       const slope = (bridgeYFn(pz + 0.08) - bridgeYFn(pz - 0.08)) / 0.16
       pierYard.bevelBox([POND_X, py - 0.05, pz], [1.92, 0.12, 0.44], i % 2 ? '#8f6139' : '#9e6f44', 0.04, [-Math.atan(slope), 0, 0], 0.28)
     }
-    const postZList = [PIER_Z_MIN + 0.25, POND_Z - 1.15, POND_Z + 1.15, PIER_Z_MAX - 0.25]
+    const postZList = [PIER_Z_MIN + 0.25, POND_Z - 1.25, POND_Z + 1.25, PIER_Z_MAX - 0.25]
     for (const px of [POND_X - 0.82, POND_X + 0.82]) {
       for (let k = 0; k < postZList.length; k++) {
         const pz = postZList[k]
@@ -1533,9 +1536,9 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       new THREE.CylinderGeometry(0.11, 0.09, 0.24, 8),
       h.regGlow(h.paperMat('#f0dfb2', { backlit: true, emissive: '#ffaa33', emissiveIntensity: 0.75 }), 2.8, 0.45, 1.8)
     )
-    dockLantern.position.set(POND_X + 0.82, midY + 0.82, POND_Z + 1.15)
+    dockLantern.position.set(POND_X + 0.82, midY + 0.82, POND_Z + 1.25)
     const dockCap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.14, 8), ctx.darkIronMat)
-    dockCap.position.set(POND_X + 0.82, midY + 0.98, POND_Z + 1.15)
+    dockCap.position.set(POND_X + 0.82, midY + 0.98, POND_Z + 1.25)
     pierGroup.add(dockLantern, dockCap)
 
     // 橋畔黏土釣具架＋木魚簍桶（明確的垂釣互動入口，不擋橋面中央步道）
@@ -1589,76 +1592,261 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       pondRipples.push({ mesh: rMesh, mat: rMat, age: 99 })
     }
 
-    // ── 黏土 × 紙雕青蛙（🐸 呱呱）──
+    // 共用公仔級亮面黑圓珠眼、雙白高光、草莓腮紅與微笑材質
+    const cuteEyeMat = new THREE.MeshStandardMaterial({ color: '#161821', roughness: 0.06, metalness: 0.12 })
+    const cuteShineMat = new THREE.MeshBasicMaterial({ color: '#ffffff' })
+    const cuteCheekMat = h.clayMat('#f48ca4', { roughness: 0.72 })
+    const cuteSmileMat = h.clayMat('#284d22', { roughness: 0.80 })
+
+    // ── Q 版抹茶麻糬小青蛙（🐸 呱呱：圓滾坐姿、卡士達肚肚、黑亮雙高光珠眼、粉紅腮紅、微笑蝴蝶結與歪戴小金冠）──
     const frogGroup = new THREE.Group()
     const frogY = h.makeYard()
-    frogY.sphere([0, 0.14, 0], 0.19, '#4c8c3a', [1.15, 0.76, 1.05], null, 0.24)
-    frogY.sphere([0, 0.08, 0.06], 0.13, '#e8e2c8', [1.1, 0.65, 1.0], null, 0.14)
+    frogY.sphere([0, 0.13, -0.02], 0.178, '#69c350', [1.10, 0.96, 1.04], null, 0.18)
+    frogY.sphere([0, 0.125, 0.062], 0.148, '#faf1d6', [0.96, 0.90, 0.84], null, 0.10)
+    frogY.sphere([0, 0.265, 0.035], 0.188, '#75ce5c', [1.24, 0.90, 1.02], null, 0.16)
+    frogY.sphere([0, 0.212, 0.102], 0.132, '#faf1d6', [1.10, 0.56, 0.88], null, 0.08)
     for (const sx of [-1, 1]) {
-      frogY.sphere([sx * 0.10, 0.27, 0.11], 0.075, '#5ca146', null, null, 0.18)
-      frogY.sphere([sx * 0.11, 0.28, 0.17], 0.036, '#1b1d24', null, null, 0.05)
-      frogY.sphere([sx * 0.10, 0.295, 0.20], 0.012, '#ffffff', null, null, 0.0)
+      frogY.sphere([sx * 0.145, 0.232, 0.078], 0.092, '#75ce5c', [1.05, 0.86, 0.95], null, 0.14)
+      frogY.sphere([sx * 0.122, 0.382, 0.062], 0.084, '#75ce5c', [1.02, 1.02, 0.96], null, 0.14)
     }
     const frogBody = new THREE.Mesh(frogY.finish(), ctx.vertexClayMat)
     frogBody.castShadow = true
-    const frogLegL = new THREE.Mesh(h.roundBox(0.10, 0.08, 0.22, 0.035), h.clayMat('#3c752d'))
-    frogLegL.position.set(-0.20, 0.08, -0.06)
-    const frogLegR = frogLegL.clone()
-    frogLegR.position.x = 0.20
-    const frogCrown = new THREE.Mesh(h.makeStarGeo(0.09, 0.04, 5), h.paperMat('#f5c95b'))
-    frogCrown.position.set(0, 0.34, 0.06)
-    frogCrown.rotation.x = Math.PI * 0.5
-    frogGroup.add(frogBody, frogLegL, frogLegR, frogCrown)
+
+    const fEyeGeo = new THREE.SphereGeometry(0.050, 14, 12)
+    const fSh1Geo = new THREE.SphereGeometry(0.018, 8, 8)
+    const fSh2Geo = new THREE.SphereGeometry(0.008, 6, 6)
+    const fChkGeo = new THREE.SphereGeometry(0.044, 10, 8)
+    for (const sx of [-1, 1]) {
+      const eye = new THREE.Mesh(fEyeGeo, cuteEyeMat)
+      eye.position.set(sx * 0.124, 0.386, 0.122)
+      const sh1 = new THREE.Mesh(fSh1Geo, cuteShineMat)
+      sh1.position.set(sx * 0.108, 0.405, 0.164)
+      const sh2 = new THREE.Mesh(fSh2Geo, cuteShineMat)
+      sh2.position.set(sx * 0.138, 0.370, 0.163)
+      const chk = new THREE.Mesh(fChkGeo, cuteCheekMat)
+      chk.scale.set(1.25, 0.78, 0.55)
+      chk.position.set(sx * 0.176, 0.236, 0.168)
+      frogBody.add(eye, sh1, sh2, chk)
+    }
+    const fSmile = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.010, 7, 16, Math.PI), cuteSmileMat)
+    fSmile.rotation.z = Math.PI
+    fSmile.rotation.x = -0.10
+    fSmile.position.set(0, 0.252, 0.210)
+    frogBody.add(fSmile)
+
+    const frogThroat = new THREE.Mesh(new THREE.SphereGeometry(0.064, 10, 8), h.clayMat('#fcf4dc', { roughness: 0.76 }))
+    frogThroat.position.set(0, 0.198, 0.138)
+    frogThroat.scale.set(1.12, 0.80, 0.90)
+    frogBody.add(frogThroat)
+
+    const bowGroup = new THREE.Group()
+    bowGroup.position.set(0, 0.176, 0.186)
+    const bowKnot = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), h.clayMat('#e11d48', { roughness: 0.62 }))
+    const bowWingGeo = h.makePennantGeo(0.058, 0.048, false)
+    const bowWingMat = h.paperMat('#fb7185')
+    const bowL = new THREE.Mesh(bowWingGeo, bowWingMat)
+    bowL.position.set(-0.030, 0, 0)
+    const bowR = new THREE.Mesh(bowWingGeo, bowWingMat)
+    bowR.rotation.z = Math.PI
+    bowR.position.set(0.030, 0, 0)
+    bowGroup.add(bowKnot, bowL, bowR)
+    frogBody.add(bowGroup)
+
+    function makeFrogArm(sideSign) {
+      const grp = new THREE.Group()
+      grp.position.set(sideSign * 0.158, 0.162, 0.095)
+      const ay = h.makeYard()
+      ay.cyl([-sideSign * 0.012, -0.028, 0.022], 0.032, 0.038, 0.088, 9, '#6fd056', [0.55, 0, sideSign * 0.42], 0.12)
+      ay.sphere([-sideSign * 0.026, -0.056, 0.052], 0.036, '#7ce062', [1.08, 0.85, 1.08], null, 0.10)
+      const m = new THREE.Mesh(ay.finish(), ctx.vertexClayMat)
+      m.castShadow = true
+      grp.add(m)
+      return grp
+    }
+    const frogArmL = makeFrogArm(-1)
+    const frogArmR = makeFrogArm(1)
+
+    const webFootSh = new THREE.Shape()
+    webFootSh.moveTo(0, 0)
+    webFootSh.lineTo(-0.072, 0.132)
+    webFootSh.quadraticCurveTo(-0.028, 0.108, 0, 0.150)
+    webFootSh.quadraticCurveTo(0.028, 0.108, 0.072, 0.132)
+    webFootSh.closePath()
+    const webFootGeo = h.makePaperCutGeo(webFootSh, 0.022, 0.004)
+    webFootGeo.rotateX(-Math.PI * 0.5)
+    const webFootMat = h.paperMat('#8be068')
+    function makeFrogHindLeg(sideSign) {
+      const grp = new THREE.Group()
+      grp.position.set(sideSign * 0.182, 0.095, -0.045)
+      const ly = h.makeYard()
+      ly.sphere([sideSign * 0.024, 0.014, -0.008], 0.086, '#64be4c', [0.84, 0.84, 1.24], [0.16, sideSign * 0.22, 0], 0.16)
+      const legMesh = new THREE.Mesh(ly.finish(), ctx.vertexClayMat)
+      legMesh.castShadow = true
+      const footMesh = new THREE.Mesh(webFootGeo, webFootMat)
+      footMesh.position.set(sideSign * 0.064, -0.056, 0.012)
+      footMesh.rotation.y = sideSign * 0.42
+      footMesh.castShadow = true
+      grp.add(legMesh, footMesh)
+      return grp
+    }
+    const frogLegL = makeFrogHindLeg(-1)
+    const frogLegR = makeFrogHindLeg(1)
+
+    const frogCrown = new THREE.Group()
+    frogCrown.position.set(0, 0.428, 0.035)
+    frogCrown.rotation.set(-0.08, 0, -0.14)
+    const crownGold = h.paperMat('#f5c95b')
+    const crownRing = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.010, 7, 16), ctx.brassMat)
+    crownRing.rotation.x = Math.PI * 0.5
+    frogCrown.add(crownRing)
+    for (let cp = 0; cp < 5; cp++) {
+      const ca = (cp / 5) * Math.PI * 2
+      const pt = new THREE.Mesh(h.makePennantGeo(0.044, 0.064, false), crownGold)
+      pt.position.set(Math.cos(ca) * 0.044, 0.030, Math.sin(ca) * 0.044)
+      pt.rotation.y = -ca + Math.PI * 0.5
+      pt.rotation.z = Math.PI * 0.5
+      frogCrown.add(pt)
+    }
+    frogGroup.add(frogBody, frogArmL, frogArmR, frogLegL, frogLegR, frogCrown)
     frogGroup.traverse((ch) => { if (ch.isMesh) ch.userData.isFrog = true })
     pondGroup.add(frogGroup)
 
-    // ── 黏土 × 紙雕烏龜（🐢 慢慢：獨立頭頸／短尾／四足肩髖關節樞紐）──
+    // ── Q 版「波蘿麵包」嫩綠小烏龜（🐢 慢慢：大圓嬰兒頭、雙高光黑珠眼、高拱翡翠糖殼＋奶油捲邊、雙葉小嫩芽與圓滾腳掌）──
     const turtleGroup = new THREE.Group()
     const turtleRig = new THREE.Group()
     turtleGroup.add(turtleRig)
     const turtY = h.makeYard()
-    turtY.sphere([0, 0.135, 0], 0.25, '#556b38', [1.0, 0.68, 1.22], null, 0.26)
-    turtY.cyl([0, 0.075, 0], 0.265, 0.285, 0.065, 16, '#d8c5a0', null, 0.20)
-    turtY.bevelBox([0, 0.255, 0], [0.15, 0.07, 0.30], '#6f5a3e', 0.035, null, 0.24)
-    for (const sx of [-1, 1]) {
-      turtY.bevelBox([sx * 0.135, 0.215, 0.09], [0.10, 0.055, 0.12], '#637844', 0.025, [0, sx * 0.16, -sx * 0.32], 0.22)
-      turtY.bevelBox([sx * 0.135, 0.215, -0.09], [0.10, 0.055, 0.12], '#637844', 0.025, [0, -sx * 0.16, -sx * 0.32], 0.22)
-    }
+    turtY.cyl([0, 0.062, -0.01], 0.228, 0.238, 0.052, 20, '#f3e4bf', null, 0.14)
+    turtY.sphere([0, 0.155, -0.015], 0.242, '#44a86b', [1.02, 0.88, 1.08], null, 0.20)
     const turtleBody = new THREE.Mesh(turtY.finish(), ctx.vertexClayMat)
     turtleBody.castShadow = true
     turtleRig.add(turtleBody)
 
-    const turtleHeadPivot = new THREE.Group()
-    turtleHeadPivot.position.set(0, 0.12, 0.23)
-    const headYard = h.makeYard()
-    headYard.cyl([0, -0.01, 0.06], 0.055, 0.065, 0.13, 8, '#65924f', [Math.PI * 0.42, 0, 0], 0.18)
-    headYard.sphere([0, 0.02, 0.13], 0.092, '#6c9c56', [0.92, 0.84, 1.18], null, 0.18)
+    const shellRim = new THREE.Mesh(new THREE.TorusGeometry(0.238, 0.036, 10, 26), h.clayMat('#f4e5c0', { roughness: 0.76 }))
+    shellRim.rotation.x = Math.PI * 0.5
+    shellRim.scale.set(1.0, 1.07, 0.78)
+    shellRim.position.set(0, 0.088, -0.015)
+    shellRim.castShadow = true
+    turtleRig.add(shellRim)
+
+    const hexSh = new THREE.Shape()
+    for (let s = 0; s < 6; s++) {
+      const sa = (s / 6) * Math.PI * 2
+      const hx = Math.cos(sa) * 0.078
+      const hy = Math.sin(sa) * 0.078
+      if (s === 0) hexSh.moveTo(hx, hy)
+      else hexSh.lineTo(hx, hy)
+    }
+    hexSh.closePath()
+    const scuteGeo = h.makePaperCutGeo(hexSh, 0.026, 0.008)
+    scuteGeo.rotateX(-Math.PI * 0.5)
+    const centerScuteMat = h.clayMat('#74cc82', { roughness: 0.76 })
+    const centerCrestMat = h.clayMat('#eab95c', { roughness: 0.72 })
+    const sideScuteMat = h.clayMat('#5ec07a', { roughness: 0.76 })
+    for (const [vz, vy, vxRot, isMid] of [[-0.125, 0.342, -0.34, false], [-0.015, 0.362, 0, true], [0.095, 0.342, 0.34, false]]) {
+      const sc = new THREE.Mesh(scuteGeo, isMid ? centerCrestMat : centerScuteMat)
+      sc.position.set(0, vy, vz)
+      sc.rotation.x = vxRot
+      sc.castShadow = true
+      turtleRig.add(sc)
+    }
     for (const sx of [-1, 1]) {
-      headYard.sphere([sx * 0.056, 0.045, 0.195], 0.022, '#1b1d24', null, null, 0.05)
-      headYard.sphere([sx * 0.052, 0.054, 0.213], 0.008, '#ffffff', null, null, 0.0)
+      for (const sz of [-0.115, -0.015, 0.085]) {
+        const sc = new THREE.Mesh(scuteGeo, sideScuteMat)
+        sc.position.set(sx * 0.145, sz === -0.015 ? 0.285 : 0.268, sz)
+        sc.scale.setScalar(0.86)
+        sc.rotation.z = -sx * 0.58
+        sc.rotation.x = (sz + 0.015) * 1.6
+        sc.castShadow = true
+        turtleRig.add(sc)
+      }
+    }
+
+    const sproutGroup = new THREE.Group()
+    sproutGroup.position.set(0.065, 0.368, -0.03)
+    const stemMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.012, 0.085, 6), h.clayMat('#4e9d38'))
+    stemMesh.position.y = 0.042
+    const spLeafGeo = h.makePennantGeo(0.072, 0.044, false)
+    const spLeafMat = h.paperMat('#93e86c')
+    const spLeafL = new THREE.Mesh(spLeafGeo, spLeafMat)
+    spLeafL.position.set(-0.035, 0.088, 0)
+    spLeafL.rotation.set(-0.35, 0, 0.38)
+    const spLeafR = new THREE.Mesh(spLeafGeo, spLeafMat)
+    spLeafR.position.set(0.035, 0.088, 0)
+    spLeafR.rotation.set(-0.35, 0, Math.PI - 0.38)
+    const lotusBud = new THREE.Mesh(new THREE.SphereGeometry(0.030, 10, 8), h.clayMat('#f48fb1', { roughness: 0.68 }))
+    lotusBud.scale.set(0.95, 1.18, 0.95)
+    lotusBud.position.set(0, 0.105, 0)
+    sproutGroup.add(stemMesh, spLeafL, spLeafR, lotusBud)
+    turtleRig.add(sproutGroup)
+
+    const turtleHeadPivot = new THREE.Group()
+    turtleHeadPivot.position.set(0, 0.142, 0.185)
+    const headYard = h.makeYard()
+    headYard.cyl([0, -0.005, 0.045], 0.068, 0.076, 0.095, 10, '#78cf72', [Math.PI * 0.45, 0, 0], 0.14)
+    headYard.sphere([0, 0.046, 0.128], 0.136, '#84d87d', [1.14, 0.98, 1.04], null, 0.16)
+    headYard.sphere([0, -0.008, 0.142], 0.092, '#f7efd4', [1.04, 0.56, 0.92], null, 0.08)
+    for (const sx of [-1, 1]) {
+      headYard.sphere([sx * 0.086, 0.018, 0.145], 0.066, '#89dc82', null, null, 0.12)
     }
     const turtleHeadMesh = new THREE.Mesh(headYard.finish(), ctx.vertexClayMat)
     turtleHeadMesh.castShadow = true
     turtleHeadPivot.add(turtleHeadMesh)
+
+    const tEyeGeo = new THREE.SphereGeometry(0.039, 14, 12)
+    const tSh1Geo = new THREE.SphereGeometry(0.014, 8, 8)
+    const tSh2Geo = new THREE.SphereGeometry(0.0065, 6, 6)
+    const tChkGeo = new THREE.SphereGeometry(0.036, 10, 8)
+    for (const sx of [-1, 1]) {
+      const eye = new THREE.Mesh(tEyeGeo, cuteEyeMat)
+      eye.position.set(sx * 0.094, 0.064, 0.222)
+      const sh1 = new THREE.Mesh(tSh1Geo, cuteShineMat)
+      sh1.position.set(sx * 0.082, 0.079, 0.255)
+      const sh2 = new THREE.Mesh(tSh2Geo, cuteShineMat)
+      sh2.position.set(sx * 0.105, 0.051, 0.253)
+      const chk = new THREE.Mesh(tChkGeo, cuteCheekMat)
+      chk.scale.set(0.85, 0.68, 1.12)
+      chk.position.set(sx * 0.124, 0.026, 0.196)
+      turtleHeadPivot.add(eye, sh1, sh2, chk)
+    }
+    const tSmile = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.008, 7, 14, Math.PI), cuteSmileMat)
+    tSmile.rotation.z = Math.PI
+    tSmile.position.set(0, 0.028, 0.254)
+    turtleHeadPivot.add(tSmile)
     turtleRig.add(turtleHeadPivot)
 
-    const flipperMat = h.clayMat('#5e8e4a')
+    const flipperMat = h.clayMat('#78cf72', { roughness: 0.76 })
+    const toeBeanMat = h.clayMat('#f5ecd2', { roughness: 0.74 })
     const turtleTailPivot = new THREE.Group()
-    turtleTailPivot.position.set(0, 0.075, -0.26)
-    const turtleTail = new THREE.Mesh(new THREE.ConeGeometry(0.038, 0.12, 7), flipperMat)
+    turtleTailPivot.position.set(0, 0.075, -0.25)
+    const turtleTail = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.11, 8), flipperMat)
     turtleTail.rotation.x = -Math.PI * 0.5
-    turtleTail.position.set(0, 0, -0.055)
+    turtleTail.position.set(0, 0, -0.048)
     turtleTailPivot.add(turtleTail)
     turtleRig.add(turtleTailPivot)
 
-    const flGeo = h.roundBox(0.16, 0.052, 0.10, 0.026)
+    const padFlipperSh = new THREE.Shape()
+    padFlipperSh.moveTo(-0.082, -0.044)
+    padFlipperSh.quadraticCurveTo(0.0, -0.072, 0.088, -0.038)
+    padFlipperSh.quadraticCurveTo(0.112, 0.0, 0.084, 0.046)
+    padFlipperSh.quadraticCurveTo(0.0, 0.070, -0.082, 0.042)
+    padFlipperSh.closePath()
+    const padFlipperGeo = h.makePaperCutGeo(padFlipperSh, 0.042, 0.010)
+    padFlipperGeo.rotateX(-Math.PI * 0.5)
+    const toeBeanGeo = new THREE.SphereGeometry(0.014, 7, 6)
     function makeTurtleLimb(sideSign, zPos, isFront) {
       const pivot = new THREE.Group()
-      pivot.position.set(sideSign * (isFront ? 0.18 : 0.165), 0.065, zPos)
-      const paw = new THREE.Mesh(flGeo, flipperMat)
-      paw.position.set(sideSign * 0.095, -0.01, 0)
+      pivot.position.set(sideSign * (isFront ? 0.175 : 0.16), 0.065, zPos)
+      const paw = new THREE.Mesh(padFlipperGeo, flipperMat)
+      paw.position.set(sideSign * 0.092, -0.01, 0)
+      if (sideSign < 0) paw.rotation.y = Math.PI
       paw.castShadow = true
       pivot.add(paw)
+      for (const tz of [-0.018, 0.018]) {
+        const tb = new THREE.Mesh(toeBeanGeo, toeBeanMat)
+        tb.position.set(sideSign * 0.168, -0.010, tz)
+        pivot.add(tb)
+      }
       turtleRig.add(pivot)
       return { pivot, sideSign }
     }
@@ -1677,7 +1865,7 @@ export const ISLAND_LANDMARKS_JS = String.raw`
 
     // 池塘內安全導航與角度工具（確保青蛙／烏龜不穿岸、不撞橋柱、不穿過其他荷葉）
     const SWIM_SPOTS = [
-      [1.15, 8.20], [1.05, 6.45], [4.15, 7.95], [4.75, 6.70], [5.75, 5.75], [5.85, 6.75],
+      [0.95, 8.32], [0.88, 6.32], [4.25, 8.12], [4.90, 6.65], [6.10, 5.55], [6.18, 6.75],
     ]
     function _clampUnit(v, lo, hi) {
       return Math.max(lo, Math.min(hi, v))
@@ -1734,11 +1922,11 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       return { x: rx, z: rz }
     }
     function computeSwimSubTarget(curX, curZ, goalX, goalZ) {
-      if ((curX < 4.2 && goalX > 4.95) || (curX > 4.95 && goalX < 4.2)) {
-        if (Math.hypot(curX - 4.62, curZ - 6.73) > 0.45) return { x: 4.62, z: 6.73 }
+      if ((curX < 4.35 && goalX > 5.20) || (curX > 5.20 && goalX < 4.35)) {
+        if (Math.hypot(curX - POND_N_X, curZ - POND_N_Z) > 0.45) return { x: POND_N_X, z: POND_N_Z }
       }
       if ((curX < 2.2 && goalX > 3.0) || (curX > 3.0 && goalX < 2.2)) {
-        if (Math.hypot(curX - 2.60, curZ - 7.55) > 0.45) return { x: 2.60, z: 7.55 }
+        if (Math.hypot(curX - POND_X, curZ - POND_Z) > 0.45) return { x: POND_X, z: POND_Z }
       }
       return { x: goalX, z: goalZ }
     }
@@ -1751,56 +1939,277 @@ export const ISLAND_LANDMARKS_JS = String.raw`
 
     const frogState = { mode: 'pad', padIdx: 0, timer: 5.0, tx: 1.05, tz: 6.45, x: lilyPads[0].x, z: lilyPads[0].z, y: 0.78, rot: 0.6, sx: 0, sz: 0, sy: 0.78, jumpT: 0, wakeTimer: 0 }
 
-    // ── 5 條水下 3D 游魚（清澈淺水波與焦散下清晰可見，支援第一人稱瞄準吸引與張力搏魚）──
+    // ── 6 種截然不同 3D 剪影的水下魚種（共用 buildFishSpeciesModel，同時用於池中游魚與第一人稱戰利品特寫）──
     const POND_FISH_SPECS = [
-      { tier: 0, name: '🐠 小丑魚', coins: 12, col: '#eb6b24', stripe: '#f4ece1', scale: 0.86, pull: 0.72, x: 1.25, z: 7.85 },
-      { tier: 0, name: '🐠 小丑魚', coins: 12, col: '#f07830', stripe: '#f4ece1', scale: 0.82, pull: 0.75, x: 5.85, z: 6.45 },
-      { tier: 1, name: '⭐ 琉璃錦鯉', coins: 18, col: '#f59e0b', stripe: '#fef08a', scale: 0.96, pull: 0.98, x: 1.40, z: 6.65 },
-      { tier: 2, name: '🐟 黃金鮪魚', coins: 30, col: '#eab308', stripe: '#fef08a', scale: 1.22, pull: 1.28, x: 4.35, z: 7.25 },
-      { tier: 3, name: '🧰 沉船秘寶魚', coins: 50, col: '#9333ea', stripe: '#dfa946', scale: 1.30, pull: 1.52, x: 6.15, z: 5.75 },
+      { tier: 0, species: 'clown', name: '🐠 小丑魚', coins: 12, col: '#f26a21', stripe: '#faf3e6', scale: 0.90, pull: 0.72, x: 1.02, z: 7.98 },
+      { tier: 0, species: 'puffer', name: '🐡 蜜桃河豚', coins: 15, col: '#f472b6', stripe: '#fef3c7', scale: 0.92, pull: 0.85, x: 6.12, z: 6.48 },
+      { tier: 1, species: 'koi', name: '⭐ 琉璃錦鯉', coins: 18, col: '#faf5eb', stripe: '#e63e2a', scale: 1.02, pull: 0.98, x: 1.24, z: 6.52 },
+      { tier: 1, species: 'angel', name: '💠 藍紋神仙魚', coins: 22, col: '#0284c7', stripe: '#facc15', scale: 0.98, pull: 1.08, x: 5.88, z: 5.58 },
+      { tier: 2, species: 'tuna', name: '🐟 黃金鮪魚', coins: 30, col: '#1d4ed8', stripe: '#facc15', scale: 1.20, pull: 1.28, x: 4.32, z: 7.38 },
+      { tier: 3, species: 'treasure', name: '🧰 沉船秘寶魚', coins: 50, col: '#7e22ce', stripe: '#dfa946', scale: 1.26, pull: 1.52, x: 6.52, z: 5.72 },
     ]
-    const pondFishList = []
-    function makeUnderwaterFish(spec, idx) {
+    const fishEyeGeo = new THREE.SphereGeometry(0.028, 10, 8)
+    const fishShGeo = new THREE.SphereGeometry(0.010, 6, 6)
+    const fishSmallFinGeo = h.makePennantGeo(0.11, 0.085, false)
+    function makeRoundedTailGeo(len, halfW) {
+      const sh = new THREE.Shape()
+      sh.moveTo(0, 0)
+      sh.quadraticCurveTo(-len * 0.55, halfW, -len, halfW * 0.72)
+      sh.quadraticCurveTo(-len * 1.15, 0, -len, -halfW * 0.72)
+      sh.quadraticCurveTo(-len * 0.55, -halfW, 0, 0)
+      const g = h.makePaperCutGeo(sh, 0.018, 0.004)
+      g.rotateY(-Math.PI * 0.5)
+      return g
+    }
+    function makeForkedTailGeo(len, halfW, notch) {
+      const sh = new THREE.Shape()
+      sh.moveTo(0, 0)
+      sh.quadraticCurveTo(-len * 0.42, halfW * 0.9, -len, halfW)
+      sh.lineTo(-len * (1.0 - notch), 0)
+      sh.lineTo(-len, -halfW)
+      sh.quadraticCurveTo(-len * 0.42, -halfW * 0.9, 0, 0)
+      const g = h.makePaperCutGeo(sh, 0.018, 0.004)
+      g.rotateY(-Math.PI * 0.5)
+      return g
+    }
+    function buildFishSpeciesModel(spec) {
+      const sp = spec && spec.species ? spec.species : 'clown'
       const grp = new THREE.Group()
       const fy = h.makeYard()
-      fy.sphere([0, 0, 0], 0.14, spec.col, [0.72, 0.92, 1.55], null, 0.18)
-      fy.sphere([0, 0.01, 0.05], 0.132, spec.stripe, [0.76, 0.88, 0.34], null, 0.10)
-      fy.bevelBox([0, 0.13, -0.02], [0.03, 0.10, 0.16], spec.stripe, 0.012, [-0.25, 0, 0], 0.10)
-      const bodyMat = spec.tier === 3
-        ? h.clayMat('#ffffff', { vertexColors: true, emissive: '#a855f7', emissiveIntensity: 0.32, key: 'fish_rare' })
+      const tailPivot = new THREE.Group()
+      const finLPivot = new THREE.Group()
+      const finRPivot = new THREE.Group()
+      let eyeX = 0.078, eyeY = 0.036, eyeZ = 0.135
+      let finMat = h.paperMat(spec.stripe || '#fef08a')
+
+      if (sp === 'puffer') {
+        fy.sphere([0, 0.01, 0], 0.165, '#f472b6', [1.04, 0.98, 1.08], null, 0.16)
+        fy.sphere([0, -0.028, 0.02], 0.155, '#fef3c7', [0.98, 0.88, 1.00], null, 0.12)
+        const spikeDirs = [
+          [0, 1, 0.25], [0, 1, -0.35], [-0.72, 0.72, 0.2], [0.72, 0.72, 0.2],
+          [-0.78, 0.62, -0.45], [0.78, 0.62, -0.45], [-0.98, 0.10, -0.15], [0.98, 0.10, -0.15],
+          [-0.78, -0.58, 0.1], [0.78, -0.58, 0.1], [0, -0.95, 0.15], [0, -0.88, -0.45],
+          [-0.55, 0.25, -0.82], [0.55, 0.25, -0.82],
+        ]
+        for (let i = 0; i < spikeDirs.length; i++) {
+          const d = spikeDirs[i]
+          const l = Math.hypot(d[0], d[1], d[2]) || 1
+          const nx = d[0] / l, ny = d[1] / l, nz = d[2] / l
+          fy.sphere([nx * 0.165, ny * 0.155, nz * 0.168], 0.026, i % 2 ? '#fef3c7' : '#fbcfe8', [1.0, 1.0, 1.0], null, 0.08)
+        }
+        const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.008, 6, 12), h.clayMat('#fb7185'))
+        mouth.position.set(0, -0.005, 0.172)
+        grp.add(mouth)
+        for (const sx of [-1, 1]) {
+          const chk = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), cuteCheekMat)
+          chk.scale.set(0.55, 0.75, 1.05)
+          chk.position.set(sx * 0.132, 0.002, 0.095)
+          grp.add(chk)
+        }
+        tailPivot.position.set(0, 0, -0.17)
+        const tMesh = new THREE.Mesh(makeRoundedTailGeo(0.11, 0.085), h.paperMat('#fef3c7'))
+        tailPivot.add(tMesh)
+        finLPivot.position.set(-0.155, -0.01, 0.02)
+        finRPivot.position.set(0.155, -0.01, 0.02)
+        eyeX = 0.112; eyeY = 0.056; eyeZ = 0.115
+        finMat = h.paperMat('#fde68a')
+      } else if (sp === 'koi') {
+        fy.sphere([0, 0, 0], 0.138, '#faf5eb', [0.68, 0.74, 1.88], null, 0.14)
+        fy.sphere([0, 0.072, 0.12], 0.078, '#e63e2a', [0.95, 0.65, 1.05], null, 0.10)
+        fy.sphere([0.026, 0.068, -0.03], 0.082, '#e63e2a', [0.85, 0.62, 1.25], null, 0.10)
+        fy.sphere([-0.032, 0.058, -0.13], 0.058, '#f59e0b', [0.82, 0.62, 1.15], null, 0.08)
+        fy.sphere([-0.036, 0.048, 0.02], 0.042, '#23262f', [0.65, 0.65, 0.95], null, 0.06)
+        fy.sphere([0.038, 0.042, -0.10], 0.034, '#23262f', [0.65, 0.65, 0.90], null, 0.06)
+        for (const sx of [-1, 1]) {
+          fy.rod([sx * 0.038, -0.018, 0.22], [sx * 0.078, -0.036, 0.275], 0.008, '#f59e0b')
+        }
+        const dorsal = new THREE.Mesh(h.makePennantGeo(0.24, 0.12, false), h.paperMat('#f8fafc'))
+        dorsal.rotation.y = Math.PI * 0.5
+        dorsal.position.set(0, 0.115, -0.04)
+        grp.add(dorsal)
+        tailPivot.position.set(0, 0, -0.24)
+        const tMesh = new THREE.Mesh(makeForkedTailGeo(0.24, 0.155, 0.42), h.paperMat('#faf5eb'))
+        const tTip = new THREE.Mesh(makeForkedTailGeo(0.11, 0.115, 0.35), h.paperMat('#e63e2a'))
+        tTip.position.set(0, 0, -0.12)
+        tailPivot.add(tMesh, tTip)
+        finLPivot.position.set(-0.088, -0.035, 0.06)
+        finRPivot.position.set(0.088, -0.035, 0.06)
+        eyeX = 0.072; eyeY = 0.032; eyeZ = 0.165
+        finMat = h.paperMat('#fef3c7')
+      } else if (sp === 'angel') {
+        fy.sphere([0, 0, 0], 0.145, '#0ea5e9', [0.46, 1.38, 1.24], null, 0.14)
+        for (const [sz, sCol] of [[0.075, '#facc15'], [-0.015, '#2563eb'], [-0.095, '#facc15']]) {
+          fy.bevelBox([0, 0.0, sz], [0.142, 0.28, 0.042], sCol, 0.016, [0.16, 0, 0], 0.08)
+        }
+        const dorSh = new THREE.Shape()
+        dorSh.moveTo(0.08, 0)
+        dorSh.quadraticCurveTo(-0.06, 0.16, -0.22, 0.26)
+        dorSh.lineTo(-0.14, 0)
+        dorSh.closePath()
+        const dorGeo = h.makePaperCutGeo(dorSh, 0.018, 0.004)
+        dorGeo.rotateY(-Math.PI * 0.5)
+        const dorMesh = new THREE.Mesh(dorGeo, h.paperMat('#facc15'))
+        dorMesh.position.set(0, 0.13, -0.02)
+        const venMesh = new THREE.Mesh(dorGeo, h.paperMat('#facc15'))
+        venMesh.rotation.x = Math.PI
+        venMesh.position.set(0, -0.13, -0.01)
+        grp.add(dorMesh, venMesh)
+        tailPivot.position.set(0, 0, -0.17)
+        const tMesh = new THREE.Mesh(makeForkedTailGeo(0.14, 0.115, 0.12), h.paperMat('#facc15'))
+        tailPivot.add(tMesh)
+        finLPivot.position.set(-0.066, -0.02, 0.04)
+        finRPivot.position.set(0.066, -0.02, 0.04)
+        eyeX = 0.056; eyeY = 0.055; eyeZ = 0.115
+        finMat = h.paperMat('#38bdf8')
+      } else if (sp === 'tuna') {
+        fy.sphere([0, 0, 0], 0.135, '#1d4ed8', [0.72, 0.84, 2.02], null, 0.12)
+        fy.sphere([0, -0.018, 0.01], 0.128, '#fef08a', [0.68, 0.72, 1.88], null, 0.10)
+        fy.bevelBox([0, 0.012, 0], [0.205, 0.040, 0.36], '#facc15', 0.016, null, 0.08)
+        for (const fz of [-0.18, -0.225, -0.265]) {
+          fy.bevelBox([0, 0.095, fz], [0.022, 0.045, 0.032], '#facc15', 0.006, [-0.35, 0, 0], 0.06)
+          fy.bevelBox([0, -0.088, fz], [0.022, 0.042, 0.030], '#facc15', 0.006, [0.35, 0, 0], 0.06)
+        }
+        const tDorSh = new THREE.Shape()
+        tDorSh.moveTo(0.06, 0)
+        tDorSh.quadraticCurveTo(-0.04, 0.12, -0.15, 0.16)
+        tDorSh.lineTo(-0.06, 0)
+        tDorSh.closePath()
+        const tDorGeo = h.makePaperCutGeo(tDorSh, 0.020, 0.004)
+        tDorGeo.rotateY(-Math.PI * 0.5)
+        const dFin = new THREE.Mesh(tDorGeo, h.paperMat('#facc15'))
+        dFin.position.set(0, 0.095, -0.02)
+        const vFin = new THREE.Mesh(tDorGeo, h.paperMat('#facc15'))
+        vFin.rotation.x = Math.PI
+        vFin.scale.setScalar(0.75)
+        vFin.position.set(0, -0.088, -0.06)
+        grp.add(dFin, vFin)
+        tailPivot.position.set(0, 0, -0.27)
+        const tMesh = new THREE.Mesh(makeForkedTailGeo(0.16, 0.175, 0.62), h.paperMat('#facc15'))
+        tailPivot.add(tMesh)
+        finLPivot.position.set(-0.092, -0.015, 0.08)
+        finRPivot.position.set(0.092, -0.015, 0.08)
+        eyeX = 0.072; eyeY = 0.028; eyeZ = 0.185
+        finMat = h.paperMat('#facc15')
+      } else if (sp === 'treasure') {
+        fy.sphere([0, 0, 0], 0.148, '#7e22ce', [0.86, 1.08, 1.48], null, 0.16)
+        fy.bevelBox([0, 0.005, 0.06], [0.265, 0.25, 0.042], '#dfa946', 0.014, null, 0.10)
+        fy.bevelBox([0, 0.005, -0.07], [0.245, 0.23, 0.042], '#dfa946', 0.014, null, 0.10)
+        fy.cyl([0, 0.148, 0.0], 0.062, 0.048, 0.065, 6, '#dfa946', null, 0.08)
+        const gemMat = h.clayMat('#38bdf8', { emissive: '#38bdf8', emissiveIntensity: 1.4, roughness: 0.20, key: 'fish_gem' })
+        for (const sx of [-1, 1]) {
+          const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.042, 0), gemMat)
+          gem.position.set(sx * 0.128, 0.012, -0.005)
+          grp.add(gem)
+        }
+        const stalkCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0, 0.12, 0.10),
+          new THREE.Vector3(0, 0.23, 0.18),
+          new THREE.Vector3(0, 0.19, 0.29),
+        ])
+        const stalk = new THREE.Mesh(new THREE.TubeGeometry(stalkCurve, 10, 0.012, 6, false), ctx.brassMat)
+        const lampOrb = new THREE.Mesh(
+          new THREE.SphereGeometry(0.046, 10, 8),
+          h.clayMat('#fde047', { emissive: '#fde047', emissiveIntensity: 1.65, roughness: 0.18, key: 'fish_lantern' })
+        )
+        lampOrb.position.set(0, 0.16, 0.29)
+        grp.add(stalk, lampOrb)
+        tailPivot.position.set(0, 0, -0.21)
+        const tMesh = new THREE.Mesh(makeRoundedTailGeo(0.18, 0.145), h.paperMat('#dfa946'))
+        const tInner = new THREE.Mesh(makeForkedTailGeo(0.15, 0.095, 0.30), h.paperMat('#9333ea'))
+        tInner.position.set(0, 0, -0.01)
+        tailPivot.add(tMesh, tInner)
+        finLPivot.position.set(-0.122, -0.025, 0.03)
+        finRPivot.position.set(0.122, -0.025, 0.03)
+        eyeX = 0.092; eyeY = 0.052; eyeZ = 0.125
+        finMat = h.paperMat('#dfa946')
+      } else {
+        // 小丑魚：鮮橘水滴胖身體＋3 條白底黑邊寬環帶＋圓扇尾鰭
+        fy.sphere([0, 0, 0], 0.145, '#f26a21', [0.78, 0.96, 1.38], null, 0.14)
+        for (const [bz, bw, sSc] of [[0.088, 0.050, 0.88], [-0.012, 0.056, 1.00], [-0.112, 0.042, 0.72]]) {
+          fy.sphere([0, 0.0, bz], 0.138 * sSc, '#22242c', [0.82, 0.98, 0.42], null, 0.08)
+          fy.sphere([0, 0.0, bz], 0.140 * sSc, '#faf3e6', [0.84, 1.00, 0.28], null, 0.08)
+        }
+        fy.sphere([0, 0.128, 0.02], 0.055, '#f26a21', [0.42, 0.85, 1.25], null, 0.10)
+        fy.sphere([0, 0.122, -0.075], 0.052, '#f26a21', [0.42, 0.82, 1.15], null, 0.10)
+        tailPivot.position.set(0, 0, -0.19)
+        const tMesh = new THREE.Mesh(makeRoundedTailGeo(0.15, 0.125), h.paperMat('#f26a21'))
+        const tBand = new THREE.Mesh(makeRoundedTailGeo(0.11, 0.095), h.paperMat('#faf3e6'))
+        tailPivot.add(tMesh, tBand)
+        finLPivot.position.set(-0.105, -0.022, 0.04)
+        finRPivot.position.set(0.105, -0.022, 0.04)
+        eyeX = 0.078; eyeY = 0.036; eyeZ = 0.138
+        finMat = h.paperMat('#f26a21')
+      }
+
+      const bodyMat = sp === 'treasure'
+        ? h.clayMat('#ffffff', { vertexColors: true, emissive: '#a855f7', emissiveIntensity: 0.28, key: 'fish_rare_v2' })
         : ctx.vertexClayMat
       const bodyMesh = new THREE.Mesh(fy.finish(), bodyMat)
       grp.add(bodyMesh)
-      const tailPivot = new THREE.Group()
-      tailPivot.position.set(0, 0, -0.19)
-      const tailGeo = new THREE.ConeGeometry(0.11, 0.18, 4)
-      tailGeo.rotateX(Math.PI * 0.5)
-      tailGeo.scale(0.32, 1.0, 1.0)
-      const tailMesh = new THREE.Mesh(tailGeo, h.clayMat(spec.stripe, { emissive: spec.tier === 3 ? '#dfa946' : '#000000', emissiveIntensity: spec.tier === 3 ? 0.35 : 0 }))
-      tailMesh.position.set(0, 0, -0.07)
-      tailPivot.add(tailMesh)
-      grp.add(tailPivot)
-      grp.scale.setScalar(spec.scale)
-      grp.position.set(spec.x, 0.57, spec.z)
-      pondGroup.add(grp)
-      const sp = SWIM_SPOTS[idx % SWIM_SPOTS.length]
+
+      for (const sx of [-1, 1]) {
+        const eye = new THREE.Mesh(fishEyeGeo, cuteEyeMat)
+        eye.position.set(sx * eyeX, eyeY, eyeZ)
+        const sh = new THREE.Mesh(fishShGeo, cuteShineMat)
+        sh.position.set(sx * (eyeX + 0.012), eyeY + 0.010, eyeZ + 0.020)
+        grp.add(eye, sh)
+      }
+
+      const finL = new THREE.Mesh(fishSmallFinGeo, finMat)
+      finL.position.set(-0.048, 0, -0.02)
+      finL.rotation.y = Math.PI * 0.25
+      finLPivot.add(finL)
+      const finR = new THREE.Mesh(fishSmallFinGeo, finMat)
+      finR.position.set(0.048, 0, -0.02)
+      finR.rotation.y = Math.PI * 0.75
+      finRPivot.add(finR)
+
+      grp.add(tailPivot, finLPivot, finRPivot)
+      return { group: grp, tailPivot, finLPivot, finRPivot }
+    }
+    const fishFeedSpot = { active: false, x: 0, z: 0, timer: 0, rippleT: 0 }
+    function attractFishToFeed(fx, fz, dur) {
+      fishFeedSpot.active = true
+      fishFeedSpot.x = fx
+      fishFeedSpot.z = fz
+      fishFeedSpot.timer = dur || 5.5
+      fishFeedSpot.rippleT = 0.05
+      for (let i = 0; i < pondFishList.length; i++) {
+        const f = pondFishList[i]
+        if (!f.controlled) {
+          const a = (i / Math.max(1, pondFishList.length)) * Math.PI * 2
+          f.tx = fx + Math.cos(a) * 0.34
+          f.tz = fz + Math.sin(a) * 0.34
+        }
+      }
+    }
+    const pondFishList = []
+    function makeUnderwaterFish(spec, idx) {
+      const model = buildFishSpeciesModel(spec)
+      model.group.scale.setScalar(spec.scale)
+      model.group.position.set(spec.x, 0.57, spec.z)
+      pondGroup.add(model.group)
+      const spSpot = SWIM_SPOTS[idx % SWIM_SPOTS.length]
       return {
         id: 'fish_' + idx,
         tier: spec.tier,
+        species: spec.species,
         name: spec.name,
         coins: spec.coins,
         col: spec.col,
         stripe: spec.stripe,
         scale: spec.scale,
         pull: spec.pull,
-        group: grp,
-        tailPivot,
+        group: model.group,
+        tailPivot: model.tailPivot,
+        finLPivot: model.finLPivot,
+        finRPivot: model.finRPivot,
         x: spec.x,
         y: 0.57,
         z: spec.z,
         rot: Math.random() * 6.28,
-        tx: sp[0],
-        tz: sp[1],
+        tx: spSpot[0],
+        tz: spSpot[1],
         speed: 0.36 + Math.random() * 0.16,
         controlled: false,
       }
@@ -1945,7 +2354,10 @@ export const ISLAND_LANDMARKS_JS = String.raw`
         frogGroup.position.set(st.x, st.y, st.z)
         frogGroup.rotation.y = st.rot + Math.sin(t * 1.4) * 0.12
         frogLegL.rotation.x = 0; frogLegR.rotation.x = 0
+        frogArmL.rotation.x = 0; frogArmR.rotation.x = 0
         frogBody.scale.y = 1.0 + Math.sin(t * 4.5) * 0.04
+        const puff = 1.0 + Math.max(0, Math.sin(t * 3.4)) * 0.10
+        frogThroat.scale.set(1.12 * puff, 0.80 * puff, 0.90 * puff)
       } else if (st.mode === 'jump_water' || st.mode === 'jump_pad') {
         st.jumpT = Math.min(1, st.jumpT + dt / 0.55)
         const u = st.jumpT
@@ -1956,6 +2368,8 @@ export const ISLAND_LANDMARKS_JS = String.raw`
         frogGroup.position.set(st.x, st.y, st.z)
         frogGroup.rotation.y = st.rot
         frogLegL.rotation.x = -0.95; frogLegR.rotation.x = -0.95
+        frogArmL.rotation.x = 0.65; frogArmR.rotation.x = 0.65
+        frogThroat.scale.set(1.12, 0.82, 0.95)
         if (u >= 1) {
           if (st.mode === 'jump_water') {
             st.mode = 'swim'
@@ -1995,6 +2409,9 @@ export const ISLAND_LANDMARKS_JS = String.raw`
         frogGroup.rotation.y = st.rot
         const kick = Math.sin(kickPhase) * 0.62
         frogLegL.rotation.x = kick; frogLegR.rotation.x = kick
+        const armPad = Math.sin(kickPhase + Math.PI) * 0.32
+        frogArmL.rotation.x = armPad; frogArmR.rotation.x = armPad
+        frogThroat.scale.set(1.08, 0.78, 0.92)
         if (pondSim && st.wakeTimer <= 0) {
           st.wakeTimer = 0.32
           pondSim.disturb(st.x, st.z, 0.26, 0.28)
@@ -2170,28 +2587,56 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       for (let i = 0; i < lilyPads.length; i++) lilyPads[i].targetSink = 0
       stepFrog(t, dt)
       stepTurtle(t, dt)
+      if (fishFeedSpot.active) {
+        fishFeedSpot.timer -= dt
+        fishFeedSpot.rippleT -= dt
+        if (fishFeedSpot.rippleT <= 0 && pondSim) {
+          fishFeedSpot.rippleT = 0.28
+          pondSim.disturb(
+            fishFeedSpot.x + (Math.random() - 0.5) * 0.32,
+            fishFeedSpot.z + (Math.random() - 0.5) * 0.32,
+            0.22,
+            0.24
+          )
+        }
+        if (fishFeedSpot.timer <= 0) fishFeedSpot.active = false
+      }
       for (let i = 0; i < pondFishList.length; i++) {
         const f = pondFishList[i]
         if (!f.controlled) {
-          if (Math.hypot(f.tx - f.x, f.tz - f.z) < 0.38) {
+          let goalX = f.tx, goalZ = f.tz, spdMult = 1.0, wagFreq = 9.5, targetY = 0.56 + Math.sin(t * 1.4 + i * 1.3) * 0.025
+          if (fishFeedSpot.active) {
+            const fa = t * 2.4 + i * 1.26
+            goalX = fishFeedSpot.x + Math.cos(fa) * 0.34
+            goalZ = fishFeedSpot.z + Math.sin(fa) * 0.34
+            spdMult = 2.35
+            wagFreq = 20.0
+            targetY = 0.67 + Math.sin(t * 5.0 + i) * 0.02
+          } else if (Math.hypot(f.tx - f.x, f.tz - f.z) < 0.38) {
             const sp = SWIM_SPOTS[Math.floor(Math.random() * SWIM_SPOTS.length)]
             f.tx = sp[0] + (Math.random() - 0.5) * 0.45
             f.tz = sp[1] + (Math.random() - 0.5) * 0.45
+            goalX = f.tx; goalZ = f.tz
           }
-          const sub = computeSwimSubTarget(f.x, f.z, f.tx, f.tz)
+          const sub = computeSwimSubTarget(f.x, f.z, goalX, goalZ)
           const wantRot = Math.atan2(sub.x - f.x, sub.z - f.z)
-          const turn = lerpAngle(f.rot, wantRot, 2.2 * dt)
+          const turn = lerpAngle(f.rot, wantRot, (fishFeedSpot.active ? 4.4 : 2.2) * dt)
           f.rot = turn.rot
           const nextF = clampPondSwimPos(
-            f.x + Math.sin(f.rot) * f.speed * dt,
-            f.z + Math.cos(f.rot) * f.speed * dt,
+            f.x + Math.sin(f.rot) * f.speed * spdMult * dt,
+            f.z + Math.cos(f.rot) * f.speed * spdMult * dt,
             -1
           )
           f.x = nextF.x; f.z = nextF.z
-          f.y = 0.56 + Math.sin(t * 1.4 + i * 1.3) * 0.025
+          f.y += (targetY - f.y) * Math.min(1, dt * 4.5)
           f.group.position.set(f.x, f.y, f.z)
           f.group.rotation.y = f.rot
-          f.tailPivot.rotation.y = Math.sin(t * 9.5 + i * 1.7) * 0.42
+          f.tailPivot.rotation.y = Math.sin(t * wagFreq + i * 1.7) * (fishFeedSpot.active ? 0.52 : 0.42)
+          if (f.finLPivot && f.finRPivot) {
+            const fl = Math.sin(t * (wagFreq * 0.72) + i) * 0.28
+            f.finLPivot.rotation.y = fl
+            f.finRPivot.rotation.y = -fl
+          }
         }
       }
       for (let i = 0; i < lilyPads.length; i++) {
@@ -2227,7 +2672,9 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       fishingSpotGroup,
       restingRodGroup,
       pondFishList,
+      buildFishSpeciesModel,
       clampPondSwimPos,
+      attractFishToFeed,
       triggerFrogAct,
       triggerTurtleAct,
       pondCenter: { x: POND_X, z: POND_Z, r: POND_R },
@@ -2237,6 +2684,121 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       emitRipple,
       onPulse,
       animate,
+    }
+  }
+
+  // ── 8B. 幸運飼料攤（位於福委珍奶烘焙坊前方，可購買飼料餵雞＆餵魚）──
+  function buildFeedStand(ctx) {
+    const THREE = ctx.THREE
+    const h = makeLandmarkHelpers(ctx)
+    const fx = ctx.FEED_STAND_X !== undefined ? ctx.FEED_STAND_X : -3.85
+    const fz = ctx.FEED_STAND_Z !== undefined ? ctx.FEED_STAND_Z : 8.85
+    const fy = ctx.heightAt ? ctx.heightAt(fx, fz) : 0.88
+
+    const group = new THREE.Group()
+    group.position.set(fx, fy, fz)
+    group.rotation.y = 0.24
+
+    const cy = h.makeYard()
+    cy.bevelBox([0, 0.48, 0], [1.12, 0.10, 0.72], '#6e4930', 0.03, null, 0.24)
+    cy.bevelBox([0, 0.16, 0], [0.96, 0.06, 0.56], '#5c3e2a', 0.02, null, 0.22)
+    for (const sx of [-0.46, 0.46]) {
+      for (const sz of [-0.26, 0.26]) {
+        cy.cyl([sx, 0.24, sz], 0.042, 0.048, 0.48, 8, '#4d3221', null, 0.24)
+        cy.cyl([sx, 0.90, sz], 0.032, 0.036, 0.88, 8, '#5c3e2a', null, 0.22)
+      }
+    }
+    cy.rod([0.56, 0.50, -0.18], [0.76, 0.54, -0.18], 0.026, '#5c3e2a')
+    cy.rod([0.56, 0.50, 0.18], [0.76, 0.54, 0.18], 0.026, '#5c3e2a')
+    const cartMesh = new THREE.Mesh(cy.finish(), ctx.vertexClayMat)
+    cartMesh.castShadow = true
+    cartMesh.receiveShadow = true
+    group.add(cartMesh)
+
+    for (const wz of [-0.39, 0.39]) {
+      const wheel = new THREE.Group()
+      wheel.position.set(-0.32, 0.24, wz)
+      wheel.add(new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.028, 7, 16), ctx.walnutMat))
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.055, 8), ctx.brassMat)
+      hub.rotation.x = Math.PI * 0.5
+      wheel.add(hub)
+      for (let sp = 0; sp < 4; sp++) {
+        const spoke = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.38, 6), ctx.walnutMat)
+        spoke.rotation.z = (sp / 4) * Math.PI
+        wheel.add(spoke)
+      }
+      group.add(wheel)
+    }
+
+    const sacksPivot = new THREE.Group()
+    sacksPivot.position.set(0, 0.53, 0)
+    const sy = h.makeYard()
+    sy.sphere([-0.26, 0.17, 0.02], 0.19, '#c8a878', [0.95, 1.02, 0.92], null, 0.24)
+    sy.cyl([-0.26, 0.31, 0.02], 0.088, 0.11, 0.06, 10, '#7c5333', null, 0.16)
+    sy.sphere([-0.26, 0.34, 0.02], 0.078, '#f5c542', [1.1, 0.55, 1.1], null, 0.12)
+    sy.sphere([0.08, 0.15, -0.02], 0.17, '#b5915f', [1.0, 0.94, 0.94], null, 0.24)
+    sy.cyl([0.08, 0.27, -0.02], 0.082, 0.10, 0.05, 10, '#7c5333', null, 0.16)
+    sy.sphere([0.08, 0.30, -0.02], 0.072, '#eab308', [1.15, 0.55, 1.1], null, 0.12)
+    sy.cyl([0.36, 0.14, 0.06], 0.11, 0.12, 0.26, 12, '#c66844', null, 0.20)
+    sy.sphere([0.36, 0.26, 0.06], 0.095, '#d97736', [1.0, 0.45, 1.0], null, 0.12)
+    const sacksMesh = new THREE.Mesh(sy.finish(), ctx.vertexClayMat)
+    sacksMesh.castShadow = true
+    sacksPivot.add(sacksMesh)
+    const scoop = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.018, 0.20, 8), ctx.brassMat)
+    scoop.position.set(0.36, 0.31, 0.08)
+    scoop.rotation.set(0.32, 0, -0.35)
+    sacksPivot.add(scoop)
+    group.add(sacksPivot)
+
+    for (let i = 0; i < 5; i++) {
+      const strip = new THREE.Mesh(
+        h.roundBox(0.24, 0.07, 0.86, 0.018),
+        h.paperMat(i % 2 ? '#e8dcc6' : '#c66844')
+      )
+      strip.position.set(-0.48 + i * 0.24, 1.36, 0.02)
+      strip.rotation.x = 0.20
+      strip.castShadow = true
+      group.add(strip)
+      const val = new THREE.Mesh(
+        h.makeScallopedGeo(0.24, 0.12, 0.022, 2),
+        h.paperMat(i % 2 ? '#e8dcc6' : '#d98a3a')
+      )
+      val.position.set(-0.48 + i * 0.24, 1.24, 0.44)
+      group.add(val)
+    }
+
+    const signPivot = new THREE.Group()
+    signPivot.position.set(0, 1.18, 0.45)
+    const signCord = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.14, 6), ctx.darkIronMat)
+    signCord.position.y = -0.07
+    const signDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.032, 16), h.paperMat('#f0dfb2'))
+    signDisc.rotation.x = Math.PI * 0.5
+    signDisc.position.y = -0.22
+    const signGrain = new THREE.Mesh(h.makeStarGeo(0.075, 0.036, 5), h.paperMat('#eab308'))
+    signGrain.position.set(0, -0.22, 0.022)
+    signPivot.add(signCord, signDisc, signGrain)
+    group.add(signPivot)
+
+    group.traverse((ch) => { if (ch.isMesh) ch.userData.isFeedStand = true })
+    if (ctx.scene) ctx.scene.add(group)
+
+    let bounceT = 0
+    return {
+      group,
+      sacksPivot,
+      signPivot,
+      bounce() { bounceT = 0.55 },
+      animate(t, dt) {
+        signPivot.rotation.z = Math.sin(t * 2.1) * 0.07
+        if (bounceT > 0) {
+          bounceT = Math.max(0, bounceT - dt)
+          const u = 1 - bounceT / 0.55
+          const sc = 1.0 + Math.sin(u * Math.PI) * 0.16
+          sacksPivot.scale.set(1.0 + Math.sin(u * Math.PI) * 0.10, sc, 1.0 + Math.sin(u * Math.PI) * 0.10)
+        } else {
+          sacksPivot.scale.set(1, 1, 1)
+        }
+      },
     }
   }
 
@@ -2252,9 +2814,9 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       const h = makeLandmarkHelpers(ctx)
       const g = new THREE.Group()
       const spots = [
-        [-0.55, 7.55, '#b8323e', -0.60, 0.20],
-        [8.35, 5.75, '#2a5a8c', 0.56, 0.22],
-        [-0.35, 10.05, '#dba444', -0.56, 0.15],
+        [-0.85, 7.55, '#b8323e', -0.60, 0.20],
+        [8.68, 5.75, '#2a5a8c', 0.56, 0.22],
+        [-0.55, 10.28, '#dba444', -0.56, 0.15],
       ]
       const creamPaper = h.paperMat('#e8dec8')
       const woodMat = ctx.walnutMat
