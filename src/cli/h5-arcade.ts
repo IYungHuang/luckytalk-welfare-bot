@@ -1186,66 +1186,141 @@ const ARCADE_HTML = `<!doctype html>
   .rps-picks button span{display:block;font-size:12px;margin-top:3px}
   .rps-stage{display:flex;justify-content:space-around;align-items:center;padding:12px;background:var(--bg);border-radius:12px;margin:8px 0;font-size:34px}
   .hist{max-height:110px;overflow:auto;font-size:12px;background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:6px 8px;margin-top:8px}
-  /* Tetris Effect Synesthesia — Widescreen 3D Theater */
-  #p-tetris.card{background:linear-gradient(180deg,#060b16,#040710);color:#e2e8f0;border-color:rgba(56,189,248,.22);padding:12px}
-  #p-tetris .btn{background:rgba(15,23,42,.88);color:#e2e8f0;border-color:rgba(148,163,184,.28)}
-  #p-tetris .btn.pri{background:linear-gradient(135deg,#2563eb,#0284c7);color:#fff;border-color:#38bdf8;box-shadow:0 0 12px rgba(56,189,248,.3)}
+  /* Tetris Effect Synesthesia — Widescreen 3D Holographic Cockpit */
+  #p-tetris.card{--tet-accent:#22d3ee;--tet-accent-rgb:34,211,238;--tet-yaw:0deg;--tet-pitch:0deg;--tet-recoil:0px;--tet-bass:0;background:linear-gradient(180deg,#060b16,#040710);color:#e2e8f0;border-color:rgba(var(--tet-accent-rgb),.28);padding:12px}
+  #p-tetris .btn{background:rgba(15,23,42,.86);color:#e2e8f0;border-color:rgba(148,163,184,.28);box-shadow:inset 0 1px 0 rgba(255,255,255,.08);translate:0 0;scale:1;transition:border-color .16s ease,box-shadow .16s ease,scale .12s ease,background .16s ease}
+  #p-tetris .btn:hover{border-color:rgba(var(--tet-accent-rgb),.55)}
+  #p-tetris .btn:active{scale:.96}
+  #p-tetris .btn.pri{background:linear-gradient(135deg,#2563eb,#0284c7);color:#fff;border-color:#38bdf8;box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 0 14px rgba(56,189,248,.34)}
   #p-tetris .muted{color:#94a3b8}
-  #p-tetris kbd{background:#162033;border-color:#334155;color:#e2e8f0}
+  #p-tetris kbd{background:linear-gradient(180deg,#1e2b44,#0f172a);border:1px solid #3c4f70;border-bottom-width:2px;box-shadow:0 2px 0 rgba(2,6,23,.85),inset 0 1px 0 rgba(255,255,255,.12);color:#e2e8f0;transition:background .1s ease,border-color .1s ease,box-shadow .1s ease,translate .08s ease;translate:0 0}
+  #p-tetris kbd.kbd-hit{background:linear-gradient(180deg,rgba(var(--tet-accent-rgb),.55),rgba(var(--tet-accent-rgb),.25));border-color:var(--tet-accent);box-shadow:0 0 12px rgba(var(--tet-accent-rgb),.75),inset 0 1px 0 rgba(255,255,255,.45);color:#fff;translate:0 1px}
   #p-tetris.tet-fs{position:fixed;inset:0;z-index:9999;margin:0;border-radius:0;max-width:none;width:100vw;height:100vh;height:100dvh;overflow:auto;display:flex;flex-direction:column;padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));box-sizing:border-box}
   #p-tetris.tet-fs .tet-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
   #p-tetris.tet-fs #tet-cv{height:min(calc(100dvh - 140px),880px)!important;width:auto!important;aspect-ratio:1/2}
   body.tet-fs-lock{overflow:hidden}
   .tet-top{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
-  .tet-coop-row{display:flex;align-items:center;gap:10px;margin:2px 0 6px;padding:4px 10px;border-radius:999px;background:rgba(15,23,42,.66);border:1px solid rgba(56,189,248,.18)}
+  .tet-world-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--tet-accent);box-shadow:0 0 8px var(--tet-accent);vertical-align:middle;margin-right:2px}
+  .tet-coop-row{display:flex;align-items:center;gap:10px;margin:2px 0 6px;padding:5px 12px;border-radius:999px;background:rgba(15,23,42,.66);border:1px solid rgba(var(--tet-accent-rgb),.26);box-shadow:inset 0 1px 0 rgba(255,255,255,.06);transition:border-color .25s,box-shadow .25s}
+  .tet-coop-row[data-mode="versus"]{border-color:rgba(249,115,22,.5);box-shadow:inset 0 1px 0 rgba(251,146,60,.16),0 0 14px rgba(239,68,68,.16)}
   .tet-coop-row .status{margin:0;min-height:0;font-size:12px;text-align:left;white-space:nowrap;color:#bae6fd}
+  .tet-coop-row[data-mode="versus"] .status{color:#fed7aa}
   .tet-coop-row .bar-bg{flex:1;height:6px;margin:0;background:rgba(30,41,59,.9);min-width:60px}
-  .tet-stage{position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 30%,#0c172a 0%,#030712 75%);border:1px solid rgba(56,189,248,.28);box-shadow:inset 0 0 0 1px rgba(255,255,255,.04),0 14px 40px rgba(0,0,0,.55);padding:16px 18px;margin-top:4px;min-height:580px;display:flex;align-items:center;justify-content:center}
+  .tet-stage{position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 30%,#0c172a 0%,#030712 75%);border:1px solid rgba(var(--tet-accent-rgb),.32);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05),0 14px 40px rgba(0,0,0,.55);padding:16px 18px;margin-top:4px;min-height:580px;display:flex;align-items:center;justify-content:center}
   #tet-bg-cv{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:0}
-  .tet-wrap{position:relative;z-index:1;width:100%;display:grid;grid-template-columns:minmax(176px,212px) auto minmax(186px,224px);align-items:stretch;justify-content:center;gap:18px}
+  .tet-wrap{position:relative;z-index:1;width:100%;display:grid;grid-template-columns:minmax(188px,222px) auto minmax(194px,230px);align-items:stretch;justify-content:center;gap:18px}
   .tet-center-col{display:flex;flex-direction:column;align-items:center;justify-content:center}
   #tet-cv{background:transparent;border:1.5px solid rgba(255,255,255,.22);border-radius:10px;display:block;touch-action:none;user-select:none;-webkit-user-select:none;transition:box-shadow .15s ease}
   #tet-stage.tet-3d-on #tet-cv{border-color:transparent;box-shadow:none!important;background:transparent}
-  .tet-wing{display:flex;flex-direction:column;gap:10px;background:rgba(7,12,24,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(148,163,184,.2);border-radius:12px;padding:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 10px 28px rgba(0,0,0,.35)}
-  .tet-wing-hdr{display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:800;letter-spacing:.12em;color:#94a3b8;text-transform:uppercase;margin-bottom:4px}
+  /* 翼艙本體絕對不可放 backdrop-filter，以免把底層 WebGL 3D HOLD/NEXT 方塊模糊掉 */
+  .tet-wing{position:relative;display:flex;flex-direction:column;gap:9px;background:linear-gradient(165deg,rgba(14,24,46,.28),rgba(4,9,20,.38));border:1px solid rgba(var(--tet-accent-rgb),.32);border-radius:13px;padding:11px;box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 22px rgba(var(--tet-accent-rgb),.06),0 14px 34px rgba(0,0,0,.46),0 0 calc(14px + var(--tet-bass,0) * 20px) rgba(var(--tet-accent-rgb),.18);will-change:transform}
+  .tet-wing::before,.tet-wing::after{content:'';position:absolute;width:14px;height:14px;pointer-events:none;border-color:rgba(var(--tet-accent-rgb),.78);border-style:solid;border-width:0}
+  .tet-wing::before{top:-1px;left:-1px;border-top-width:2px;border-left-width:2px;border-top-left-radius:13px}
+  .tet-wing::after{bottom:-1px;right:-1px;border-bottom-width:2px;border-right-width:2px;border-bottom-right-radius:13px}
+  @media (min-width:781px){
+    .tet-wrap{perspective:1120px;transform-style:preserve-3d}
+    .tet-wing-l{transform-origin:right center;transform:rotateY(calc(7.5deg + var(--tet-yaw,0deg))) rotateX(var(--tet-pitch,0deg)) translateY(var(--tet-recoil,0px))}
+    .tet-wing-r{transform-origin:left center;transform:rotateY(calc(-7.5deg + var(--tet-yaw,0deg))) rotateX(var(--tet-pitch,0deg)) translateY(var(--tet-recoil,0px))}
+  }
+  .tet-wing-hdr{display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:10px;font-weight:800;letter-spacing:.11em;color:#cbd5e1;text-transform:uppercase;margin-bottom:5px}
   .tet-wing-hdr kbd{font-size:9px;padding:0 4px}
-  .tet-box{background:rgba(3,7,18,.68);border:1px solid rgba(148,163,184,.2);border-radius:10px;padding:8px;text-align:center}
+  .tet-mini-tag{font-size:8.5px;font-weight:800;letter-spacing:.08em;padding:1px 5px;border-radius:999px;border:1px solid rgba(var(--tet-accent-rgb),.34);background:rgba(var(--tet-accent-rgb),.12);color:var(--tet-accent);white-space:nowrap}
+  .tet-mini-tag.locked{border-color:rgba(148,163,184,.3);background:rgba(148,163,184,.12);color:#94a3b8}
+  .tet-box{background:rgba(4,9,20,.64);border:1px solid rgba(148,163,184,.2);border-radius:10px;padding:8px;text-align:center;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+  /* 清透 3D 展示艙：不加 backdrop-filter，讓底層 WebGL 3D 晶透方塊銳利折射 */
+  .tet-vitrine{position:relative;background:radial-gradient(ellipse at 50% 58%,rgba(var(--tet-accent-rgb),.08),rgba(3,7,18,.04) 76%);border:1px solid rgba(var(--tet-accent-rgb),.38);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -10px 18px rgba(var(--tet-accent-rgb),.08);translate:0 0;scale:1;transition:border-color .18s ease,box-shadow .18s ease,scale .12s ease}
+  .tet-vitrine::after{content:'';position:absolute;left:18%;right:18%;bottom:5px;height:1px;background:linear-gradient(90deg,transparent,rgba(var(--tet-accent-rgb),.65),transparent);pointer-events:none}
+  #tet-hold-box{cursor:pointer}
+  #tet-hold-box:hover{border-color:rgba(var(--tet-accent-rgb),.72);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),0 0 16px rgba(var(--tet-accent-rgb),.22)}
+  #tet-hold-box:active{scale:.97}
+  #tet-hold-box canvas,#tet-next-box canvas{position:relative;z-index:1;background:transparent!important}
   .tet-next-col{display:flex;flex-direction:column;align-items:center;gap:4px}
-  .tet-next-col canvas{display:block;border-radius:6px;background:rgba(15,23,42,.4)}
-  .tet-next-col #tet-next{background:rgba(30,41,59,.45);border:1px solid rgba(56,189,248,.22)}
-  .tet-zone-card{background:rgba(3,7,18,.68);border:1px solid rgba(56,189,248,.22);border-radius:10px;padding:8px}
-  .tet-zone-bar{height:8px;background:rgba(255,255,255,.12);border-radius:999px;overflow:hidden;margin:4px 0 0}
+  .tet-next-slot{position:relative;width:100%;display:flex;align-items:center;justify-content:center;border-radius:7px;background:rgba(8,15,30,.12);border:1px solid rgba(148,163,184,.12)}
+  .tet-next-slot.lead{background:radial-gradient(ellipse at 50% 55%,rgba(var(--tet-accent-rgb),.16),rgba(15,23,42,.18) 75%);border:1px solid rgba(var(--tet-accent-rgb),.38);box-shadow:inset 0 0 12px rgba(var(--tet-accent-rgb),.1)}
+  .tet-next-slot.lead::before{content:'NEXT';position:absolute;top:2px;left:5px;font-size:7.5px;font-weight:900;letter-spacing:.1em;color:var(--tet-accent);opacity:.85;pointer-events:none}
+  .tet-zone-card,.tet-wave-card,.tet-stem-card,.tet-kpi,.tet-tech-grid,.tet-rank-box{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+  .tet-zone-card{background:rgba(4,9,20,.68);border:1px solid rgba(var(--tet-accent-rgb),.28);border-radius:10px;padding:8px;box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
+  .tet-zone-row{display:flex;align-items:center;gap:8px}
+  .tet-zone-rhs{flex:1;min-width:0}
+  .tet-zone-ring-wrap{position:relative;width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center}
+  progress.tet-zone-ring{--zone-val:0;--zone-col:var(--tet-accent);appearance:none;-webkit-appearance:none;width:44px;height:44px;border:0;border-radius:50%;background:conic-gradient(var(--zone-col) calc(var(--zone-val) * 1%),rgba(148,163,184,.18) 0);-webkit-mask-image:radial-gradient(transparent 54%,#000 56%);mask-image:radial-gradient(transparent 54%,#000 56%);transition:background .15s linear}
+  progress.tet-zone-ring::-webkit-progress-bar,progress.tet-zone-ring::-webkit-progress-value,progress.tet-zone-ring::-moz-progress-bar{display:none;background:none}
+  @media (forced-colors:active){progress.tet-zone-ring{forced-color-adjust:none;--zone-col:CanvasText}}
+  .tet-zone-ring-core{position:absolute;inset:7px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:15px;background:radial-gradient(circle,rgba(var(--tet-accent-rgb),.28),rgba(4,9,20,.9));border:1px solid rgba(var(--tet-accent-rgb),.42);color:#e0f2fe}
+  .tet-zone-ring-core.ready{border-color:#fde047;background:radial-gradient(circle,rgba(250,204,21,.45),rgba(113,63,18,.88));box-shadow:0 0 14px rgba(250,204,21,.75);animation:pulseZone .9s infinite alternate}
+  .tet-zone-ring-core.active{border-color:#fff;background:radial-gradient(circle,rgba(255,255,255,.5),rgba(56,189,248,.65));box-shadow:0 0 16px rgba(255,255,255,.85)}
+  .tet-zone-bar{height:6px;background:rgba(255,255,255,.12);border-radius:999px;overflow:hidden;margin:4px 0 0}
   .tet-zone-fill{height:100%;background:linear-gradient(90deg,#22d3ee,#facc15);transition:width .15s}
-  .tet-zone-btn{width:100%;font-weight:800;letter-spacing:.03em;margin-bottom:4px}
+  .tet-zone-btn{width:100%;font-weight:800;font-size:11px;letter-spacing:.02em;padding:5px 6px;margin-bottom:2px}
   .tet-zone-btn.ready{background:linear-gradient(90deg,#0891b2,#ca8a04)!important;color:#fff!important;border-color:#fde047!important;box-shadow:0 0 16px rgba(250,204,21,.6);animation:pulseZone 1.1s infinite alternate}
   .tet-zone-btn.active{background:#f8fafc!important;color:#0f172a!important;border-color:#fff!important;box-shadow:0 0 20px rgba(255,255,255,.85)}
-  @keyframes pulseZone{from{transform:scale(1)}to{transform:scale(1.02)}}
+  @keyframes pulseZone{from{scale:1}to{scale:1.03}}
+  .tet-wave-card{padding:8px 9px;text-align:left}
+  .tet-wave-segs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:6px}
+  .tet-wave-segs span{height:5px;border-radius:999px;background:rgba(148,163,184,.18);overflow:hidden;display:block}
+  .tet-wave-segs i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--tet-accent),#facc15);transition:width .25s ease}
+  .tet-stem-card{padding:8px;text-align:left}
+  .tet-stem-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:5px}
+  .tet-stem-ch{display:flex;flex-direction:column;gap:4px;padding:6px 7px;border-radius:8px;border:1px solid rgba(var(--tet-accent-rgb),.26);background:rgba(15,23,42,.72);color:#e2e8f0;cursor:pointer;text-align:left;translate:0 0;scale:1;transition:border-color .15s,background .15s,opacity .15s,scale .1s}
+  .tet-stem-ch:hover{border-color:rgba(var(--tet-accent-rgb),.65);background:rgba(30,41,59,.84)}
+  .tet-stem-ch:active{scale:.96}
+  .tet-stem-ch .st-name{font-size:9px;font-weight:900;letter-spacing:.08em;color:#e2e8f0}
+  .tet-stem-ch .st-bars{height:5px;border-radius:999px;background:rgba(148,163,184,.16);overflow:hidden;display:block}
+  .tet-stem-ch .st-bars i{display:block;height:100%;width:12%;border-radius:999px;background:linear-gradient(90deg,var(--tet-accent),#7dd3fc);box-shadow:0 0 8px rgba(var(--tet-accent-rgb),.7);transition:width .06s linear}
+  .tet-stem-ch .st-st{font-size:8px;font-weight:800;letter-spacing:.08em;color:var(--tet-accent)}
+  .tet-stem-ch.muted{opacity:.48;border-color:rgba(148,163,184,.18)}
+  .tet-stem-ch.muted .st-bars i{width:0%!important;box-shadow:none}
+  .tet-stem-ch.muted .st-st{color:#94a3b8}
   .tet-telemetry{display:flex;flex-direction:column;gap:5px;margin-top:auto}
   .tet-pill-row{display:flex;gap:5px;flex-wrap:wrap}
-  .tet-stat-pill{flex:1;min-width:68px;padding:5px 7px;border-radius:8px;background:rgba(15,23,42,.78);border:1px solid rgba(148,163,184,.2);font-size:10px;font-weight:800;color:#94a3b8;text-align:center;letter-spacing:.04em;transition:all .18s ease}
+  .tet-stat-pill{flex:1;min-width:68px;padding:5px 7px;border-radius:8px;background:rgba(15,23,42,.78);border:1px solid rgba(148,163,184,.22);box-shadow:inset 0 1px 0 rgba(255,255,255,.06);font-size:10px;font-weight:800;color:#94a3b8;text-align:center;letter-spacing:.04em;transition:all .18s ease}
   .tet-stat-pill.hot{color:#fde047;border-color:rgba(250,204,21,.6);background:rgba(113,63,18,.35);box-shadow:0 0 10px rgba(250,204,21,.28)}
   .tet-stat-pill.spin{color:#e879f9;border-color:rgba(232,121,249,.65);background:rgba(88,28,135,.4);box-shadow:0 0 12px rgba(232,121,249,.3)}
   .tet-stat-pill.warn{color:#fca5a5;border-color:rgba(239,68,68,.75);background:rgba(127,29,29,.45);box-shadow:0 0 12px rgba(239,68,68,.35)}
   .tet-kpi-grid{display:grid;grid-template-columns:1fr;gap:6px}
-  .tet-kpi{background:rgba(3,7,18,.72);border:1px solid rgba(148,163,184,.2);border-radius:10px;padding:7px 10px;display:flex;flex-direction:column;gap:1px}
+  .tet-kpi{position:relative;background:rgba(4,9,20,.72);border:1px solid rgba(var(--tet-accent-rgb),.22);border-radius:10px;padding:7px 10px;display:flex;flex-direction:column;gap:2px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+  .tet-kpi-hdr{display:flex;justify-content:space-between;align-items:center}
   .tet-kpi small{font-size:9px;font-weight:800;letter-spacing:.12em;color:#94a3b8}
-  .tet-kpi b#tet-sc{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:24px;font-weight:900;color:#fff;text-shadow:0 0 14px rgba(125,211,252,.45);line-height:1.1}
-  .tet-kpi b#tet-ln{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:18px;font-weight:900;color:#7dd3fc;line-height:1.15}
-  .tet-rank-box{flex:1;min-height:72px;overflow:auto;background:rgba(3,7,18,.62);border:1px solid rgba(148,163,184,.16);border-radius:10px;padding:7px 9px}
+  .tet-sc-row{display:flex;align-items:baseline;justify-content:space-between;gap:4px;overflow:hidden}
+  .tet-kpi b#tet-sc{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;font-size:23px;font-weight:900;color:#fff;text-shadow:0 0 14px rgba(var(--tet-accent-rgb),.5);line-height:1.1}
+  .tet-kpi b#tet-ln{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-variant-numeric:tabular-nums;font-size:18px;font-weight:900;color:#7dd3fc;line-height:1.15}
+  .tet-sc-delta{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:900;color:#fde047;opacity:0;text-shadow:0 0 8px rgba(250,204,21,.75);white-space:nowrap}
+  .tet-sc-delta.show{animation:tetDeltaFloat .85s ease-out forwards}
+  @keyframes tetDeltaFloat{0%{opacity:1;translate:0 4px}100%{opacity:0;translate:0 -12px}}
+  .tet-tech-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:rgba(4,9,20,.64);border:1px solid rgba(148,163,184,.18);border-radius:10px;padding:6px}
+  .tet-tech-cell{display:flex;flex-direction:column;align-items:center;padding:4px 2px;border-radius:7px;background:rgba(15,23,42,.55);border:1px solid rgba(148,163,184,.14);transition:border-color .2s,box-shadow .2s}
+  .tet-tech-cell.lit{border-color:rgba(var(--tet-accent-rgb),.6);box-shadow:0 0 10px rgba(var(--tet-accent-rgb),.22)}
+  .tet-tech-cell small{font-size:7.5px;font-weight:800;letter-spacing:.06em;color:#94a3b8}
+  .tet-tech-cell b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;font-weight:900;color:#f8fafc;line-height:1.2}
+  .tet-rank-box{flex:1;min-height:82px;overflow:auto;background:rgba(4,9,20,.64);border:1px solid rgba(148,163,184,.2);border-radius:10px;padding:7px 9px}
+  .tet-grade-pill{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;font-weight:900;padding:1px 6px;border-radius:999px;background:linear-gradient(135deg,rgba(var(--tet-accent-rgb),.28),rgba(250,204,21,.22));border:1px solid rgba(var(--tet-accent-rgb),.5);color:#fef08a}
+  .tet-rank-row{display:flex;justify-content:space-between;align-items:center;gap:4px;padding:3px 5px;border-radius:6px;font-size:10.5px;margin-bottom:2px;background:rgba(15,23,42,.48)}
+  .tet-rank-row.me{border:1px solid rgba(var(--tet-accent-rgb),.5);background:rgba(var(--tet-accent-rgb),.14);color:#fff}
+  .tet-pb-card{display:flex;flex-direction:column;gap:5px;text-align:left;font-size:10.5px;color:#cbd5e1}
+  .tet-pb-row{display:flex;justify-content:space-between;align-items:center}
+  .tet-pb-row b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#fde047}
+  .tet-pb-bar{height:5px;border-radius:999px;background:rgba(148,163,184,.2);overflow:hidden}
+  .tet-pb-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--tet-accent),#fde047);transition:width .25s}
+  .tet-pb-new{display:inline-block;padding:1px 5px;border-radius:999px;background:rgba(250,204,21,.22);border:1px solid #fde047;color:#fef08a;font-size:8.5px;font-weight:900}
   .bump{display:inline-block;animation:tetBump .28s ease-out}
-  @keyframes tetBump{0%{transform:scale(1)}35%{transform:scale(1.32);text-shadow:0 0 16px rgba(125,211,252,.95)}100%{transform:scale(1)}}
-  .tet-audio-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:11px;color:#94a3b8}
+  @keyframes tetBump{0%{transform:scale(1)}35%{transform:scale(1.26);text-shadow:0 0 16px rgba(125,211,252,.95)}100%{transform:scale(1)}}
+  .tet-audio-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px;font-size:11px;color:#94a3b8}
+  #tet-eq-cv{display:block;border-radius:4px;background:rgba(4,9,20,.65);border:1px solid rgba(var(--tet-accent-rgb),.22)}
   .tet-pad{display:none;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px;width:100%;max-width:300px;touch-action:none;user-select:none;-webkit-user-select:none}
   .tet-pad button{padding:11px 0;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(15,23,42,.86);color:#f8fafc;font-size:13px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
   .tet-pad button.held,.tet-pad button:active{filter:brightness(1.25);transform:scale(.96)}
   .bar-bg{height:10px;background:var(--cell);border-radius:999px;overflow:hidden;margin:4px 0 8px}
   .bar-fg{height:100%;background:linear-gradient(90deg,#10b981,#38bdf8);transition:width .25s}
   .mates{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
-  .mate{background:rgba(8,13,26,.85);border:1px solid rgba(148,163,184,.25);border-radius:10px;padding:6px 7px;text-align:center;font-size:11px;box-shadow:0 4px 16px rgba(0,0,0,.32);transition:border-color .2s,box-shadow .2s}
-  .mate.attacking{border-color:#ef4444;box-shadow:0 0 18px rgba(239,68,68,.65);animation:pulseZone .4s infinite alternate}
+  .mate{background:linear-gradient(165deg,rgba(15,23,42,.88),rgba(4,9,20,.94));border:1px solid rgba(var(--tet-accent-rgb),.28);border-radius:10px;padding:6px 7px;text-align:center;font-size:11px;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 6px 18px rgba(0,0,0,.38);translate:0 0;scale:1;transition:border-color .2s,box-shadow .2s,scale .15s}
+  .mate:hover{scale:1.03}
+  .mate.danger{border-color:rgba(239,68,68,.75);box-shadow:0 0 16px rgba(239,68,68,.38)}
+  .mate.attacking{border-color:#ef4444;box-shadow:0 0 18px rgba(239,68,68,.7);animation:pulseZone .4s infinite alternate}
   .mate-hdr{font-size:10px;font-weight:800;color:#e2e8f0;margin-bottom:3px;max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .mate canvas{display:block;border-radius:4px;border:1px solid rgba(255,255,255,.08)}
+  .mate canvas{display:block;border-radius:5px;border:1px solid rgba(var(--tet-accent-rgb),.22)}
   .mate-sub{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;color:#94a3b8;margin-top:3px}
+  .mate-empty{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border-radius:999px;background:rgba(15,23,42,.72);border:1px solid rgba(var(--tet-accent-rgb),.22);color:#cbd5e1;font-size:11.5px}
+  .mate-radar{width:8px;height:8px;border-radius:50%;background:#34d399;box-shadow:0 0 10px #34d399;animation:pulseZone 1.2s infinite alternate}
   /* Tetris Result Modal */
   .tet-result{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:14px;background:radial-gradient(circle at 50% 40%,rgba(12,18,34,.68),rgba(2,6,23,.88));backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
   .tet-result.hidden{display:none}
@@ -1726,7 +1801,7 @@ const ARCADE_HTML = `<!doctype html>
         <button class="btn sm" id="tet-daily" title="固定出題：同一天所有人的 7-bag 順序相同">📅 每日挑戰</button>
       </div>
       <div class="row" style="margin:0;justify-content:flex-end">
-        <button class="btn sm" id="tet-world-btn" title="切換 3D 聯覺舞台與方塊材質">🌌 <span id="tet-world-lbl">深海星塵</span></button>
+        <button class="btn sm" id="tet-world-btn" title="切換 3D 聯覺舞台與方塊材質"><span class="tet-world-dot"></span>🌌 <span id="tet-world-lbl">深海星塵</span></button>
         <button class="btn sm" id="tet-fx-btn" title="切換 Bloom 特效畫質">✨ 高畫質</button>
         <button class="btn sm" id="tet-mute-btn">🔊 音樂</button>
         <button class="btn sm" id="tet-cfg-btn" title="調整 DAS／ARR／軟降與音量">⚙️ 手感</button>
@@ -1750,26 +1825,44 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm pri" id="tet-ghost-btn">👻 Ghost：開</button>
       <label>音量 <input type="range" id="tet-vol" min="0" max="100" step="5" value="80"><span id="tet-vol-v">80%</span></label>
     </div>
-    <div class="tet-coop-row">
+    <div class="tet-coop-row" id="tet-coop-row" data-mode="coop">
       <div class="status" id="tet-coop-st">合作目標：0 / 10 行</div>
       <div class="bar-bg"><div id="tet-bar" class="bar-fg" style="width:0%"></div></div>
     </div>
     <div class="tet-stage" id="tet-stage">
       <canvas id="tet-bg-cv"></canvas>
       <div class="tet-wrap">
-        <!-- 左翼懸浮毛玻璃艙 -->
+        <!-- 左翼曲面全息艙 -->
         <aside class="tet-wing tet-wing-l">
-          <div class="tet-box">
-            <div class="tet-wing-hdr"><span>HOLD</span><kbd>C</kbd></div>
-            <canvas id="tet-hold" width="84" height="56" style="display:block;margin:0 auto"></canvas>
+          <div class="tet-box tet-vitrine" id="tet-hold-box" title="點擊暫存或交換方塊 (C)">
+            <div class="tet-wing-hdr"><span>HOLD</span><span id="tet-hold-st" class="tet-mini-tag">EMPTY</span><kbd data-k="hold">C</kbd></div>
+            <canvas id="tet-hold" width="96" height="58" style="display:block;margin:0 auto"></canvas>
           </div>
           <div class="tet-zone-card">
-            <button class="btn sm tet-zone-btn" id="tet-zone-btn">⚡ ZONE 0%</button>
-            <div class="tet-zone-bar"><div id="tet-zone-fill" class="tet-zone-fill" style="width:0%"></div></div>
+            <div class="tet-zone-row">
+              <div class="tet-zone-ring-wrap">
+                <progress id="tet-zone-prog" class="tet-zone-ring" value="0" max="100" aria-label="ZONE 能量"></progress>
+                <div class="tet-zone-ring-core" id="tet-zone-core" aria-hidden="true">⚡</div>
+              </div>
+              <div class="tet-zone-rhs">
+                <button class="btn sm tet-zone-btn" id="tet-zone-btn">⚡ ZONE 0%</button>
+                <div class="tet-zone-bar"><div id="tet-zone-fill" class="tet-zone-fill" style="width:0%"></div></div>
+              </div>
+            </div>
           </div>
-          <div class="tet-box" style="padding:7px 8px">
-            <div class="tet-wing-hdr" style="margin-bottom:2px"><span>WAVE</span><span>SPEED</span></div>
+          <div class="tet-box tet-wave-card">
+            <div class="tet-wing-hdr" style="margin-bottom:2px"><span>WAVE · SPEED</span><span id="tet-stage-tag" class="tet-mini-tag">STAGE 1</span></div>
             <div id="tet-lv" style="font-weight:900;font-size:13px;color:#38bdf8">SPD 1 · 緩流</div>
+            <div class="tet-wave-segs"><span><i id="tet-wseg-0"></i></span><span><i id="tet-wseg-1"></i></span><span><i id="tet-wseg-2"></i></span></div>
+          </div>
+          <div class="tet-box tet-stem-card">
+            <div class="tet-wing-hdr"><span>SYNESTHESIA MIX</span><span class="tet-mini-tag">4-STEM</span></div>
+            <div class="tet-stem-grid">
+              <button type="button" class="tet-stem-ch" data-stem="0" title="點擊靜音／開啟鼓組軌"><span class="st-name">DRUMS</span><span class="st-bars"><i id="tet-st-0"></i></span><span class="st-st" id="tet-st-lbl-0">ON</span></button>
+              <button type="button" class="tet-stem-ch" data-stem="1" title="點擊靜音／開啟貝斯軌"><span class="st-name">BASS</span><span class="st-bars"><i id="tet-st-1"></i></span><span class="st-st" id="tet-st-lbl-1">ON</span></button>
+              <button type="button" class="tet-stem-ch" data-stem="2" title="點擊靜音／開啟和聲軌"><span class="st-name">HARM</span><span class="st-bars"><i id="tet-st-2"></i></span><span class="st-st" id="tet-st-lbl-2">ON</span></button>
+              <button type="button" class="tet-stem-ch" data-stem="3" title="點擊靜音／開啟主旋律軌"><span class="st-name">LEAD</span><span class="st-bars"><i id="tet-st-3"></i></span><span class="st-st" id="tet-st-lbl-3">ON</span></button>
+            </div>
           </div>
           <div class="tet-telemetry">
             <div class="tet-pill-row">
@@ -1793,23 +1886,34 @@ const ARCADE_HTML = `<!doctype html>
             <button id="t-hard" title="直接落下" aria-label="直接落下">⤓ 落下</button>
           </div>
         </div>
-        <!-- 右翼懸浮毛玻璃艙 -->
+        <!-- 右翼曲面全息艙 -->
         <aside class="tet-wing tet-wing-r">
-          <div class="tet-box">
-            <div class="tet-wing-hdr"><span>NEXT</span><span>×3</span></div>
+          <div class="tet-box tet-vitrine" id="tet-next-box">
+            <div class="tet-wing-hdr"><span>NEXT QUEUE</span><span class="tet-mini-tag">3D ×3</span></div>
             <div class="tet-next-col">
-              <canvas id="tet-next" width="88" height="50"></canvas>
-              <canvas id="tet-next-2" width="80" height="42"></canvas>
-              <canvas id="tet-next-3" width="80" height="42"></canvas>
+              <div class="tet-next-slot lead"><canvas id="tet-next" width="100" height="54"></canvas></div>
+              <div class="tet-next-slot"><canvas id="tet-next-2" width="86" height="44"></canvas></div>
+              <div class="tet-next-slot"><canvas id="tet-next-3" width="82" height="40"></canvas></div>
             </div>
           </div>
           <div class="tet-kpi-grid">
-            <div class="tet-kpi"><small>SCORE</small><b id="tet-sc">0</b></div>
-            <div class="tet-kpi"><small>LINES</small><b id="tet-ln">0</b></div>
+            <div class="tet-kpi">
+              <div class="tet-kpi-hdr"><small>SCORE</small><span id="tet-mul-tag" class="tet-mini-tag">×1 LV</span></div>
+              <div class="tet-sc-row"><b id="tet-sc">0</b><span id="tet-sc-delta" class="tet-sc-delta"></span></div>
+            </div>
+            <div class="tet-kpi">
+              <div class="tet-kpi-hdr"><small>LINES</small><span id="tet-lpm-tag" class="tet-mini-tag">0 L/M</span></div>
+              <b id="tet-ln">0</b>
+            </div>
+          </div>
+          <div class="tet-tech-grid">
+            <div class="tet-tech-cell" id="tet-tech-ts-box"><small>T-SPIN</small><b id="tet-tech-ts">0</b></div>
+            <div class="tet-tech-cell" id="tet-tech-tet-box"><small>TETRIS</small><b id="tet-tech-tet">0</b></div>
+            <div class="tet-tech-cell" id="tet-tech-cmb-box"><small>MAX CMB</small><b id="tet-tech-cmb">0</b></div>
           </div>
           <div class="tet-rank-box">
-            <div class="tet-wing-hdr" style="margin-bottom:4px"><span>LIVE RANK</span><span>同房</span></div>
-            <div id="tet-rank" class="muted" style="font-size:11px;line-height:1.5">尚無紀錄</div>
+            <div class="tet-wing-hdr" style="margin-bottom:4px"><span>LIVE RANK</span><span id="tet-grade-pill" class="tet-grade-pill">GRADE C</span></div>
+            <div id="tet-rank" data-empty="1" class="muted" style="font-size:11px;line-height:1.5">尚無紀錄</div>
           </div>
         </aside>
       </div>
@@ -1833,15 +1937,16 @@ const ARCADE_HTML = `<!doctype html>
     </div>
     <div class="tet-audio-bar">
       <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <canvas id="tet-eq-cv" width="68" height="18" aria-hidden="true"></canvas>
         <span id="tet-audio-st">🎹 內建 4 軌聯覺合成器</span>
         <select id="tet-track-sel" style="width:auto;min-width:130px;padding:3px 6px;font-size:11px;margin:0;background:#0f172a;color:#e2e8f0;border-color:#334155">
           <option value="">🎹 內建聯覺合成器</option>
         </select>
       </div>
-      <span class="hint-desk"><kbd>←</kbd><kbd>→</kbd> 移・<kbd>↑</kbd>/<kbd>Z</kbd>/<kbd>A</kbd> 轉/180°・<kbd>↓</kbd> 慢落・<kbd>Space</kbd> 落下・<kbd>C</kbd> Hold・<kbd>E</kbd> ZONE</span>
+      <span class="hint-desk"><kbd data-k="move">←</kbd><kbd data-k="move">→</kbd> 移・<kbd data-k="rot">↑</kbd>/<kbd data-k="rot">Z</kbd>/<kbd data-k="rot">A</kbd> 轉/180°・<kbd data-k="soft">↓</kbd> 慢落・<kbd data-k="hard">Space</kbd> 落下・<kbd data-k="hold">C</kbd> Hold・<kbd data-k="zone">E</kbd> ZONE</span>
     </div>
     <div class="muted" style="margin-top:8px;font-weight:700">隊友／對手即時棋盤</div>
-    <div id="tet-mates" class="mates"><span class="muted">等待其他玩家加入…</span></div>
+    <div id="tet-mates" class="mates"><div class="mate-empty"><span class="mate-radar"></span><span>單機待機中 · 登入群組即可同步隊友／對手即時棋盤</span></div></div>
   </section>
 
   <!-- 10. 🏎️ 3D GT3 房車競速（Macau Guia / 4 賽道多人連線） -->
@@ -2944,10 +3049,23 @@ function renderAll(s) {
   const barWrap = $('tet-bar').parentElement
   if (barWrap) barWrap.style.display = te.mode === 'coop' ? '' : 'none'
   $('tet-goal').style.display = te.mode === 'coop' ? '' : 'none'
+  const coopRow = $('tet-coop-row')
+  if (coopRow) coopRow.dataset.mode = te.mode
   $('tet-bar').style.width = Math.min(100, Math.round((te.totalLines / Math.max(1, te.coopGoal)) * 100)) + '%'
-  $('tet-rank').innerHTML = te.ranking.length
-    ? te.ranking.map((x, idx) => (idx + 1) + '. ' + x.name + '：' + x.score + '分 (' + x.lines + '行)').join('<br>')
-    : '尚無紀錄'
+  const tetRankEl = $('tet-rank')
+  if (tetRankEl) {
+    if (te.ranking.length) {
+      tetRankEl.removeAttribute('data-empty')
+      const rMedals = ['🥇', '🥈', '🥉']
+      tetRankEl.innerHTML = te.ranking.slice(0, 5).map((x, idx) =>
+        '<div class="tet-rank-row' + (x.uid === me.uid ? ' me' : '') + '"><span>' +
+        (rMedals[idx] || ('#' + (idx + 1))) + ' ' + esc(String(x.name || '').slice(0, 8)) +
+        '</span><span><b>' + Number(x.score || 0).toLocaleString() + '</b> · ' + (x.lines || 0) + 'L</span></div>'
+      ).join('')
+    } else {
+      tetRankEl.setAttribute('data-empty', '1')
+    }
+  }
   renderMates(te.ranking)
   if (te.garbageSeq > lastGarbageSeq) {
     lastGarbageSeq = te.garbageSeq
@@ -3109,7 +3227,8 @@ function renderMates(ranking) {
   const box = $('tet-mates')
   if (!others.length) {
     const onlineCnt = state ? (state.gameOnline ?? state.online ?? 1) : 1
-    box.innerHTML = '<span class="muted">點「開始」即會顯示於即時棋盤（目前同房 ' + onlineCnt + ' 人在線）</span>'
+    const modeHint = state && state.tetris && state.tetris.mode === 'versus' ? '對戰模式：消 2+ 行送垃圾行' : '合作模式：全房累計清行通關'
+    box.innerHTML = '<div class="mate-empty"><span class="mate-radar"></span><span>同房 <b>' + onlineCnt + '</b> 人在線 · ' + modeHint + '（開局自動同步迷你棋盤）</span></div>'
     return
   }
   box.innerHTML = ''
@@ -3120,15 +3239,19 @@ function renderMates(ranking) {
     const rIdx = ranking.indexOf(m)
     const wrap = document.createElement('div')
     const isAtk = lg && lg.fromUid === m.uid && now - (lg.at || 0) < 2500
-    wrap.className = 'mate' + (isAtk ? ' attacking' : '')
+    let inDanger = false
+    for (let i = 0; i < 50; i++) {
+      if (Number(m.mini[i] || 0) > 0) { inDanger = true; break }
+    }
+    wrap.className = 'mate' + (isAtk ? ' attacking' : inDanger ? ' danger' : '')
     const hdr = document.createElement('div')
     hdr.className = 'mate-hdr'
     hdr.textContent = (medals[rIdx] || ('#' + (rIdx + 1))) + ' ' + m.name.slice(0, 7)
     const cv = document.createElement('canvas')
     cv.width = 70; cv.height = 140
     const ctx = cv.getContext('2d')
-    ctx.fillStyle = '#060a14'; ctx.fillRect(0, 0, 70, 140)
-    ctx.strokeStyle = 'rgba(148,163,184,0.12)'; ctx.lineWidth = 0.5
+    ctx.fillStyle = '#081022'; ctx.fillRect(0, 0, 70, 140)
+    ctx.strokeStyle = 'rgba(125,211,252,0.14)'; ctx.lineWidth = 0.5
     for (let x = 1; x < 10; x++) { ctx.beginPath(); ctx.moveTo(x * 7, 0); ctx.lineTo(x * 7, 140); ctx.stroke() }
     for (let y = 1; y < 20; y++) { ctx.beginPath(); ctx.moveTo(0, y * 7); ctx.lineTo(70, y * 7); ctx.stroke() }
     for (let i = 0; i < 200; i++) {
@@ -3137,8 +3260,10 @@ function renderMates(ranking) {
         const px = (i % 10) * 7, py = Math.floor(i / 10) * 7
         ctx.fillStyle = MINI_TCOL[v - 1] || '#64748b'
         ctx.fillRect(px + 0.5, py + 0.5, 6, 6)
-        ctx.fillStyle = 'rgba(255,255,255,0.28)'
+        ctx.fillStyle = 'rgba(255,255,255,0.44)'
         ctx.fillRect(px + 0.5, py + 0.5, 6, 1.5)
+        ctx.fillStyle = 'rgba(255,255,255,0.22)'
+        ctx.fillRect(px + 2, py + 2, 3, 3)
       }
     }
     const sub = document.createElement('div')

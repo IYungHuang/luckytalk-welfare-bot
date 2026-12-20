@@ -92,6 +92,7 @@ describe('Tetris Effect 3D Upgrade', () => {
 		expect(TETRIS_CLIENT_JS).toContain('LinearMipmapLinearFilter')
 		expect(TETRIS_CLIENT_JS).not.toContain('shadowBlockIM')
 		expect(TETRIS_CLIENT_JS).toContain('outerBlockIM')
+		expect(TETRIS_CLIENT_JS).toContain('previewIM')
 		expect(TETRIS_CLIENT_JS).toContain('ghostBlockIM')
 		expect(TETRIS_CLIENT_JS).toContain('ghostFillIM')
 		expect(TETRIS_CLIENT_JS).toContain('guideBeamIM')
@@ -103,6 +104,47 @@ describe('Tetris Effect 3D Upgrade', () => {
 		expect(TETRIS_CLIENT_JS).toContain('icefacet')
 		expect(TETRIS_CLIENT_JS).toContain('circuit')
 		expect(TETRIS_CLIENT_JS).toContain('tet-3d-on')
+	})
+
+	it('includes holographic cockpit HUD: 3D preview vitrines, 4-stem mixer, progress ring, EQ and PB', () => {
+		const cockpitIds = [
+			'tet-hold-box',
+			'tet-hold-st',
+			'tet-next-box',
+			'tet-zone-prog',
+			'tet-zone-core',
+			'tet-stage-tag',
+			'tet-wseg-0',
+			'tet-wseg-1',
+			'tet-wseg-2',
+			'tet-st-0',
+			'tet-st-1',
+			'tet-st-2',
+			'tet-st-3',
+			'tet-sc-delta',
+			'tet-mul-tag',
+			'tet-lpm-tag',
+			'tet-tech-ts',
+			'tet-tech-tet',
+			'tet-tech-cmb',
+			'tet-grade-pill',
+			'tet-eq-cv',
+			'tet-coop-row',
+		]
+		for (const id of cockpitIds) {
+			expect(arcadeSrc, `missing cockpit id="${id}"`).toContain(`id="${id}"`)
+		}
+		expect(TETRIS_CLIENT_JS).toContain('toggleUserStem')
+		expect(TETRIS_CLIENT_JS).toContain('getStemLevels')
+		expect(TETRIS_CLIENT_JS).toContain('syncPreviewInstances')
+		expect(TETRIS_CLIENT_JS).toContain('triggerHoldSpin')
+		expect(TETRIS_CLIENT_JS).toContain('triggerNextAdvance')
+		expect(TETRIS_CLIENT_JS).toContain("TETRIS_PB_KEY = 'tetris.pb.v1'")
+		expect(TETRIS_CLIENT_JS).toContain('computeTetGrade')
+		expect(TETRIS_CLIENT_JS).toContain('drawEqBars')
+		expect(TETRIS_CLIENT_JS).toContain('flashKbd')
+		// Keep .tet-wing free of backdrop-filter so WebGL 3D preview blocks stay crisp
+		expect(arcadeSrc).not.toMatch(/\.tet-wing\{[^}]*backdrop-filter/)
 	})
 
 	it('includes 3-act collapse failure animation, shockwaves, and uFail shader', () => {
