@@ -2274,13 +2274,94 @@ const ISLAND_CLIENT_BODY = String.raw`
     playFanfareSfx()
   }
 
-  // ── 釣魚拋竿弧線＋躍出水面戰利品 ──
-  const fishState = { mode: 'idle', timer: 0, biteWindow: 0, castT: 0, rippleTimer: 0 }
+  // ── 橋上第一人稱雙側垂釣系統（大池西側 ↔ 東側小池、3D 彈性釣竿＋懸鏈釣線、選項 A 張力條搏魚）──
+  const fishHudEl = $('isl-fish-hud')
+  const fhSideLbl = $('isl-fh-side-lbl')
+  const fhSideBtn = $('isl-fh-side-btn')
+  const fhViewBtn = $('isl-fh-view-btn')
+  const fhExitBtn = $('isl-fh-exit-btn')
+  const fhDuelEl = $('isl-fh-duel')
+  const fhStateEl = $('isl-fh-state')
+  const fhTensionEl = $('isl-fh-tension')
+  const fhTnumEl = $('isl-fh-tnum')
+  const fhProgressEl = $('isl-fh-progress')
+  const fhPnumEl = $('isl-fh-pnum')
+  const fhCatchEl = $('isl-fh-catch')
+  const fhCatchT = $('isl-fh-catch-t')
+  const fhCatchS = $('isl-fh-catch-s')
+  const fhAgainBtn = $('isl-fh-again-btn')
+  const fhHintEl = $('isl-fh-hint')
+  const fhBtn = $('isl-fh-btn')
+
+  const FISH_SIDES = {
+    west: {
+      label: '🌊 大池西側',
+      standX: POND_X - 0.36,
+      standZ: 7.80,
+      eyeX: POND_X - 0.92,
+      eyeY: 2.08,
+      eyeZ: 7.85,
+      baseYaw: Math.PI * 0.45,
+      basePitch: -0.78,
+      defAimX: 0.72,
+      defAimZ: 7.75,
+    },
+    east: {
+      label: '🪷 東側小池',
+      standX: POND_X + 0.36,
+      standZ: 7.45,
+      eyeX: POND_X + 0.88,
+      eyeY: 2.66,
+      eyeZ: 7.35,
+      baseYaw: -Math.PI * 0.40,
+      basePitch: -0.44,
+      defAimX: 5.05,
+      defAimZ: 6.55,
+    },
+  }
+  const fishCam = {
+    active: false,
+    blend: 0,
+    side: 'west',
+    curYaw: Math.PI * 0.45,
+    curPitch: -0.78,
+    aimYaw: 0,
+    aimPitch: 0,
+    viewMode: 'fp',
+  }
+  const fishState = {
+    mode: 'idle',
+    timer: 0,
+    biteWindow: 0,
+    castT: 0,
+    rippleTimer: 0,
+    aimX: 0.72,
+    aimZ: 7.75,
+    aimHasFish: false,
+    castFromX: 1.9,
+    castFromY: 1.8,
+    castFromZ: 7.55,
+    targetFish: null,
+    nibbleLeft: 0,
+    nibblePhase: 0,
+    progress: 0.24,
+    tension: 0.32,
+    overTensionT: 0,
+    burst: false,
+    burstTimer: 0,
+    pullSide: 0,
+    castBend: 0,
+    biteTwitch: 0,
+    reelingHold: false,
+    reelSfxT: 0,
+    showcaseT: 0,
+    lastCatch: null,
+  }
   const FISH_LOOT = [
-    { name: '🐠 小丑魚', coins: 10, col: '#fb923c' },
-    { name: '⭐ 幸運海星', coins: 15, col: '#facc15' },
-    { name: '🐟 黃金鮪魚', coins: 25, col: '#eab308' },
-    { name: '🧰 沉船寶箱', coins: 50, col: '#c084fc' },
+    { name: '🐠 小丑魚', coins: 12, col: '#eb6b24', stripe: '#f4ece1', scale: 0.90, pull: 0.72 },
+    { name: '⭐ 琉璃錦鯉', coins: 18, col: '#f59e0b', stripe: '#fef08a', scale: 1.02, pull: 0.98 },
+    { name: '🐟 黃金鮪魚', coins: 30, col: '#eab308', stripe: '#fef08a', scale: 1.24, pull: 1.28 },
+    { name: '🧰 沉船秘寶魚', coins: 50, col: '#9333ea', stripe: '#dfa946', scale: 1.32, pull: 1.52 },
   ]
   const leapingLoots = []
   function spawnLeapingFish(sx, sz, tx, tz, colHex) {
@@ -2295,35 +2376,270 @@ const ISLAND_CLIENT_BODY = String.raw`
     leapingLoots.push({ group: g, sx, sz, tx, tz, t: 0, dur: 0.65 })
   }
 
-  function startFishing() {
-    if (fishState.mode !== 'idle') return
+  // 水面瞄準準星環（雙層青金圓環，靠近水下魚影時變為亮金色脈動）
+  const aimRingGroup = new THREE.Group()
+  const aimRingMat = new THREE.MeshBasicMaterial({ color: '#7dd3fc', transparent: true, opacity: 0.88, side: THREE.DoubleSide, depthWrite: false })
+  const aimOuter = new THREE.Mesh(new THREE.RingGeometry(0.26, 0.33, 24), aimRingMat)
+  const aimInner = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.10, 16), aimRingMat)
+  aimOuter.rotation.x = -Math.PI * 0.5
+  aimInner.rotation.x = -Math.PI * 0.5
+  aimRingGroup.add(aimOuter, aimInner)
+  aimRingGroup.position.set(1.05, 0.785, 7.45)
+  aimRingGroup.visible = false
+  aimRingGroup.renderOrder = 4
+  scene.add(aimRingGroup)
+
+  // 第一人稱精雕 3D 釣竿（軟木胡桃木握把＋黃銅捲線器旋轉搖臂＋8 節彈性竿身＋導環）
+  const fpRodRoot = new THREE.Group()
+  const fpRodAnchor = new THREE.Group()
+  fpRodAnchor.position.set(0.24, -0.22, -0.44)
+  fpRodAnchor.rotation.set(-0.98, 0.14, 0.24)
+  fpRodRoot.add(fpRodAnchor)
+
+  const corkMat = clayMat('#be9260', { roughness: 0.90, key: 'rod_cork' })
+  const rodShaftMat = clayMat('#6e4829', { roughness: 0.58, key: 'rod_shaft' })
+  const gripMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.020, 0.22, 10), corkMat)
+  gripMesh.position.set(0, 0.02, 0)
+  const buttCap = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.017, 0.030, 10), brassMat)
+  buttCap.position.set(0, -0.095, 0)
+  const reelSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.065, 10), walnutMat)
+  reelSeat.position.set(0, 0.125, 0)
+  const reelArm = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.018, 0.056), brassMat)
+  reelArm.position.set(0, 0.13, -0.034)
+  const reelDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.030, 0.030, 0.030, 14), brassMat)
+  reelDrum.rotation.z = Math.PI * 0.5
+  reelDrum.position.set(0, 0.13, -0.064)
+  const reelCrankPivot = new THREE.Group()
+  reelCrankPivot.position.set(0.022, 0.13, -0.064)
+  const crankBar = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.044, 0.008), darkIronMat)
+  crankBar.position.set(0, 0.018, 0)
+  const crankKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.020, 8), walnutMat)
+  crankKnob.rotation.z = Math.PI * 0.5
+  crankKnob.position.set(0.012, 0.038, 0)
+  reelCrankPivot.add(crankBar, crankKnob)
+  fpRodAnchor.add(gripMesh, buttCap, reelSeat, reelArm, reelDrum, reelCrankPivot)
+
+  const rodSegs = []
+  let prevRodNode = fpRodAnchor
+  const ROD_SEG_COUNT = 8
+  const ROD_SEG_LEN = 0.115
+  for (let i = 0; i < ROD_SEG_COUNT; i++) {
+    const segPivot = new THREE.Group()
+    segPivot.position.set(0, i === 0 ? 0.16 : ROD_SEG_LEN, 0)
+    const rBot = lerpNum(0.0135, 0.0040, i / ROD_SEG_COUNT)
+    const rTop = lerpNum(0.0135, 0.0040, (i + 1) / ROD_SEG_COUNT)
+    const segMesh = new THREE.Mesh(new THREE.CylinderGeometry(rTop, rBot, ROD_SEG_LEN + 0.005, 7), i % 2 === 1 ? clayMat('#845a36', { roughness: 0.56, key: 'rod_node' }) : rodShaftMat)
+    segMesh.position.y = ROD_SEG_LEN * 0.5
+    segPivot.add(segMesh)
+    if (i === 1 || i === 3 || i === 5 || i === 7) {
+      const guide = new THREE.Mesh(new THREE.TorusGeometry(0.010 - i * 0.0007, 0.0020, 5, 10), brassMat)
+      guide.position.set(0, ROD_SEG_LEN * 0.85, -0.012)
+      guide.rotation.x = Math.PI * 0.5
+      segPivot.add(guide)
+    }
+    prevRodNode.add(segPivot)
+    rodSegs.push(segPivot)
+    prevRodNode = segPivot
+  }
+  const rodTipNode = new THREE.Group()
+  rodTipNode.position.set(0, ROD_SEG_LEN, 0)
+  prevRodNode.add(rodTipNode)
+  fpRodRoot.visible = false
+  scene.add(fpRodRoot)
+
+  // 20 點懸鏈線釣線
+  const LINE_PTS = 20
+  const linePosArr = new Float32Array(LINE_PTS * 3)
+  const fishLineGeo = new THREE.BufferGeometry()
+  fishLineGeo.setAttribute('position', new THREE.BufferAttribute(linePosArr, 3))
+  const fishLineMat = new THREE.LineBasicMaterial({ color: '#f3efe6', transparent: true, opacity: 0.88 })
+  const fishLineMesh = new THREE.Line(fishLineGeo, fishLineMat)
+  fishLineMesh.frustumCulled = false
+  fishLineMesh.visible = false
+  scene.add(fishLineMesh)
+
+  // 鏡頭前 3D 戰利品特寫模型（showcase 階段顯示）
+  const trophyPreviewGroup = new THREE.Group()
+  trophyPreviewGroup.visible = false
+  scene.add(trophyPreviewGroup)
+  function rebuildTrophyPreview(colHex, stripeHex, scaleVal) {
+    while (trophyPreviewGroup.children.length > 0) trophyPreviewGroup.remove(trophyPreviewGroup.children[0])
+    const ty = createClayYard(THREE)
+    ty.sphere([0, 0, 0], 0.14, colHex || '#eab308', [0.74, 0.94, 1.52], null, 0.16)
+    ty.sphere([0, 0.01, 0.05], 0.132, stripeHex || '#fef08a', [0.78, 0.88, 0.34], null, 0.10)
+    ty.bevelBox([0, 0.13, -0.02], [0.032, 0.10, 0.16], stripeHex || '#fef08a', 0.012, [-0.25, 0, 0], 0.10)
+    for (const sx of [-1, 1]) {
+      ty.sphere([sx * 0.075, 0.045, 0.145], 0.024, '#1b1d24', null, null, 0.04)
+      ty.sphere([sx * 0.082, 0.055, 0.162], 0.008, '#ffffff', null, null, 0.0)
+    }
+    const mesh = new THREE.Mesh(ty.finish(), vertexClayMat)
+    const tailGeo = new THREE.ConeGeometry(0.11, 0.18, 4)
+    tailGeo.rotateX(Math.PI * 0.5); tailGeo.scale(0.32, 1, 1)
+    const tail = new THREE.Mesh(tailGeo, clayMat(stripeHex || '#fef08a'))
+    tail.position.set(0, 0, -0.25)
+    trophyPreviewGroup.add(mesh, tail)
+    trophyPreviewGroup.scale.setScalar((scaleVal || 1.0) * 0.78)
+  }
+
+  function releaseTargetFish() {
+    if (fishState.targetFish) {
+      fishState.targetFish.controlled = false
+      fishState.targetFish = null
+    }
+  }
+  function respawnFishRandomly(f) {
+    if (!f) return
+    const spots = [[1.15, 8.20], [1.05, 6.45], [4.15, 7.95], [4.75, 6.70], [5.75, 5.75], [5.85, 6.75]]
+    const sp = spots[Math.floor(Math.random() * spots.length)]
+    f.x = sp[0]; f.z = sp[1]
+    f.tx = sp[0] + (Math.random() - 0.5) * 0.5; f.tz = sp[1] + (Math.random() - 0.5) * 0.5
+    f.group.position.set(f.x, 0.56, f.z)
+    f.controlled = false
+  }
+  function syncFishHud() {
+    if (!fishHudEl) return
+    fishHudEl.classList.toggle('open', fishCam.active)
+    if (!fishCam.active) return
+    const sd = FISH_SIDES[fishCam.side]
+    if (fhSideLbl) fhSideLbl.textContent = sd.label
+    if (fhViewBtn) fhViewBtn.textContent = fishCam.viewMode === 'fp' ? '👁️ 第一人稱 (V)' : '🎥 越肩特寫 (V)'
+    if (fhDuelEl) fhDuelEl.classList.toggle('show', fishState.mode === 'reel')
+    if (fhCatchEl) fhCatchEl.classList.toggle('show', fishState.mode === 'showcase')
+    if (fhBtn) {
+      fhBtn.classList.toggle('bite', fishState.mode === 'bite')
+      fhBtn.classList.toggle('reel', fishState.mode === 'reel')
+      fhBtn.style.display = fishState.mode === 'showcase' ? 'none' : ''
+      if (fishState.mode === 'aim') fhBtn.textContent = fishState.aimHasFish ? '🎯 鎖定魚影・拋竿！' : '🎣 拋竿'
+      else if (fishState.mode === 'cast') fhBtn.textContent = '〰️ 拋竿中…'
+      else if (fishState.mode === 'lure' || fishState.mode === 'nibble') fhBtn.textContent = '⏳ 等待猛咬…（點擊收回）'
+      else if (fishState.mode === 'bite') fhBtn.textContent = '⚡ 快提竿！'
+      else if (fishState.mode === 'reel') fhBtn.textContent = '🎣 按住收線（放開洩力）'
+    }
+    if (fhHintEl) {
+      if (fishState.mode === 'aim') fhHintEl.textContent = fishState.aimHasFish ? '✨ 瞄準框內有魚影！點擊水面或按空白鍵拋竿' : '移動滑鼠／手指瞄準水下魚影，點擊水面拋竿'
+      else if (fishState.mode === 'cast') fhHintEl.textContent = '浮標劃過水面中…'
+      else if (fishState.mode === 'lure') fhHintEl.textContent = '👀 觀察水下魚影遊向浮標…'
+      else if (fishState.mode === 'nibble') fhHintEl.textContent = '輕啄試探中…別太早拉竿，等浮標整個沉下去！'
+      else if (fishState.mode === 'bite') fhHintEl.textContent = '⚡ 咬鉤了！立刻點擊畫面、按鈕或按空白鍵刺魚！'
+      else if (fishState.mode === 'reel') fhHintEl.textContent = '按住收線推進進度，魚兒暴衝紅區時放開洩力'
+      else fhHintEl.textContent = ''
+    }
+  }
+  function resetFishingToAim() {
+    releaseTargetFish()
+    fishState.mode = 'aim'
+    fishState.reelingHold = false
+    fishState.overTensionT = 0
+    fishState.burst = false
+    fishState.tension = 0.28
+    fishState.progress = 0.24
+    fishState.castBend = 0
+    fishState.biteTwitch = 0
+    trophyPreviewGroup.visible = false
+    syncFishHud()
+  }
+  function enterFishingMode(preferredSide) {
     if (heldCritter) releaseHeldCritter(true)
-    fishState.mode = 'cast'
-    fishState.castT = 0
-    fishState.timer = 1.4 + Math.random() * 2.0
-    bobberGroup.position.set(pState.x, pState.y + 0.9, pState.z)
-    bobberGroup.visible = true
-    playSplashSfx()
-    api.toast('🎣 已拋竿！注意浮標下沉時拉竿')
+    if (shopEl) shopEl.classList.remove('open')
+    fishCam.side = preferredSide === 'east' ? 'east' : 'west'
+    const sd = FISH_SIDES[fishCam.side]
+    pState.target = null; pState.via = null; pState.chaseCritter = null
+    pState.x = sd.standX; pState.z = sd.standZ; pState.y = bridgeDeckY(sd.standZ); pState.vy = 0
+    pState.rot = sd.baseYaw
+    fishCam.active = true
+    fishCam.aimYaw = 0; fishCam.aimPitch = 0
+    fishState.aimX = sd.defAimX; fishState.aimZ = sd.defAimZ
+    if (pondCtrl.restingRodGroup) pondCtrl.restingRodGroup.visible = false
+    resetFishingToAim()
+    playChime(523.3, 0.10, 'sine', 0.05)
     renderActionBar()
   }
-  function reelFishing() {
-    if (fishState.mode === 'bite') {
-      const r = Math.random(), it = r > 0.90 ? FISH_LOOT[3] : r > 0.68 ? FISH_LOOT[2] : r > 0.35 ? FISH_LOOT[1] : FISH_LOOT[0]
-      save.coins += it.coins; save.fish += 1; persistSave()
-      spawnBurst(bobberGroup.position.x, 1.3, bobberGroup.position.z, '#fde047', 16, 4.0)
-      pondCtrl.emitRipple(bobberGroup.position.x, bobberGroup.position.z, '#fde047')
-      spawnLeapingFish(bobberGroup.position.x, bobberGroup.position.z, pState.x, pState.z, it.col)
-      playFanfareSfx()
-      showBubble(player, it.name + ' +' + it.coins + '⭐', 3200)
-      api.toast('🎉 釣到了 ' + it.name + '！獲得 ' + it.coins + ' ⭐')
-      islandEvents.emit('fish:catch', { loot: it })
-    } else if (fishState.mode === 'wait' || fishState.mode === 'cast') {
-      api.toast('😅 太早拉竿了，魚兒還沒上鉤～')
-    }
+  function exitFishingMode() {
+    if (!fishCam.active) return
+    fishCam.active = false
     fishState.mode = 'idle'
+    fishState.reelingHold = false
+    releaseTargetFish()
     bobberGroup.visible = false
+    aimRingGroup.visible = false
+    fishLineMesh.visible = false
+    trophyPreviewGroup.visible = false
+    player.group.visible = true
+    if (pondCtrl.restingRodGroup) pondCtrl.restingRodGroup.visible = true
+    syncFishHud()
     renderActionBar()
+  }
+  function switchFishingSide() {
+    if (!fishCam.active) return
+    fishCam.side = fishCam.side === 'west' ? 'east' : 'west'
+    const sd = FISH_SIDES[fishCam.side]
+    pState.x = sd.standX; pState.z = sd.standZ; pState.y = bridgeDeckY(sd.standZ); pState.rot = sd.baseYaw
+    fishCam.aimYaw = 0; fishCam.aimPitch = 0
+    fishState.aimX = sd.defAimX; fishState.aimZ = sd.defAimZ
+    resetFishingToAim()
+    playChime(440, 0.08, 'triangle', 0.05)
+  }
+  function toggleFishingView() {
+    if (!fishCam.active) return
+    fishCam.viewMode = fishCam.viewMode === 'fp' ? 'ots' : 'fp'
+    syncFishHud()
+  }
+  function startFishing() {
+    if (!fishCam.active) { enterFishingMode('west'); return }
+    if (fishState.mode !== 'aim') return
+    fishState.mode = 'cast'
+    fishState.castT = 0
+    fishState.castBend = 0.75
+    fishState.reelingHold = false
+    const tipWp = new THREE.Vector3()
+    rodTipNode.getWorldPosition(tipWp)
+    fishState.castFromX = tipWp.x; fishState.castFromY = tipWp.y; fishState.castFromZ = tipWp.z
+    bobberGroup.position.copy(tipWp)
+    bobberGroup.scale.setScalar(1.0)
+    bobberGroup.visible = true
+    aimRingGroup.visible = false
+    playChime(587.3, 0.10, 'triangle', 0.05)
+    syncFishHud()
+  }
+  function triggerFishingPrimaryPress() {
+    if (!fishCam.active) return
+    if (fishState.mode === 'aim') {
+      startFishing()
+    } else if (fishState.mode === 'bite') {
+      fishState.mode = 'reel'
+      fishState.progress = 0.24
+      fishState.tension = 0.36
+      fishState.overTensionT = 0
+      fishState.burst = false
+      fishState.burstTimer = 1.0 + Math.random() * 0.5
+      fishState.reelingHold = true
+      fishState.biteTwitch = 0.85
+      playChime(784, 0.12, 'triangle', 0.07)
+      pondCtrl.emitRipple(bobberGroup.position.x, bobberGroup.position.z, '#fde047')
+      syncFishHud()
+    } else if (fishState.mode === 'reel') {
+      fishState.reelingHold = true
+    } else if (fishState.mode === 'lure' || fishState.mode === 'nibble') {
+      api.toast('😅 太早拉竿了，魚兒被嚇跑囉～')
+      playChime(280, 0.10, 'sine', 0.05)
+      resetFishingToAim()
+    } else if (fishState.mode === 'showcase') {
+      resetFishingToAim()
+    }
+  }
+  function releaseFishingPrimaryHold() {
+    fishState.reelingHold = false
+  }
+  if (fhSideBtn) fhSideBtn.onclick = () => switchFishingSide()
+  if (fhViewBtn) fhViewBtn.onclick = () => toggleFishingView()
+  if (fhExitBtn) fhExitBtn.onclick = () => exitFishingMode()
+  if (fhAgainBtn) fhAgainBtn.onclick = () => resetFishingToAim()
+  if (fhBtn) {
+    fhBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); triggerFishingPrimaryPress() })
+    const stopReel = () => releaseFishingPrimaryHold()
+    fhBtn.addEventListener('pointerup', stopReel)
+    fhBtn.addEventListener('pointercancel', stopReel)
+    fhBtn.addEventListener('pointerleave', stopReel)
   }
 
   // ── 漂浮捲軸彈出動畫（收集漂流瓶）──
@@ -2497,6 +2813,16 @@ const ISLAND_CLIENT_BODY = String.raw`
       },
     })
   }
+  if (pondCtrl.fishingSpotGroup) {
+    registerInteractiveProp({
+      id: 'pond_fishing_spot',
+      target: pondCtrl.fishingSpotGroup,
+      cursor: 'pointer',
+      onClick() {
+        enterFishingMode('west')
+      },
+    })
+  }
   if (pondCtrl.turtleGroup) {
     registerInteractiveProp({
       id: 'pond_turtle',
@@ -2516,10 +2842,52 @@ const ISLAND_CLIENT_BODY = String.raw`
   const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2()
 
   cv.addEventListener('pointerdown', (e) => {
+    if (fishCam.active) {
+      e.preventDefault()
+      updateFishAimFromEvent(e)
+      triggerFishingPrimaryPress()
+      return
+    }
     dragStart = { x: e.clientX, y: e.clientY, th: orbit.targetTheta, ph: orbit.targetPhi }
     movedDist = 0
   })
+  function updateFishAimFromEvent(e) {
+    if (!fishCam.active) return
+    const rect = cv.getBoundingClientRect()
+    if (rect.width < 10 || rect.height < 10) return
+    const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width) * 2 - 1))
+    const ny = Math.max(-1, Math.min(1, -((e.clientY - rect.top) / rect.height) * 2 + 1))
+    fishCam.aimYaw = -nx * 0.42
+    fishCam.aimPitch = ny * 0.16
+    if (fishState.mode === 'aim') {
+      pointer.set(nx, ny)
+      raycaster.setFromCamera(pointer, camera)
+      const dir = raycaster.ray.direction
+      const orig = raycaster.ray.origin
+      if (dir.y < -0.05) {
+        const hitT = (0.77 - orig.y) / dir.y
+        if (hitT > 0.4 && hitT < 20.0) {
+          let ax = orig.x + dir.x * hitT
+          let az = orig.z + dir.z * hitT
+          if (fishCam.side === 'west') ax = Math.min(POND_X - 0.58, ax)
+          else ax = Math.max(POND_X + 0.58, ax)
+          if (pondSignedDist(ax, az) > -0.36 && pondCtrl.clampPondSwimPos) {
+            const cl = pondCtrl.clampPondSwimPos(ax, az, -1)
+            ax = fishCam.side === 'west' ? Math.min(POND_X - 0.58, cl.x) : Math.max(POND_X + 0.58, cl.x)
+            az = cl.z
+          }
+          fishState.aimX = ax
+          fishState.aimZ = az
+        }
+      }
+    }
+  }
   window.addEventListener('pointermove', (e) => {
+    if (fishCam.active) {
+      updateFishAimFromEvent(e)
+      cv.style.cursor = fishState.mode === 'aim' ? 'crosshair' : 'pointer'
+      return
+    }
     if (dragStart) {
       const dx = e.clientX - dragStart.x, dy = e.clientY - dragStart.y
       movedDist = Math.max(movedDist, Math.hypot(dx, dy))
@@ -2562,6 +2930,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     cv.style.cursor = 'grab'
   })
   window.addEventListener('pointerup', (e) => {
+    if (fishCam.active) releaseFishingPrimaryHold()
     if (!dragStart) return
     const w = movedDist < 6
     dragStart = null
@@ -2680,6 +3049,16 @@ const ISLAND_CLIENT_BODY = String.raw`
   window.addEventListener('keydown', (e) => {
     if (api.getCurrentTab() !== 'island' || (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA'))) return
     const k = e.key.toLowerCase()
+    if (fishCam.active) {
+      if (e.key === 'Escape') { e.preventDefault(); exitFishingMode(); return }
+      if (k === 'q' || e.key === 'Tab') { e.preventDefault(); switchFishingSide(); return }
+      if (k === 'v') { e.preventDefault(); toggleFishingView(); return }
+      if (e.key === ' ') {
+        e.preventDefault()
+        if (!e.repeat) triggerFishingPrimaryPress()
+      }
+      return
+    }
     if (k === 'w' || e.key === 'ArrowUp') keys.w = 1
     if (k === 's' || e.key === 'ArrowDown') keys.s = 1
     if (k === 'a' || e.key === 'ArrowLeft') keys.a = 1
@@ -2704,6 +3083,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   })
   window.addEventListener('keyup', (e) => {
     const k = e.key.toLowerCase()
+    if (e.key === ' ' && fishCam.active) releaseFishingPrimaryHold()
     if (k === 'w' || e.key === 'ArrowUp') keys.w = 0
     if (k === 's' || e.key === 'ArrowDown') keys.s = 0
     if (k === 'a' || e.key === 'ArrowLeft') keys.a = 0
@@ -2814,9 +3194,14 @@ const ISLAND_CLIENT_BODY = String.raw`
       actionEl.style.display = 'flex'
       return
     }
+    if (fishCam.active) {
+      lastActionKey = 'fish_fp_hidden'
+      actionEl.style.display = 'none'
+      return
+    }
     const onPier = Math.abs(pState.x - POND_X) <= PIER_HALF_W + 0.25 && pState.z >= PIER_Z_MIN + 0.4 && pState.z <= PIER_Z_MAX + 0.25
-    if (onPier || fishState.mode !== 'idle') {
-      const key = 'fish:' + fishState.mode
+    if (onPier) {
+      const key = 'fish:entry'
       if (key === lastActionKey) return
       lastActionKey = key
       actionEl.textContent = ''
@@ -2824,8 +3209,8 @@ const ISLAND_CLIENT_BODY = String.raw`
       fb.type = 'button'
       fb.className = 'btn pri sm'
       fb.id = 'isl-fish-go'
-      fb.textContent = fishState.mode === 'bite' ? '⚡ 快拉竿！' : (fishState.mode === 'wait' || fishState.mode === 'cast') ? '⏳ 等待上鉤…（取消）' : '🎣 開始釣魚'
-      fb.onclick = () => { if (fishState.mode === 'idle') startFishing(); else reelFishing() }
+      fb.textContent = '🎣 第一人稱垂釣'
+      fb.onclick = () => enterFishingMode(pState.x > POND_X ? 'east' : 'west')
       actionEl.appendChild(fb)
       actionEl.style.display = 'flex'
       return
@@ -3032,22 +3417,53 @@ const ISLAND_CLIENT_BODY = String.raw`
       if (timeState.t >= 1) timeState.pos = normStep
     }
 
-    // 攝影機阻尼軌道
+    // 攝影機阻尼軌道與橋上第一人稱垂釣平滑運鏡
     const damp = 1 - Math.exp(-dt * 8.5)
     orbit.theta += (orbit.targetTheta - orbit.theta) * damp
     orbit.phi += (orbit.targetPhi - orbit.phi) * damp
     orbit.dist += (orbit.targetDist - orbit.dist) * damp
-    camera.position.set(
-      Math.sin(orbit.theta) * Math.cos(orbit.phi) * orbit.dist,
-      Math.sin(orbit.phi) * orbit.dist + 1.8,
-      Math.cos(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
-    )
+    const orbPosX = Math.sin(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
+    const orbPosY = Math.sin(orbit.phi) * orbit.dist + 1.8
+    const orbPosZ = Math.cos(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
+    camera.position.set(orbPosX, orbPosY, orbPosZ)
     camera.lookAt(0, 1.35, 0.25)
+
+    const targetBlend = fishCam.active ? 1.0 : 0.0
+    fishCam.blend += (targetBlend - fishCam.blend) * (1 - Math.exp(-dt * 5.2))
+    if (fishCam.blend > 0.002) {
+      const sd = FISH_SIDES[fishCam.side]
+      const wantYaw = sd.baseYaw + fishCam.aimYaw
+      const wantPitch = sd.basePitch + fishCam.aimPitch
+      const fTurn = stepCritterAngle(fishCam.curYaw, wantYaw, 6.5 * dt)
+      fishCam.curYaw = fTurn.rot
+      const effPitch = fishCam.viewMode === 'ots' ? (wantPitch - 0.10) : wantPitch
+      fishCam.curPitch += (effPitch - fishCam.curPitch) * (1 - Math.exp(-dt * 8.0))
+      const fpX = sd.eyeX + (fishCam.viewMode === 'ots' ? Math.sin(fishCam.curYaw) * 1.9 : 0)
+      const fpY = sd.eyeY + (fishCam.viewMode === 'ots' ? 0.58 : 0)
+      const fpZ = sd.eyeZ + (fishCam.viewMode === 'ots' ? Math.cos(fishCam.curYaw) * 1.9 : 0)
+      const orbQuat = camera.quaternion.clone()
+      const fpCamEuler = new THREE.Euler(fishCam.curPitch, fishCam.curYaw, 0, 'YXZ')
+      const fpQuat = new THREE.Quaternion().setFromEuler(fpCamEuler)
+      const easeB = fishCam.blend * fishCam.blend * (3 - 2 * fishCam.blend)
+      camera.position.set(lerpNum(orbPosX, fpX, easeB), lerpNum(orbPosY, fpY, easeB), lerpNum(orbPosZ, fpZ, easeB))
+      camera.quaternion.copy(orbQuat).slerp(fpQuat, easeB)
+      const wantFov = lerpNum(34, 46, easeB)
+      const wantNear = lerpNum(0.20, 0.06, easeB)
+      if (Math.abs(camera.fov - wantFov) > 0.05 || Math.abs(camera.near - wantNear) > 0.002) {
+        camera.fov = wantFov; camera.near = wantNear; camera.updateProjectionMatrix()
+      }
+      player.group.visible = !(fishCam.viewMode === 'fp' && fishCam.blend > 0.68)
+    } else if (!fishCam.active) {
+      player.group.visible = true
+      if (Math.abs(camera.fov - 34) > 0.05 || Math.abs(camera.near - 0.20) > 0.002) {
+        camera.fov = 34; camera.near = 0.20; camera.updateProjectionMatrix()
+      }
+    }
 
     // 玩家移動、跳躍擠壓與腳步塵煙
     const prevPlayerX = pState.x, prevPlayerZ = pState.z
     let moving = false
-    const ix = keys.d - keys.a, iz = keys.s - keys.w
+    const ix = fishCam.active ? 0 : (keys.d - keys.a), iz = fishCam.active ? 0 : (keys.s - keys.w)
     if (ix !== 0 || iz !== 0) {
       pState.target = null
       pState.via = null
@@ -3204,55 +3620,241 @@ const ISLAND_CLIENT_BODY = String.raw`
       if (bs.age >= 0.8) { scene.remove(bs.mesh); bottlePopScrolls.splice(i, 1) }
     }
 
-    // 釣魚狀態（拋竿弧線 -> 等咬 -> 警訊水波，位於大池西側開放水域）
-    const tipX = pondCtrl.dockTip ? pondCtrl.dockTip.x : POND_X - 1.48
-    const tipZ = pondCtrl.dockTip ? pondCtrl.dockTip.z : POND_Z + 0.15
-    if (fishState.mode === 'cast') {
-      fishState.castT = Math.min(1, fishState.castT + dt / 0.40)
+    // ── 第一人稱釣魚 6 階段狀態機（aim -> cast -> lure -> nibble -> bite -> reel -> showcase）──
+    const fList = pondCtrl.pondFishList || []
+    const showRod = fishCam.active && fishCam.blend > 0.25
+    fpRodRoot.visible = showRod
+    if (showRod) {
+      if (fishCam.viewMode === 'fp') {
+        fpRodRoot.position.copy(camera.position)
+        fpRodRoot.quaternion.copy(camera.quaternion)
+      } else {
+        fpRodRoot.position.set(pState.x, pState.y + 1.15, pState.z)
+        fpRodRoot.quaternion.setFromEuler(new THREE.Euler(0, fishCam.curYaw, 0, 'YXZ'))
+      }
+      fishState.castBend = Math.max(0, fishState.castBend - dt * 1.9)
+      fishState.biteTwitch = Math.max(0, fishState.biteTwitch - dt * 2.8)
+      const bendTotal = (fishState.mode === 'reel' ? (0.14 + fishState.tension * 0.62) : 0.03) +
+        fishState.castBend * 0.42 +
+        Math.sin(t * 24) * fishState.biteTwitch * 0.14 +
+        (fishState.mode === 'reel' && fishState.burst ? Math.sin(t * 32) * 0.06 : 0)
+      for (let i = 0; i < rodSegs.length; i++) {
+        const w = (i + 1) / rodSegs.length
+        rodSegs[i].rotation.x = -bendTotal * (0.08 + w * 0.26)
+        rodSegs[i].rotation.z = fishState.mode === 'reel' ? fishState.pullSide * w * 0.09 : 0
+      }
+      if (fishState.mode === 'reel' && fishState.reelingHold) {
+        reelCrankPivot.rotation.x += dt * 14.0
+        fishState.reelSfxT -= dt
+        if (fishState.reelSfxT <= 0) {
+          fishState.reelSfxT = 0.11
+          playChime(740 + fishState.tension * 260, 0.035, 'triangle', 0.025)
+        }
+      }
+    }
+
+    const tipWorld = new THREE.Vector3()
+    rodTipNode.getWorldPosition(tipWorld)
+
+    if (fishState.mode === 'aim' && fishCam.active) {
+      let nearFish = false
+      for (let i = 0; i < fList.length; i++) {
+        if (Math.hypot(fList[i].x - fishState.aimX, fList[i].z - fishState.aimZ) <= 0.95) { nearFish = true; break }
+      }
+      if (nearFish !== fishState.aimHasFish) { fishState.aimHasFish = nearFish; syncFishHud() }
+      aimRingGroup.visible = fishCam.blend > 0.35
+      aimRingGroup.position.set(fishState.aimX, 0.785, fishState.aimZ)
+      const pulse = 1.0 + Math.sin(t * (nearFish ? 7.5 : 3.2)) * (nearFish ? 0.14 : 0.06)
+      aimRingGroup.scale.setScalar(pulse)
+      aimRingMat.color.set(nearFish ? '#facc15' : '#7dd3fc')
+      bobberGroup.visible = showRod
+      bobberGroup.scale.setScalar(0.36)
+      bobberGroup.position.set(tipWorld.x + Math.sin(t * 2.2) * 0.015, tipWorld.y - 0.22, tipWorld.z)
+    } else if (fishState.mode === 'cast') {
+      bobberGroup.scale.setScalar(1.0)
+      fishState.castT = Math.min(1, fishState.castT + dt / 0.45)
       const u = fishState.castT
       bobberGroup.position.set(
-        lerpNum(pState.x, tipX, u),
-        lerpNum(pState.y + 0.9, 0.84, u) + Math.sin(u * Math.PI) * 1.25,
-        lerpNum(pState.z, tipZ, u)
+        lerpNum(fishState.castFromX, fishState.aimX, u),
+        lerpNum(fishState.castFromY, 0.79, u) + Math.sin(u * Math.PI) * 1.45,
+        lerpNum(fishState.castFromZ, fishState.aimZ, u)
       )
       if (u >= 1) {
-        fishState.mode = 'wait'
-        fishState.rippleTimer = 0.4
-        pondCtrl.emitRipple(tipX, tipZ, '#e0f2fe')
+        fishState.mode = 'lure'
+        fishState.timer = 1.6
+        fishState.rippleTimer = 0.25
+        pondCtrl.emitRipple(fishState.aimX, fishState.aimZ, '#e0f2fe')
         playSplashSfx()
-        renderActionBar()
+        let bestF = null, bestD = 99
+        for (let i = 0; i < fList.length; i++) {
+          const d = Math.hypot(fList[i].x - fishState.aimX, fList[i].z - fishState.aimZ)
+          if (d < bestD) { bestD = d; bestF = fList[i] }
+        }
+        if (bestF) { bestF.controlled = true; fishState.targetFish = bestF }
+        syncFishHud()
       }
-    } else if (fishState.mode === 'wait') {
-      fishState.timer -= dt
+    } else if (fishState.mode === 'lure') {
+      const bw = pondCtrl.sampleWave ? pondCtrl.sampleWave(fishState.aimX, fishState.aimZ) : { h: 0 }
+      bobberGroup.position.set(fishState.aimX, 0.79 + bw.h * 0.09 + Math.sin(t * 3.0) * 0.025, fishState.aimZ)
       fishState.rippleTimer -= dt
-      bobberGroup.position.set(tipX, 0.84 + Math.sin(t * 3.5) * 0.05, tipZ)
-      if (fishState.rippleTimer <= 0) {
-        fishState.rippleTimer = 0.85
-        pondCtrl.emitRipple(tipX, tipZ, '#bae6fd')
+      if (fishState.rippleTimer <= 0) { fishState.rippleTimer = 0.9; pondCtrl.emitRipple(fishState.aimX, fishState.aimZ, '#bae6fd') }
+      const tf = fishState.targetFish
+      if (tf) {
+        const dx = fishState.aimX - tf.x, dz = fishState.aimZ - tf.z, d = Math.hypot(dx, dz)
+        if (d > 0.36) {
+          tf.rot = stepCritterAngle(tf.rot, Math.atan2(dx, dz), 4.2 * dt).rot
+          tf.x += (dx / d) * 1.15 * dt; tf.z += (dz / d) * 1.15 * dt
+          tf.group.position.set(tf.x, 0.59, tf.z); tf.group.rotation.y = tf.rot
+          tf.tailPivot.rotation.y = Math.sin(t * 14) * 0.50
+        } else {
+          fishState.mode = 'nibble'
+          fishState.nibbleLeft = 1 + Math.floor(Math.random() * 2)
+          fishState.timer = 0.80
+          syncFishHud()
+        }
+      } else {
+        fishState.timer -= dt
+        if (fishState.timer <= 0) { fishState.mode = 'bite'; fishState.biteWindow = 1.45; syncFishHud() }
+      }
+    } else if (fishState.mode === 'nibble') {
+      fishState.timer -= dt
+      const dip = fishState.timer > 0.52 ? -0.055 : 0
+      bobberGroup.position.set(fishState.aimX, 0.79 + dip + Math.sin(t * 12) * 0.015, fishState.aimZ)
+      if (fishState.targetFish) {
+        const tf = fishState.targetFish
+        tf.group.position.set(fishState.aimX + Math.cos(t * 4) * 0.30, 0.61, fishState.aimZ + Math.sin(t * 4) * 0.30)
+        tf.group.rotation.y = -t * 4
+        tf.tailPivot.rotation.y = Math.sin(t * 16) * 0.48
       }
       if (fishState.timer <= 0) {
-        fishState.mode = 'bite'
-        fishState.biteWindow = 2.6
-        fishState.rippleTimer = 0
-        playChime(880, 0.14, 'square', 0.06)
-        spawnBurst(bobberGroup.position.x, 1.0, bobberGroup.position.z, '#e0f2fe', 8, 2.5)
-        pondCtrl.emitRipple(bobberGroup.position.x, bobberGroup.position.z, '#fde047')
-        renderActionBar()
+        if (fishState.nibbleLeft > 0) {
+          fishState.nibbleLeft--
+          fishState.timer = 0.85
+          pondCtrl.emitRipple(fishState.aimX, fishState.aimZ, '#bae6fd')
+          playChime(360, 0.07, 'sine', 0.05)
+        } else {
+          fishState.mode = 'bite'
+          fishState.biteWindow = 1.45
+          fishState.rippleTimer = 0
+          fishState.biteTwitch = 0.75
+          playChime(880, 0.14, 'square', 0.06)
+          setTimeout(() => playChime(1174, 0.16, 'triangle', 0.06), 70)
+          spawnBurst(fishState.aimX, 0.92, fishState.aimZ, '#e0f2fe', 10, 2.8)
+          pondCtrl.emitRipple(fishState.aimX, fishState.aimZ, '#fde047')
+          syncFishHud()
+        }
       }
     } else if (fishState.mode === 'bite') {
       fishState.biteWindow -= dt
       fishState.rippleTimer -= dt
-      bobberGroup.position.y = 0.66 + Math.sin(t * 28) * 0.09
-      if (fishState.rippleTimer <= 0) {
-        fishState.rippleTimer = 0.28
-        pondCtrl.emitRipple(bobberGroup.position.x, bobberGroup.position.z, '#fde047')
-      }
+      bobberGroup.position.set(fishState.aimX, 0.62 + Math.sin(t * 28) * 0.05, fishState.aimZ)
+      if (fishState.rippleTimer <= 0) { fishState.rippleTimer = 0.24; pondCtrl.emitRipple(fishState.aimX, fishState.aimZ, '#fde047') }
       if (fishState.biteWindow <= 0) {
-        fishState.mode = 'idle'
-        bobberGroup.visible = false
-        api.toast('💨 魚兒跑掉了，再試一次吧！')
-        renderActionBar()
+        api.toast('💨 魚兒脫鉤溜走了，再拋一竿吧！')
+        resetFishingToAim()
       }
+    } else if (fishState.mode === 'reel') {
+      const tf = fishState.targetFish
+      const pull = tf ? tf.pull : 0.9
+      fishState.burstTimer -= dt
+      if (fishState.burstTimer <= 0) {
+        fishState.burst = !fishState.burst
+        fishState.burstTimer = fishState.burst ? (0.72 + Math.random() * 0.42) : (0.95 + Math.random() * 0.55)
+        if (fishState.burst) playChime(240, 0.12, 'sawtooth', 0.03)
+      }
+      if (fishState.reelingHold) {
+        fishState.tension += (0.38 + pull * (fishState.burst ? 0.62 : 0.16)) * dt
+        const sweet = fishState.tension > 0.20 && fishState.tension < 0.85 ? 1.15 : 0.75
+        fishState.progress += (0.30 / Math.sqrt(Math.max(0.4, pull))) * sweet * dt
+      } else {
+        fishState.tension = Math.max(0.05, fishState.tension - 0.66 * dt)
+        fishState.progress = Math.max(0, fishState.progress - (fishState.burst ? 0.08 : 0.04) * dt)
+      }
+      fishState.tension = Math.min(1.0, fishState.tension)
+      if (fishState.tension >= 0.99) fishState.overTensionT += dt
+      else fishState.overTensionT = Math.max(0, fishState.overTensionT - dt * 1.5)
+
+      const sd = FISH_SIDES[fishCam.side]
+      const thrash = Math.sin(t * (fishState.burst ? 16 : 6)) * (fishState.burst ? 0.48 : 0.18)
+      fishState.pullSide = thrash
+      const pullU = Math.max(0, Math.min(1, fishState.progress))
+      const fx = lerpNum(fishState.aimX, sd.eyeX + (fishCam.side === 'west' ? -0.65 : 0.65), pullU * 0.82)
+      const fz = lerpNum(fishState.aimZ, sd.eyeZ, pullU * 0.70) + thrash
+      bobberGroup.position.set(fx, 0.74 + Math.sin(t * 18) * 0.04, fz)
+      if (tf) {
+        tf.x = fx; tf.z = fz
+        tf.group.position.set(fx, 0.62 + Math.sin(t * 14) * 0.03, fz)
+        tf.group.rotation.y = Math.atan2(sd.eyeX - fx, sd.eyeZ - fz) + thrash * 0.6
+        tf.tailPivot.rotation.y = Math.sin(t * (fishState.burst ? 28 : 16)) * 0.65
+      }
+      fishState.rippleTimer -= dt
+      if (fishState.rippleTimer <= 0) {
+        fishState.rippleTimer = fishState.burst ? 0.14 : 0.30
+        pondCtrl.emitRipple(fx, fz, fishState.burst ? '#fde047' : '#e0f2fe')
+      }
+      const tPct = Math.round(fishState.tension * 100)
+      const pPct = Math.round(Math.min(1, fishState.progress) * 100)
+      if (fhStateEl) {
+        fhStateEl.textContent = fishState.burst ? '💢 魚兒暴衝 — 快放開洩力！' : '🐟 順游中 — 按住收線！'
+        fhStateEl.classList.toggle('burst', fishState.burst)
+      }
+      if (fhTensionEl) { fhTensionEl.style.width = tPct + '%'; fhTensionEl.classList.toggle('danger', fishState.tension > 0.80) }
+      if (fhTnumEl) fhTnumEl.textContent = tPct + '%'
+      if (fhProgressEl) fhProgressEl.style.width = pPct + '%'
+      if (fhPnumEl) fhPnumEl.textContent = pPct + '%'
+
+      if (fishState.overTensionT >= 0.32) {
+        api.toast('💥 斷線了！魚暴衝時記得放開洩力喔')
+        playChime(180, 0.20, 'sawtooth', 0.06)
+        resetFishingToAim()
+      } else if (fishState.progress <= 0.01) {
+        api.toast('💨 脫鉤了，再試一次吧！')
+        resetFishingToAim()
+      } else if (fishState.progress >= 1.0) {
+        const loot = tf ? { name: tf.name, coins: tf.coins, col: tf.col, stripe: tf.stripe, scale: tf.scale } : FISH_LOOT[0]
+        const cm = Math.round(26 + loot.scale * 22 + Math.random() * 14)
+        save.coins += loot.coins; save.fish += 1; persistSave()
+        spawnBurst(fx, 1.15, fz, '#fde047', 16, 4.0)
+        pondCtrl.emitRipple(fx, fz, '#fde047')
+        playFanfareSfx()
+        if (tf) respawnFishRandomly(tf)
+        fishState.targetFish = null
+        fishState.reelingHold = false
+        fishState.mode = 'showcase'
+        fishState.showcaseT = 0
+        bobberGroup.visible = false
+        rebuildTrophyPreview(loot.col, loot.stripe, loot.scale)
+        trophyPreviewGroup.visible = true
+        if (fhCatchT) fhCatchT.textContent = loot.name
+        if (fhCatchS) fhCatchS.textContent = '體長 ' + cm + ' cm・+' + loot.coins + ' ⭐'
+        islandEvents.emit('fish:catch', { loot, cm })
+        syncFishHud()
+      }
+    } else if (fishState.mode === 'showcase') {
+      fishState.showcaseT += dt
+      const fwd = new THREE.Vector3(-0.14, 0.14, -1.42).applyQuaternion(camera.quaternion)
+      trophyPreviewGroup.position.copy(camera.position).add(fwd)
+      trophyPreviewGroup.quaternion.copy(camera.quaternion)
+      trophyPreviewGroup.rotateY(Math.PI * 0.5 + Math.sin(t * 2.2) * 0.32)
+      trophyPreviewGroup.rotateZ(Math.sin(t * 1.8) * 0.08)
+      const pop = fishState.showcaseT < 0.35 ? easeOutBack(fishState.showcaseT / 0.35) : 1.0
+      trophyPreviewGroup.scale.setScalar(Math.max(0.05, pop * 0.78))
+    }
+
+    // 更新 20 點懸鏈線釣線
+    const showLine = showRod && bobberGroup.visible && (fishState.mode === 'aim' || fishState.mode === 'cast' || fishState.mode === 'lure' || fishState.mode === 'nibble' || fishState.mode === 'bite' || fishState.mode === 'reel')
+    fishLineMesh.visible = showLine
+    if (showLine) {
+      const bPos = bobberGroup.position
+      const sag = fishState.mode === 'reel' ? Math.max(0.01, (1.0 - fishState.tension) * 0.18) : (fishState.mode === 'bite' ? 0.04 : fishState.mode === 'aim' ? 0.02 : 0.28)
+      for (let i = 0; i < LINE_PTS; i++) {
+        const u = i / (LINE_PTS - 1)
+        const lx = lerpNum(tipWorld.x, bPos.x, u)
+        const lz = lerpNum(tipWorld.z, bPos.z, u)
+        const ly = lerpNum(tipWorld.y, bPos.y + 0.08, u) - Math.sin(u * Math.PI) * sag
+        linePosArr[i * 3] = lx; linePosArr[i * 3 + 1] = ly; linePosArr[i * 3 + 2] = lz
+      }
+      fishLineGeo.attributes.position.needsUpdate = true
     }
 
     for (let i = leapingLoots.length - 1; i >= 0; i--) {

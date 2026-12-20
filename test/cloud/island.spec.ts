@@ -222,6 +222,35 @@ describe('lucky island 3D client & contracts', () => {
 		expect(ISLAND_CLIENT_JS).toContain('stepCritterAngle')
 	})
 
+	it('wires first-person bridge fishing, dual pond sides, underwater fish, and tension-bar reeling', () => {
+		const arcadeRaw = readFileSync(resolve(ROOT, ARCADE_TS_FILE), 'utf8')
+		for (const domId of [
+			'isl-fish-hud',
+			'isl-fh-side-btn',
+			'isl-fh-view-btn',
+			'isl-fh-exit-btn',
+			'isl-fh-duel',
+			'isl-fh-tension',
+			'isl-fh-progress',
+			'isl-fh-btn',
+			'isl-fh-catch',
+		]) {
+			expect(arcadeRaw).toContain(`id="${domId}"`)
+			expect(ISLAND_CLIENT_JS).toContain(domId)
+		}
+		expect(ISLAND_CLIENT_JS).toContain('fishingSpotGroup')
+		expect(ISLAND_CLIENT_JS).toContain('restingRodGroup')
+		expect(ISLAND_CLIENT_JS).toContain('pondFishList')
+		expect(ISLAND_CLIENT_JS).toContain('enterFishingMode')
+		expect(ISLAND_CLIENT_JS).toContain('switchFishingSide')
+		expect(ISLAND_CLIENT_JS).toContain('fpRodRoot')
+		expect(ISLAND_CLIENT_JS).toContain('fishLineMesh')
+		expect(ISLAND_CLIENT_JS).toContain('trophyPreviewGroup')
+		expect(ISLAND_CLIENT_JS).toContain("'nibble'")
+		expect(ISLAND_CLIENT_JS).toContain("'reel'")
+		expect(ISLAND_CLIENT_JS).toContain("'showcase'")
+	})
+
 	it('returns fresh coordinates from resolveWalkStep so pairwise separation never aliases or slingshots', () => {
 		expect(ISLAND_CLIENT_JS).not.toContain('_walkOut')
 		const fnMatch = ISLAND_CLIENT_JS.match(

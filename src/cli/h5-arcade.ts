@@ -1475,7 +1475,34 @@ const ARCADE_HTML = `<!doctype html>
   .isl-shop-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:10px;background:rgba(52,41,33,.82);border:1px solid rgba(244,230,204,.16);margin-bottom:6px;font-size:12px}
   .isl-shop-desc{font-size:10px;color:#d6c6b2;margin-top:2px}
   #isl-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(32,26,22,.90);color:#fdf6e9;font-size:14px;font-weight:700;z-index:8;text-align:center}
-  @media (max-width:640px){#island-stage{height:min(68vh,540px);min-height:360px}.isl-tip{display:none}}
+  /* ── 第一人稱垂釣 HUD（張力條＋進度條＋換邊／視角／戰利品卡） ── */
+  #isl-fish-hud{position:absolute;inset:0;display:none;flex-direction:column;justify-content:space-between;padding:52px 12px 12px;pointer-events:none;z-index:5}
+  #isl-fish-hud.open{display:flex}
+  .isl-fh-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;pointer-events:auto}
+  .isl-fh-grp{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .isl-fh-side{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;background:rgba(32,25,20,.80);border:1px solid rgba(244,230,204,.28);color:#fde68a;font-size:12px;font-weight:800;backdrop-filter:blur(6px)}
+  .isl-fh-mid{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:auto;margin-bottom:8px;pointer-events:none}
+  #isl-fh-duel{display:none;width:min(310px,88vw);padding:10px 12px;border-radius:14px;background:rgba(28,22,18,.86);border:1.5px solid rgba(244,230,204,.34);backdrop-filter:blur(8px);box-shadow:0 8px 24px rgba(10,8,6,.45);color:#fdf6e9}
+  #isl-fh-duel.show{display:block}
+  #isl-fh-state{font-size:13px;font-weight:800;text-align:center;margin-bottom:6px;color:#fde68a}
+  #isl-fh-state.burst{color:#fca5a5}
+  .isl-fh-lbl{display:flex;justify-content:space-between;font-size:10px;color:#e6dac6;margin:4px 0 2px;font-weight:700}
+  .isl-fh-meter{position:relative;height:12px;border-radius:999px;background:linear-gradient(90deg,#38bdf8 0%,#4ade80 35%,#facc15 72%,#ef4444 100%);padding:1px;overflow:hidden;box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
+  .isl-fh-meter::after{content:'';position:absolute;right:18%;top:0;bottom:0;width:2px;background:rgba(255,255,255,.85)}
+  #isl-fh-tension{position:relative;height:100%;width:30%;border-radius:999px;background:rgba(255,255,255,.92);box-shadow:0 0 8px rgba(255,255,255,.8);transition:none}
+  #isl-fh-tension.danger{background:#fee2e2;box-shadow:0 0 12px #ef4444}
+  .isl-fh-prog{height:9px;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden;margin-top:2px}
+  #isl-fh-progress{height:100%;width:24%;border-radius:999px;background:linear-gradient(90deg,#fde047,#f59e0b);box-shadow:0 0 8px rgba(250,204,21,.6)}
+  #isl-fh-catch{display:none;pointer-events:auto;flex-direction:column;align-items:center;gap:6px;padding:12px 18px;border-radius:16px;background:rgba(32,25,20,.90);border:1.5px solid #facc15;backdrop-filter:blur(10px);box-shadow:0 12px 32px rgba(10,8,6,.55);color:#fdf6e9;text-align:center}
+  #isl-fh-catch.show{display:flex}
+  #isl-fh-catch-t{font-size:17px;font-weight:900;color:#fde047}
+  #isl-fh-catch-s{font-size:12px;color:#e8dcc8}
+  .isl-fh-bot{display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+  #isl-fh-hint{font-size:11px;font-weight:700;color:#fdf6e9;text-shadow:0 1px 4px rgba(0,0,0,.78);padding:2px 10px;border-radius:999px;background:rgba(24,18,14,.52)}
+  #isl-fh-btn{pointer-events:auto;min-width:196px;padding:9px 20px;font-size:14px;font-weight:800;border-radius:999px;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+  #isl-fh-btn.bite{background:#f59e0b;border-color:#fde047;color:#1f1608;box-shadow:0 0 18px rgba(250,204,21,.8)}
+  #isl-fh-btn.reel{background:#16a34a;border-color:#86efac;color:#f0fdf4}
+  @media (max-width:640px){#island-stage{height:min(68vh,540px);min-height:360px}.isl-tip{display:none}#isl-fish-hud{padding:48px 8px 10px}}
 </style>
 </head><body>
 <div class="shell">
@@ -1531,6 +1558,34 @@ const ARCADE_HTML = `<!doctype html>
         <button class="btn sm" id="isl-reset-btn" title="重置視角">🎯</button>
       </div>
       <div id="isl-action" class="isl-action"></div>
+      <div id="isl-fish-hud">
+        <div class="isl-fh-top">
+          <div class="isl-fh-grp">
+            <span class="isl-fh-side" id="isl-fh-side-lbl">🌊 大池西側</span>
+            <button type="button" class="btn sm" id="isl-fh-side-btn">🔄 換邊 (Q)</button>
+            <button type="button" class="btn sm" id="isl-fh-view-btn">👁️ 第一人稱 (V)</button>
+          </div>
+          <button type="button" class="btn sm" id="isl-fh-exit-btn">↩ 返回島嶼 (Esc)</button>
+        </div>
+        <div class="isl-fh-mid">
+          <div id="isl-fh-duel">
+            <div id="isl-fh-state">🐟 順游中 — 按住收線！</div>
+            <div class="isl-fh-lbl"><span>魚線張力</span><span id="isl-fh-tnum">30%</span></div>
+            <div class="isl-fh-meter"><div id="isl-fh-tension"></div></div>
+            <div class="isl-fh-lbl"><span>收線進度</span><span id="isl-fh-pnum">24%</span></div>
+            <div class="isl-fh-prog"><div id="isl-fh-progress"></div></div>
+          </div>
+          <div id="isl-fh-catch">
+            <div id="isl-fh-catch-t">🐟 黃金鮪魚</div>
+            <div id="isl-fh-catch-s">體長 48 cm・+30 ⭐</div>
+            <button type="button" class="btn pri sm" id="isl-fh-again-btn">🎣 繼續垂釣</button>
+          </div>
+        </div>
+        <div class="isl-fh-bot">
+          <div id="isl-fh-hint">移動準星瞄準水下魚影，點擊水面或按鈕拋竿</div>
+          <button type="button" class="btn pri" id="isl-fh-btn">🎣 拋竿</button>
+        </div>
+      </div>
       <div class="isl-tip">拖曳旋轉視角・滾輪縮放・點擊地面或 WASD 探索・空白鍵跳躍</div>
       <div id="island-shop">
         <div class="isl-shop-hdr"><b>🛠️ 島嶼建設商店</b><button class="btn sm" id="isl-shop-close">✕</button></div>

@@ -1451,6 +1451,7 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       ? ctx.createWaterMaterial(pondSim, { amp: 0.095, shallow: '#4ad4d9', deep: '#0e6987', bed: '#c7b293' })
       : new THREE.MeshStandardMaterial({ color: '#3bc2d4', emissive: '#0c7c96', emissiveIntensity: 0.14, roughness: 0.12, metalness: 0.18, transparent: true, opacity: 0.88 })
     const pondWater = new THREE.Mesh(makeFigure8WaterGeo(), pondWaterMat)
+    pondWater.renderOrder = 2
     pondGroup.add(pondWater)
 
     // 4 片層次紙藝荷葉（隨水波起伏搖曳，青蛙／烏龜停歇時微微下沉）
@@ -1536,6 +1537,33 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     const dockCap = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.14, 8), ctx.darkIronMat)
     dockCap.position.set(POND_X + 0.82, midY + 0.98, POND_Z + 1.15)
     pierGroup.add(dockLantern, dockCap)
+
+    // 橋畔黏土釣具架＋木魚簍桶（明確的垂釣互動入口，不擋橋面中央步道）
+    const fishingSpotGroup = new THREE.Group()
+    fishingSpotGroup.position.set(POND_X - 0.64, midY - 0.02, POND_Z - 0.55)
+    const bucketYard = h.makeYard()
+    bucketYard.cyl([0, 0.16, 0], 0.18, 0.14, 0.30, 10, '#7c5333', null, 0.30)
+    bucketYard.cyl([0, 0.08, 0], 0.158, 0.152, 0.035, 10, '#c89b42', null, 0.14)
+    bucketYard.cyl([0, 0.24, 0], 0.175, 0.169, 0.035, 10, '#c89b42', null, 0.14)
+    bucketYard.cyl([0, 0.275, 0], 0.152, 0.152, 0.02, 10, '#3e9eb5', null, 0.08)
+    bucketYard.sphere([0.04, 0.33, 0.02], 0.055, '#eb6b24', [1.2, 0.65, 0.8], [0.2, 0.5, -0.5], 0.15)
+    const bucketMesh = new THREE.Mesh(bucketYard.finish(), ctx.vertexClayMat)
+    bucketMesh.castShadow = true
+    fishingSpotGroup.add(bucketMesh)
+
+    const restingRodGroup = new THREE.Group()
+    restingRodGroup.position.set(-0.08, 0.10, 0.18)
+    restingRodGroup.rotation.set(0.32, 0.40, 0.24)
+    const rRodY = h.makeYard()
+    rRodY.cyl([0, 0.12, 0], 0.026, 0.032, 0.28, 7, '#a87b4c', null, 0.22)
+    rRodY.cyl([0, 0.72, 0], 0.011, 0.022, 0.96, 7, '#7a5432', null, 0.20)
+    rRodY.cyl([0.045, 0.24, 0.02], 0.045, 0.045, 0.05, 8, '#dfa946', [0, 0, Math.PI * 0.5], 0.12)
+    const restingRodMesh = new THREE.Mesh(rRodY.finish(), ctx.vertexClayMat)
+    restingRodMesh.castShadow = true
+    restingRodGroup.add(restingRodMesh)
+    fishingSpotGroup.add(restingRodGroup)
+    fishingSpotGroup.traverse((ch) => { if (ch.isMesh) ch.userData.isFishingSpot = true })
+    pierGroup.add(fishingSpotGroup)
     pondGroup.add(pierGroup)
 
     // 浮標與同心水波環（位於大池西側開放水域）
@@ -1722,6 +1750,64 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     }
 
     const frogState = { mode: 'pad', padIdx: 0, timer: 5.0, tx: 1.05, tz: 6.45, x: lilyPads[0].x, z: lilyPads[0].z, y: 0.78, rot: 0.6, sx: 0, sz: 0, sy: 0.78, jumpT: 0, wakeTimer: 0 }
+
+    // ── 5 條水下 3D 游魚（清澈淺水波與焦散下清晰可見，支援第一人稱瞄準吸引與張力搏魚）──
+    const POND_FISH_SPECS = [
+      { tier: 0, name: '🐠 小丑魚', coins: 12, col: '#eb6b24', stripe: '#f4ece1', scale: 0.86, pull: 0.72, x: 1.25, z: 7.85 },
+      { tier: 0, name: '🐠 小丑魚', coins: 12, col: '#f07830', stripe: '#f4ece1', scale: 0.82, pull: 0.75, x: 5.85, z: 6.45 },
+      { tier: 1, name: '⭐ 琉璃錦鯉', coins: 18, col: '#f59e0b', stripe: '#fef08a', scale: 0.96, pull: 0.98, x: 1.40, z: 6.65 },
+      { tier: 2, name: '🐟 黃金鮪魚', coins: 30, col: '#eab308', stripe: '#fef08a', scale: 1.22, pull: 1.28, x: 4.35, z: 7.25 },
+      { tier: 3, name: '🧰 沉船秘寶魚', coins: 50, col: '#9333ea', stripe: '#dfa946', scale: 1.30, pull: 1.52, x: 6.15, z: 5.75 },
+    ]
+    const pondFishList = []
+    function makeUnderwaterFish(spec, idx) {
+      const grp = new THREE.Group()
+      const fy = h.makeYard()
+      fy.sphere([0, 0, 0], 0.14, spec.col, [0.72, 0.92, 1.55], null, 0.18)
+      fy.sphere([0, 0.01, 0.05], 0.132, spec.stripe, [0.76, 0.88, 0.34], null, 0.10)
+      fy.bevelBox([0, 0.13, -0.02], [0.03, 0.10, 0.16], spec.stripe, 0.012, [-0.25, 0, 0], 0.10)
+      const bodyMat = spec.tier === 3
+        ? h.clayMat('#ffffff', { vertexColors: true, emissive: '#a855f7', emissiveIntensity: 0.32, key: 'fish_rare' })
+        : ctx.vertexClayMat
+      const bodyMesh = new THREE.Mesh(fy.finish(), bodyMat)
+      grp.add(bodyMesh)
+      const tailPivot = new THREE.Group()
+      tailPivot.position.set(0, 0, -0.19)
+      const tailGeo = new THREE.ConeGeometry(0.11, 0.18, 4)
+      tailGeo.rotateX(Math.PI * 0.5)
+      tailGeo.scale(0.32, 1.0, 1.0)
+      const tailMesh = new THREE.Mesh(tailGeo, h.clayMat(spec.stripe, { emissive: spec.tier === 3 ? '#dfa946' : '#000000', emissiveIntensity: spec.tier === 3 ? 0.35 : 0 }))
+      tailMesh.position.set(0, 0, -0.07)
+      tailPivot.add(tailMesh)
+      grp.add(tailPivot)
+      grp.scale.setScalar(spec.scale)
+      grp.position.set(spec.x, 0.57, spec.z)
+      pondGroup.add(grp)
+      const sp = SWIM_SPOTS[idx % SWIM_SPOTS.length]
+      return {
+        id: 'fish_' + idx,
+        tier: spec.tier,
+        name: spec.name,
+        coins: spec.coins,
+        col: spec.col,
+        stripe: spec.stripe,
+        scale: spec.scale,
+        pull: spec.pull,
+        group: grp,
+        tailPivot,
+        x: spec.x,
+        y: 0.57,
+        z: spec.z,
+        rot: Math.random() * 6.28,
+        tx: sp[0],
+        tz: sp[1],
+        speed: 0.36 + Math.random() * 0.16,
+        controlled: false,
+      }
+    }
+    for (let i = 0; i < POND_FISH_SPECS.length; i++) {
+      pondFishList.push(makeUnderwaterFish(POND_FISH_SPECS[i], i))
+    }
     const turtInit = padRestPos(2)
     const turtState = {
       mode: 'bask',
@@ -2084,6 +2170,30 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       for (let i = 0; i < lilyPads.length; i++) lilyPads[i].targetSink = 0
       stepFrog(t, dt)
       stepTurtle(t, dt)
+      for (let i = 0; i < pondFishList.length; i++) {
+        const f = pondFishList[i]
+        if (!f.controlled) {
+          if (Math.hypot(f.tx - f.x, f.tz - f.z) < 0.38) {
+            const sp = SWIM_SPOTS[Math.floor(Math.random() * SWIM_SPOTS.length)]
+            f.tx = sp[0] + (Math.random() - 0.5) * 0.45
+            f.tz = sp[1] + (Math.random() - 0.5) * 0.45
+          }
+          const sub = computeSwimSubTarget(f.x, f.z, f.tx, f.tz)
+          const wantRot = Math.atan2(sub.x - f.x, sub.z - f.z)
+          const turn = lerpAngle(f.rot, wantRot, 2.2 * dt)
+          f.rot = turn.rot
+          const nextF = clampPondSwimPos(
+            f.x + Math.sin(f.rot) * f.speed * dt,
+            f.z + Math.cos(f.rot) * f.speed * dt,
+            -1
+          )
+          f.x = nextF.x; f.z = nextF.z
+          f.y = 0.56 + Math.sin(t * 1.4 + i * 1.3) * 0.025
+          f.group.position.set(f.x, f.y, f.z)
+          f.group.rotation.y = f.rot
+          f.tailPivot.rotation.y = Math.sin(t * 9.5 + i * 1.7) * 0.42
+        }
+      }
       for (let i = 0; i < lilyPads.length; i++) {
         const lp = lilyPads[i]
         lp.sink += (lp.targetSink - lp.sink) * Math.min(1, dt * 8)
@@ -2114,6 +2224,10 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       lilyPads,
       frogGroup,
       turtleGroup,
+      fishingSpotGroup,
+      restingRodGroup,
+      pondFishList,
+      clampPondSwimPos,
       triggerFrogAct,
       triggerTurtleAct,
       pondCenter: { x: POND_X, z: POND_Z, r: POND_R },

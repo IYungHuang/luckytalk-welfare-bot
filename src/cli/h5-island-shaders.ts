@@ -1174,7 +1174,7 @@ export const ISLAND_SHADERS_JS = String.raw`
           '  vec3 col = mix(waterBase, skyRefl, clamp(fresnel * 0.68, 0.08, 0.78));',
           '  col += uSunCol * spec;',
           '  col = mix(col, vec3(0.94, 0.97, 0.98), clamp(shoreFoam, 0.0, 0.68));',
-          '  float alpha = clamp(0.76 + depthMask * 0.14 + fresnel * 0.08 + shoreFoam * 0.12, 0.68, 0.96);',
+          '  float alpha = clamp(0.54 + depthMask * 0.12 + fresnel * 0.18 + shoreFoam * 0.16, 0.48, 0.88);',
           '  gl_FragColor = vec4(min(col, vec3(5.0)), alpha);',
           '}',
         ].join('\n'),
