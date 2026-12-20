@@ -1545,6 +1545,14 @@ const ARCADE_HTML = `<!doctype html>
       <label>DAS <input type="range" id="tet-das" min="70" max="220" step="5" value="135"><span id="tet-das-v">135ms</span></label>
       <label>ARR <input type="range" id="tet-arr" min="0" max="80" step="5" value="35"><span id="tet-arr-v">35ms</span></label>
       <label>軟降 <input type="range" id="tet-sdf" min="15" max="80" step="5" value="45"><span id="tet-sdf-v">45ms</span></label>
+      <label>DAS/ARR 預設
+        <select id="tet-preset" style="vertical-align:middle">
+          <option value="">—</option>
+          <option value="160,0">Guideline (160/0)</option>
+          <option value="135,35">平衡 (135/35)</option>
+          <option value="90,15">快速 (90/15)</option>
+        </select>
+      </label>
       <button class="btn sm pri" id="tet-ghost-btn">👻 Ghost：開</button>
       <label>音量 <input type="range" id="tet-vol" min="0" max="100" step="5" value="80"><span id="tet-vol-v">80%</span></label>
     </div>

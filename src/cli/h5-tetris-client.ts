@@ -640,16 +640,19 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         playSoftTap(523.25, 0.15, 0.32)
         playSoftTap(783.99, 0.20, 0.26, 0.04)
       } else if (type === 'drop') {
+        // 參數 = 落地距離，落得越遠衝擊越重
+        const dist = Math.max(0, param)
         const osc = ctx.createOscillator()
         const g = ctx.createGain()
         osc.type = 'sine'
-        osc.frequency.setValueAtTime(135, now)
-        osc.frequency.exponentialRampToValueAtTime(38, now + 0.15)
-        g.gain.setValueAtTime(0.68, now)
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.17)
+        osc.frequency.setValueAtTime(150, now)
+        osc.frequency.exponentialRampToValueAtTime(34, now + 0.16)
+        g.gain.setValueAtTime(Math.min(1, 0.55 + dist * 0.028), now)
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.18)
         osc.connect(g); g.connect(this.sfxGain)
-        osc.start(now); osc.stop(now + 0.19)
-        playAirNoise(950, 1.1, 0.09, 0.36)
+        osc.start(now); osc.stop(now + 0.2)
+        playAirNoise(900 + Math.min(350, dist * 10), 1.1, 0.09, Math.min(0.55, 0.3 + dist * 0.012))
+        playSoftTap(170 + Math.min(140, dist * 4), 0.07, 0.2)
       } else if (type === 'clear') {
         const count = Math.max(1, Math.min(4, param))
         playAirNoise(1400 + count * 350, 0.9, 0.30, 0.34)
@@ -1505,6 +1508,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   // 視覺粒子與光束
   const sparks = []
   const beams = []
+  let hitPause = 0
+  let boardShake = 0
   let clearFlash = 0
   let calloutText = ''
   let calloutAlpha = 0
@@ -1681,6 +1686,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     zoneLines = 0
     audio.playSfx('zone_in')
     bg3d.triggerPulse(1.4, 0.3)
+    clearFlash = 0.3
+    if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, 0.3)
     showCallout('⚡ ZONE ACTIVATED')
     updateHud()
   }
@@ -1701,6 +1708,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     }
     audio.playSfx('zone_out')
     bg3d.triggerPulse(1.6, 0.4)
+    clearFlash = Math.max(clearFlash, 0.45)
+    if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, 0.4)
     if (cleared > 0) {
       const bonus = cleared * cleared * 150 * level
       score += bonus
@@ -1744,6 +1753,13 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       clearFlash = 0.28
       audio.playSfx('clear', cleared)
       bg3d.triggerPulse(0.45 + cleared * 0.28, 0.08 + cleared * 0.07)
+      if (cleared >= 4) {
+        // TETRIS 四連：白閃＋強烈震動，儀式感
+        clearFlash = Math.max(clearFlash, 0.42)
+        if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, 0.36)
+      } else if (!(api.reducedMotion && api.reducedMotion())) {
+        boardShake = Math.max(boardShake, 0.04 + cleared * 0.05)
+      }
       if (!inZone) {
         lines += cleared
         let remainOffset = cleared
@@ -1847,6 +1863,9 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     const dist = Math.max(0, gy - startY)
     cur.y = gy
     score += dist * 2
+    // 落地衝擊：hit-pause（落得越遠凍得越久）＋棋盤震動
+    hitPause = Math.min(0.09, 0.04 + dist * 0.004)
+    if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.min(0.42, 0.14 + dist * 0.022)
     // 新增光束拖尾特效
     cur.m.forEach((r, dy) => r.forEach((v, dx) => {
       if (v) {
@@ -1859,8 +1878,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         })
       }
     }))
-    audio.playSfx('drop')
-    bg3d.triggerPulse(0.32, 0.06)
+    audio.playSfx('drop', dist)
+    bg3d.triggerPulse(0.32 + Math.min(0.5, dist * 0.025), 0.06)
     lockPiece()
   }
 
@@ -1914,6 +1933,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     pendingGarbage.length = 0
     sparks.length = 0
     beams.length = 0
+    hitPause = 0
+    boardShake = 0
     bg3d.setWorld(worldIdx)
     if ($('tet-start')) {
       $('tet-start').textContent = '↻ 重來'
@@ -1971,6 +1992,15 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     ctx.scale(DPR, DPR)
     const W = COLS * CELL
     const H = ROWS * CELL
+
+    // 棋盤級鏡頭震動（hard drop / TETRIS / ZONE 衝擊）
+    if (boardShake > 0.002) {
+      boardShake *= Math.pow(0.008, dt)
+      const nowMs = performance.now()
+      ctx.translate(Math.sin(nowMs * 0.062) * boardShake * 11, Math.cos(nowMs * 0.055) * boardShake * 9)
+    } else {
+      boardShake = 0
+    }
 
     // 半透明玻璃棋盤底，讓後方 3D 宇宙透出
     ctx.clearRect(0, 0, W, H)
@@ -2185,6 +2215,10 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     const energy = audio.sampleEnergy()
 
     if (running && !paused && cur) {
+      if (hitPause > 0) {
+        // 落地 hit-pause：整個模擬瞬間凍結（TE 的「衝擊幀」手感）
+        hitPause = Math.max(0, hitPause - dt)
+      } else {
       currentGrav += (targetGrav - currentGrav) * Math.min(1, dt * 4.5)
       if (inZone) {
         zoneTimer -= dt
@@ -2218,6 +2252,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
             addGarbageLines(g.lines)
           }
         }
+      }
       }
     }
 
@@ -2304,6 +2339,14 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   if ($('tet-sdf')) $('tet-sdf').oninput = (e) => {
     tetPrefs.sdf = Math.max(15, Math.min(80, Number(e.target.value) || 45))
     saveTetPrefs(); syncTetPrefsUi()
+  }
+  if ($('tet-preset')) $('tet-preset').onchange = (e) => {
+    const [d, a] = String(e.target.value).split(',').map(Number)
+    if (!Number.isFinite(d) || !Number.isFinite(a)) return
+    tetPrefs.das = Math.max(70, Math.min(220, d))
+    tetPrefs.arr = Math.max(0, Math.min(80, a))
+    saveTetPrefs(); syncTetPrefsUi()
+    if (e.target && 'value' in e.target) e.target.value = ''
   }
   if ($('tet-ghost-btn')) $('tet-ghost-btn').onclick = (e) => {
     e.currentTarget?.blur?.()
@@ -2514,6 +2557,22 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       api.toast('⚔️ ' + te.lastGarbage.fromName + ' 來襲 ' + te.lastGarbage.lines + ' 行（2.6s 後落下，消行可抵銷！）')
     }
   }
+
+  // QA／除錯用狀態快照（headless 截圖、自動測試）
+  window.__TETRIS_DEBUG__ = () => ({
+    running,
+    paused,
+    score,
+    lines,
+    level,
+    zoneMeter,
+    inZone,
+    combo,
+    cur: cur ? { i: cur.i, x: cur.x, y: cur.y, rot: cur.rot } : null,
+    stackRows: grid ? grid.filter((r) => r.some((v) => v > 0)).length : -1,
+    das: tetPrefs.das,
+    arr: tetPrefs.arr,
+  })
 
   updateHud()
   updateAudioLabel()
