@@ -1213,7 +1213,7 @@ const ARCADE_HTML = `<!doctype html>
   #tet-cv{background:transparent;border:1.5px solid rgba(255,255,255,.22);border-radius:10px;display:block;touch-action:none;user-select:none;-webkit-user-select:none;transition:box-shadow .15s ease}
   #tet-stage.tet-3d-on #tet-cv{border-color:transparent;box-shadow:none!important;background:transparent}
   /* 翼艙本體絕對不可放 backdrop-filter，以免把底層 WebGL 3D HOLD/NEXT 方塊模糊掉 */
-  .tet-wing{position:relative;display:flex;flex-direction:column;gap:9px;background:linear-gradient(165deg,rgba(14,24,46,.28),rgba(4,9,20,.38));border:1px solid rgba(var(--tet-accent-rgb),.32);border-radius:13px;padding:11px;box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 22px rgba(var(--tet-accent-rgb),.06),0 14px 34px rgba(0,0,0,.46),0 0 calc(14px + var(--tet-bass,0) * 20px) rgba(var(--tet-accent-rgb),.18);will-change:transform}
+  .tet-wing{position:relative;display:flex;flex-direction:column;gap:9px;background:linear-gradient(165deg,rgba(14,24,46,.30),rgba(4,9,20,.42));border:1px solid rgba(var(--tet-accent-rgb),.32);border-radius:13px;padding:11px;box-shadow:inset 0 1px 0 rgba(255,255,255,.16),inset 0 0 22px rgba(var(--tet-accent-rgb),.06),0 14px 34px rgba(0,0,0,.46),0 0 18px rgba(var(--tet-accent-rgb),.2);will-change:transform}
   .tet-wing::before,.tet-wing::after{content:'';position:absolute;width:14px;height:14px;pointer-events:none;border-color:rgba(var(--tet-accent-rgb),.78);border-style:solid;border-width:0}
   .tet-wing::before{top:-1px;left:-1px;border-top-width:2px;border-left-width:2px;border-top-left-radius:13px}
   .tet-wing::after{bottom:-1px;right:-1px;border-bottom-width:2px;border-right-width:2px;border-bottom-right-radius:13px}
@@ -1226,7 +1226,7 @@ const ARCADE_HTML = `<!doctype html>
   .tet-wing-hdr kbd{font-size:9px;padding:0 4px}
   .tet-mini-tag{font-size:8.5px;font-weight:800;letter-spacing:.08em;padding:1px 5px;border-radius:999px;border:1px solid rgba(var(--tet-accent-rgb),.34);background:rgba(var(--tet-accent-rgb),.12);color:var(--tet-accent);white-space:nowrap}
   .tet-mini-tag.locked{border-color:rgba(148,163,184,.3);background:rgba(148,163,184,.12);color:#94a3b8}
-  .tet-box{background:rgba(4,9,20,.64);border:1px solid rgba(148,163,184,.2);border-radius:10px;padding:8px;text-align:center;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+  .tet-box{background:rgba(4,9,20,.76);border:1px solid rgba(148,163,184,.22);border-radius:10px;padding:8px;text-align:center;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
   /* 清透 3D 展示艙：不加 backdrop-filter，讓底層 WebGL 3D 晶透方塊銳利折射 */
   .tet-vitrine{position:relative;background:radial-gradient(ellipse at 50% 58%,rgba(var(--tet-accent-rgb),.08),rgba(3,7,18,.04) 76%);border:1px solid rgba(var(--tet-accent-rgb),.38);box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -10px 18px rgba(var(--tet-accent-rgb),.08);translate:0 0;scale:1;transition:border-color .18s ease,box-shadow .18s ease,scale .12s ease}
   .tet-vitrine::after{content:'';position:absolute;left:18%;right:18%;bottom:5px;height:1px;background:linear-gradient(90deg,transparent,rgba(var(--tet-accent-rgb),.65),transparent);pointer-events:none}
@@ -1238,8 +1238,8 @@ const ARCADE_HTML = `<!doctype html>
   .tet-next-slot{position:relative;width:100%;display:flex;align-items:center;justify-content:center;border-radius:7px;background:rgba(8,15,30,.12);border:1px solid rgba(148,163,184,.12)}
   .tet-next-slot.lead{background:radial-gradient(ellipse at 50% 55%,rgba(var(--tet-accent-rgb),.16),rgba(15,23,42,.18) 75%);border:1px solid rgba(var(--tet-accent-rgb),.38);box-shadow:inset 0 0 12px rgba(var(--tet-accent-rgb),.1)}
   .tet-next-slot.lead::before{content:'NEXT';position:absolute;top:2px;left:5px;font-size:7.5px;font-weight:900;letter-spacing:.1em;color:var(--tet-accent);opacity:.85;pointer-events:none}
-  .tet-zone-card,.tet-wave-card,.tet-stem-card,.tet-kpi,.tet-tech-grid,.tet-rank-box{backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
-  .tet-zone-card{background:rgba(4,9,20,.68);border:1px solid rgba(var(--tet-accent-rgb),.28);border-radius:10px;padding:8px;box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
+  .tet-zone-card,.tet-wave-card,.tet-stem-card,.tet-kpi,.tet-tech-grid,.tet-rank-box{contain:layout style paint}
+  .tet-zone-card{background:rgba(4,9,20,.78);border:1px solid rgba(var(--tet-accent-rgb),.28);border-radius:10px;padding:8px;box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
   .tet-zone-row{display:flex;align-items:center;gap:8px}
   .tet-zone-rhs{flex:1;min-width:0}
   .tet-zone-ring-wrap{position:relative;width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center}
@@ -1250,7 +1250,7 @@ const ARCADE_HTML = `<!doctype html>
   .tet-zone-ring-core.ready{border-color:#fde047;background:radial-gradient(circle,rgba(250,204,21,.45),rgba(113,63,18,.88));box-shadow:0 0 14px rgba(250,204,21,.75);animation:pulseZone .9s infinite alternate}
   .tet-zone-ring-core.active{border-color:#fff;background:radial-gradient(circle,rgba(255,255,255,.5),rgba(56,189,248,.65));box-shadow:0 0 16px rgba(255,255,255,.85)}
   .tet-zone-bar{height:6px;background:rgba(255,255,255,.12);border-radius:999px;overflow:hidden;margin:4px 0 0}
-  .tet-zone-fill{height:100%;background:linear-gradient(90deg,#22d3ee,#facc15);transition:width .15s}
+  .tet-zone-fill{width:100%;height:100%;background:linear-gradient(90deg,#22d3ee,#facc15);transform-origin:left center;transform:scaleX(0);transition:transform .12s linear;will-change:transform}
   .tet-zone-btn{width:100%;font-weight:800;font-size:11px;letter-spacing:.02em;padding:5px 6px;margin-bottom:2px}
   .tet-zone-btn.ready{background:linear-gradient(90deg,#0891b2,#ca8a04)!important;color:#fff!important;border-color:#fde047!important;box-shadow:0 0 16px rgba(250,204,21,.6);animation:pulseZone 1.1s infinite alternate}
   .tet-zone-btn.active{background:#f8fafc!important;color:#0f172a!important;border-color:#fff!important;box-shadow:0 0 20px rgba(255,255,255,.85)}
@@ -1258,7 +1258,7 @@ const ARCADE_HTML = `<!doctype html>
   .tet-wave-card{padding:8px 9px;text-align:left}
   .tet-wave-segs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:6px}
   .tet-wave-segs span{height:5px;border-radius:999px;background:rgba(148,163,184,.18);overflow:hidden;display:block}
-  .tet-wave-segs i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--tet-accent),#facc15);transition:width .25s ease}
+  .tet-wave-segs i{display:block;height:100%;width:100%;background:linear-gradient(90deg,var(--tet-accent),#facc15);transform-origin:left center;transform:scaleX(0);transition:transform .22s ease}
   .tet-stem-card{padding:8px;text-align:left}
   .tet-stem-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:5px}
   .tet-stem-ch{display:flex;flex-direction:column;gap:4px;padding:6px 7px;border-radius:8px;border:1px solid rgba(var(--tet-accent-rgb),.26);background:rgba(15,23,42,.72);color:#e2e8f0;cursor:pointer;text-align:left;translate:0 0;scale:1;transition:border-color .15s,background .15s,opacity .15s,scale .1s}
@@ -1266,10 +1266,10 @@ const ARCADE_HTML = `<!doctype html>
   .tet-stem-ch:active{scale:.96}
   .tet-stem-ch .st-name{font-size:9px;font-weight:900;letter-spacing:.08em;color:#e2e8f0}
   .tet-stem-ch .st-bars{height:5px;border-radius:999px;background:rgba(148,163,184,.16);overflow:hidden;display:block}
-  .tet-stem-ch .st-bars i{display:block;height:100%;width:12%;border-radius:999px;background:linear-gradient(90deg,var(--tet-accent),#7dd3fc);box-shadow:0 0 8px rgba(var(--tet-accent-rgb),.7);transition:width .06s linear}
+  .tet-stem-ch .st-bars i{display:block;height:100%;width:100%;border-radius:999px;background:linear-gradient(90deg,var(--tet-accent),#7dd3fc);box-shadow:0 0 8px rgba(var(--tet-accent-rgb),.7);transform-origin:left center;transform:scaleX(.12);will-change:transform}
   .tet-stem-ch .st-st{font-size:8px;font-weight:800;letter-spacing:.08em;color:var(--tet-accent)}
   .tet-stem-ch.muted{opacity:.48;border-color:rgba(148,163,184,.18)}
-  .tet-stem-ch.muted .st-bars i{width:0%!important;box-shadow:none}
+  .tet-stem-ch.muted .st-bars i{transform:scaleX(0)!important;box-shadow:none}
   .tet-stem-ch.muted .st-st{color:#94a3b8}
   .tet-telemetry{display:flex;flex-direction:column;gap:5px;margin-top:auto}
   .tet-pill-row{display:flex;gap:5px;flex-wrap:wrap}
@@ -1278,7 +1278,7 @@ const ARCADE_HTML = `<!doctype html>
   .tet-stat-pill.spin{color:#e879f9;border-color:rgba(232,121,249,.65);background:rgba(88,28,135,.4);box-shadow:0 0 12px rgba(232,121,249,.3)}
   .tet-stat-pill.warn{color:#fca5a5;border-color:rgba(239,68,68,.75);background:rgba(127,29,29,.45);box-shadow:0 0 12px rgba(239,68,68,.35)}
   .tet-kpi-grid{display:grid;grid-template-columns:1fr;gap:6px}
-  .tet-kpi{position:relative;background:rgba(4,9,20,.72);border:1px solid rgba(var(--tet-accent-rgb),.22);border-radius:10px;padding:7px 10px;display:flex;flex-direction:column;gap:2px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
+  .tet-kpi{position:relative;background:rgba(4,9,20,.80);border:1px solid rgba(var(--tet-accent-rgb),.24);border-radius:10px;padding:7px 10px;display:flex;flex-direction:column;gap:2px;box-shadow:inset 0 1px 0 rgba(255,255,255,.06)}
   .tet-kpi-hdr{display:flex;justify-content:space-between;align-items:center}
   .tet-kpi small{font-size:9px;font-weight:800;letter-spacing:.12em;color:#94a3b8}
   .tet-sc-row{display:flex;align-items:baseline;justify-content:space-between;gap:4px;overflow:hidden}
@@ -1287,12 +1287,12 @@ const ARCADE_HTML = `<!doctype html>
   .tet-sc-delta{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:900;color:#fde047;opacity:0;text-shadow:0 0 8px rgba(250,204,21,.75);white-space:nowrap}
   .tet-sc-delta.show{animation:tetDeltaFloat .85s ease-out forwards}
   @keyframes tetDeltaFloat{0%{opacity:1;translate:0 4px}100%{opacity:0;translate:0 -12px}}
-  .tet-tech-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:rgba(4,9,20,.64);border:1px solid rgba(148,163,184,.18);border-radius:10px;padding:6px}
+  .tet-tech-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:rgba(4,9,20,.76);border:1px solid rgba(148,163,184,.2);border-radius:10px;padding:6px}
   .tet-tech-cell{display:flex;flex-direction:column;align-items:center;padding:4px 2px;border-radius:7px;background:rgba(15,23,42,.55);border:1px solid rgba(148,163,184,.14);transition:border-color .2s,box-shadow .2s}
   .tet-tech-cell.lit{border-color:rgba(var(--tet-accent-rgb),.6);box-shadow:0 0 10px rgba(var(--tet-accent-rgb),.22)}
   .tet-tech-cell small{font-size:7.5px;font-weight:800;letter-spacing:.06em;color:#94a3b8}
   .tet-tech-cell b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;font-weight:900;color:#f8fafc;line-height:1.2}
-  .tet-rank-box{flex:1;min-height:82px;overflow:auto;background:rgba(4,9,20,.64);border:1px solid rgba(148,163,184,.2);border-radius:10px;padding:7px 9px}
+  .tet-rank-box{flex:1;min-height:82px;overflow:auto;background:rgba(4,9,20,.76);border:1px solid rgba(148,163,184,.22);border-radius:10px;padding:7px 9px}
   .tet-grade-pill{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;font-weight:900;padding:1px 6px;border-radius:999px;background:linear-gradient(135deg,rgba(var(--tet-accent-rgb),.28),rgba(250,204,21,.22));border:1px solid rgba(var(--tet-accent-rgb),.5);color:#fef08a}
   .tet-rank-row{display:flex;justify-content:space-between;align-items:center;gap:4px;padding:3px 5px;border-radius:6px;font-size:10.5px;margin-bottom:2px;background:rgba(15,23,42,.48)}
   .tet-rank-row.me{border:1px solid rgba(var(--tet-accent-rgb),.5);background:rgba(var(--tet-accent-rgb),.14);color:#fff}
@@ -2686,6 +2686,7 @@ function switchTab(t) {
   if (t === 'race') ensureRaceScript()
   if (t === 'metal') ensureMetalScript()
   if (t === 'tetris') ensureTetrisScript()
+  if (state && initialRenderDone) renderAll(state)
 }
 let lastLeaderboard = null
 async function loadLeaderboard() {
@@ -2971,12 +2972,17 @@ $('team-clear').onclick = () => post('team/clear')
 
 const RPS_EMOJI = { rock: '✊', paper: '✋', scissors: '✌️' }
 
+let initialRenderDone = false
 function renderAll(s) {
   state = s
+  const full = !initialRenderDone
+  initialRenderDone = true
   updateHeaderPill()
   updateNavBadges(s)
+  const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
 
   // 1. TTT
+  if (full || currentTab === 'ttt') {
   const t = s.ttt
   const myTtt = t.players.X?.uid === me.uid ? 'X' : t.players.O?.uid === me.uid ? 'O' : null
   $('ttt-xn').textContent = t.players.X ? t.players.X.name + (t.players.X.uid === me.uid ? '(你)' : '') : '空位'
@@ -2992,8 +2998,10 @@ function renderAll(s) {
     b.className = (v || '') + (t.winLine && t.winLine.includes(i) ? ' win' : '')
     b.disabled = Boolean(v) || Boolean(t.winner) || myTtt !== t.turn
   }
+  }
 
   // 2. Othello
+  if (full || currentTab === 'oth') {
   const o = s.oth
   const myOth = o.players.B?.uid === me.uid ? 'B' : o.players.W?.uid === me.uid ? 'W' : null
   $('oth-bn').textContent = o.players.B ? o.players.B.name + (o.players.B.uid === me.uid ? '(你)' : '') : '空位'
@@ -3012,8 +3020,10 @@ function renderAll(s) {
     b.innerHTML = v ? '<div class="disc ' + v + '"></div>' : validSet.has(i) ? '<div class="dot"></div>' : ''
     b.disabled = !validSet.has(i) || Boolean(o.winner)
   }
+  }
 
   // 3. RPS
+  if (full || currentTab === 'rps') {
   const r = s.rps
   const myRps = r.players.A?.uid === me.uid ? 'A' : r.players.B?.uid === me.uid ? 'B' : null
   $('rps-an').textContent = r.players.A ? r.players.A.name + (r.players.A.uid === me.uid ? '(你)' : '') : '空位'
@@ -3034,8 +3044,10 @@ function renderAll(s) {
   $('rps-hist').innerHTML = r.history.length
     ? r.history.slice().reverse().map((x) => 'R' + x.round + '：' + RPS_EMOJI[x.A] + ' vs ' + RPS_EMOJI[x.B] + ' → ' + (x.winner === 'draw' ? '平' : (r.players[x.winner]?.name || x.winner) + ' 勝')).join('<br>')
     : '尚無出拳紀錄'
+  }
 
   // 4. Tetris
+  if (full || currentTab === 'tetris') {
   const te = s.tetris
   if (lastTetMode && lastTetMode !== te.mode) {
     showToast('方塊模式已切換為 ' + (te.mode === 'coop' ? '🤝 合作' : '⚔️ 對戰'))
@@ -3057,12 +3069,17 @@ function renderAll(s) {
     if (te.ranking.length) {
       tetRankEl.removeAttribute('data-empty')
       const rMedals = ['🥇', '🥈', '🥉']
-      tetRankEl.innerHTML = te.ranking.slice(0, 5).map((x, idx) =>
+      const rankHtml = te.ranking.slice(0, 5).map((x, idx) =>
         '<div class="tet-rank-row' + (x.uid === me.uid ? ' me' : '') + '"><span>' +
         (rMedals[idx] || ('#' + (idx + 1))) + ' ' + esc(String(x.name || '').slice(0, 8)) +
         '</span><span><b>' + Number(x.score || 0).toLocaleString() + '</b> · ' + (x.lines || 0) + 'L</span></div>'
       ).join('')
+      if (tetRankEl._lastHtml !== rankHtml) {
+        tetRankEl._lastHtml = rankHtml
+        tetRankEl.innerHTML = rankHtml
+      }
     } else {
+      tetRankEl._lastHtml = ''
       tetRankEl.setAttribute('data-empty', '1')
     }
   }
@@ -3071,10 +3088,11 @@ function renderAll(s) {
     lastGarbageSeq = te.garbageSeq
     if (window.__TETRIS_ON_STATE__) window.__TETRIS_ON_STATE__(te, me.uid)
   }
+  }
 
   // 5. Poll
+  if (full || currentTab === 'poll') {
   const po = s.poll
-  const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
   $('poll-title').textContent = (po.closed ? '🔒 [已結束] ' : '📊 ') + po.title
   const prog = po.memberCount ? ('已投 ' + (po.voterCount || 0) + ' / ' + po.memberCount + ' 人') : ('已投 ' + (po.voterCount || 0) + ' 人')
   $('poll-meta').textContent = prog + (po.capacity ? (' · 每項限額 ' + po.capacity + ' 人（超出自動候補）') : '') + (po.anonymous ? ' · 🔒 匿名' : ' · 實名')
@@ -3104,8 +3122,10 @@ function renderAll(s) {
       if (!po.closed) { beep(560, 0.04); post('poll/vote', { optionId: el.dataset.oid }) }
     }
   })
+  }
 
   // 6. Wheel
+  if (full || currentTab === 'wheel') {
   const w = s.wheel
   $('wheel-norep').textContent = '不重複抽：' + (w.noRepeat ? '開' : '關')
   $('wheel-norep').classList.toggle('pri', w.noRepeat)
@@ -3126,9 +3146,10 @@ function renderAll(s) {
     drawWheel(w.items, wheelAngle)
     if (w.result) $('wheel-st').textContent = '🎉 ' + (w.spunBy || '') + ' 抽中：【' + w.result + '】'
   }
+  }
 
   // 8. Order (團購點餐)
-  if (s.order) {
+  if ((full || currentTab === 'order') && s.order) {
     const od = s.order
     $('order-title').textContent = (od.closed ? '🔒 [已截單] ' : '🧋 ') + od.shopName + '（共 ' + od.shopSummary.totalQty + ' 份 · $' + od.shopSummary.totalAmount + '）'
     const metaParts = []
@@ -3158,7 +3179,7 @@ function renderAll(s) {
   }
 
   // 9. Team (隨機分組)
-  if (s.team) {
+  if ((full || currentTab === 'team') && s.team) {
     const tm = s.team
     $('team-title').textContent = '🎲 ' + tm.title
     const joined = tm.members.some((m) => m.uid === me.uid)
@@ -3222,54 +3243,86 @@ function animateWheel(w) {
 
 // ── Tetris 隊友迷你棋盤與模式按鈕（主引擎動態載入自 /api/arcade/assets/tetris.js）──
 const MINI_TCOL = ['#22d3ee','#facc15','#c084fc','#4ade80','#fb7185','#60a5fa','#fb923c','#64748b','#e2e8f0']
+const mateDomCache = new Map()
 function renderMates(ranking) {
   const others = ranking.filter((x) => x.uid !== me.uid && x.mini && x.alive)
   const box = $('tet-mates')
+  if (!box) return
   if (!others.length) {
+    mateDomCache.clear()
     const onlineCnt = state ? (state.gameOnline ?? state.online ?? 1) : 1
     const modeHint = state && state.tetris && state.tetris.mode === 'versus' ? '對戰模式：消 2+ 行送垃圾行' : '合作模式：全房累計清行通關'
-    box.innerHTML = '<div class="mate-empty"><span class="mate-radar"></span><span>同房 <b>' + onlineCnt + '</b> 人在線 · ' + modeHint + '（開局自動同步迷你棋盤）</span></div>'
+    const emptyKey = onlineCnt + ':' + modeHint
+    if (box._emptyKey !== emptyKey) {
+      box._emptyKey = emptyKey
+      box.innerHTML = '<div class="mate-empty"><span class="mate-radar"></span><span>同房 <b>' + onlineCnt + '</b> 人在線 · ' + modeHint + '（開局自動同步迷你棋盤）</span></div>'
+    }
     return
   }
-  box.innerHTML = ''
+  if (box._emptyKey || box.querySelector('.mate-empty')) {
+    box._emptyKey = ''
+    box.innerHTML = ''
+  }
   const medals = ['🥇', '🥈', '🥉']
   const lg = state && state.tetris && state.tetris.lastGarbage
   const now = Date.now()
-  for (const m of others.slice(0, 4)) {
+  const topOthers = others.slice(0, 4)
+  const activeUids = new Set(topOthers.map((m) => m.uid))
+  for (const [uid, entry] of mateDomCache) {
+    if (!activeUids.has(uid)) {
+      entry.wrap.remove()
+      mateDomCache.delete(uid)
+    }
+  }
+  for (let idx = 0; idx < topOthers.length; idx++) {
+    const m = topOthers[idx]
     const rIdx = ranking.indexOf(m)
-    const wrap = document.createElement('div')
     const isAtk = lg && lg.fromUid === m.uid && now - (lg.at || 0) < 2500
     let inDanger = false
     for (let i = 0; i < 50; i++) {
       if (Number(m.mini[i] || 0) > 0) { inDanger = true; break }
     }
-    wrap.className = 'mate' + (isAtk ? ' attacking' : inDanger ? ' danger' : '')
-    const hdr = document.createElement('div')
-    hdr.className = 'mate-hdr'
-    hdr.textContent = (medals[rIdx] || ('#' + (rIdx + 1))) + ' ' + m.name.slice(0, 7)
-    const cv = document.createElement('canvas')
-    cv.width = 70; cv.height = 140
-    const ctx = cv.getContext('2d')
-    ctx.fillStyle = '#081022'; ctx.fillRect(0, 0, 70, 140)
-    ctx.strokeStyle = 'rgba(125,211,252,0.14)'; ctx.lineWidth = 0.5
-    for (let x = 1; x < 10; x++) { ctx.beginPath(); ctx.moveTo(x * 7, 0); ctx.lineTo(x * 7, 140); ctx.stroke() }
-    for (let y = 1; y < 20; y++) { ctx.beginPath(); ctx.moveTo(0, y * 7); ctx.lineTo(70, y * 7); ctx.stroke() }
-    for (let i = 0; i < 200; i++) {
-      const v = Number(m.mini[i] || 0)
-      if (v) {
-        const px = (i % 10) * 7, py = Math.floor(i / 10) * 7
-        ctx.fillStyle = MINI_TCOL[v - 1] || '#64748b'
-        ctx.fillRect(px + 0.5, py + 0.5, 6, 6)
-        ctx.fillStyle = 'rgba(255,255,255,0.44)'
-        ctx.fillRect(px + 0.5, py + 0.5, 6, 1.5)
-        ctx.fillStyle = 'rgba(255,255,255,0.22)'
-        ctx.fillRect(px + 2, py + 2, 3, 3)
+    let entry = mateDomCache.get(m.uid)
+    if (!entry) {
+      const wrap = document.createElement('div')
+      const hdr = document.createElement('div')
+      hdr.className = 'mate-hdr'
+      const cv = document.createElement('canvas')
+      cv.width = 70; cv.height = 140
+      const ctx = cv.getContext('2d')
+      const sub = document.createElement('div')
+      sub.className = 'mate-sub'
+      wrap.appendChild(hdr); wrap.appendChild(cv); wrap.appendChild(sub)
+      entry = { wrap, hdr, cv, ctx, sub, lastMini: '', lastHdr: '', lastSub: '' }
+      mateDomCache.set(m.uid, entry)
+    }
+    const cls = 'mate' + (isAtk ? ' attacking' : inDanger ? ' danger' : '')
+    if (entry.wrap.className !== cls) entry.wrap.className = cls
+    const hdrTxt = (medals[rIdx] || ('#' + (rIdx + 1))) + ' ' + m.name.slice(0, 7)
+    if (entry.lastHdr !== hdrTxt) { entry.lastHdr = hdrTxt; entry.hdr.textContent = hdrTxt }
+    if (entry.lastMini !== m.mini) {
+      entry.lastMini = m.mini
+      const ctx = entry.ctx
+      ctx.fillStyle = '#081022'; ctx.fillRect(0, 0, 70, 140)
+      ctx.strokeStyle = 'rgba(125,211,252,0.14)'; ctx.lineWidth = 0.5
+      for (let x = 1; x < 10; x++) { ctx.beginPath(); ctx.moveTo(x * 7, 0); ctx.lineTo(x * 7, 140); ctx.stroke() }
+      for (let y = 1; y < 20; y++) { ctx.beginPath(); ctx.moveTo(0, y * 7); ctx.lineTo(70, y * 7); ctx.stroke() }
+      for (let i = 0; i < 200; i++) {
+        const v = Number(m.mini[i] || 0)
+        if (v) {
+          const px = (i % 10) * 7, py = Math.floor(i / 10) * 7
+          ctx.fillStyle = MINI_TCOL[v - 1] || '#64748b'
+          ctx.fillRect(px + 0.5, py + 0.5, 6, 6)
+          ctx.fillStyle = 'rgba(255,255,255,0.44)'
+          ctx.fillRect(px + 0.5, py + 0.5, 6, 1.5)
+          ctx.fillStyle = 'rgba(255,255,255,0.22)'
+          ctx.fillRect(px + 2, py + 2, 3, 3)
+        }
       }
     }
-    const sub = document.createElement('div')
-    sub.className = 'mate-sub'
-    sub.textContent = Number(m.score || 0).toLocaleString() + ' · ' + (m.lines || 0) + 'L'
-    wrap.appendChild(hdr); wrap.appendChild(cv); wrap.appendChild(sub); box.appendChild(wrap)
+    const subTxt = Number(m.score || 0).toLocaleString() + ' · ' + (m.lines || 0) + 'L'
+    if (entry.lastSub !== subTxt) { entry.lastSub = subTxt; entry.sub.textContent = subTxt }
+    if (box.children[idx] !== entry.wrap) box.insertBefore(entry.wrap, box.children[idx] || null)
   }
 }
 $('tet-m-coop').onclick = (e) => { e.currentTarget?.blur?.(); post('tetris/mode', { mode: 'coop' }) }
