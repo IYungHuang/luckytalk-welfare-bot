@@ -22,6 +22,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   cv.width = W
   cv.height = H
 
+  // ── 即時可調參數：開發控制台 __MS_DEBUG__.shield(size, lift) / frame(scale) 立即生效，免重新載入 ──
+  // shieldSize：盾直徑（null = 預設站立 100／蹲 84）；shieldLift：圓心相對直徑上提比例（0.2 = 20%）
+  // shieldAlpha：護盾透明度倍率（乘在 0.62+層數×0.1 上；0.3＝幾乎半透明、只有淡淡一圈）
+  // shieldRestFade：俘虜演出（敬禮→掏寶→狂奔）期間護盾淡出的透明度，不擋視覺焦點
+  // lobbyFrame：大廳前景外框放大倍率（放大＝左右前景被推出畫面邊緣、中央表演露出更多）
+  const TUNE = { shieldSize: null, shieldLift: 0.2, shieldAlpha: 0.3, shieldRestFade: 0.12, lobbyFrame: 1.3 }
+
   const STAGES = {
     jungle: {
       id: 'jungle',
@@ -608,17 +615,50 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     cages: ['cage_sheet.png', 4, 2, 64, 80],
     // 補給站：欄 0 待機／欄 1 靠近亮燈
     supply: ['supply_sheet.png', 2, 1, 128, 112],
+    // 主角護甲護盾（2x2 四格旋轉動畫）
+    shield: ['shield_sheet.png', 2, 2, 64, 64],
+    // Boss 攻擊特效：上排藍／紅電漿彗星各 2 格動畫；下排橘／青蓄力球、衝擊波環、落石
+    bossfx: ['bossfx_sheet.png', 4, 2, 48, 48],
+    // 槍口火焰像素雪碧圖
+    muzzle: ['muzzle_sheet.png', 1, 1, 48, 48],
     bg_jungle: ['bg_jungle.png', 1, 1, 640, 360],
     bg_beach: ['bg_beach.png', 1, 1, 640, 360],
     bg_desert: ['bg_desert.png', 1, 1, 640, 360],
     bg_citadel: ['bg_citadel.png', 1, 1, 640, 360],
+    // 視差深度層（768x432 透明條帶；雲霧＝上半、前景＝頂角＋底緣、中心留空）
+    cl_jungle: ['cl_jungle.png', 1, 1, 768, 432],
+    cl_beach: ['cl_beach.png', 1, 1, 768, 432],
+    cl_desert: ['cl_desert.png', 1, 1, 768, 432],
+    cl_citadel: ['cl_citadel.png', 1, 1, 768, 432],
+    fg_jungle: ['fg_jungle.png', 1, 1, 768, 432],
+    fg_beach: ['fg_beach.png', 1, 1, 768, 432],
+    fg_desert: ['fg_desert.png', 1, 1, 768, 432],
+    fg_citadel: ['fg_citadel.png', 1, 1, 768, 432],
+    // v3 三段式前景：起點框 fgs／中段連接帶 fgm（左右 15%＋中心全空、可平鋪）／終點框 fge
+    fgs_jungle: ['fgs_jungle.png', 1, 1, 768, 432],
+    fgm_jungle: ['fgm_jungle.png', 1, 1, 768, 432],
+    fge_jungle: ['fge_jungle.png', 1, 1, 768, 432],
+    fgs_beach: ['fgs_beach.png', 1, 1, 768, 432],
+    fgm_beach: ['fgm_beach.png', 1, 1, 768, 432],
+    fge_beach: ['fge_beach.png', 1, 1, 768, 432],
+    fgs_desert: ['fgs_desert.png', 1, 1, 768, 432],
+    fgm_desert: ['fgm_desert.png', 1, 1, 768, 432],
+    fge_desert: ['fge_desert.png', 1, 1, 768, 432],
+    fgs_citadel: ['fgs_citadel.png', 1, 1, 768, 432],
+    fgm_citadel: ['fgm_citadel.png', 1, 1, 768, 432],
+    fge_citadel: ['fge_citadel.png', 1, 1, 768, 432],
+    // 大廳輪播封面照（4 角色同框 × 4 場景，640×360 全幅）
+    cover_jungle: ['cover_jungle.png', 1, 1, 640, 360],
+    cover_beach: ['cover_beach.png', 1, 1, 640, 360],
+    cover_desert: ['cover_desert.png', 1, 1, 640, 360],
+    cover_citadel: ['cover_citadel.png', 1, 1, 640, 360],
   }
   const ART = {}
   for (const key of Object.keys(ART_SRC)) {
     const def = ART_SRC[key]
     const rec = { img: new Image(), ready: false, cols: def[1], rows: def[2], cw: def[3], ch: def[4] }
     rec.img.onload = () => { rec.ready = rec.img.naturalWidth > 0 }
-    rec.img.src = '/api/arcade/assets/metal/' + def[0] + '?v=14'
+    rec.img.src = '/api/arcade/assets/metal/' + def[0] + '?v=21'
     ART[key] = rec
   }
   const ART_FLASH = new Map()
@@ -791,6 +831,38 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const base = (phase === 2 ? BOSS_ATTACK_BASE[2] : BOSS_ATTACK_BASE[1]) * BOSS_ATTACK_SHRINK
     return Math.round((phase === 2 ? base * BOSS_PHASE2_BOOST : base) * 100) / 100
   }
+  // Boss 各招式的實際槍口／發射源（相對 bs.x/bs.y）：彈幕、槍口閃光與蓄力預警共用，對齊 bosses_sheet 雪碧圖
+  function bossMuzzle(bs, idx) {
+    if (bs.type === 'hermit') {
+      if (idx === 0) return { x: -46, y: -36 }
+      if (idx === 1) return { x: -30, y: -110 }
+      if (idx === 2) return { x: -58, y: -26 }
+      if (idx === 3) return { x: -58, y: -14 }
+    } else if (bs.type === 'scorpion') {
+      if (idx === 0) return { x: -44, y: -38 }
+      if (idx === 1) return { x: -20, y: -106 }
+      if (idx === 2) return { x: -56, y: -26 }
+      if (idx === 3) return { x: -56, y: -14 }
+    } else if (bs.type === 'gunship') {
+      if (idx === 0) return { x: -18, y: -12 }
+      if (idx === 1) return { x: -62, y: -34 }
+      if (idx === 2) return { x: -84, y: -48 }
+      if (idx === 3) return { x: -46, y: -10 }
+    } else {
+      if (idx === 0) return { x: -44, y: -34 }
+      if (idx === 1) return { x: -10, y: -74 }
+      if (idx === 2) return { x: -56, y: -26 }
+      if (idx === 3) return { x: -60, y: -14 }
+    }
+    return { x: -50, y: -34 }
+  }
+  // 預先抽下一招（不連續重複）：蓄力預警才能畫在真正要出招的槍口
+  function pickNextBossAttack(bs) {
+    const pool = bs.phase === 2 ? [0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 5]
+    let h = Math.floor(Math.random() * pool.length)
+    if (pool[h] === bs.attackIdx) h = (h + 1) % pool.length
+    return pool[h]
+  }
   // 各關牢籠底座高度（px，依 cage_sheet 繪製尺寸量測）
   const CAGE_BASE_LIFT = { jungle: 0, beach: 6, desert: 11, citadel: 6 }
 
@@ -829,13 +901,29 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const x0 = (W - (cw * 3 + gap * 2)) / 2
     return SUPPLY_ITEMS.map((it, i) => ({ x: x0 + i * (cw + gap), y: 108, w: cw, h: ch, idx: i }))
   }
-  // 大廳選人卡的畫布座標（640×360）
+  // 大廳選人卡的畫布座標（640×360，底部橫排，讓上方輪播封面照露出來）
   function charCardRects() {
-    const cw = 136
-    const ch = 150
-    const gap = 12
+    const cw = 142
+    const ch = 58
+    const gap = 10
     const x0 = (W - (cw * 4 + gap * 3)) / 2
-    return [0, 1, 2, 3].map((c) => ({ x: x0 + c * (cw + gap), y: 104, w: cw, h: ch }))
+    return [0, 1, 2, 3].map((c) => ({ x: x0 + c * (cw + gap), y: 292, w: cw, h: ch }))
+  }
+  // 大廳封面輪播：4 場景（每張 4 角色同框）＋該場景前景外框
+  const LOBBY_STAGE_ORDER = ['jungle', 'beach', 'desert', 'citadel']
+  const LOBBY_COVER_MS = 3800
+  let lobbyCoverIdx = 0
+  let lobbyCoverAt = performance.now()
+  let lobbyStageManual = false
+  let lobbyShownStage = ''
+  let lobbyPrevStage = ''
+  let lobbySwitchAt = 0
+  let lastLobbyRoomStage = ''
+  function resetLobbyCarousel() {
+    const idx = LOBBY_STAGE_ORDER.indexOf(selectedStageId)
+    lobbyCoverIdx = idx >= 0 ? idx : 0
+    lobbyCoverAt = performance.now()
+    lobbyStageManual = false
   }
   const charOf = (pl) => {
     const c = pl && pl.charId !== undefined && pl.charId !== null ? Number(pl.charId) : pl ? pl.slot : 0
@@ -1481,7 +1569,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         name: me.name || 'COMMANDO',
         slot: mySlot,
         charId: myChar,
-        x: 110 + mySlot * 50,
+        x: 240 + mySlot * 44, // 起點框景左側 25-35% 是濃密區，生成點放在框景漸淡區外讓角色立刻可見（首敵人在 450+）
         y: GROUND_Y,
         vx: 0,
         vy: 0,
@@ -1737,8 +1825,14 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
   function damageEnemy(en, dmg, isMelee = false) {
     if (!en.alive) return
     en.hp -= dmg
-    en.flash = 0.04
-    en.hitTimer = 0.14
+    en.flash = 0.085
+    // 受擊硬直＋擊退：重擊打得更遠、硬直更長，並中斷敵人下一發（MS 招牌「打斷」感）
+    en.kbVx = (en.x >= world.player.x ? 1 : -1) * (isMelee ? 170 : dmg >= 6 ? 140 : dmg >= 4 ? 95 : 55)
+    en.hitTimer = isMelee ? 0.22 : dmg >= 6 ? 0.2 : 0.14
+    en.fireCd = Math.max(en.fireCd || 0, en.hitTimer + (dmg >= 6 ? 0.35 : 0.12))
+    // 高傷害命中＝短停格（子彈連發不打斷節奏，重擊才有「鉸」的感覺）
+    if (dmg >= 6) world.hitStop = Math.max(world.hitStop, 0.05)
+    else if (dmg >= 4) world.hitStop = Math.max(world.hitStop, 0.022)
     spawnSpark(en.x, en.y - 20, isMelee ? '#ffffff' : '#fde047')
     if (en.hp <= 0) {
       en.alive = false
@@ -1860,6 +1954,8 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const prevPhase = b.phase
     b.hp = Math.max(0, b.hp - dmg)
     b.flash = 0.09
+    // 受擊微震（重擊更明顯）：讓每一發打在 Boss 上有實體感
+    b.stagger = Math.max(b.stagger || 0, dmg >= 6 ? 1 : 0.5)
     if ((b.weakT || 0) > 0) dmg *= 2
     pendingBossDamage += dmg
     world.player.score += dmg * 20
@@ -2233,6 +2329,82 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
   }
 
+  // POW 解救：感謝台詞池＋分數/硬幣等級＋隨機獎勵（每位俘虜給不同東西，不再固定護甲）
+  const POW_THANKS = [
+    ['THANK YOU!', '#4ade80'],
+    ['THANKS, FRIEND!', '#4ade80'],
+    ['謝謝你，朋友!', '#38bdf8'],
+    ['自由啦!!', '#38bdf8'],
+    ['下次換我救你!', '#fbbf24'],
+    ['敬你，戰友!', '#f472b6']
+  ]
+  const rollPowReward = () => {
+    const r = Math.random()
+    if (r < 0.1) return { score: 2000, coin: 15, lucky: true }
+    if (r < 0.4) return { score: 1500, coin: 10, lucky: false }
+    return { score: 1000, coin: 5, lucky: false }
+  }
+  // POW 隨機獎勵池（加權）：每位俘虜給不同禮物；牢籠俘虜／LUCKY POW 效果加倍
+  const POW_BONUS = [
+    {
+      w: 24,
+      color: '#93c5fd',
+      give: (p, m) => {
+        if ((p.armor || 0) < ARMOR_MAX) {
+          p.armor += m
+          p.armorGlow = 1
+          return 'ARMOR+' + m
+        }
+        return 'ARMOR MAX'
+      }
+    },
+    {
+      w: 18,
+      color: '#38bdf8',
+      give: (p, m) => {
+        p.grenades = Math.min(10, (p.grenades || 0) + 2 * m)
+        return '+' + 2 * m + ' BOMBS'
+      }
+    },
+    {
+      w: 16,
+      color: '#facc15',
+      give: (p, m) => {
+        if (p.weapon !== 'P' && WEAPONS[p.weapon]) {
+          p.ammo = Math.min(999, p.ammo + WEAPONS[p.weapon].ammoAdd * m)
+          return 'AMMO REFILL'
+        }
+        p.grenades = Math.min(10, (p.grenades || 0) + 2 * m)
+        return '+' + 2 * m + ' BOMBS'
+      }
+    },
+    {
+      w: 16,
+      color: '#fb923c',
+      give: (p, m) => {
+        p.invulnTimer = Math.max(p.invulnTimer || 0, 1.2)
+        p.score += 800 * m
+        return 'RATION +' + 800 * m
+      }
+    },
+    {
+      w: 26,
+      color: '#fde047',
+      give: (p, m) => {
+        p.score += 600 * m
+        return 'BONUS +' + 600 * m
+      }
+    }
+  ]
+  const rollPowBonus = () => {
+    let r = Math.random() * POW_BONUS.reduce((s, b) => s + b.w, 0)
+    for (const b of POW_BONUS) {
+      r -= b.w
+      if (r <= 0) return b
+    }
+    return POW_BONUS[0]
+  }
+
   function rescuePow(pow) {
     if (!pow.tied) return
     if (pow.caged && pow.cageHp > 0) {
@@ -2242,20 +2414,27 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const fromCage = Boolean(pow.cageBroken)
     pow.tied = false
     pow.rescued = true
-    pow.saluteTimer = 1.05
+    pow.saluteTimer = 1.05 + Math.random() * 0.45
     pow.dropPending = true
     const p = world.player
     p.pows += 1
     p.stagePows = (p.stagePows || 0) + 1
-    p.score += fromCage ? 2000 : 1000
-    p.coins = (p.coins || 0) + 5
-    const gain = fromCage ? 2 : 1
-    const before = p.armor || 0
-    p.armor = Math.min(ARMOR_MAX, before + gain)
-    p.armorGlow = 1
+    const tier = rollPowReward()
+    const score = fromCage ? tier.score * 2 : tier.score
+    const coin = fromCage ? tier.coin * 2 : tier.coin
+    p.score += score
+    p.coins = (p.coins || 0) + coin
+    // 隨機獎勵：每位俘虜給不同禮物（牢籠俘虜／LUCKY POW 效果加倍）
+    const bonus = rollPowBonus()
+    const mult = (fromCage ? 2 : 1) + (tier.lucky ? 1 : 0)
+    const bonusTxt = bonus.give(p, mult)
     pendingRescued.add(pow.id)
-    const armorTxt = p.armor > before ? ' ARMOR+' + (p.armor - before) : ''
-    addFloatText(pow.x, pow.y - 46, 'THANK YOU! +' + (fromCage ? 2000 : 1000) + armorTxt + ' COIN+5', '#4ade80')
+    // 俘虜演出（敬禮→掏寶→狂奔）期間護盾淡出，不擋視覺焦點
+    world.shieldRestUntil = world.time + 2.6
+    const thanks = POW_THANKS[Math.floor(Math.random() * POW_THANKS.length)]
+    addFloatText(pow.x, pow.y - 46, thanks[0] + ' +' + score + ' COIN+' + coin, thanks[1])
+    addFloatText(pow.x, pow.y - 58, bonusTxt, bonus.color)
+    if (tier.lucky) addFloatText(pow.x, pow.y - 70, '★ LUCKY POW!', '#fbbf24')
     playSfx('pow')
   }
 
@@ -2372,9 +2551,21 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       p.crouch = keys.down && p.onGround && !p.inTank
 
       const speed = p.inTank ? 155 : (p.crouch ? 0 : 175)
-      p.vx = move * speed
+      // 移動慣性：加速比煞車略快，約 100ms 到頂速——保留 MS 的輕快但有重量
+      const targetVx = move * speed
+      const vxK = targetVx === 0 ? 11 : 15
+      p.vx += (targetVx - p.vx) * Math.min(1, dt * vxK)
+      if (targetVx === 0 && Math.abs(p.vx) < 2) p.vx = 0
 
-      if (keys.jump && !prevKeys.jump && p.onGround) {
+      // 土狼時間 0.09s＋跳躍緩衝 0.12s：邊緣跳、落地前預跳都能接住
+      if (p.onGround) p.coyote = 0.09
+      else if (p.coyote > 0) p.coyote = Math.max(0, p.coyote - dt)
+      if (keys.jump && !prevKeys.jump) p.jumpBuf = 0.12
+      else if (p.jumpBuf > 0) p.jumpBuf = Math.max(0, p.jumpBuf - dt)
+
+      if (p.jumpBuf > 0 && p.coyote > 0) {
+        p.jumpBuf = 0
+        p.coyote = 0
         p.vy = p.inTank ? -355 : -428
         p.onGround = false
         if (p.inTank && !tk.destroyed) {
@@ -2389,6 +2580,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (keys.fire && p.fireCd <= 0) fireWeapon()
 
       p.vy += 960 * dt
+      // 跳躍手感：上升中放鍵即截斷（輕跳）；按住跳僅在頂點附近略緩，避免等速飄降的懸浮感
+      if (p.vy < -150 && !keys.jump) p.vy = -150
+      if (p.vy > 300 && keys.jump && !p.inTank) p.vy = 300
       const prevY = p.y
       const inWaterDrag = world.stage.id === 'jungle' && p.y >= GROUND_Y - 2 && world.waterZones && world.waterZones.some((wz) => p.x >= wz.x && p.x <= wz.x + wz.w)
       p.x += p.vx * (inWaterDrag ? 0.78 : 1) * dt
@@ -2443,7 +2637,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       const activeAmbush = world.ambushes && world.ambushes.find((a) => a.active)
       const blockingWell = world.oilWells && world.oilWells.find((ow) => !ow.destroyed)
       const minX = world.cameraX + 20
-      let maxX = activeAmbush ? activeAmbush.lockCamX + W - 24 : world.boss.active ? world.stage.bossX + 240 : world.stage.length
+      let maxX = activeAmbush ? activeAmbush.lockCamX + W - 24 : world.boss.active ? world.stage.bossX + 340 : world.stage.length
       maxX = Math.min(maxX, world.cameraX + W - 28)
       if (blockingWell) maxX = Math.min(maxX, blockingWell.x - 36)
       if (minX > maxX) p.x = maxX
@@ -2925,6 +3119,11 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         en.x += dxSync * Math.min(1, dt * 12)
         if (en.ty !== undefined) en.y += (en.ty - en.y) * Math.min(1, dt * 12)
         if (Math.abs(dxSync) > 1.2) en.moving = true
+      } else if ((en.kbVx || 0) !== 0) {
+        // 受擊擊退（房主／單機端；隊友端由房主座標同步補上）
+        en.x += en.kbVx * dt
+        en.kbVx *= Math.max(0, 1 - dt * 7)
+        if (Math.abs(en.kbVx) < 8) en.kbVx = 0
       }
       en.facing = dist >= 0 ? -1 : 1
       en.anim += dt * 7
@@ -3096,6 +3295,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     if (bs.active && !bs.dead) {
       if (bs.flash > 0) bs.flash = Math.max(0, bs.flash - dt)
       if (bs.recoil > 0) bs.recoil = Math.max(0, bs.recoil - dt * 5)
+      if ((bs.stagger || 0) > 0) bs.stagger = Math.max(0, bs.stagger - dt * 5)
       if ((bs.lungeT || 0) > 0) bs.lungeT = Math.max(0, bs.lungeT - dt)
       bs.phase = bs.hp < bs.maxHp * 0.5 ? 2 : 1
       bs.hoverT += dt
@@ -3142,17 +3342,18 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       const bossAuthority = localMode || !roomState || !roomState.hostUid || roomState.hostUid === p.uid
       let bossEv = null
       if (bossAuthority && bs.attackTimer <= 0) {
-        // 出招：不連續重複；0–2 專屬招、3 橫掃光束、4 落石雨（二階段）、5 過熱破綻
+        // 出招：使用預抽的 bs.nextAttack（讓蓄力預警與實際招一致），不連續重複；0–2 專屬招、3 橫掃光束、4 落石雨（二階段）、5 過熱破綻
         bs.attackCount = (bs.attackCount || 0) + 1
         const pool = bs.phase === 2 ? [0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 5]
-        let h = Math.floor(Math.random() * pool.length)
-        if (pool[h] === bs.attackIdx) h = (h + 1) % pool.length
+        if (!pool.includes(bs.nextAttack) || bs.nextAttack === bs.attackIdx) bs.nextAttack = pickNextBossAttack(bs)
+        bs.attackIdx = bs.nextAttack
+        bs.nextAttack = pickNextBossAttack(bs)
         // 瞄準目標輪流挑存活隊員，不只打房主
         const cands = [[p.uid, p]].concat(Object.entries(world.remotes || {})).filter((c) => c[1] && c[1].alive)
         const pick = cands.length ? cands[Math.floor(Math.random() * cands.length)] : [p.uid, p]
         const tgt = pick[1]
         bs.seq = (bs.seq || 0) + 1
-        bossEv = { seq: bs.seq, idx: pool[h], tx: Math.round(tgt.x), ty: Math.round(tgt.y), gap: Math.floor(Math.random() * 6), hoverT: bs.hoverT, tu: pick[0] }
+        bossEv = { seq: bs.seq, idx: bs.attackIdx, tx: Math.round(tgt.x), ty: Math.round(tgt.y), gap: Math.floor(Math.random() * 6), hoverT: bs.hoverT, tu: pick[0], next: bs.nextAttack }
         if (!localMode) pendingBossAttack = bossEv
       } else if (!bossAuthority && world.remoteBossAttack && world.remoteBossAttack.seq > (bs.seq || 0)) {
         bossEv = world.remoteBossAttack
@@ -3162,17 +3363,27 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       if (bossEv) {
         bs.attackTimer = bossAttackInterval(bs.phase)
         bs.attackIdx = bossEv.idx
+        if (typeof bossEv.next === 'number') bs.nextAttack = bossEv.next
         const aimX = bossEv.tx
         const aimY = bossEv.ty
         bs.telegraph = 0
         bs.recoil = 1.0
         if (bs.attackIdx === 3) {
-          // 共通：貼地橫掃光束（跳起來或爬上 Boss 區平台閃避）
-          addFloatText(p.x, p.y - 70, '⚠ 跳起來閃！', '#f43f5e')
-          for (let k = 0; k < 4; k++) {
-            world.eBullets.push({ x: bs.x - 60 + k * 34, y: GROUND_Y - 14, vx: -230, vy: 0, r: 10, life: 5, color: '#f43f5e', isBeam: true })
+          // 共通：橫掃光束（地面 Boss 貼地發射，跳起來或爬上 Boss 區平台閃避）；空中 Boss 由機腹斜射落地，不再從地面憑空冒出
+          const mz = bossMuzzle(bs, 3)
+          if (bs.type === 'gunship') {
+            addFloatText(p.x, p.y - 70, '⚠ 光束斜射！', '#f43f5e')
+            for (let k = 0; k < 4; k++) {
+              world.eBullets.push({ x: bs.x + mz.x - 30 * k, y: bs.y + mz.y + 23 * k, vx: -230, vy: 150, r: 10, life: 5, color: '#f43f5e', isBeam: true })
+            }
+            spawnMuzzleFlash(bs.x + mz.x, bs.y + mz.y, Math.PI * 0.65, 36, '#fda4af')
+          } else {
+            addFloatText(p.x, p.y - 70, '⚠ 跳起來閃！', '#f43f5e')
+            for (let k = 0; k < 4; k++) {
+              world.eBullets.push({ x: bs.x + mz.x + k * 34, y: bs.y + mz.y, vx: -230, vy: 0, r: 10, life: 5, color: '#f43f5e', isBeam: true })
+            }
+            spawnMuzzleFlash(bs.x + mz.x - 4, bs.y + mz.y, Math.PI, 36, '#fda4af')
           }
-          spawnMuzzleFlash(bs.x - 64, GROUND_Y - 14, Math.PI, 36, '#fda4af')
           world.shake = Math.max(world.shake, 6)
           playSfx('shotgun')
         } else if (bs.attackIdx === 4) {
@@ -3182,7 +3393,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           const gap = bossEv.gap
           for (let k = 0; k < 6; k++) {
             if (k === gap) continue
-            world.eBullets.push({ x: world.stage.bossX - 190 + k * ((W - 100) / 5), y: -40 - k * 18, vx: 0, vy: 30, gravity: 240, r: 9, life: 5, color: '#a8a29e' })
+            world.eBullets.push({ x: world.stage.bossX - 190 + k * ((W - 100) / 5), y: -40 - k * 18, vx: 0, vy: 30, gravity: 240, r: 9, life: 5, color: '#a8a29e', fx: 'rock' })
           }
           playSfx('rocket')
         } else if (bs.attackIdx === 5) {
@@ -3196,18 +3407,20 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         } else if (bs.type === 'hermit') {
           if (bs.attackIdx === 0) {
             // M2 巨蟹：彈跳電漿球（落地彈跳 2 次）
+            const mz = bossMuzzle(bs, 0)
             for (let k = 0; k < (bs.phase === 2 ? 3 : 2); k++) {
-              world.eBullets.push({ x: bs.x - 46, y: bs.y - 36, vx: (-115 - k * 35) * diff, vy: -165 - k * 30, gravity: 480, bounces: 2, r: 7, life: 5.5, color: '#38bdf8' })
+              world.eBullets.push({ x: bs.x + mz.x, y: bs.y + mz.y, vx: (-115 - k * 35) * diff, vy: -165 - k * 30, gravity: 480, bounces: 2, r: 7, life: 5.5, color: '#38bdf8' })
             }
-            spawnMuzzleFlash(bs.x - 52, bs.y - 36, Math.PI, 24, '#f97316')
+            spawnMuzzleFlash(bs.x + mz.x - 6, bs.y + mz.y, Math.PI, 24, '#f97316')
             playSfx('shotgun')
           } else if (bs.attackIdx === 1) {
-            // M2 巨蟹：4 發錯落海灘迫砲彈
+            // M2 巨蟹：4 發錯落海灘迫砲彈（從背甲砲口噴出）
+            const mz = bossMuzzle(bs, 1)
             const count = bs.phase === 2 ? 4 : 3
             for (let k = 0; k < count; k++) {
-              world.eBullets.push({ x: bs.x - 16 + k * 14, y: bs.y - 76, vx: -80 - k * 48, vy: -245 - k * 18, gravity: 410, r: 7, life: 5, color: '#fb923c' })
+              world.eBullets.push({ x: bs.x + mz.x + k * 12, y: bs.y + mz.y, vx: -80 - k * 48, vy: -245 - k * 18, gravity: 410, r: 7, life: 5, color: '#fb923c' })
             }
-            spawnMuzzleFlash(bs.x - 12, bs.y - 80, -Math.PI * 0.65, 22, '#f97316')
+            spawnMuzzleFlash(bs.x + mz.x - 4, bs.y + mz.y + 2, -Math.PI * 0.65, 22, '#f97316')
             playSfx('rocket')
           } else {
             // M2 巨蟹：巨螯前衝＋雙低空光束
@@ -3221,21 +3434,23 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         } else if (bs.type === 'scorpion') {
           if (bs.attackIdx === 0) {
             // M3 沙漠蠍王：5 向扇形破片彈幕
+            const mz = bossMuzzle(bs, 0)
             for (let k = -2; k <= 2; k++) {
-              const dx = aimX - bs.x
-              const dy = (aimY - 22) - (bs.y - 38)
+              const dx = aimX - (bs.x + mz.x)
+              const dy = (aimY - 22) - (bs.y + mz.y)
               const a = Math.atan2(dy, dx) + k * 0.19
-              world.eBullets.push({ x: bs.x - 44, y: bs.y - 38, vx: Math.cos(a) * 145 * diff, vy: Math.sin(a) * 145 * diff, r: 5.5, life: 5, color: '#facc15' })
+              world.eBullets.push({ x: bs.x + mz.x, y: bs.y + mz.y, vx: Math.cos(a) * 145 * diff, vy: Math.sin(a) * 145 * diff, r: 5.5, life: 5, color: '#facc15' })
             }
-            spawnMuzzleFlash(bs.x - 54, bs.y - 38, Math.PI, 26, '#fde047')
+            spawnMuzzleFlash(bs.x + mz.x - 10, bs.y + mz.y, Math.PI, 26, '#fde047')
             playSfx('hmg')
           } else if (bs.attackIdx === 1) {
-            // M3 沙漠蠍王：溫和追蹤刺針飛彈
+            // M3 沙漠蠍王：溫和追蹤刺針飛彈（從尾刺砲口發射）
+            const mz = bossMuzzle(bs, 1)
             const count = bs.phase === 2 ? 3 : 2
             for (let k = 0; k < count; k++) {
-              world.eBullets.push({ x: bs.x - 16, y: bs.y - 82, vx: -105 - k * 25, vy: -95 + k * 30, homing: true, homingT: 1.8, homeUid: bossEv.tu, r: 6.5, life: 5, color: '#f97316' })
+              world.eBullets.push({ x: bs.x + mz.x, y: bs.y + mz.y, vx: -105 - k * 25, vy: -95 + k * 30, homing: true, homingT: 1.8, homeUid: bossEv.tu, r: 6.5, life: 5, color: '#f97316' })
             }
-            spawnMuzzleFlash(bs.x - 16, bs.y - 82, -Math.PI * 0.75, 24, '#f97316')
+            spawnMuzzleFlash(bs.x + mz.x - 2, bs.y + mz.y + 2, -Math.PI * 0.75, 24, '#f97316')
             playSfx('rocket')
           } else {
             // M3 沙漠蠍王：高速連發電磁砲
@@ -3247,53 +3462,63 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
           }
         } else if (bs.type === 'gunship') {
           if (bs.attackIdx === 0) {
-            // M4 赤紅女武神：地毯式空投炸彈
+            // M4 赤紅女武神：地毯式空投炸彈（從機腹彈艙投下）
+            const mz = bossMuzzle(bs, 0)
             const count = bs.phase === 2 ? 5 : 4
             for (let k = 0; k < count; k++) {
-              world.eBullets.push({ x: bs.x - 60 + k * 32, y: bs.y + 18, vx: -40 + (k - 1.5) * 28, vy: 35, gravity: 380, r: 7, life: 4.5, color: '#ef4444' })
+              const off = k - (count - 1) / 2
+              world.eBullets.push({ x: bs.x + mz.x + off * 30, y: bs.y + mz.y, vx: off * 28, vy: 35, gravity: 380, r: 7, life: 4.5, color: '#ef4444' })
             }
-            spawnMuzzleFlash(bs.x - 10, bs.y + 18, Math.PI * 0.5, 24, '#f97316')
+            spawnMuzzleFlash(bs.x + mz.x, bs.y + mz.y, Math.PI * 0.5, 24, '#f97316')
             playSfx('rocket')
           } else if (bs.attackIdx === 1) {
-            // M4 赤紅女武神：4 發斜下火神機砲連射
-            const dx = aimX - bs.x
-            const dy = (aimY - 20) - (bs.y + 10)
+            // M4 赤紅女武神：4 發斜下火神機砲連射（從機首下方砲口）
+            const mz = bossMuzzle(bs, 1)
+            const dx = aimX - (bs.x + mz.x)
+            const dy = (aimY - 20) - (bs.y + mz.y)
             const baseA = Math.atan2(dy, dx)
             for (let k = -1.5; k <= 1.5; k += 1) {
               const a = baseA + k * 0.16
-              world.eBullets.push({ x: bs.x - 36, y: bs.y + 10, vx: Math.cos(a) * 155 * diff, vy: Math.sin(a) * 155 * diff, r: 5.5, life: 5, color: '#fb7185' })
+              world.eBullets.push({ x: bs.x + mz.x, y: bs.y + mz.y, vx: Math.cos(a) * 155 * diff, vy: Math.sin(a) * 155 * diff, r: 5.5, life: 5, color: '#fb7185' })
             }
-            spawnMuzzleFlash(bs.x - 42, bs.y + 10, baseA, 24, '#fb7185')
+            spawnMuzzleFlash(bs.x + mz.x - 6, bs.y + mz.y, baseA, 24, '#fb7185')
             playSfx('hmg')
           } else {
-            // M4 赤紅女武神：雙聯裝追蹤等離子光彈
-            const dx = aimX - (bs.x - 48)
-            const dy = (aimY - 20) - (bs.y + 18)
-            const l = Math.hypot(dx, dy) || 1
-            world.eBullets.push({ x: bs.x - 48, y: bs.y + 18, vx: (dx / l) * 185 * diff, vy: (dy / l) * 185 * diff, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
-            world.eBullets.push({ x: bs.x - 24, y: bs.y + 18, vx: (dx / l) * 175 * diff, vy: (dy / l) * 175 * diff, r: 7, life: 4.5, color: '#7dd3fc', isBeam: true })
-            spawnMuzzleFlash(bs.x - 48, bs.y + 18, Math.atan2(dy, dx), 32, '#fb923c')
+            // M4 赤紅女武神：雙聯裝追蹤等離子光彈（機首主砲＋下顎副砲各一發）
+            const m1 = bossMuzzle(bs, 2)
+            const m2 = { x: -62, y: -34 }
+            const d1x = aimX - (bs.x + m1.x)
+            const d1y = (aimY - 20) - (bs.y + m1.y)
+            const l1 = Math.hypot(d1x, d1y) || 1
+            const d2x = aimX - (bs.x + m2.x)
+            const d2y = (aimY - 20) - (bs.y + m2.y)
+            const l2 = Math.hypot(d2x, d2y) || 1
+            world.eBullets.push({ x: bs.x + m1.x, y: bs.y + m1.y, vx: (d1x / l1) * 185 * diff, vy: (d1y / l1) * 185 * diff, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
+            world.eBullets.push({ x: bs.x + m2.x, y: bs.y + m2.y, vx: (d2x / l2) * 175 * diff, vy: (d2y / l2) * 175 * diff, r: 7, life: 4.5, color: '#7dd3fc', isBeam: true })
+            spawnMuzzleFlash(bs.x + m2.x - 4, bs.y + m2.y, Math.atan2(d2y, d2x), 32, '#fb923c')
             world.shake = Math.max(world.shake, 5)
             playSfx('shotgun')
           }
         } else {
           // M1 鐵壁巨獸（5 發扇形雙機砲／迫擊砲＋二階段增援小兵／重砲光束）
           if (bs.attackIdx === 0) {
-            const dx = aimX - bs.x
-            const dy = (aimY - 22) - (bs.y - 34)
+            const mz = bossMuzzle(bs, 0)
+            const dx = aimX - (bs.x + mz.x)
+            const dy = (aimY - 22) - (bs.y + mz.y)
             const baseA = Math.atan2(dy, dx)
             for (let k = -2; k <= 2; k++) {
               const a = baseA + k * 0.18
-              world.eBullets.push({ x: bs.x - 42, y: bs.y - 34, vx: Math.cos(a) * 135 * diff, vy: Math.sin(a) * 135 * diff, r: 6, life: 5, color: '#fb7185' })
+              world.eBullets.push({ x: bs.x + mz.x, y: bs.y + mz.y, vx: Math.cos(a) * 135 * diff, vy: Math.sin(a) * 135 * diff, r: 6, life: 5, color: '#fb7185' })
             }
-            spawnMuzzleFlash(bs.x - 52, bs.y - 34, Math.PI, 24, '#fb7185')
+            spawnMuzzleFlash(bs.x + mz.x - 8, bs.y + mz.y, Math.PI, 24, '#fb7185')
             playSfx('hmg')
           } else if (bs.attackIdx === 1) {
+            const mz = bossMuzzle(bs, 1)
             const count = bs.phase === 2 ? 3 : 2
             for (let k = 0; k < count; k++) {
               world.eBullets.push({
-                x: bs.x - 10 + k * 20,
-                y: bs.y - 72,
+                x: bs.x + mz.x + k * 20,
+                y: bs.y + mz.y,
                 vx: -90 - k * 55,
                 vy: -260,
                 gravity: 400,
@@ -3321,14 +3546,15 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
                 bossAdd: true,
               })
             }
-            spawnMuzzleFlash(bs.x - 10, bs.y - 78, -Math.PI * 0.65, 22, '#f97316')
+            spawnMuzzleFlash(bs.x + mz.x, bs.y + mz.y - 4, -Math.PI * 0.65, 22, '#f97316')
             playSfx('rocket')
           } else {
-            const shotY = GROUND_Y - 26
-            world.eBullets.push({ x: bs.x - 56, y: shotY, vx: -175 * diff, vy: 0, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
-            spawnMuzzleFlash(bs.x - 62, shotY, Math.PI, 32, '#fb923c')
+            const mz = bossMuzzle(bs, 2)
+            const shotY = bs.y + mz.y
+            world.eBullets.push({ x: bs.x + mz.x, y: shotY, vx: -175 * diff, vy: 0, r: 8, life: 4.5, color: '#38bdf8', isBeam: true })
+            spawnMuzzleFlash(bs.x + mz.x - 6, shotY, Math.PI, 32, '#fb923c')
             if (world.shockwaves) {
-              world.shockwaves.push({ x: bs.x - 56, y: shotY, r: 6, maxR: 42, life: 0.25, maxLife: 0.25, color: '#fb923c' })
+              world.shockwaves.push({ x: bs.x + mz.x, y: shotY, r: 6, maxR: 42, life: 0.25, maxLife: 0.25, color: '#fb923c' })
             }
             world.shake = Math.max(world.shake, 5)
             playSfx('shotgun')
@@ -4027,23 +4253,95 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
   }
 
-  // 手繪關卡背景：鏡像無縫拼接＋慢速視差捲動
+  // 手繪關卡背景：無縫循環拼貼＋慢速視差捲動
+  // 舊版鏡像拼接會在圖邊形成明顯的對稱摺線（主視覺位於畫面中央的構圖會被鏡像成蝴蝶狀）；
+  // 這裡改把左右邊緣做交叉淡化（交叉帶寬＝寬度 15%），再線性平鋪，接縫處只有平滑過渡、沒有鏡像軸。
+  const SEAM_TILES = new Map()
+  function seamlessLoopTile(img, blendFrac) {
+    const cached = SEAM_TILES.get(img)
+    if (cached && cached.blendFrac === blendFrac) return cached
+    const W0 = img.naturalWidth
+    const H0 = img.naturalHeight
+    const B = Math.max(4, Math.min(Math.round(W0 * blendFrac), Math.floor(W0 / 2) - 1))
+    const T = W0 - B
+    const mid = T - B
+    const sc = document.createElement('canvas')
+    sc.width = W0
+    sc.height = H0
+    const sg = sc.getContext('2d')
+    sg.drawImage(img, 0, 0)
+    const sd = sg.getImageData(0, 0, W0, H0).data
+    const out = document.createElement('canvas')
+    out.width = T
+    out.height = H0
+    const og = out.getContext('2d')
+    const od = og.createImageData(T, H0)
+    const dst = od.data
+    for (let y = 0; y < H0; y++) {
+      const rowBase = y * W0 * 4
+      const outBase = y * T * 4
+      for (let x = 0; x < T; x++) {
+        const oi = outBase + x * 4
+        if (x < mid) {
+          const si = rowBase + (x + B) * 4
+          dst[oi] = sd[si]
+          dst[oi + 1] = sd[si + 1]
+          dst[oi + 2] = sd[si + 2]
+          dst[oi + 3] = sd[si + 3]
+        } else {
+          const u = x - mid
+          let t = u / (B - 1)
+          t = t * t * (3 - 2 * t)
+          const si1 = rowBase + (T + u) * 4
+          const si2 = rowBase + u * 4
+          const a1 = sd[si1 + 3] / 255
+          const a2 = sd[si2 + 3] / 255
+          const oa = a1 * (1 - t) + a2 * t
+          if (oa <= 0.0001) {
+            dst[oi] = 0
+            dst[oi + 1] = 0
+            dst[oi + 2] = 0
+            dst[oi + 3] = 0
+          } else {
+            const w1 = (a1 * (1 - t)) / oa
+            const w2 = (a2 * t) / oa
+            dst[oi] = Math.round(sd[si1] * w1 + sd[si2] * w2)
+            dst[oi + 1] = Math.round(sd[si1 + 1] * w1 + sd[si2 + 1] * w2)
+            dst[oi + 2] = Math.round(sd[si1 + 2] * w1 + sd[si2 + 2] * w2)
+            dst[oi + 3] = Math.round(oa * 255)
+          }
+        }
+      }
+    }
+    og.putImageData(od, 0, 0)
+    const entry = { canvas: out, tileW: T, blendFrac }
+    SEAM_TILES.set(img, entry)
+    return entry
+  }
+
+  function drawLoopStrip(img, blendFrac, off, dy = 0) {
+    const tile = seamlessLoopTile(img, blendFrac)
+    const tw = tile.tileW
+    const th = tile.canvas.height
+    const o = ((off % tw) + tw) % tw
+    ctx.save()
+    ctx.translate(-o, dy)
+    ctx.imageSmoothingEnabled = false
+    for (let x = 0; x < W + tw; x += tw) ctx.drawImage(tile.canvas, x, 0, tw, th)
+    ctx.restore()
+  }
+
   function drawArtBackdrop(st, camX) {
     const a = ART['bg_' + st.id]
     if (!a || !a.ready) return false
-    const tileW = 640
-    const span = tileW * 2
-    const off = (((camX * 0.12) % span) + span) % span
-    ctx.save()
-    ctx.translate(-off, 0)
-    ctx.drawImage(a.img, 0, 0, 640, 360)
-    ctx.save()
-    ctx.translate(tileW * 2, 0)
-    ctx.scale(-1, 1)
-    ctx.drawImage(a.img, 0, 0, 640, 360)
-    ctx.restore()
-    ctx.drawImage(a.img, tileW * 2, 0, 640, 360)
-    ctx.restore()
+    drawLoopStrip(a.img, 0.15, camX * 0.12)
+
+    // 動態雲霧層（視差 0.045 慢於背景＋緩速漂移，疊出遠景層次）
+    const cl = ART['cl_' + st.id]
+    if (cl && cl.ready) {
+      const t = world ? world.time : 0
+      drawLoopStrip(cl.img, 0.15, camX * 0.045 + t * 6)
+    }
     return true
   }
 
@@ -4635,17 +4933,36 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
     ctx.restore()
 
-    // 護甲光圈（僅本機玩家；層數越多越亮，受擊／獲得時閃亮）
+    // 護甲護盾（僅本機玩家；AI 像素盾雪碧圖 4 格旋轉動畫，層數越多越亮，受擊／獲得時閃亮）
     if (pl === world.player && (pl.armor || 0) > 0 && pl.alive) {
-      const aA = 0.16 + pl.armor * 0.08 + (pl.armorGlow || 0) * 0.4 + Math.sin(world.time * 5) * 0.04
-      ctx.save()
-      ctx.globalCompositeOperation = 'lighter'
-      ctx.strokeStyle = 'rgba(96, 165, 250, ' + aA.toFixed(3) + ')'
-      ctx.lineWidth = 2
-      ctx.beginPath()
-      ctx.ellipse(pl.x - world.cameraX, pl.y - (crouch ? 16 : 24), 17, crouch ? 20 : 28, 0, 0, Math.PI * 2)
-      ctx.stroke()
-      ctx.restore()
+      const scx = Math.round(pl.x - world.cameraX)
+      let saMul = TUNE.shieldAlpha ?? 0.3
+      // 俘虜演出（敬禮→掏寶→狂奔）期間護盾淡出，不擋視覺焦點
+      if (world.time < (world.shieldRestUntil || 0)) saMul *= TUNE.shieldRestFade ?? 0.12
+      const sa = Math.min(1, (0.62 + Math.min(3, pl.armor) * 0.1 + (pl.armorGlow || 0) * 0.34) * saMul)
+      const ssz = (TUNE.shieldSize ?? (crouch ? 84 : 100)) + (pl.armorGlow || 0) * 4
+      // 圓心上提 TUNE.shieldLift 比例：氣泡環住上半身、頭頂在氣泡中上區
+      const scy = Math.round(pl.y - (crouch ? 12 : 16) - ssz * TUNE.shieldLift)
+      if (artReady('shield')) {
+        const sCol = Math.floor(world.time * 7) % 2
+        const sRow = Math.floor(world.time * 7 / 2) % 2
+        ctx.save()
+        ctx.imageSmoothingEnabled = false
+        ctx.globalAlpha = sa
+        ctx.drawImage(ART['shield'].img, sCol * 64, sRow * 64, 64, 64, Math.round(scx - ssz / 2), Math.round(scy - ssz / 2), Math.round(ssz), Math.round(ssz))
+        ctx.restore()
+      } else {
+        // 降級：離散像素橢圓環
+        ctx.save()
+        ctx.fillStyle = 'rgba(56, 189, 248, ' + sa.toFixed(2) + ')'
+        const rx = Math.round(ssz * (crouch ? 0.2 : 0.17))
+        const ry = Math.round(ssz * (crouch ? 0.24 : 0.27))
+        for (let k = 0; k < 24; k++) {
+          const ang = (k / 24) * Math.PI * 2
+          ctx.fillRect(Math.round(scx + Math.cos(ang) * rx) - 2, Math.round(scy + Math.sin(ang) * ry) - 2, 4, 4)
+        }
+        ctx.restore()
+      }
     }
 
     // 頭頂名牌：玩家代表色底＋白字＋指向角色的小三角；自己標 YOU；隊友附武器簡寫與護甲格
@@ -5005,15 +5322,42 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     ctx.restore()
   }
 
+  // 像素風 Boss 光束蓄力預警：離散像素虛線沿射線行進（不用平滑發光線）
+  function drawPixelWarnBeam(x1, y1, x2, y2, progress) {
+    const dx = x2 - x1
+    const dy = y2 - y1
+    const len = Math.hypot(dx, dy) || 1
+    const ux = dx / len
+    const uy = dy / len
+    const pulse = 0.6 + Math.sin(world.time * 42) * 0.4
+    const step = 12
+    const march = (world.time * 90) % step
+    ctx.save()
+    for (let d = 4 - march; d < len; d += step) {
+      const dd = Math.max(0, d)
+      const px = Math.round(x1 + ux * dd)
+      const py = Math.round(y1 + uy * dd)
+      if (px < -10 || px > W + 10 || py < -10 || py > H + 10) continue
+      ctx.fillStyle = 'rgba(8, 25, 48, ' + (0.55 + progress * 0.35).toFixed(2) + ')'
+      ctx.fillRect(px - 4, py - 3, 8, 6)
+      ctx.fillStyle = 'rgba(125, 211, 252, ' + (0.5 + progress * 0.4 * pulse).toFixed(2) + ')'
+      ctx.fillRect(px - 3, py - 2, 6, 4)
+      ctx.fillStyle = 'rgba(240, 249, 255, ' + (0.45 + progress * 0.5).toFixed(2) + ')'
+      ctx.fillRect(px - 1, py - 1, 2, 2)
+    }
+    ctx.restore()
+  }
+
   function drawBoss(bs) {
     if (!bs.active || (bs.dead && bs.deathTimer <= 0)) return
     const x = Math.round(bs.x - world.cameraX)
     const y = Math.round(bs.y)
     const flash = bs.flash > 0
     const rec = (bs.recoil || 0) * 8
+    const sg = (bs.stagger || 0) * 4
 
     ctx.save()
-    ctx.translate(x + rec * 0.35, y)
+    ctx.translate(x + rec * 0.35 + (sg > 0 ? (Math.random() - 0.5) * sg : 0), y + (sg > 0 ? (Math.random() - 0.5) * sg * 0.7 : 0))
 
     const artBosses = artReady('bosses')
     if (artBosses) {
@@ -5171,31 +5515,50 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.fillRect(-22, -91, 6, 5)
     }
 
-    // 高對比攻擊蓄力預警
+    // 高對比攻擊蓄力預警：位置與實際出招共用 bossMuzzle，畫在真正會開火的槍口（落石／過熱不畫）
+    // 統一走 AI 像素特效雪碧圖＋離散像素虛線，和 16-bit 手繪風格一致
     if (bs.telegraph > 0 && !bs.dead) {
-      const pulse = 0.55 + Math.sin(world.time * 42) * 0.45
-      if (bs.nextAttack === 2) {
-        const ly = bs.type === 'gunship' ? 18 : -26
-        ctx.fillStyle = 'rgba(56, 189, 248, ' + (0.28 + bs.telegraph * 0.45 * pulse).toFixed(2) + ')'
-        ctx.fillRect(-620, ly - 3, 560, 6)
-        ctx.fillStyle = 'rgba(224, 242, 254, ' + (0.5 + bs.telegraph * 0.5).toFixed(2) + ')'
-        ctx.fillRect(-620, ly - 1, 560, 2)
-        const orbR = 6 + bs.telegraph * 11
-        ctx.fillStyle = '#38bdf8'
-        ctx.beginPath()
-        ctx.arc(-58, ly, orbR, 0, Math.PI * 2)
-        ctx.fill()
-        ctx.fillStyle = '#ffffff'
-        ctx.beginPath()
-        ctx.arc(-58, ly, orbR * 0.52, 0, Math.PI * 2)
-        ctx.fill()
-      } else {
-        const cy = bs.nextAttack === 1 ? (bs.type === 'gunship' ? 0 : -76) : -34
-        const cx = bs.nextAttack === 1 ? -10 : -50
-        ctx.fillStyle = 'rgba(251, 146, 60, ' + (0.4 + bs.telegraph * 0.6 * pulse).toFixed(2) + ')'
-        ctx.beginPath()
-        ctx.arc(cx, cy, 5 + bs.telegraph * 8, 0, Math.PI * 2)
-        ctx.fill()
+      const pulse = 0.6 + Math.sin(world.time * 42) * 0.4
+      const na = bs.nextAttack
+      const artFx = artReady('bossfx')
+      if (na === 3) {
+        const mz = bossMuzzle(bs, 3)
+        const isGun = bs.type === 'gunship'
+        const ex = isGun ? mz.x - 420 : mz.x - 560
+        const ey = isGun ? mz.y + 274 : mz.y
+        drawPixelWarnBeam(mz.x, mz.y, ex, ey, bs.telegraph)
+        if (artFx) {
+          const sz = Math.round(24 + bs.telegraph * 26 + pulse * 4)
+          ctx.save()
+          ctx.imageSmoothingEnabled = false
+          // 青藍蓄力球（col 1, row 1）
+          ctx.drawImage(ART['bossfx'].img, 48, 48, 48, 48, Math.round(mz.x - sz / 2), Math.round(mz.y - sz / 2), sz, sz)
+          ctx.restore()
+        } else {
+          ctx.fillStyle = '#0c4a6e'
+          ctx.fillRect(Math.round(mz.x - 10), Math.round(mz.y - 10), 20, 20)
+          ctx.fillStyle = '#38bdf8'
+          ctx.fillRect(Math.round(mz.x - 7), Math.round(mz.y - 7), 14, 14)
+          ctx.fillStyle = '#ffffff'
+          ctx.fillRect(Math.round(mz.x - 3), Math.round(mz.y - 3), 6, 6)
+        }
+      } else if (na >= 0 && na <= 2) {
+        const mz = bossMuzzle(bs, na)
+        if (artFx) {
+          const sz = Math.round(20 + bs.telegraph * 28 + pulse * 5)
+          ctx.save()
+          ctx.imageSmoothingEnabled = false
+          // 橘黃蓄力球（col 0, row 1）
+          ctx.drawImage(ART['bossfx'].img, 0, 48, 48, 48, Math.round(mz.x - sz / 2), Math.round(mz.y - sz / 2), sz, sz)
+          ctx.restore()
+        } else {
+          ctx.fillStyle = '#7c2d12'
+          ctx.fillRect(Math.round(mz.x - 8), Math.round(mz.y - 8), 16, 16)
+          ctx.fillStyle = '#fb923c'
+          ctx.fillRect(Math.round(mz.x - 5), Math.round(mz.y - 5), 10, 10)
+          ctx.fillStyle = '#fff7ed'
+          ctx.fillRect(Math.round(mz.x - 2), Math.round(mz.y - 2), 4, 4)
+        }
       }
     }
     ctx.restore()
@@ -5203,12 +5566,80 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
 
   function render() {
     if (!world) {
-      // 大廳：選人畫面（4 張角色卡可點選）＋隊員卡＋倒數
-      const previewId = (roomState && roomState.stageId) || selectedStageId || 'jungle'
+      // 大廳：4 場景封面照輪播（4 角色同框＋場景前景外框）＋底部選人卡＋隊員卡＋倒數
+      const now = performance.now()
+      const rs = roomState && roomState.stageId && STAGES[roomState.stageId] ? roomState.stageId : ''
+      if (rs && rs !== lastLobbyRoomStage) {
+        if (lastLobbyRoomStage && rs !== selectedStageId) {
+          selectedStageId = rs
+          lobbyStageManual = true
+        }
+        lastLobbyRoomStage = rs
+      }
+      let previewId
+      if (lobbyStageManual && STAGES[selectedStageId]) {
+        previewId = selectedStageId
+      } else {
+        const elapsed = Math.max(0, now - lobbyCoverAt)
+        if (elapsed >= LOBBY_COVER_MS) {
+          const steps = Math.floor(elapsed / LOBBY_COVER_MS)
+          lobbyCoverIdx = (lobbyCoverIdx + steps) % LOBBY_STAGE_ORDER.length
+          lobbyCoverAt += steps * LOBBY_COVER_MS
+        }
+        previewId = LOBBY_STAGE_ORDER[lobbyCoverIdx % LOBBY_STAGE_ORDER.length]
+      }
+      if (previewId !== lobbyShownStage) {
+        lobbyPrevStage = lobbyShownStage
+        lobbyShownStage = previewId
+        lobbySwitchAt = now
+      }
+      const fade = Math.min(1, Math.max(0, (now - lobbySwitchAt) / 420))
+      const drawLobbyArt = (stageId, alpha) => {
+        if (!stageId || alpha <= 0) return
+        const st = STAGES[stageId] || STAGES.jungle
+        ctx.save()
+        ctx.globalAlpha = alpha
+        if (!drawArt('cover_' + stageId, 0, 0, 0, 0, W, H, false)) {
+          drawBackground(st, 0)
+          ctx.fillStyle = 'rgba(0,0,0,0.35)'
+          ctx.fillRect(0, 0, W, H)
+        }
+        ctx.restore()
+      }
+      drawLobbyArt(lobbyPrevStage, 1)
+      drawLobbyArt(previewId, fade)
+      // 場景前景外框（fge_*）蓋在封面照上，形成各關卡專屬畫框
+      // 外框放大居中（TUNE.lobbyFrame）：左右前景被推出畫面邊緣，中央表演露出更多
+      const drawLobbyFrame = (stageId, alpha) => {
+        if (!stageId || alpha <= 0) return
+        const fs = TUNE.lobbyFrame || 1.3
+        const fw = Math.round(W * fs)
+        const fh = Math.round(H * fs)
+        const fx = Math.round((W - fw) / 2)
+        const fy = Math.round((H - fh) / 2)
+        ctx.save()
+        ctx.globalAlpha = alpha
+        if (!drawArt('fge_' + stageId, 0, 0, fx, fy, fw, fh, false)) {
+          drawArt('fg_' + stageId, 0, 0, fx, fy, fw, fh, false)
+        }
+        ctx.restore()
+      }
+      drawLobbyFrame(lobbyPrevStage, 1)
+      drawLobbyFrame(previewId, fade)
+
+      // 上下暗角讓標題／卡片文字清晰
+      let lg = ctx.createLinearGradient(0, 0, 0, 96)
+      lg.addColorStop(0, 'rgba(2,6,23,0.74)')
+      lg.addColorStop(1, 'rgba(2,6,23,0)')
+      ctx.fillStyle = lg
+      ctx.fillRect(0, 0, W, 96)
+      lg = ctx.createLinearGradient(0, 232, 0, H)
+      lg.addColorStop(0, 'rgba(2,6,23,0)')
+      lg.addColorStop(1, 'rgba(2,6,23,0.9)')
+      ctx.fillStyle = lg
+      ctx.fillRect(0, 232, W, H - 232)
+
       const previewSt = STAGES[previewId] || STAGES.jungle
-      drawBackground(previewSt, 0)
-      ctx.fillStyle = 'rgba(0,0,0,0.5)'
-      ctx.fillRect(0, 0, W, H)
       const lobbyPlayers = roomState && roomState.status !== 'playing' ? Object.values(roomState.players || {}).sort((a, b) => a.slot - b.slot) : []
       const meUid = (api.getMe ? api.getMe() : { uid: 'local' }).uid
       const meIn = lobbyPlayers.find((pl) => pl.uid === meUid)
@@ -5241,57 +5672,81 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       } else {
         ctx.textAlign = 'center'
         ctx.font = '900 26px monospace'
-        ctx.fillStyle = '#0f172a'
-        ctx.fillText('IRON SQUAD 鋼鐵突擊', W / 2 + 2, 40)
+        ctx.lineWidth = 4
+        ctx.strokeStyle = 'rgba(2,6,23,0.85)'
+        ctx.strokeText('IRON SQUAD 鋼鐵突擊', W / 2, 36)
         ctx.fillStyle = '#facc15'
-        ctx.fillText('IRON SQUAD 鋼鐵突擊', W / 2, 38)
+        ctx.fillText('IRON SQUAD 鋼鐵突擊', W / 2, 36)
+        ctx.lineWidth = 1
+      }
+      // 場景說明＋輪播圓點（點封面任處可切換場景）
+      const capY = lobbyPlayers.length ? 66 : 58
+      ctx.textAlign = 'left'
+      ctx.font = 'bold 12px sans-serif'
+      const capText = previewSt.name + '・BOSS：' + previewSt.bossName
+      const pillW = Math.round(ctx.measureText(capText).width + 74)
+      const pillX = Math.round(W / 2 - pillW / 2)
+      const pillY = capY - 13
+      ctx.fillStyle = 'rgba(2,6,23,0.74)'
+      ctx.fillRect(pillX, pillY, pillW, 22)
+      ctx.strokeStyle = 'rgba(148,163,184,0.55)'
+      ctx.lineWidth = 1
+      ctx.strokeRect(pillX + 0.5, pillY + 0.5, pillW - 1, 21)
+      ctx.fillStyle = '#bae6fd'
+      ctx.fillText(capText, pillX + 12, capY + 2)
+      for (let i = 0; i < LOBBY_STAGE_ORDER.length; i++) {
+        const on = LOBBY_STAGE_ORDER[i] === previewId
+        const dx = pillX + pillW - 12 - (LOBBY_STAGE_ORDER.length - 1 - i) * 11
+        ctx.beginPath()
+        ctx.arc(dx, capY - 2, on ? 3.6 : 2.4, 0, Math.PI * 2)
+        ctx.fillStyle = on ? '#facc15' : '#64748b'
+        ctx.fill()
       }
       ctx.textAlign = 'center'
-      ctx.fillStyle = '#bae6fd'
-      ctx.font = 'bold 13px sans-serif'
-      ctx.fillText(previewSt.name + '・BOSS：' + previewSt.bossName, W / 2, 72)
+      ctx.font = '900 13px sans-serif'
+      ctx.lineWidth = 3
+      ctx.strokeStyle = 'rgba(2,6,23,0.85)'
+      const promptText = '▼ 選擇角色 SELECT YOUR SOLDIER ▼'
+      ctx.strokeText(promptText, W / 2, capY + 30)
       ctx.fillStyle = '#facc15'
-      ctx.font = '900 15px sans-serif'
-      ctx.fillText('▼ 選擇角色 SELECT YOUR SOLDIER ▼', W / 2, 94)
+      ctx.fillText(promptText, W / 2, capY + 30)
+      ctx.lineWidth = 1
 
-      // 角色卡
+      // 角色卡（底部橫排）
       const rects = charCardRects()
       rects.forEach((rc, c) => {
         const cm = CHAR_META[c]
         const picked = c === myPick
         const pulse = picked ? 0.5 + 0.5 * Math.sin(performance.now() / 180) : 0
-        ctx.fillStyle = picked ? 'rgba(250, 204, 21, 0.18)' : 'rgba(15, 23, 42, 0.78)'
+        ctx.fillStyle = picked ? 'rgba(66, 32, 6, 0.9)' : 'rgba(15, 23, 42, 0.86)'
         ctx.fillRect(rc.x, rc.y, rc.w, rc.h)
         ctx.lineWidth = picked ? 3 : 1.5
-        ctx.strokeStyle = picked ? 'rgba(250, 204, 21, ' + (0.7 + pulse * 0.3).toFixed(2) + ')' : 'rgba(148, 163, 184, 0.6)'
+        ctx.strokeStyle = picked ? 'rgba(250, 204, 21, ' + (0.7 + pulse * 0.3).toFixed(2) + ')' : 'rgba(148, 163, 184, 0.65)'
         ctx.strokeRect(rc.x + 0.5, rc.y + 0.5, rc.w - 1, rc.h - 1)
-        const portrait = 104
-        const bob = picked ? Math.sin(performance.now() / 220) * 2 : 0
+        const portrait = 48
+        const bob = picked ? Math.sin(performance.now() / 220) * 1.5 : 0
         if (artReady(cm.artKey)) {
-          drawArt(cm.artKey, picked ? 0 : 0, picked ? 0 : 1, rc.x + (rc.w - portrait) / 2, rc.y + 6 + bob, portrait, portrait, false)
+          drawArt(cm.artKey, 0, picked ? 0 : 1, rc.x + 5, rc.y + 5 + bob, portrait, portrait, false)
         }
-        ctx.font = '900 15px sans-serif'
+        ctx.textAlign = 'left'
+        ctx.font = '900 14px sans-serif'
         ctx.fillStyle = picked ? '#facc15' : '#f1f5f9'
-        ctx.fillText(cm.name, rc.x + rc.w / 2, rc.y + rc.h - 30)
-        ctx.font = 'bold 10px sans-serif'
+        ctx.fillText(cm.name, rc.x + 58, rc.y + 24)
+        ctx.font = 'bold 8px sans-serif'
         ctx.fillStyle = '#94a3b8'
-        ctx.fillText(cm.trait, rc.x + rc.w / 2, rc.y + rc.h - 16)
-        // 選了這個角色的隊員（代表色圓點）
+        ctx.fillText(cm.trait, rc.x + 58, rc.y + 39, rc.w - 63)
+        // 選了這個角色的隊員（代表色徽章）
         const takers = lobbyPlayers.filter((pl) => charOf(pl) === c)
         takers.forEach((pl, k) => {
           const sm = SLOT_META[pl.slot] || SLOT_META[0]
-          const dx = rc.x + 10 + k * 22
+          const dx = rc.x + rc.w - 22 - k * 20
           ctx.fillStyle = sm.color
-          ctx.fillRect(dx, rc.y + 6, 18, 12)
+          ctx.fillRect(dx, rc.y + 5, 18, 11)
+          ctx.textAlign = 'center'
           ctx.fillStyle = '#0f172a'
-          ctx.font = 'bold 9px monospace'
-          ctx.fillText(sm.tag, dx + 9, rc.y + 15)
+          ctx.font = 'bold 8px monospace'
+          ctx.fillText(sm.tag, dx + 9, rc.y + 13.5)
         })
-        if (picked) {
-          ctx.fillStyle = '#facc15'
-          ctx.font = 'bold 10px sans-serif'
-          ctx.fillText('▶ 你', rc.x + rc.w - 18, rc.y + 16)
-        }
       })
 
       const cdLeft = countdownLeftMs()
@@ -5307,12 +5762,17 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.fillStyle = '#facc15'
         ctx.fillText(cdLeft > 0 ? String(n) : 'GO!', W / 2, H / 2 + 34)
       } else {
+        ctx.textAlign = 'center'
         ctx.fillStyle = '#e2e8f0'
-        ctx.font = 'bold 12px sans-serif'
+        ctx.font = 'bold 10px sans-serif'
         const hint = meIn
-          ? (meIn.uid === roomState.hostUid ? '點角色可換人・全員準備或按「🚀 開始任務」出擊' : '點角色可換人・按「✋ 準備好了」等待出擊')
-          : '點角色選人 →「🙋 加入小隊」或「🚀 直接出擊」'
-        ctx.fillText(hint, W / 2, H - 10)
+          ? (meIn.uid === roomState.hostUid ? '點角色換人・點封面換場景・全員準備或按「🚀 開始任務」出擊' : '點角色換人・點封面換場景・按「✋ 準備好了」等待出擊')
+          : '點角色選人・點封面切換場景 →「🙋 加入小隊」或「🚀 直接出擊」'
+        ctx.lineWidth = 3
+        ctx.strokeStyle = 'rgba(2,6,23,0.9)'
+        ctx.strokeText(hint, W / 2, 285)
+        ctx.fillText(hint, W / 2, 285)
+        ctx.lineWidth = 1
       }
       return
     }
@@ -5659,11 +6119,13 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       const px = Math.round(pow.x - world.cameraX)
       if (px < -40 || px > W + 40) continue
       const runBob = pow.fleeing ? Math.abs(Math.sin(pow.anim)) * 3 : 0
+      // 敬禮中小慶祝彈跳（saluteTimer 每位俘虜不同，節奏自然錯開）
+      const saluteBob = !pow.tied && pow.saluteTimer > 0 ? Math.abs(Math.sin(pow.saluteTimer * 14)) * 2 : 0
       ctx.save()
-      ctx.translate(px, Math.round(pow.y - runBob))
+      ctx.translate(px, Math.round(pow.y - runBob - saluteBob))
       ctx.fillStyle = 'rgba(15, 23, 42, 0.34)'
       ctx.beginPath()
-      ctx.ellipse(0, runBob, 10, 3, 0, 0, Math.PI * 2)
+      ctx.ellipse(0, runBob + saluteBob, 10, 3, 0, 0, Math.PI * 2)
       ctx.fill()
       const POW_SZ = [36, 45, 46, 45]
       let powSz = POW_SZ[0]
@@ -6346,28 +6808,25 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
     }
 
-    // 誇張槍口火焰（Muzzle Flash）
+    // 槍口火焰（AI 像素雪碧圖；未載入時用離散像素星芒降級）
     for (const mf of world.muzzleFlashes) {
       const mx = mf.x - world.cameraX
       const ratio = mf.life / mf.maxLife
-      const sz = mf.size * (0.75 + ratio * 0.45)
+      const sz = mf.size * (1.75 + ratio * 0.45)
       ctx.save()
-      ctx.translate(mx, mf.y)
+      ctx.translate(Math.round(mx), Math.round(mf.y))
       ctx.rotate(mf.angle)
-      ctx.fillStyle = mf.color
-      ctx.beginPath()
-      ctx.moveTo(0, -sz * 0.35)
-      ctx.lineTo(sz * 1.45, 0)
-      ctx.lineTo(0, sz * 0.35)
-      ctx.lineTo(sz * 0.45, sz * 0.55)
-      ctx.lineTo(-sz * 0.2, 0)
-      ctx.lineTo(sz * 0.45, -sz * 0.55)
-      ctx.closePath()
-      ctx.fill()
-      ctx.fillStyle = '#ffffff'
-      ctx.beginPath()
-      ctx.ellipse(sz * 0.35, 0, sz * 0.48, sz * 0.22, 0, 0, Math.PI * 2)
-      ctx.fill()
+      ctx.imageSmoothingEnabled = false
+      ctx.globalAlpha = Math.min(1, 0.55 + ratio * 0.45)
+      if (artReady('muzzle')) {
+        ctx.drawImage(ART['muzzle'].img, 0, 0, 48, 48, Math.round(-sz * 0.26), Math.round(-sz / 2), Math.round(sz), Math.round(sz))
+      } else {
+        ctx.fillStyle = mf.color
+        ctx.fillRect(0, -2, Math.round(sz * 0.9), 4)
+        ctx.fillRect(Math.round(sz * 0.25), -Math.round(sz * 0.32), Math.round(sz * 0.42), Math.round(sz * 0.64))
+        ctx.fillStyle = '#ffffff'
+        ctx.fillRect(Math.round(sz * 0.12), -2, Math.round(sz * 0.4), 4)
+      }
       ctx.restore()
     }
 
@@ -6439,33 +6898,43 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       ctx.restore()
     }
 
-    // 敵人子彈（手繪鐵彈／曳光彈，未載入時用高對比圓點）
+    // 敵人子彈（AI 像素雪碧圖：電漿彗星／飛彈／落石／炸彈；未載入時用離散像素降級）
     for (const eb of world.eBullets) {
       const ex = eb.x - world.cameraX
       if (eb.isBeam) {
-        // Boss 熾熱曳光砲彈：順飛行方向拉長的尾焰＋白黃彈芯（閃爍）
+        // Boss 電漿／光束彈：AI 像素彗星雪碧圖（藍／紅各 2 格動畫），順飛行方向旋轉
         const bAng = Math.atan2(eb.vy || 0, eb.vx || -1)
-        const len = 26 + eb.r * 3
-        const th = eb.r * (0.85 + Math.sin(world.time * 55 + eb.x * 0.3) * 0.15)
+        const colHex = String(eb.color || '').toLowerCase()
+        const isRed = colHex === '#f43f5e' || colHex === '#fb7185' || colHex === '#ef4444' || colHex === '#f97316'
+        const sz = Math.max(26, eb.r * 3.2 + 12)
+        if (artReady('bossfx')) {
+          const f = Math.floor(world.time * 16 + eb.x * 0.04) % 2
+          const col = (isRed ? 2 : 0) + f
+          ctx.save()
+          ctx.translate(Math.round(ex), Math.round(eb.y))
+          ctx.rotate(bAng)
+          ctx.imageSmoothingEnabled = false
+          ctx.drawImage(ART['bossfx'].img, col * 48, 0, 48, 48, Math.round(-sz / 2), Math.round(-sz / 2), Math.round(sz), Math.round(sz))
+          ctx.restore()
+        } else {
+          ctx.save()
+          ctx.translate(Math.round(ex), Math.round(eb.y))
+          ctx.rotate(bAng)
+          ctx.fillStyle = isRed ? '#b91c1c' : '#0369a1'
+          ctx.fillRect(-Math.round(sz * 0.5), -3, Math.round(sz), 6)
+          ctx.fillStyle = isRed ? '#f97316' : '#38bdf8'
+          ctx.fillRect(-Math.round(sz * 0.28), -5, Math.round(sz * 0.62), 10)
+          ctx.fillStyle = '#ffffff'
+          ctx.fillRect(-2, -2, 8, 4)
+          ctx.restore()
+        }
+      } else if (eb.fx === 'rock' && artReady('bossfx')) {
+        // Boss 落石雨：AI 像素岩石翻滾落下
         ctx.save()
-        ctx.translate(ex, eb.y)
-        ctx.rotate(bAng)
-        const tail = ctx.createLinearGradient(-len, 0, th, 0)
-        tail.addColorStop(0, 'rgba(185, 28, 28, 0)')
-        tail.addColorStop(0.55, 'rgba(234, 88, 12, 0.6)')
-        tail.addColorStop(1, 'rgba(253, 224, 71, 0.95)')
-        ctx.fillStyle = tail
-        ctx.beginPath()
-        ctx.moveTo(-len, 0)
-        ctx.lineTo(-th * 0.6, -th)
-        ctx.lineTo(th * 1.3, 0)
-        ctx.lineTo(-th * 0.6, th)
-        ctx.closePath()
-        ctx.fill()
-        ctx.fillStyle = '#fff7d6'
-        ctx.beginPath()
-        ctx.ellipse(0, 0, th * 1.05, th * 0.42, 0, 0, Math.PI * 2)
-        ctx.fill()
+        ctx.translate(Math.round(ex), Math.round(eb.y))
+        ctx.rotate(world.time * 6 + eb.x * 0.07)
+        ctx.imageSmoothingEnabled = false
+        ctx.drawImage(ART['bossfx'].img, 144, 48, 48, 48, -12, -12, 24, 24)
         ctx.restore()
       } else if (artItems) {
         ctx.save()
@@ -6473,6 +6942,9 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         if (eb.gravity) {
           ctx.rotate(world.time * 11)
           drawArt('items', 0, 1, -9, -9, 18, 18, false)
+        } else if (eb.homing) {
+          ctx.rotate(Math.atan2(eb.vy || 0, eb.vx || 1))
+          drawArt('items', 1, 0, -13, -8, 26, 16, false)
         } else {
           ctx.rotate(Math.atan2(eb.vy || 0, eb.vx || 1))
           drawArt('items', 3, 0, -8, -6, 16, 12, false)
@@ -6480,17 +6952,11 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         ctx.restore()
       } else {
         ctx.fillStyle = '#0f172a'
-        ctx.beginPath()
-        ctx.arc(ex, eb.y, eb.r + 1.5, 0, Math.PI * 2)
-        ctx.fill()
+        ctx.fillRect(Math.round(ex - eb.r - 1), Math.round(eb.y - eb.r - 1), Math.round((eb.r + 1) * 2), Math.round((eb.r + 1) * 2))
         ctx.fillStyle = eb.color || '#ef4444'
-        ctx.beginPath()
-        ctx.arc(ex, eb.y, eb.r, 0, Math.PI * 2)
-        ctx.fill()
+        ctx.fillRect(Math.round(ex - eb.r), Math.round(eb.y - eb.r), Math.round(eb.r * 2), Math.round(eb.r * 2))
         ctx.fillStyle = '#ffffff'
-        ctx.beginPath()
-        ctx.arc(ex, eb.y, eb.r * 0.45, 0, Math.PI * 2)
-        ctx.fill()
+        ctx.fillRect(Math.round(ex - eb.r * 0.45), Math.round(eb.y - eb.r * 0.45), Math.round(eb.r * 0.9), Math.round(eb.r * 0.9))
       }
     }
 
@@ -6522,15 +6988,23 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
     }
 
-    // 衝擊波光環
+    // 衝擊波光環（AI 像素環形雪碧圖；未載入時離散像素環降級）
     for (const sw of world.shockwaves) {
+      const sx = sw.x - world.cameraX
+      const lifeA = Math.max(0, sw.life / sw.maxLife)
+      const sz = Math.max(12, sw.r * 2.2)
       ctx.save()
-      ctx.globalAlpha = Math.max(0, sw.life / sw.maxLife) * 0.85
-      ctx.strokeStyle = sw.color
-      ctx.lineWidth = 3
-      ctx.beginPath()
-      ctx.arc(sw.x - world.cameraX, sw.y, sw.r, 0, Math.PI * 2)
-      ctx.stroke()
+      ctx.globalAlpha = Math.min(1, lifeA * 1.15)
+      ctx.imageSmoothingEnabled = false
+      if (artReady('bossfx')) {
+        ctx.drawImage(ART['bossfx'].img, 96, 48, 48, 48, Math.round(sx - sz / 2), Math.round(sw.y - sz / 2), Math.round(sz), Math.round(sz))
+      } else {
+        ctx.fillStyle = sw.color
+        for (let k = 0; k < 16; k++) {
+          const a = (k / 16) * Math.PI * 2
+          ctx.fillRect(Math.round(sx + Math.cos(a) * sw.r) - 2, Math.round(sw.y + Math.sin(a) * sw.r) - 2, 4, 4)
+        }
+      }
       ctx.restore()
     }
 
@@ -6576,7 +7050,43 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     }
     ctx.globalAlpha = 1
 
-    // 前景 1.22x 低矮底邊剪影（貼齊畫面最底緣 <= 10px，避開水窪不刺穿水面）
+    // 前景三段層（v5）：起點圖一張兩用——左半貼起點、右半貼終點；中段連接帶可平鋪（world.noFg 供 QA 關掉前景做對比）
+    if (world.noFg) {
+      // QA 對比模式：不畫前景
+    } else if (artReady('fgs_' + sid) && artReady('fgm_' + sid)) {
+      const sImg = ART['fgs_' + sid].img
+      const mImg = ART['fgm_' + sid].img
+      const sw = sImg.naturalWidth // 768
+      const sh = sImg.naturalHeight // 432
+      const hw = Math.round(sw / 2)
+      const half = W / 2 // 每半佔螢幕 320px
+      const bossX = world.stage.bossX
+      // 中段連接帶：640 → bossX-640 平鋪（資產左右各 15% 全空 → 接縫處是空白、看不出縫）
+      const mStart = W
+      const mEnd = bossX - W
+      if (mEnd > mStart) {
+        let i = Math.floor((world.cameraX - mStart) / W)
+        if (i < 0) i = 0
+        for (;;) {
+          const tx = mStart + i * W
+          if (tx + W > mEnd) break
+          const sx = tx - world.cameraX
+          if (sx <= W && sx + W >= 0) ctx.drawImage(mImg, sx, 0, W, H)
+          i++
+        }
+      }
+      // 起點：起點圖左半（資產左 50%），貼在 world 0（修飾在左緣＝關卡入口，方向朝右開闊）
+      const sx0 = -world.cameraX
+      if (sx0 > -half && sx0 < W) ctx.drawImage(sImg, 0, 0, hw, sh, sx0, 0, half, H)
+      // 終點：起點圖右半（資產右 50%），右緣貼齊畫面右緣（Boss 戰 camera=bossX-240 → 畫面右緣=bossX+400）
+      const sx1 = bossX + 80 - world.cameraX
+      if (sx1 > -half && sx1 < W) ctx.drawImage(sImg, hw, 0, hw, sh, sx1, 0, half, H)
+    } else if (artReady('fg_' + sid)) {
+      // 降級：v2 整屏條帶（頂角＋底緣、中心空）
+      const fa = ART['fg_' + sid]
+      drawLoopStrip(fa.img, 0.15, world.cameraX * 1.15)
+    } else {
+    // 程序化前景：1.22x 低矮底邊剪影（貼齊畫面最底緣 <= 10px，避開水窪不刺穿水面）
     const fgSpan = 420
     const fgOff = (((world.cameraX * 1.22) % fgSpan) + fgSpan) % fgSpan
     ctx.save()
@@ -6602,6 +7112,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       }
     }
     ctx.restore()
+    }
 
     // 飄浮文字（加陰影更清晰）
     ctx.font = 'bold 12px monospace'
@@ -7162,8 +7673,10 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       world.bannerSub = '全隊陣亡・點擊「🚀 開始任務」再戰！'
       world.bannerTimer = 99
     } else if (ms.status === 'lobby' && !localMode) {
+      const wasWorld = Boolean(world)
       world = null
       activeRound = 0
+      if (wasWorld) resetLobbyCarousel()
     }
   }
 
@@ -7839,6 +8352,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     setPaused(false)
     localMode = false
     world = null
+    resetLobbyCarousel()
     await api.post('metal/reset', {})
   })
   bindBtn('metal-share', async () => {
@@ -7873,6 +8387,12 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       const stageId = btn.getAttribute('data-mstage')
       if (!stageId || !STAGES[stageId]) return
       selectedStageId = stageId
+      lobbyStageManual = true
+      const idx = LOBBY_STAGE_ORDER.indexOf(stageId)
+      if (idx >= 0) {
+        lobbyCoverIdx = idx
+        lobbyCoverAt = performance.now()
+      }
       document.querySelectorAll('[data-mstage]').forEach((b) => {
         b.classList.toggle('pri', b.getAttribute('data-mstage') === stageId)
       })
@@ -7911,7 +8431,24 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
       return
     }
     const hit = charCardRects().findIndex((rc) => x >= rc.x && x <= rc.x + rc.w && y >= rc.y && y <= rc.y + rc.h)
-    if (hit >= 0) pickChar(hit)
+    if (hit >= 0) {
+      pickChar(hit)
+      return
+    }
+    // 大廳點封面照：切換下一場景（並選定該關卡、停止自動輪播）
+    if (y < 288) {
+      const curId = lobbyShownStage || selectedStageId || 'jungle'
+      const idx = LOBBY_STAGE_ORDER.indexOf(curId)
+      const nextIdx = (idx + 1) % LOBBY_STAGE_ORDER.length
+      const nextId = LOBBY_STAGE_ORDER[nextIdx]
+      selectedStageId = nextId
+      lobbyStageManual = true
+      lobbyCoverIdx = nextIdx
+      lobbyCoverAt = performance.now()
+      document.querySelectorAll('[data-mstage]').forEach((b) => b.classList.toggle('pri', b.getAttribute('data-mstage') === nextId))
+      api.post('metal/config', { stageId: nextId })
+      playSfx('pickup')
+    }
   })
   function syncCharButtons() {
     document.querySelectorAll('[data-mchar]').forEach((b) => {
@@ -7958,6 +8495,7 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
         if (localMode) {
           world = null
           localMode = false
+          resetLobbyCarousel()
         } else {
           api.post('metal/reset', {})
         }
@@ -8010,6 +8548,50 @@ export const METALSLUG_CLIENT_JS = String.raw`(() => {
     const left = countdownLeftMs()
     if (startBtn) startBtn.textContent = left > 0 ? '⏳ ' + Math.ceil(left / 1000) + ' 秒後出擊' : '🚀 出擊！'
   }, 250)
+
+  // ── Debug hook（lab／CDP 截圖 QA 用：跳攝影機、強制開 Boss、讀 world 狀態）──
+  window.__MS_DEBUG__ = {
+    get world() {
+      return world
+    },
+    get room() {
+      return roomState
+    },
+    /** 護盾即時調參（免重新載入）：shield(110, 0.3)＝直徑 110、圓心上提 30%；shield(null) 恢復預設尺寸 */
+    shield(size, lift) {
+      if (size !== undefined) TUNE.shieldSize = size
+      if (lift !== undefined) TUNE.shieldLift = lift
+      return { shieldSize: TUNE.shieldSize, shieldLift: TUNE.shieldLift }
+    },
+    /** 護盾透明度即時調參：shieldAlpha(0.5)＝更透（0＝全透、1＝最實） */
+    shieldAlpha(a) {
+      if (a !== undefined) TUNE.shieldAlpha = a
+      return { shieldAlpha: TUNE.shieldAlpha }
+    },
+    /** 大廳前景框即時調參（免重新載入）：frame(1.4)＝外框放大 1.4 倍；frame(1)＝原樣 */
+    frame(scale) {
+      if (scale !== undefined) TUNE.lobbyFrame = scale
+      return { lobbyFrame: TUNE.lobbyFrame }
+    },
+    jump(wx) {
+      if (!world) return false
+      const cam = Math.max(0, Math.min(wx, world.stage.length - 640) - 640 * 0.36)
+      world.cameraX = cam
+      world.serverCamX = cam
+      world.player.x = Math.max(60, wx)
+      world.player.vx = 0
+      return true
+    },
+    bossFight() {
+      if (!world || !world.boss) return false
+      world.boss.active = true
+      const cam = world.stage.bossX - 240
+      world.cameraX = cam
+      world.serverCamX = cam
+      world.player.x = cam + 90
+      return true
+    },
+  }
 
   // ── 註冊 SSE + WebSocket 回呼與啟動主迴圈 ──
   window.__METAL_ON_STATE__ = applyServerState

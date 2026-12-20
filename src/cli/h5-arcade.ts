@@ -3088,6 +3088,34 @@ const CLIENT_ASSETS = {
 	metalslug: createStaticAsset(METALSLUG_CLIENT_JS),
 	tetris: createStaticAsset(TETRIS_CLIENT_JS),
 }
+
+// ── 開發環境熱重載：鋼鐵突擊 client 源碼一改，dev server 下次請求自動讀取最新 JS ──
+// 免重啟 server，瀏覽器按一次 F5 即可；正式環境（NODE_ENV=production／K_SERVICE）仍用啟動時烘焙的常數。
+// 不走 module re-import：tsx 的 transpile 快取以檔案路徑為 key（忽略 query），會回傳舊內容；
+// 改為直接解析源碼中的 String.raw 模板（本檔固定只有一個模板字串，開頭標記 String.raw`、結尾最後一個反引號）。
+const isProdEnv = process.env.NODE_ENV === 'production' || Boolean(process.env.K_SERVICE)
+let hotMetalJs: { key: string; js: string } | null = null
+function extractMetalClientJs(): string {
+	const src = readFileSync(new URL('./h5-metalslug-client.ts', import.meta.url), 'utf8')
+	const marker = 'String.raw`'
+	const i = src.indexOf(marker)
+	if (i < 0) throw new Error('h5-metalslug-client: String.raw template not found')
+	const end = src.lastIndexOf('`')
+	if (end <= i + marker.length) throw new Error('h5-metalslug-client: template not terminated')
+	// tsx/esbuild 對模板字串做 CRLF→LF 正規化，保持一致
+	return src.slice(i + marker.length, end).replace(/\r\n/g, '\n')
+}
+export async function getMetalClientJs(): Promise<string> {
+	if (isProdEnv) return METALSLUG_CLIENT_JS
+	let key = 'static'
+	try {
+		const st = statSync(new URL('./h5-metalslug-client.ts', import.meta.url))
+		key = `${st.mtimeMs}:${st.size}`
+	} catch {}
+	if (hotMetalJs && hotMetalJs.key === key) return hotMetalJs.js
+	hotMetalJs = { key, js: extractMetalClientJs() }
+	return hotMetalJs.js
+}
 const threeAssetCache = new Map<string, StaticAsset>()
 function getThreeAsset(file: 'three.module.js' | 'three.core.js'): StaticAsset {
 	const cached = threeAssetCache.get(file)
@@ -3159,6 +3187,33 @@ const METAL_ASSET_FILES = new Set([
 	'bg_beach.png',
 	'bg_desert.png',
 	'bg_citadel.png',
+	'cl_jungle.png',
+	'cl_beach.png',
+	'cl_desert.png',
+	'cl_citadel.png',
+	'fg_jungle.png',
+	'fg_beach.png',
+	'fg_desert.png',
+	'fg_citadel.png',
+	'fgs_jungle.png',
+	'fgm_jungle.png',
+	'fge_jungle.png',
+	'fgs_beach.png',
+	'fgm_beach.png',
+	'fge_beach.png',
+	'fgs_desert.png',
+	'fgm_desert.png',
+	'fge_desert.png',
+	'fgs_citadel.png',
+	'fgm_citadel.png',
+	'fge_citadel.png',
+	'cover_jungle.png',
+	'cover_beach.png',
+	'cover_desert.png',
+	'cover_citadel.png',
+	'shield_sheet.png',
+	'bossfx_sheet.png',
+	'muzzle_sheet.png',
 ])
 const metalAssetCache = new Map<string, Buffer>()
 function getMetalAsset(file: string): Buffer | null {
@@ -3174,13 +3229,14 @@ function getMetalAsset(file: string): Buffer | null {
 	}
 }
 
-/** 互動拼盤頁面 HTML（供本機開發測試入口注入假身分 SDK） */
-export function renderArcadeHtml(): string {
+/** 互動拼盤頁面 HTML（供本機開發測試入口注入假身分 SDK）；metalJs 傳入開發熱重載的 client JS */
+export function renderArcadeHtml(metalJs?: string): string {
 	const ver = (asset: StaticAsset) => asset.etag.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10)
+	const metalAsset = metalJs === undefined ? CLIENT_ASSETS.metalslug : createStaticAsset(metalJs)
 	return ARCADE_HTML.replace('__WS_ORIGIN__', JSON.stringify(resolveWsOrigin()))
 		.replace(/__ISLAND_VER__/g, ver(CLIENT_ASSETS.island))
 		.replace(/__RACING_VER__/g, ver(CLIENT_ASSETS.racing))
-		.replace(/__METALSLUG_VER__/g, ver(CLIENT_ASSETS.metalslug))
+		.replace(/__METALSLUG_VER__/g, ver(metalAsset))
 		.replace(/__TETRIS_VER__/g, ver(CLIENT_ASSETS.tetris))
 }
 
@@ -3197,11 +3253,21 @@ export async function handleArcadeRequest(
 ): Promise<boolean> {
 	const isGetOrHead = req.method === 'GET' || req.method === 'HEAD'
 	if (isGetOrHead && u.pathname === '/arcade') {
-		sendStaticAsset(req, res, getArcadeHtmlAsset(), {
-			contentType: 'text/html; charset=utf-8',
-			cacheControl: 'no-cache',
-			compress: true,
-		})
+		if (isProdEnv) {
+			sendStaticAsset(req, res, getArcadeHtmlAsset(), {
+				contentType: 'text/html; charset=utf-8',
+				cacheControl: 'no-cache',
+				compress: true,
+			})
+		} else {
+			// 開發：每次請求依最新 client JS 重新渲染（?v= 跟著 etag 變，瀏覽器自動換新 JS）
+			const js = await getMetalClientJs()
+			sendStaticAsset(req, res, createStaticAsset(renderArcadeHtml(js)), {
+				contentType: 'text/html; charset=utf-8',
+				cacheControl: 'no-cache',
+				compress: true,
+			})
+		}
 		return true
 	}
 	if (!u.pathname.startsWith('/api/arcade/')) return false
@@ -3225,11 +3291,21 @@ export async function handleArcadeRequest(
 	}
 
 	if (isGetOrHead && u.pathname === '/api/arcade/assets/metalslug.js') {
-		sendStaticAsset(req, res, CLIENT_ASSETS.metalslug, {
-			contentType: 'application/javascript; charset=utf-8',
-			cacheControl: staticAssetCacheControl(u),
-			compress: true,
-		})
+		if (isProdEnv) {
+			sendStaticAsset(req, res, CLIENT_ASSETS.metalslug, {
+				contentType: 'application/javascript; charset=utf-8',
+				cacheControl: staticAssetCacheControl(u),
+				compress: true,
+			})
+		} else {
+			// 開發：熱重載最新 client JS（no-cache，F5 即生效）
+			const js = await getMetalClientJs()
+			sendStaticAsset(req, res, createStaticAsset(js), {
+				contentType: 'application/javascript; charset=utf-8',
+				cacheControl: 'no-cache',
+				compress: true,
+			})
+		}
 		return true
 	}
 
