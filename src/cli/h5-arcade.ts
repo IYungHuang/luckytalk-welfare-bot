@@ -1188,6 +1188,8 @@ const ARCADE_HTML = `<!doctype html>
   .tet-zone-btn.ready{background:linear-gradient(90deg,#0891b2,#ca8a04)!important;color:#fff!important;border-color:#fde047!important;box-shadow:0 0 14px rgba(250,204,21,.55);animation:pulseZone 1.1s infinite alternate}
   .tet-zone-btn.active{background:#f8fafc!important;color:#0f172a!important;border-color:#fff!important;box-shadow:0 0 18px rgba(255,255,255,.75)}
   @keyframes pulseZone{from{transform:scale(1)}to{transform:scale(1.02)}}
+  .bump{display:inline-block;animation:tetBump .28s ease-out}
+  @keyframes tetBump{0%{transform:scale(1)}35%{transform:scale(1.5);text-shadow:0 0 12px rgba(125,211,252,.95)}100%{transform:scale(1)}}
   .tet-audio-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:11px;color:#94a3b8}
   .tet-pad{display:none;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;touch-action:none;user-select:none;-webkit-user-select:none}
   .tet-pad button{padding:12px 0;min-height:46px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(15,23,42,.82);color:#f8fafc;font-size:16px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}

@@ -1567,6 +1567,12 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   let hitPause = 0
   let boardShake = 0
   let clearFlash = 0
+  let deathT = -1 // game over「崩解」演出剩餘秒數（-1 = 未在演出）
+  let lastHudScore = -1
+  let lastHudLines = -1
+  let fpsWin = 0
+  let fpsCnt = 0
+  let lowFpsHits = 0
   let calloutText = ''
   let calloutAlpha = 0
 
@@ -1676,8 +1682,26 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   }
 
   function updateHud() {
-    if ($('tet-sc')) $('tet-sc').textContent = String(score)
-    if ($('tet-ln')) $('tet-ln').textContent = String(lines)
+    const scEl = $('tet-sc')
+    if (scEl) {
+      scEl.textContent = String(score)
+      if (score > lastHudScore) {
+        scEl.classList.remove('bump')
+        void scEl.offsetWidth
+        scEl.classList.add('bump')
+      }
+    }
+    lastHudScore = score
+    const lnEl = $('tet-ln')
+    if (lnEl) {
+      lnEl.textContent = String(lines)
+      if (lines > lastHudLines) {
+        lnEl.classList.remove('bump')
+        void lnEl.offsetWidth
+        lnEl.classList.add('bump')
+      }
+    }
+    lastHudLines = lines
     const lvEl = $('tet-lv')
     if (lvEl) {
       lvEl.textContent = 'SPD ' + level + ' · ' + waveLabel
@@ -1735,6 +1759,11 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       if (inZone) exitZone()
       running = false
       cur = null
+      // game over 演出：白閃＋強震＋棋盤崩解＋舞台凝滯
+      deathT = 1.4
+      clearFlash = 0.5
+      if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, 0.5)
+      bg3d.triggerPulse(2.4, 0.55)
       audio.playSfx('gameover')
       audio.stopMusic(1.4)
       if ($('tet-start')) {
@@ -1913,6 +1942,24 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       showCallout('每日挑戰已關閉')
     }
     updateHud()
+  }
+
+  // 自動節能：連續 3 個 2 秒窗 FPS < 22 就降 3D 品質
+  function autoDowngradeIfLow(fps) {
+    if (fps < 22 && bg3d.highQuality) {
+      lowFpsHits++
+      if (lowFpsHits >= 3) {
+        bg3d.highQuality = false
+        tetPrefs.highQuality = false
+        saveTetPrefs()
+        syncTetPrefsUi()
+        api.toast('⚡ 已自動切節能模式（偵測到 FPS 偏低）')
+        return 'downgraded'
+      }
+    } else {
+      lowFpsHits = 0
+    }
+    return 'ok'
   }
 
   function lockPiece() {
@@ -2138,6 +2185,9 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     beams.length = 0
     hitPause = 0
     boardShake = 0
+    deathT = -1
+    lastHudScore = -1
+    lastHudLines = -1
     bg3d.setWorld(worldIdx)
     if ($('tet-start')) {
       $('tet-start').textContent = '↻ 重來'
@@ -2237,12 +2287,33 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       ctx.restore()
     }
 
-    // 已鎖定方塊
+    // 已鎖定方塊（game over 時整盤崩解：逐行墜落＋變淡）
     if (grid) {
+      const dying = deathT >= 0
+      const dt2 = dying ? 1.4 - deathT : 0
       for (let y = 0; y < ROWS; y++) {
-        for (let x = 0; x < COLS; x++) {
-          if (grid[y][x]) drawBlock(x, y, grid[y][x])
+        let fall = 0
+        let alpha = 1
+        if (dying) {
+          fall = 16 * dt2 * dt2 * (0.35 + ((ROWS - y) / ROWS) * 1.3) * CELL
+          alpha = Math.max(0, 1 - dt2 / 1.4)
         }
+        if (fall > 0.5 || dying) {
+          ctx.save()
+          ctx.translate(0, fall)
+          for (let x = 0; x < COLS; x++) {
+            if (grid[y][x]) drawBlock(x, y, grid[y][x], alpha)
+          }
+          ctx.restore()
+        } else {
+          for (let x = 0; x < COLS; x++) {
+            if (grid[y][x]) drawBlock(x, y, grid[y][x])
+          }
+        }
+      }
+      if (dying) {
+        ctx.fillStyle = 'rgba(2, 4, 10, ' + Math.min(0.6, dt2 * 0.5).toFixed(3) + ')'
+        ctx.fillRect(0, 0, W, H)
       }
     }
 
@@ -2497,7 +2568,22 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       }
     }
 
-    bg3d.render(ts / 1000, dt, energy, inZone, bgWaveSpeed)
+    // game over 崩解倒數（遊戲已停、演出繼續跑）
+    if (deathT > -1) {
+      deathT -= dt
+      if (deathT < -1) deathT = -1
+    }
+
+    // 自動節能：FPS 持續偏低就降 3D 品質（低行動裝置效能降級）
+    fpsWin += dt
+    fpsCnt++
+    if (fpsWin >= 2) {
+      autoDowngradeIfLow(fpsCnt / fpsWin)
+      fpsWin = 0
+      fpsCnt = 0
+    }
+
+    bg3d.render(ts / 1000, dt, energy, inZone, deathT >= 0 ? 0.15 : bgWaveSpeed)
     renderBoard(dt, energy)
   }
   requestAnimationFrame(loop)
@@ -2831,6 +2917,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     goalWon,
     dailyMode,
     dailyLabel: todayLabel(),
+    deathT: Math.round(deathT * 100) / 100,
+    highQuality: bg3d.highQuality,
   })
 
   // QA 用目標模式測試輔助（跳過實際消行直接驗收/倒數歸零）
@@ -2857,6 +2945,12 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       for (let i = 0; i < nextQueue.length; i++) d.push(nextQueue[i])
       return d.join('')
     },
+  }
+
+  // QA 用打磨功能測試輔助（自動節能的確定性測試）
+  window.__TETRIS_POLISH_TEST__ = {
+    // 模擬一個「FPS 偏低」的 2 秒窗
+    tick: (fps) => autoDowngradeIfLow(Number(fps) || 0),
   }
 
   updateHud()
