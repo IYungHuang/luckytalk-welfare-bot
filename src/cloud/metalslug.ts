@@ -1,4 +1,4 @@
-// 合金彈頭風格 2–4 人線上合作橫向捲軸射擊（IRON SLUG / 鋼鐵突擊）多人房間引擎
+// 2–4 人線上合作橫向捲軸射擊（IRON SQUAD / 鋼鐵突擊）多人房間引擎
 
 export type MetalStageId = 'jungle' | 'beach' | 'desert' | 'citadel'
 export type MetalStatus = 'lobby' | 'playing' | 'victory' | 'gameover'
@@ -20,7 +20,7 @@ export const METAL_STAGES: Record<MetalStageId, MetalStageMeta> = {
 		name: 'M1 叢林瀑布',
 		emoji: '🌴',
 		subtitle: '熱帶雨林瀑布橋樑・關底 BOSS：鐵壁巨獸裝甲車',
-		length: 5600,
+		length: 7600,
 		bossName: 'IRON FORTRESS 鐵壁巨獸',
 		bossMaxHp: 160,
 	},
@@ -29,7 +29,7 @@ export const METAL_STAGES: Record<MetalStageId, MetalStageMeta> = {
 		name: 'M2 搶灘殘骸',
 		emoji: '🏖️',
 		subtitle: '擱淺戰艦海岸防線・關底 BOSS：巨螯裝甲蟹',
-		length: 5900,
+		length: 8000,
 		bossName: 'GIANT HERMIT 巨螯裝甲蟹',
 		bossMaxHp: 190,
 	},
@@ -38,7 +38,7 @@ export const METAL_STAGES: Record<MetalStageId, MetalStageMeta> = {
 		name: 'M3 沙漠峽谷',
 		emoji: '🏜️',
 		subtitle: '夕陽紅岩運兵峽谷・關底 BOSS：沙暴重砲車',
-		length: 6100,
+		length: 8300,
 		bossName: 'SAND SCORPION 沙暴重砲車',
 		bossMaxHp: 210,
 	},
@@ -47,7 +47,7 @@ export const METAL_STAGES: Record<MetalStageId, MetalStageMeta> = {
 		name: 'M4 廢墟要塞',
 		emoji: '🏚️',
 		subtitle: '戰火都市探照燈夜空・關底 BOSS：赤紅女武神空艇',
-		length: 6400,
+		length: 8700,
 		bossName: 'SKY DREADNOUGHT 赤紅女武神',
 		bossMaxHp: 240,
 	},
@@ -55,12 +55,46 @@ export const METAL_STAGES: Record<MetalStageId, MetalStageMeta> = {
 
 export const METAL_MAX_PLAYERS = 4
 export const METAL_START_LIVES = 5
-export const METAL_START_GRENADES = 12
+export const METAL_START_GRENADES = 6
+/** 本輪 Boss 血量倍率（+20%） */
+export const METAL_BOSS_HP_MULT = 1.2
+/** 全員準備或房主強制開始後的倒數（毫秒） */
+export const METAL_COUNTDOWN_MS = 3000
+export type MetalCharId = 0 | 1 | 2 | 3
+
+export interface MetalCharLoadout {
+	weapon: MetalWeaponId
+	ammo: number
+	grenades: number
+	armor: number
+}
+
+/** 角色開局配備（依選人卡定位；子彈打完回手槍由前端處理） */
+export const METAL_CHAR_LOADOUT: Record<MetalCharId, MetalCharLoadout> = {
+	// 赤隼：重機槍 H 60 發
+	0: { weapon: 'H', ammo: 60, grenades: METAL_START_GRENADES, armor: 0 },
+	// 蒼鏡：開局 1 層護甲
+	1: { weapon: 'P', ammo: 999, grenades: METAL_START_GRENADES, armor: 1 },
+	// 影狼：火箭 R 15 發
+	2: { weapon: 'R', ammo: 15, grenades: METAL_START_GRENADES, armor: 0 },
+	// 金雀：手榴彈 10 顆（其他人 6 顆）
+	3: { weapon: 'P', ammo: 999, grenades: 10, armor: 0 },
+}
+
+function toCharId(v: unknown): MetalCharId | undefined {
+	const n = Number(v)
+	return n === 0 || n === 1 || n === 2 || n === 3 ? n : undefined
+}
 
 export interface MetalPlayerState {
 	uid: string
 	name: string
-	slot: 0 | 1 | 2 | 3 // 0 = P1 (紅頭巾), 1 = P2 (藍護目鏡), 2 = P3 (翡翠突擊), 3 = P4 (黃金特攻)
+	/** 玩家編號（P1–P4，依加入順序），決定代表色 */
+	slot: 0 | 1 | 2 | 3
+	/** 角色外觀（0 赤隼／1 蒼鏡／2 影狼／3 金雀），可重複；舊資料無此欄時以 slot 代替 */
+	charId?: MetalCharId
+	/** 大廳準備狀態 */
+	ready?: boolean
 	x: number
 	y: number
 	vx: number
@@ -78,6 +112,9 @@ export interface MetalPlayerState {
 	weapon: MetalWeaponId
 	ammo: number
 	grenades: number
+	armor: number
+	/** 本局拾取／結算用金幣（僅供結算面板顯示，同步可不帶） */
+	coins?: number
 	score: number
 	kills: number
 	pows: number
@@ -106,8 +143,14 @@ export interface MetalShotEvent {
 	at: number
 }
 
+export const METAL_ENEMY_TYPES = ['soldier', 'grenadier', 'shield', 'heli', 'truck'] as const
+export type MetalEnemyType = (typeof METAL_ENEMY_TYPES)[number]
+
 export interface MetalEnemySnapshot {
 	id: string
+	/** 敵人類型：非房主端遇到本機沒有的敵人（伏擊波次、卡車放兵）時依此生成 */
+	type?: MetalEnemyType
+	maxHp?: number
 	x: number
 	y: number
 	vx: number
@@ -115,10 +158,28 @@ export interface MetalEnemySnapshot {
 	hp: number
 }
 
+/** 房主權威 Boss 出招事件：隊友端依 seq 重播同一招（同招式、同瞄準點、同落石空檔） */
+export interface MetalBossAttack {
+	seq: number
+	idx: number
+	tx: number
+	ty: number
+	gap: number
+	hoverT: number
+	/** 瞄準／追蹤目標隊員 uid（追蹤飛彈各端都追同一人） */
+	tu?: string
+}
+
 export interface MetalRoomState {
 	status: MetalStatus
 	stageId: MetalStageId
 	round: number
+	/** 已寫入排行榜的局號（避免同局重複累計） */
+	recordedRound?: number
+	/** 倒數結束時間（0＝未倒數） */
+	launchAt?: number
+	/** 倒數是否由房主強制發起（強制倒數不因有人取消準備而中止） */
+	launchForced?: boolean
 	seed: number
 	hostUid: string | null
 	startedAt: number
@@ -136,6 +197,9 @@ export interface MetalRoomState {
 	oilWellHp: Record<string, number>
 	foundSecretIds: string[]
 	clearedAmbushIds: string[]
+	/** 房主權威：已觸發的伏擊戰 id → 目前波次（0 起算） */
+	ambushWaves: Record<string, number>
+	bossAttack: MetalBossAttack | null
 	recentShots: MetalShotEvent[]
 	liveEnemies: MetalEnemySnapshot[]
 	tank: MetalTankState
@@ -144,13 +208,13 @@ export interface MetalRoomState {
 
 export function newMetalTank(stageId: MetalStageId): MetalTankState {
 	const tankXMap: Record<MetalStageId, number> = {
-		jungle: 2560,
-		beach: 2700,
-		desert: 2820,
-		citadel: 2960,
+		jungle: 3500,
+		beach: 3700,
+		desert: 3850,
+		citadel: 4050,
 	}
 	return {
-		x: tankXMap[stageId] ?? 2560,
+		x: tankXMap[stageId] ?? 3500,
 		y: 320,
 		hp: 4,
 		maxHp: 4,
@@ -167,6 +231,9 @@ export function newMetalRoom(round = 1): MetalRoomState {
 		status: 'lobby',
 		stageId,
 		round,
+		recordedRound: 0,
+		launchAt: 0,
+		launchForced: false,
 		seed: 2025,
 		hostUid: null,
 		startedAt: 0,
@@ -184,6 +251,8 @@ export function newMetalRoom(round = 1): MetalRoomState {
 		oilWellHp: {},
 		foundSecretIds: [],
 		clearedAmbushIds: [],
+		ambushWaves: {},
+		bossAttack: null,
 		recentShots: [],
 		liveEnemies: [],
 		tank: newMetalTank(stageId),
@@ -195,10 +264,13 @@ export function joinMetalRoom(
 	room: MetalRoomState,
 	player: { uid: string; name: string },
 	now = Date.now(),
+	charId?: unknown,
 ): boolean {
+	const wantChar = toCharId(charId)
 	const existing = room.players[player.uid]
 	if (existing) {
 		existing.name = player.name
+		if (wantChar !== undefined && room.status !== 'playing') existing.charId = wantChar
 		existing.updatedAt = now
 		if (!room.hostUid) room.hostUid = player.uid
 		return true
@@ -207,16 +279,14 @@ export function joinMetalRoom(
 	if (list.length >= METAL_MAX_PLAYERS) return false
 
 	const usedSlots = new Set(list.map((p) => p.slot))
-	const slot = ([0, 1, 2, 3].find((s) => !usedSlots.has(s as 0 | 1 | 2 | 3)) ?? 0) as
-		| 0
-		| 1
-		| 2
-		| 3
+	const slot = ([0, 1, 2, 3].find((s) => !usedSlots.has(s as 0 | 1 | 2 | 3)) ?? 0) as 0 | 1 | 2 | 3
 
 	room.players[player.uid] = {
 		uid: player.uid,
 		name: player.name,
 		slot,
+		charId: wantChar ?? slot,
+		ready: false,
 		x: 110 + slot * 42,
 		y: 320,
 		vx: 0,
@@ -234,6 +304,8 @@ export function joinMetalRoom(
 		weapon: 'P',
 		ammo: 999,
 		grenades: METAL_START_GRENADES,
+		armor: 0,
+		coins: 0,
 		score: 0,
 		kills: 0,
 		pows: 0,
@@ -249,6 +321,10 @@ export function leaveMetalRoom(room: MetalRoomState, uid: string): void {
 	}
 	delete room.players[uid]
 	const remaining = Object.keys(room.players)
+	if (remaining.length === 0) {
+		room.launchAt = 0
+		room.launchForced = false
+	}
 	if (room.hostUid === uid) {
 		room.hostUid = remaining[0] ?? null
 	}
@@ -278,9 +354,9 @@ export function startMetalMission(
 	}
 	const st = METAL_STAGES[room.stageId] ?? METAL_STAGES.jungle
 	const players = Object.values(room.players).sort((a, b) => a.slot - b.slot)
-	// 多人合作時 Boss 血量隨人數比例提升（1P=1.0, 2P=1.45, 3P=1.90, 4P=2.35）
+	// 多人合作時 Boss 血量隨人數比例提升（1P=1.0, 2P=1.45, 3P=1.90, 4P=2.35），並套用本輪 +20%
 	const scale = 1 + Math.max(0, players.length - 1) * 0.45
-	const bossMaxHp = Math.round(st.bossMaxHp * scale)
+	const bossMaxHp = Math.round(st.bossMaxHp * scale * METAL_BOSS_HP_MULT)
 
 	players.forEach((p, idx) => {
 		p.x = 110 + idx * 42
@@ -297,15 +373,23 @@ export function startMetalMission(
 		p.alive = true
 		p.invuln = true
 		p.lives = METAL_START_LIVES
-		p.weapon = 'P'
-		p.ammo = 999
-		p.grenades = METAL_START_GRENADES
+		// 依角色套用開局配備（舊資料無 charId 時以 slot 當角色）
+		const cid: MetalCharId = toCharId(p.charId) ?? toCharId(p.slot) ?? 0
+		const loadout = METAL_CHAR_LOADOUT[cid]
+		p.weapon = loadout.weapon
+		p.ammo = loadout.ammo
+		p.grenades = loadout.grenades
+		p.armor = loadout.armor
+		p.coins = 0
 		p.score = 0
 		p.kills = 0
 		p.pows = 0
 		p.updatedAt = now
 	})
 
+	for (const p of players) p.ready = false
+	room.launchAt = 0
+	room.launchForced = false
 	room.round += 1
 	room.seed = (now % 999983) + 31
 	room.status = 'playing'
@@ -324,6 +408,8 @@ export function startMetalMission(
 	room.oilWellHp = {}
 	room.foundSecretIds = []
 	room.clearedAmbushIds = []
+	room.ambushWaves = {}
+	room.bossAttack = null
 	room.recentShots = []
 	room.liveEnemies = []
 	room.tank = newMetalTank(room.stageId)
@@ -332,6 +418,8 @@ export function startMetalMission(
 export function resetMetalToLobby(room: MetalRoomState): void {
 	const st = METAL_STAGES[room.stageId] ?? METAL_STAGES.jungle
 	room.status = 'lobby'
+	room.launchAt = 0
+	room.launchForced = false
 	room.startedAt = 0
 	room.finishedAt = 0
 	room.cameraX = 0
@@ -347,17 +435,96 @@ export function resetMetalToLobby(room: MetalRoomState): void {
 	room.oilWellHp = {}
 	room.foundSecretIds = []
 	room.clearedAmbushIds = []
+	room.ambushWaves = {}
+	room.bossAttack = null
 	room.recentShots = []
 	room.liveEnemies = []
 	room.tank = newMetalTank(room.stageId)
 	for (const p of Object.values(room.players)) {
 		p.inTank = false
+		p.ready = false
 		p.alive = true
 		p.lives = METAL_START_LIVES
+		p.weapon = 'P'
+		p.ammo = 999
+		p.grenades = METAL_START_GRENADES
+		p.armor = 0
+		p.coins = 0
 		p.score = 0
 		p.kills = 0
 		p.pows = 0
 	}
+}
+
+/** 換角色（僅大廳／結算時可換，可與隊友重複） */
+export function setMetalChar(room: MetalRoomState, uid: string, charId: unknown): boolean {
+	const p = room.players[uid]
+	const c = toCharId(charId)
+	if (!p || c === undefined || room.status === 'playing') return false
+	p.charId = c
+	return true
+}
+
+/** 切換準備；全員準備即開始倒數，非強制倒數中有人取消則中止 */
+export function setMetalReady(
+	room: MetalRoomState,
+	uid: string,
+	ready: boolean,
+	now = Date.now(),
+): boolean {
+	const p = room.players[uid]
+	if (!p || room.status === 'playing') return false
+	p.ready = ready
+	const list = Object.values(room.players)
+	if (ready && !room.launchAt && list.length > 0 && list.every((x) => x.ready)) {
+		room.launchAt = now + METAL_COUNTDOWN_MS
+		room.launchForced = false
+	} else if (!ready && room.launchAt && !room.launchForced) {
+		room.launchAt = 0
+	}
+	return true
+}
+
+/**
+ * 「開始任務」：單人直接開局；房主強制倒數；其他隊員視同按下準備。
+ * 回傳 'started'（已開局）、'countdown'（倒數中）或 'ready'（已準備，等待他人）。
+ */
+export function requestMetalStart(
+	room: MetalRoomState,
+	starter: { uid: string; name: string },
+	now = Date.now(),
+	charId?: unknown,
+): 'started' | 'countdown' | 'ready' {
+	if (room.status === 'playing') return 'started'
+	if (!room.players[starter.uid]) joinMetalRoom(room, starter, now, charId)
+	// 小隊已滿而加不進來的旁觀者不能發動開局
+	if (!room.players[starter.uid]) return room.launchAt ? 'countdown' : 'ready'
+	if (Object.keys(room.players).length <= 1) {
+		startMetalMission(room, starter, now)
+		return 'started'
+	}
+	if (room.hostUid === starter.uid) {
+		if (!room.launchAt) room.launchAt = now + METAL_COUNTDOWN_MS
+		room.launchForced = true
+		return 'countdown'
+	}
+	setMetalReady(room, starter.uid, true, now)
+	return room.launchAt ? 'countdown' : 'ready'
+}
+
+/** 倒數到期才開局；可重複呼叫（冪等），只有第一次會真的開局 */
+export function tickMetalLaunch(room: MetalRoomState, now = Date.now()): boolean {
+	if (room.status === 'playing' || !room.launchAt || now < room.launchAt) return false
+	const hostUid =
+		room.hostUid && room.players[room.hostUid] ? room.hostUid : Object.keys(room.players)[0]
+	if (!hostUid) {
+		room.launchAt = 0
+		room.launchForced = false
+		return false
+	}
+	const host = room.players[hostUid]!
+	startMetalMission(room, { uid: host.uid, name: host.name }, now)
+	return true
 }
 
 export interface SyncMetalInput {
@@ -378,6 +545,8 @@ export interface SyncMetalInput {
 	weapon: string
 	ammo: number
 	grenades: number
+	armor?: number
+	coins?: number
 	score: number
 	kills: number
 	pows: number
@@ -393,6 +562,8 @@ export interface SyncMetalInput {
 	oilWellDamage?: Record<string, number>
 	foundSecretIds?: string[]
 	clearedAmbushIds?: string[]
+	ambushWaves?: Record<string, number>
+	bossAttack?: Partial<MetalBossAttack> | null
 	shots?: Array<{
 		id: string
 		kind: 'bullet' | 'grenade' | 'shell'
@@ -462,7 +633,12 @@ export function syncMetalPlayer(
 		? (input.weapon as MetalWeaponId)
 		: 'P'
 	p.ammo = Math.max(0, Math.min(999, Math.floor(Number(input.ammo) || 0)))
-	p.grenades = Math.max(0, Math.min(99, Math.floor(Number(input.grenades) || 0)))
+	p.grenades = Math.max(0, Math.min(10, Math.floor(Number(input.grenades) || 0)))
+	if (input.armor !== undefined) {
+		p.armor = Math.max(0, Math.min(3, Math.floor(Number(input.armor) || 0)))
+	}
+	if (input.coins !== undefined)
+		p.coins = Math.max(p.coins ?? 0, Math.min(999, Math.floor(Number(input.coins) || 0)))
 	p.score = Math.max(p.score, Math.min(9_999_999, Math.floor(Number(input.score) || 0)))
 	p.kills = Math.max(p.kills, Math.min(9999, Math.floor(Number(input.kills) || 0)))
 	p.pows = Math.max(p.pows, Math.min(99, Math.floor(Number(input.pows) || 0)))
@@ -480,6 +656,7 @@ export function syncMetalPlayer(
 	if (!room.oilWellHp) room.oilWellHp = {}
 	if (!room.foundSecretIds) room.foundSecretIds = []
 	if (!room.clearedAmbushIds) room.clearedAmbushIds = []
+	if (!room.ambushWaves) room.ambushWaves = {}
 	if (!room.recentShots) room.recentShots = []
 	if (!room.liveEnemies) room.liveEnemies = []
 
@@ -491,7 +668,36 @@ export function syncMetalPlayer(
 	appendUniqueIds(room.destroyedTowerIds, input.destroyedTowerIds)
 	appendUniqueIds(room.detonatedMineIds, input.detonatedMineIds)
 	appendUniqueIds(room.foundSecretIds, input.foundSecretIds)
-	appendUniqueIds(room.clearedAmbushIds, input.clearedAmbushIds)
+	// 伏擊戰觸發與清除只認房主（避免各端各自觸發、各自判定清場造成不同步）
+	if (player.uid === room.hostUid) {
+		appendUniqueIds(room.clearedAmbushIds, input.clearedAmbushIds)
+		const ba = input.bossAttack
+		if (ba && typeof ba === 'object') {
+			const seq = Math.floor(Number(ba.seq) || 0)
+			if (seq > (room.bossAttack?.seq ?? 0) && seq < 1_000_000) {
+				room.bossAttack = {
+					seq,
+					idx: Math.max(0, Math.min(9, Math.floor(Number(ba.idx) || 0))),
+					tx: Math.max(-200, Math.min(st.length + 500, Math.round(Number(ba.tx) || 0))),
+					ty: Math.max(-100, Math.min(420, Math.round(Number(ba.ty) || 320))),
+					gap: Math.max(0, Math.min(9, Math.floor(Number(ba.gap) || 0))),
+					hoverT: Math.max(0, Math.min(100_000, Number(ba.hoverT) || 0)),
+					...(typeof ba.tu === 'string' && ba.tu.length > 0 && ba.tu.length <= 64
+						? { tu: ba.tu }
+						: {}),
+				}
+			}
+		}
+		if (input.ambushWaves && typeof input.ambushWaves === 'object') {
+			let count = 0
+			for (const [id, raw] of Object.entries(input.ambushWaves)) {
+				if (++count > 8) break
+				if (!/^amb_\d{1,2}$/.test(id)) continue
+				const wave = Math.max(0, Math.min(9, Math.floor(Number(raw) || 0)))
+				room.ambushWaves[id] = Math.max(room.ambushWaves[id] ?? 0, wave)
+			}
+		}
+	}
 
 	// 同步 M3 噴油井血量（各隊員傷害累計扣血）
 	if (input.oilWellDamage && typeof input.oilWellDamage === 'object') {
@@ -520,8 +726,7 @@ export function syncMetalPlayer(
 			}
 			if (seen.has(raw.id)) continue
 			seen.add(raw.id)
-			const kind =
-				raw.kind === 'grenade' || raw.kind === 'shell' ? raw.kind : 'bullet'
+			const kind = raw.kind === 'grenade' || raw.kind === 'shell' ? raw.kind : 'bullet'
 			const weapon = VALID_WEAPONS.has(raw.weapon as MetalWeaponId)
 				? (raw.weapon as MetalWeaponId)
 				: 'P'
@@ -551,8 +756,13 @@ export function syncMetalPlayer(
 			if (!raw || typeof raw.id !== 'string' || raw.id.length === 0 || raw.id.length > 40) {
 				continue
 			}
+			const type = METAL_ENEMY_TYPES.find((t) => t === raw.type)
 			snaps.push({
 				id: raw.id,
+				...(type ? { type } : {}),
+				...(raw.maxHp
+					? { maxHp: Math.max(1, Math.min(999, Math.floor(Number(raw.maxHp) || 1))) }
+					: {}),
 				x: Math.max(-200, Math.min(st.length + 500, Math.round(Number(raw.x) || 0))),
 				y: Math.max(-100, Math.min(420, Math.round(Number(raw.y) || 320))),
 				vx: Math.max(-600, Math.min(600, Math.round(Number(raw.vx) || 0))),
@@ -630,7 +840,7 @@ export function formatMetalShare(room: MetalRoomState): string {
 			? formatMetalDuration((room.finishedAt || Date.now()) - room.startedAt)
 			: '00:00'
 	const lines = [
-		`🪖 **鋼鐵突擊 IRON SLUG** — ${st.emoji} ${st.name}`,
+		`🪖 **鋼鐵突擊 IRON SQUAD** — ${st.emoji} ${st.name}`,
 		`${statusText}（耗時 ${elapsed}）`,
 	]
 	if (players.length === 0) {

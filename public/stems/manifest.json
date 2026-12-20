@@ -1,0 +1,68 @@
+{
+	"ok": true,
+	"tracks": [
+		{
+			"name": "echo",
+			"files": [
+				"stems/echo/bass.mp3",
+				"stems/echo/drums.mp3",
+				"stems/echo/other.mp3",
+				"stems/echo/vocals.mp3"
+			]
+		},
+		{
+			"name": "energetic",
+			"files": [
+				"stems/energetic/bass.mp3",
+				"stems/energetic/drums.mp3",
+				"stems/energetic/other.mp3",
+				"stems/energetic/vocals.mp3"
+			]
+		},
+		{
+			"name": "goal",
+			"files": [
+				"stems/goal/bass.mp3",
+				"stems/goal/drums.mp3",
+				"stems/goal/other.mp3",
+				"stems/goal/vocals.mp3"
+			]
+		},
+		{
+			"name": "haneul",
+			"files": [
+				"stems/haneul/bass.mp3",
+				"stems/haneul/drums.mp3",
+				"stems/haneul/other.mp3",
+				"stems/haneul/vocals.mp3"
+			]
+		},
+		{
+			"name": "kiminokoe",
+			"files": [
+				"stems/kiminokoe/bass.mp3",
+				"stems/kiminokoe/drums.mp3",
+				"stems/kiminokoe/other.mp3",
+				"stems/kiminokoe/vocals.mp3"
+			]
+		},
+		{
+			"name": "shells",
+			"files": [
+				"stems/shells/bass.mp3",
+				"stems/shells/drums.mp3",
+				"stems/shells/other.mp3",
+				"stems/shells/vocals.mp3"
+			]
+		},
+		{
+			"name": "tempest",
+			"files": [
+				"stems/tempest/bass.mp3",
+				"stems/tempest/drums.mp3",
+				"stems/tempest/other.mp3",
+				"stems/tempest/vocals.mp3"
+			]
+		}
+	]
+}

@@ -5,12 +5,18 @@ import {
 	formatMetalShare,
 	joinMetalRoom,
 	leaveMetalRoom,
+	METAL_CHAR_LOADOUT,
 	METAL_MAX_PLAYERS,
 	METAL_STAGES,
+	METAL_COUNTDOWN_MS,
 	newMetalRoom,
+	requestMetalStart,
 	resetMetalToLobby,
+	setMetalChar,
+	setMetalReady,
 	startMetalMission,
 	syncMetalPlayer,
+	tickMetalLaunch,
 } from '../../src/cloud/metalslug.js'
 
 describe('metalslug 2-4 player co-op room engine', () => {
@@ -18,10 +24,10 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		const room = newMetalRoom()
 		expect(METAL_MAX_PLAYERS).toBe(4)
 
-		expect(joinMetalRoom(room, { uid: 'u1', name: '馬可' }, 1000)).toBe(true)
-		expect(joinMetalRoom(room, { uid: 'u2', name: '塔瑪' }, 1001)).toBe(true)
-		expect(joinMetalRoom(room, { uid: 'u3', name: '菲歐' }, 1002)).toBe(true)
-		expect(joinMetalRoom(room, { uid: 'u4', name: '英里' }, 1003)).toBe(true)
+		expect(joinMetalRoom(room, { uid: 'u1', name: '赤隼' }, 1000)).toBe(true)
+		expect(joinMetalRoom(room, { uid: 'u2', name: '影狼' }, 1001)).toBe(true)
+		expect(joinMetalRoom(room, { uid: 'u3', name: '蒼鏡' }, 1002)).toBe(true)
+		expect(joinMetalRoom(room, { uid: 'u4', name: '金雀' }, 1003)).toBe(true)
 		expect(joinMetalRoom(room, { uid: 'u5', name: '第五人' }, 1004)).toBe(false)
 
 		expect(room.players.u1.slot).toBe(0)
@@ -46,7 +52,8 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
 
 		expect(room.status).toBe('playing')
-		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.citadel.bossMaxHp * 1.45))
+		// 本輪 Boss 血量 +20%（多人再依人數縮放）
+		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.citadel.bossMaxHp * 1.2 * 1.45))
 
 		// P1 擊殺敵人、解救戰俘並上戰車
 		const r1 = syncMetalPlayer(
@@ -212,11 +219,11 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		joinMetalRoom(room, { uid: 'u2', name: 'P2' }, 1001)
 		joinMetalRoom(room, { uid: 'u3', name: 'P3' }, 1002)
 		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
-		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.desert.bossMaxHp * 1.9))
+		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.desert.bossMaxHp * 1.2 * 1.9))
 
 		joinMetalRoom(room, { uid: 'u4', name: 'P4' }, 2001)
 		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2100)
-		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.desert.bossMaxHp * 2.35))
+		expect(room.bossMaxHp).toBe(Math.round(METAL_STAGES.desert.bossMaxHp * 1.2 * 2.35))
 
 		syncMetalPlayer(
 			room,
@@ -305,7 +312,358 @@ describe('metalslug 2-4 player co-op room engine', () => {
 		expect(room.liveEnemies).toEqual([{ id: 'en_1', x: 5480, y: 320, vx: -40, facing: -1, hp: 3 }])
 	})
 
-	it('client JS payload parses cleanly without syntax errors', () => {
+	it('only the host drives ambush waves/clears, and typed enemy snapshots pass through', () => {
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'P1' }, 1000)
+		joinMetalRoom(room, { uid: 'u2', name: 'P2' }, 1001)
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
+		const base = {
+			x: 1600,
+			y: 320,
+			vx: 0,
+			vy: 0,
+			facing: 1 as const,
+			aimY: 0 as const,
+			crouch: false,
+			shooting: false,
+			knife: false,
+			inTank: false,
+			alive: true,
+			invuln: false,
+			lives: 5,
+			weapon: 'P',
+			ammo: 999,
+			grenades: 6,
+			score: 0,
+			kills: 0,
+			pows: 0,
+		}
+		// 隊友（非房主）回報的伏擊狀態一律忽略
+		syncMetalPlayer(
+			room,
+			{ uid: 'u2', name: 'P2' },
+			{ ...base, ambushWaves: { amb_1: 1 }, clearedAmbushIds: ['amb_2'] },
+			3000,
+		)
+		expect(room.ambushWaves).toEqual({})
+		expect(room.clearedAmbushIds).toEqual([])
+		// 房主回報：波次只增不減、非法 id 丟棄
+		syncMetalPlayer(
+			room,
+			{ uid: 'u1', name: 'P1' },
+			{
+				...base,
+				ambushWaves: { amb_1: 1, hack: 3 },
+				liveEnemies: [
+					{
+						id: 'amb_amb_1_4',
+						type: 'truck',
+						maxHp: 30,
+						x: 1700,
+						y: 320,
+						vx: 0,
+						facing: -1,
+						hp: 22,
+					},
+				],
+			},
+			3100,
+		)
+		syncMetalPlayer(
+			room,
+			{ uid: 'u1', name: 'P1' },
+			{ ...base, ambushWaves: { amb_1: 0 }, clearedAmbushIds: ['amb_1'] },
+			3200,
+		)
+		expect(room.ambushWaves).toEqual({ amb_1: 1 })
+		expect(room.clearedAmbushIds).toEqual(['amb_1'])
+		expect(room.liveEnemies[0]).toMatchObject({ id: 'amb_amb_1_4', type: 'truck', maxHp: 30 })
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 4000)
+		expect(room.ambushWaves).toEqual({})
+	})
+
+	it('keeps typed host enemy snapshots for teammates to spawn missing enemies', () => {
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'P1' }, 1000)
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
+		syncMetalPlayer(
+			room,
+			{ uid: 'u1', name: 'P1' },
+			{
+				x: 1600,
+				y: 320,
+				vx: 0,
+				vy: 0,
+				facing: 1,
+				aimY: 0,
+				crouch: false,
+				shooting: false,
+				knife: false,
+				inTank: false,
+				alive: true,
+				invuln: false,
+				lives: 5,
+				weapon: 'P',
+				ammo: 999,
+				grenades: 6,
+				score: 0,
+				kills: 0,
+				pows: 0,
+				liveEnemies: [
+					{
+						id: 'en_3_add_1',
+						type: 'soldier',
+						maxHp: 2,
+						x: 1700,
+						y: 320,
+						vx: 0,
+						facing: -1,
+						hp: 2,
+					},
+				],
+			},
+			3000,
+		)
+		expect(room.liveEnemies).toEqual([
+			{ id: 'en_3_add_1', type: 'soldier', maxHp: 2, x: 1700, y: 320, vx: 0, facing: -1, hp: 2 },
+		])
+	})
+
+	it('only the host broadcasts boss attacks, with monotonic seq', () => {
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'P1' }, 1000)
+		joinMetalRoom(room, { uid: 'u2', name: 'P2' }, 1001)
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
+		const base = {
+			x: 7400,
+			y: 320,
+			vx: 0,
+			vy: 0,
+			facing: 1 as const,
+			aimY: 0 as const,
+			crouch: false,
+			shooting: false,
+			knife: false,
+			inTank: false,
+			alive: true,
+			invuln: false,
+			lives: 5,
+			weapon: 'P',
+			ammo: 999,
+			grenades: 6,
+			score: 0,
+			kills: 0,
+			pows: 0,
+		}
+		syncMetalPlayer(
+			room,
+			{ uid: 'u2', name: 'P2' },
+			{ ...base, bossAttack: { seq: 5, idx: 3, tx: 1, ty: 1, gap: 1, hoverT: 1 } },
+			3000,
+		)
+		expect(room.bossAttack).toBeNull()
+		syncMetalPlayer(
+			room,
+			{ uid: 'u1', name: 'P1' },
+			{ ...base, bossAttack: { seq: 2, idx: 4, tx: 7300, ty: 320, gap: 3, hoverT: 4.5 } },
+			3100,
+		)
+		syncMetalPlayer(
+			room,
+			{ uid: 'u1', name: 'P1' },
+			{ ...base, bossAttack: { seq: 1, idx: 0, tx: 0, ty: 0, gap: 0, hoverT: 0 } },
+			3200,
+		)
+		expect(room.bossAttack).toEqual({ seq: 2, idx: 4, tx: 7300, ty: 320, gap: 3, hoverT: 4.5 })
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 4000)
+		expect(room.bossAttack).toBeNull()
+	})
+
+	it('lets players pick characters independently of slot, duplicates allowed, lobby only', () => {
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'A' }, 1000, 2)
+		joinMetalRoom(room, { uid: 'u2', name: 'B' }, 1001, 2)
+		joinMetalRoom(room, { uid: 'u3', name: 'C' }, 1002)
+		expect(room.players.u1.slot).toBe(0)
+		expect(room.players.u1.charId).toBe(2)
+		expect(room.players.u2.slot).toBe(1)
+		expect(room.players.u2.charId).toBe(2)
+		expect(room.players.u3.charId).toBe(2) // 未指定時預設 = slot
+		expect(setMetalChar(room, 'u1', 3)).toBe(true)
+		expect(room.players.u1.charId).toBe(3)
+		expect(setMetalChar(room, 'u1', 9)).toBe(false)
+		expect(setMetalChar(room, 'nobody', 1)).toBe(false)
+		startMetalMission(room, { uid: 'u1', name: 'A' }, 2000)
+		expect(setMetalChar(room, 'u1', 0)).toBe(false)
+		expect(room.players.u1.charId).toBe(3)
+	})
+
+	it('starts solo immediately, counts down when all ready, and launches exactly once', () => {
+		const solo = newMetalRoom()
+		expect(requestMetalStart(solo, { uid: 's1', name: 'S' }, 1000, 1)).toBe('started')
+		expect(solo.status).toBe('playing')
+		expect(solo.players.s1.charId).toBe(1)
+
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'A' }, 1000)
+		joinMetalRoom(room, { uid: 'u2', name: 'B' }, 1001)
+		setMetalReady(room, 'u1', true, 2000)
+		expect(room.launchAt).toBe(0)
+		// 非房主按開始 = 準備；此時全員準備 → 倒數
+		expect(requestMetalStart(room, { uid: 'u2', name: 'B' }, 2100)).toBe('countdown')
+		expect(room.launchAt).toBe(2100 + METAL_COUNTDOWN_MS)
+		// 非強制倒數中有人取消準備 → 中止
+		setMetalReady(room, 'u1', false, 2500)
+		expect(room.launchAt).toBe(0)
+		setMetalReady(room, 'u1', true, 3000)
+		expect(tickMetalLaunch(room, 3000 + METAL_COUNTDOWN_MS - 1)).toBe(false)
+		expect(room.status).toBe('lobby')
+		const roundBefore = room.round
+		expect(tickMetalLaunch(room, 3000 + METAL_COUNTDOWN_MS)).toBe(true)
+		expect(room.status).toBe('playing')
+		expect(room.round).toBe(roundBefore + 1)
+		const seed = room.seed
+		// 再次 tick 不會重複開局
+		expect(tickMetalLaunch(room, 9_999_999)).toBe(false)
+		expect(room.round).toBe(roundBefore + 1)
+		expect(room.seed).toBe(seed)
+		expect(room.players.u1.ready).toBe(false)
+		expect(room.launchAt).toBe(0)
+	})
+
+	it('host can force a countdown that survives a teammate un-readying; full-room spectators cannot start', () => {
+		const room = newMetalRoom()
+		for (const u of ['u1', 'u2', 'u3', 'u4']) joinMetalRoom(room, { uid: u, name: u }, 1000)
+		expect(requestMetalStart(room, { uid: 'u5', name: 'spy' }, 1500)).toBe('ready')
+		expect(room.launchAt).toBe(0)
+		expect(requestMetalStart(room, { uid: 'u1', name: 'u1' }, 2000)).toBe('countdown')
+		expect(room.launchForced).toBe(true)
+		setMetalReady(room, 'u2', true, 2100)
+		setMetalReady(room, 'u2', false, 2200)
+		expect(room.launchAt).toBe(2000 + METAL_COUNTDOWN_MS)
+		resetMetalToLobby(room)
+		expect(room.launchAt).toBe(0)
+		expect(room.launchForced).toBe(false)
+	})
+
+	it('applies each character starting loadout in startMetalMission and resets it on restart', () => {
+		expect(METAL_CHAR_LOADOUT[0]).toEqual({ weapon: 'H', ammo: 60, grenades: 6, armor: 0 })
+		expect(METAL_CHAR_LOADOUT[1]).toEqual({ weapon: 'P', ammo: 999, grenades: 6, armor: 1 })
+		expect(METAL_CHAR_LOADOUT[2]).toEqual({ weapon: 'R', ammo: 15, grenades: 6, armor: 0 })
+		expect(METAL_CHAR_LOADOUT[3]).toEqual({ weapon: 'P', ammo: 999, grenades: 10, armor: 0 })
+
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: '赤隼' }, 1000, 0)
+		joinMetalRoom(room, { uid: 'u2', name: '蒼鏡' }, 1001, 1)
+		joinMetalRoom(room, { uid: 'u3', name: '影狼' }, 1002, 2)
+		joinMetalRoom(room, { uid: 'u4', name: '金雀' }, 1003, 3)
+		startMetalMission(room, { uid: 'u1', name: '赤隼' }, 2000)
+
+		expect(room.players.u1).toMatchObject({ weapon: 'H', ammo: 60, grenades: 6, armor: 0 })
+		expect(room.players.u2).toMatchObject({ weapon: 'P', ammo: 999, grenades: 6, armor: 1 })
+		expect(room.players.u3).toMatchObject({ weapon: 'R', ammo: 15, grenades: 6, armor: 0 })
+		expect(room.players.u4).toMatchObject({ weapon: 'P', ammo: 999, grenades: 10, armor: 0 })
+
+		// 重開局重置護甲與裝備
+		room.players.u1.weapon = 'P'
+		room.players.u1.ammo = 999
+		room.players.u2.armor = 0
+		room.players.u3.weapon = 'P'
+		room.players.u4.grenades = 2
+		startMetalMission(room, { uid: 'u1', name: '赤隼' }, 3000)
+		expect(room.players.u1).toMatchObject({ weapon: 'H', ammo: 60, grenades: 6, armor: 0 })
+		expect(room.players.u2).toMatchObject({ weapon: 'P', ammo: 999, grenades: 6, armor: 1 })
+		expect(room.players.u3).toMatchObject({ weapon: 'R', ammo: 15, grenades: 6, armor: 0 })
+		expect(room.players.u4).toMatchObject({ weapon: 'P', ammo: 999, grenades: 10, armor: 0 })
+
+		// 舊房間資料沒有 charId 時以 slot 當角色套用
+		const legacy = newMetalRoom()
+		joinMetalRoom(legacy, { uid: 'a', name: 'A' }, 1000)
+		joinMetalRoom(legacy, { uid: 'b', name: 'B' }, 1001)
+		delete legacy.players.a.charId
+		delete legacy.players.b.charId
+		startMetalMission(legacy, { uid: 'a', name: 'A' }, 2000)
+		expect(legacy.players.a).toMatchObject({ weapon: 'H', ammo: 60, armor: 0 })
+		expect(legacy.players.b).toMatchObject({ armor: 1, grenades: 6 })
+	})
+
+	it('syncs armor from players but clamps it', () => {
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'P1' }, 1000, 1)
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
+		expect(room.players.u1.armor).toBe(1)
+		const base = {
+			x: 500,
+			y: 320,
+			vx: 0,
+			vy: 0,
+			facing: 1 as const,
+			aimY: 0 as const,
+			crouch: false,
+			shooting: false,
+			knife: false,
+			inTank: false,
+			alive: true,
+			invuln: false,
+			lives: 5,
+			weapon: 'P',
+			ammo: 999,
+			grenades: 6,
+			score: 0,
+			kills: 0,
+			pows: 0,
+		}
+		syncMetalPlayer(room, { uid: 'u1', name: 'P1' }, { ...base, armor: 3 }, 3000)
+		expect(room.players.u1.armor).toBe(3)
+		syncMetalPlayer(room, { uid: 'u1', name: 'P1' }, { ...base, armor: 9 }, 3100)
+		expect(room.players.u1.armor).toBe(3)
+	})
+
+	it('syncs player coins monotonically and clamps them', () => {
+		const room = newMetalRoom()
+		joinMetalRoom(room, { uid: 'u1', name: 'P1' }, 1000)
+		startMetalMission(room, { uid: 'u1', name: 'P1' }, 2000)
+		const base = {
+			x: 120,
+			y: 320,
+			vx: 0,
+			vy: 0,
+			facing: 1 as const,
+			aimY: 0 as const,
+			crouch: false,
+			shooting: false,
+			knife: false,
+			inTank: false,
+			alive: true,
+			invuln: false,
+			lives: 5,
+			weapon: 'P',
+			ammo: 999,
+			grenades: 6,
+			score: 0,
+			kills: 0,
+			pows: 0,
+		}
+		syncMetalPlayer(room, { uid: 'u1', name: 'P1' }, { ...base, coins: 15 }, 3000)
+		expect(room.players.u1.coins).toBe(15)
+		syncMetalPlayer(room, { uid: 'u1', name: 'P1' }, { ...base, coins: 9 }, 3100)
+		expect(room.players.u1.coins).toBe(15)
+		syncMetalPlayer(room, { uid: 'u1', name: 'P1' }, { ...base, coins: 9999 }, 3200)
+		expect(room.players.u1.coins).toBe(999)
+	})
+
+	it('client JS payload parses cleanly without syntax errors and includes P1/P2 pause/audio/ally/gamepad', () => {
 		expect(() => new Function(METALSLUG_CLIENT_JS)).not.toThrow()
+		for (const oldName of ['馬可', '菲奧', '塔馬', '英里', 'IRON SLUG']) {
+			expect(METALSLUG_CLIENT_JS).not.toContain(oldName)
+		}
+		expect(METALSLUG_CLIENT_JS).toContain('IRON SQUAD')
+		expect(METALSLUG_CLIENT_JS).toContain("METAL_AUDIO_KEY = 'metal.audio'")
+		expect(METALSLUG_CLIENT_JS).toContain('metal-pause')
+		expect(METALSLUG_CLIENT_JS).toContain('metal-bgm-btn')
+		expect(METALSLUG_CLIENT_JS).toContain('metal-vol')
+		expect(METALSLUG_CLIENT_JS).toContain('DOWN')
+		expect(METALSLUG_CLIENT_JS).toContain('readGamepad')
+		expect(METALSLUG_CLIENT_JS).toContain('reducedMotion')
 	})
 })

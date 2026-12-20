@@ -53,4 +53,90 @@ describe('LeaderboardStore', () => {
 		expect(view.recentMatches).toHaveLength(2)
 		expect(view.recentMatches[0].summary).toContain('猜拳')
 	})
+
+	it('records Iron Slug clears per stage, separates solo/multi, and archives topMetal on season reset', async () => {
+		const backend = new MemoryKvBackend()
+		const lb = new LeaderboardStore()
+		await lb.init(backend)
+		const alice = { uid: 'u-alice', name: 'Alice' }
+		const bob = { uid: 'u-bob', name: 'Bob' }
+
+		lb.recordMetal([211973], {
+			stageId: 'jungle',
+			stageName: 'M1 叢林瀑布',
+			durationMs: 95_000,
+			multiPlayer: false,
+			players: [{ player: alice, score: 12_000, kills: 40, pows: 3 }],
+			summary: '🪖 鋼鐵突擊（M1 叢林瀑布）：🏆 小隊通關',
+		})
+		lb.recordMetal([211973], {
+			stageId: 'beach',
+			stageName: 'M2 搶灘殘骸',
+			durationMs: 120_000,
+			multiPlayer: true,
+			players: [
+				{ player: alice, score: 8_000, kills: 20, pows: 1 },
+				{ player: bob, score: 15_000, kills: 55, pows: 4 },
+			],
+			summary: '🪖 鋼鐵突擊（M2 搶灘殘骸）：🏆 小隊通關',
+		})
+		await new Promise((r) => setTimeout(r, 20))
+
+		const lb2 = new LeaderboardStore()
+		await lb2.init(backend)
+		const view = lb2.getRoomView('211973')
+		expect(view.metal.map((p) => p.uid)).toEqual(['u-bob', 'u-alice'])
+		expect(view.metal[0]).toMatchObject({
+			metalBestScore: 15_000,
+			metalClears: 1,
+			metalMultiClears: 1,
+			metalSoloClears: 0,
+			metalBestMs: 120_000,
+			metalBestStage: 'M2 搶灘殘骸',
+		})
+		expect(view.metal[1]).toMatchObject({
+			metalBestScore: 12_000,
+			metalClears: 2,
+			metalSoloClears: 1,
+			metalMultiClears: 1,
+			metalBestMs: 95_000,
+			metalBestStage: 'M1 叢林瀑布',
+		})
+		expect(view.metal[1].metalStageBest).toEqual({ jungle: 12_000, beach: 8_000 })
+		expect(view.recentMatches.filter((m) => m.game === 'metal')).toHaveLength(2)
+
+		const archive = lb2.resetSeason('211973', 'Alice')
+		expect(archive.topMetal?.[0]).toEqual({ name: 'Bob', metalBestScore: 15_000 })
+		expect(lb2.getRoomView('211973').metal).toHaveLength(0)
+	})
+
+	it('records per-track racing best finish and lap times', async () => {
+		const backend = new MemoryKvBackend()
+		const lb = new LeaderboardStore()
+		await lb.init(backend)
+		const alice = { uid: 'u-alice', name: 'Alice' }
+
+		lb.recordRace([211973], {
+			trackId: 'macau',
+			trackName: '🏁 澳門東望洋',
+			results: [{ player: alice, rank: 1, finishMs: 62_400, bestLapMs: 30_100 }],
+			summary: 'macau',
+		})
+		lb.recordRace([211973], {
+			trackId: 'tokyo',
+			trackName: '🌃 東京灣',
+			results: [{ player: alice, rank: 1, finishMs: 58_900, bestLapMs: 28_500 }],
+			summary: 'tokyo',
+		})
+		await lb.flush()
+
+		const lb2 = new LeaderboardStore()
+		await lb2.init(backend)
+		const view = lb2.getRoomView('211973')
+		expect(view.racing[0].raceBestMs).toBe(58_900)
+		expect(view.racing[0].raceTrackBest).toEqual({
+			macau: { bestMs: 62_400, bestLapMs: 30_100 },
+			tokyo: { bestMs: 58_900, bestLapMs: 28_500 },
+		})
+	})
 })

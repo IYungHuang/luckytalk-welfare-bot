@@ -1,10 +1,82 @@
 # Handoff — 鋼鐵突擊（IRON SLUG）2–4 人線上合作遊戲
 
-最後更新：2026-12-17（已升級 2–4 人連線、WebSocket＋房主敵人同步、擴充機關雪碧圖與手機觸控／橫向沉浸模式）
+最後更新：2026-12-18（角色配備、金幣補給站、Boss 調整已完成並部署；後續跨遊戲優化清單見 [`docs/h5-games-optimization.md`](docs/h5-games-optimization.md)）
 
 ---
 
-## 0. 這次接手的中斷點
+## 0. 這次接手的中斷點（2026-12-18）
+
+### 0.1 本輪已完成（皆已 push 到 `feat/verify-bot`，並已部署到正式站）
+
+| commit/版本 | 內容 |
+| ----------- | ---- |
+| `ab04a57` | 敵人攻擊性回調到「昨天以前」與「過度放寬」之間；移除叢林前景誤畫的頂端 14×18 深色方塊；蛇空中盤蛇／落地爬行＋程序化蛇行；蛋落地 0.38s 壓扁抖動再孵化 |
+| `64df81c` | **護甲**（`ARMOR_MAX = 3`，每層擋一擊＋1.2s 無敵，死亡歸零）；救 POW +1 護甲；**牢籠 POW**（每關 1–2 個、`CAGE_HP = 6`，+2 護甲 +2000 分） |
+| `69b03ce` | **組隊大廳**：角色 `charId` 與玩家編號 `slot` 拆開；準備確認＋3 秒倒數；名牌、腳底光圈、隊友邊緣箭頭 |
+| `5da59a8` | **畫布選人畫面**：大廳 4 張角色卡、點畫布選人、金框＋跑動動畫 |
+| `89d9206` | **角色開局配備**（馬可 H×60／菲奧護甲 1／塔馬 R×15／英里手榴彈 10）、**金幣＋補給站**（擊殺／蛇／勳章／POW／破籠取得，Boss 前 3 選項：護甲+1 15、手榴彈+5 10、H 補滿 20，每人每項限購一次）、**Boss 調整**（血量 ×1.2、一階出招 2.34s／二階 1.49s、過熱破綻 1.26s）、護甲同步（`armor` 欄位、WS/HTTP 兩條路徑、夾 0–3）、補給站雪碧圖 `supply_sheet.png`（`?v=14`） |
+| 本輪（待部署） | **P0–P2 跨遊戲優化**：`httpAssets.ts` ETag／304／br／gzip 與 `?v=` 不可變快取（`firebase.json` 移除 `/api/**` `no-store`）；**鋼鐵突擊**接 `LeaderboardStore`（含單／多人、分關卡最高分）、正式結算面板 `#metal-result`、單人暫停（`Esc`/`P`）／合成 BGM／音量持久化、隊友武器／護甲／倒地 HUD、多人切回 1.5s 保護；**方塊 Effect** DAS/ARR/軟降/Ghost/音量持久化、對戰垃圾行 2.6s 預告條與消行抵銷、背景自動暫停；**GT3 賽車**高／中／節能畫質＋低 FPS 降級、分賽道紀錄與半透明幽靈車重播；**三遊戲共用** `#btn-motion` 降低動態、`#conn-pill` 連線狀態、`readGamepad` 手把與 `haptic` 震動回饋 |
+| Cloud Run | `luckytalk-h5-arcade-00027-vj9`（asia-east1，流量 100%）｜正式站 `https://hi-friend-9c21a.web.app/arcade`，health 回 `ok:true, store:"firestore", webhook:true, commandsRegistered:true` |
+
+### 0.2 選人畫面與工作區
+
+- ~~未提交~~ 已提交 `5da59a8`：**畫布選人畫面**——大廳時畫面中央 4 張角色卡（`charCardRects()`，點畫布選人，金框＋跑動動畫，左上角代表色標籤顯示誰選了它），頂部隊員卡，倒數覆蓋層。已用 h5-lab 實測點選＋加入正常；typecheck／225 測試通過。
+- `package.json`：只有行尾（CRLF/LF）差異，內容沒變，一直刻意不提交。`.firebase/` 為使用者既有檔。
+
+### 0.3 已確認並完成（原待實作清單）
+
+1. **角色開局配備**
+   - 伺服器 `startMetalMission` 依 `charId`（舊資料 fallback `slot`）套用 `METAL_CHAR_LOADOUT`；client `createWorld` 同步套用。
+   - 馬可 `H ×60`、菲奧 `護甲 1`、塔馬 `R ×15`、英里 `手榴彈 10`（其他人 6）；子彈打完回手槍。
+   - 重開局與回大廳皆會重置配備與護甲。
+
+2. **金幣＋補給站**
+   - 金幣本機計算於單關內：擊殺 +1（含蛇）、勳章 +5、救 POW +5、破籠 +10；HUD 顯示 `COIN nn`。
+   - Boss 區前一段放置補給站（`st.bossX - 560` 起、避開障礙、夾在 `tankX + 300` 之後），靠近 56px 內顯示 3 選項；`1/2/3`、數字鍵盤或點畫布購買：
+     - 護甲 +1（15 金幣，上限 3）
+     - 手榴彈 +5（10 金幣，上限 10）
+     - `H` 補滿至 140 發（20 金幣）
+   - 每項每人限購一次；不足／已滿／已買會顯示原因；死亡重生金幣與購買紀錄保留。
+
+3. **Boss 調整**
+   - 伺服器 `bossMaxHp = Math.round(st.bossMaxHp × 人數倍率 × METAL_BOSS_HP_MULT)`，`METAL_BOSS_HP_MULT = 1.2`（M1 單人 192、2 人 278）。
+   - Client：`BOSS_ATTACK_BASE = {1: 2.6, 2: 1.95}`、`BOSS_ATTACK_SHRINK = 0.9`、`BOSS_PHASE2_BOOST = 0.85` → 一階 2.34s、二階 1.49s；過熱破綻 `1.4 × 0.9 = 1.26s`。
+
+4. **素材**
+   - `assets/metal/supply_sheet.png`（256×112，2×1，128×112 格：待機／靠近亮燈），原始圖 `assets/metal/raw/supply_sheet.png`，切片腳本 `scripts/slice_supply_sheet.py`；已列入 `METAL_ASSET_FILES`、`ART_SRC`（`supply`），快取版號 `?v=14`，載入失敗時有程序化 fallback。
+   - 暫時性 `window.__METAL_DEBUG__` 測試 hook 已移除。
+
+### 0.4 延後／已知缺口
+
+- **隊友狀態顯示**：護甲已同步到伺服器（`MetalPlayerState.armor`、`SyncMetalInput`、WS/HTTP `metal/sync`、`syncMetalPlayer` 夾 0–3），但 client 端遠端玩家尚未有明顯的護甲／武器／金幣狀態顯示（可做頭頂或小卡）。
+- **金幣與購買紀錄**：單關本機狀態，不跨關、不進排行榜、不防弊；死亡重生會保留，但重開局／換關重置。
+- **隊友邊緣箭頭**：仍只過 typecheck／自動測試，尚未在實戰畫面邊緣觸發驗證。
+- **方塊 Effect**：音樂律動部署已包含在 `00027`（先前 `fe1e9a7`）。
+- **跨遊戲優化清單**：快取壓縮、排行榜、賽車效能等已整理於 [`docs/h5-games-optimization.md`](docs/h5-games-optimization.md)。
+
+### 0.5 本機測試方式
+
+- 單人：`PORT=8090 FIRESTORE_ENABLED=false DB_PATH=<tmp>/dev.db pnpm cloud` → `http://localhost:8090/arcade`（8080 可能被其他程式占用）。未登入時 `metal/join`、`metal/start` 回 401 並自動降級單機，**無法測多人功能**。
+- 多人：`PORT=8091 pnpm h5:lab` → 兩個隔離瀏覽器（或一般＋無痕）開 `http://localhost:8091/dev/arcade?uid=u1&name=A` 與 `?uid=u2&name=B`。背景分頁的遊戲迴圈會暫停、角色原地挨打，截圖時注意。
+- 改 client JS 後要**重啟伺服器**（JS 字串在啟動時 import）；改素材要 bump `ART_SRC` 的 `?v=N`（目前 `v=14`）並把檔名加入 `METAL_ASSET_FILES` 白名單。
+- 自動測試：`pnpm typecheck`、`pnpm test`（目前 20 檔、235 測試通過；涵蓋 `httpAssets`、鋼鐵突擊配備／金幣／P1–P2、賽車畫質／幽靈車／分賽道、方塊設定／抵銷）。
+- 部署：`scripts/deploy-firebase.sh` 是互動式（含隱藏輸入 secret），必須由使用者在一般終端機執行；快速更新程式碼可用 `gcloud run deploy luckytalk-h5-arcade --source . --project hi-friend-9c21a --region asia-east1`。
+- 正式站驗證要點：`/api/health` 四項皆正常、`/api/arcade/assets/metal/supply_sheet.png` 回 200、`/api/arcade/assets/metalslug.js` 含 `補給站`／`COIN` 等新字串，瀏覽器開單機演練確認 HUD 與選人卡新文案。
+
+### 0.6 素材生成
+
+- 用本機 `gemini-api image -m gemini-nano-banana-2.1 ... --out assets/metal/raw/<name>.png`，洋紅 `#FF00FF` 底；可用 `-i` 帶現有雪碧圖當風格參考（漂流木籠、鋼牢受損版即如此生成）。規範見 `.agents/skills/metal-character-sprites/SKILL.md`。
+- 牢籠用專屬切片 `scripts/slice_cage_sheet.py`（所有洋紅透明，否則籠內 POW 會被塗黑擋住）：輸出 `cage_sheet.png` 4×2（欄 0 竹／1 鐵柵／2 鋼／3 漂流木；列 0 完好／1 受損），每格寬度填滿。
+- 使用者要求：新物件美術一律用生成圖，不要用程序化繪製（太醜）。程序化只當載入失敗的 fallback。
+
+### 0.7 IP 提醒
+
+角色名（馬可／菲奧／塔馬／英里）與遊戲名接近既有商業作品。新增內容一律用原創設計；若要正式上線，建議改原創角色名與造型。
+
+---
+
+## 0.x 前一輪中斷點（歷史）
+
 
 上一輪最後的任務是：**「請用大量的雪碧圖繪製，參考 pureanvil 的小人與史萊姆動畫」**。
 
@@ -143,35 +215,35 @@ COPY assets ./assets
 
 ---
 
-## 5. 驗證結果
+## 5. 驗證結果（2026-12-18）
 
-| 項目               | 結果                                              |
-| ------------------ | ------------------------------------------------- |
-| `pnpm typecheck`   | 通過                                              |
-| `pnpm test`        | 18/18 檔、214/214 測試通過                        |
-| `pnpm build:cloud` | 通過                                              |
-| 瀏覽器實測         | 大廳、M1 叢林、M2 海灘、M4 廢墟開場與戰鬥正常     |
-| 素材路由           | `p1_sheet.png`、`bg_citadel.png` 皆回 200         |
-| 降級測試           | 程式碼保留程序化 fallback；未載入完成前不影響遊戲 |
+| 項目 | 結果 |
+| ---- | ---- |
+| `pnpm typecheck` | 通過 |
+| `pnpm test` | 19/19 檔、227/227 測試通過 |
+| 正式站 `/api/health` | `ok:true`、`store:"firestore"`、`webhook:true`、`commandsRegistered:true` |
+| 正式站靜態資源 | `supply_sheet.png` 回 200（43686 bytes，256×112 RGBA）；`metalslug.js` 含補給站／金幣新程式（`?v=14`） |
+| 單機手動實測 | 四角色開局配備與 HUD、補給站待機／亮燈、按鍵與畫布購買、限購一次、手榴彈已滿不可買、H 補滿至 140、金幣扣除 |
+| Boss 手動實測 | 單人 M1 HP 192；一階出招間隔約 2.34s、二階約 1.49s |
+| 多人手動實測（8091 `h5:lab`） | 兩人加入、準備、倒數開局；各角色配備正確、Boss HP 278、遠端同步正常 |
+| 正式站瀏覽器實測 | `/arcade → 鋼鐵突擊` 選人卡新文案、單機演練 HUD（H／ARMS 060／BOMB 06／COIN 00）與護甲格正常；僅未驗簽 401 fallback |
 
-> `pnpm format:check` 目前仍是 repo 既有問題（28 個檔案未符合 Prettier），不是本次造成的；沒有整批重排以免擴大 diff。
+> 尚未在實戰完整流程逐項驗證：金幣各取得事件（擊殺／勳章／POW／破籠）、死亡後保留、遠端護甲顯示、手機觸控購買、完整打通 Boss。多數已由單元測試或除錯直接設定狀態驗證。
+>
+> 正式站靜態資源目前仍受 `firebase.json` 的 `/api/**` `no-store` 影響，見 [`docs/h5-games-optimization.md`](docs/h5-games-optimization.md) §1。`pnpm format:check` 仍是 repo 既有問題，本次未整批重排。
 
 ---
 
 ## 6. 本機試玩
 
-目前測試站已在 `port 8790` 啟動：
-
-```bash
-PORT=8790 pnpm h5:lab
-```
-
-開啟：`http://127.0.0.1:8790/arcade` → 切到 **「🪖 鋼鐵突擊」**。
+- 單人（SQLite）：`PORT=8090 FIRESTORE_ENABLED=false DB_PATH=<tmp>/dev.db pnpm cloud` → `http://localhost:8090/arcade`
+- 多人（開發實驗室）：`PORT=8091 pnpm h5:lab` → `http://localhost:8091/dev/arcade?uid=u1&name=A` 與 `?uid=u2&name=B`
+- 正式站：`https://hi-friend-9c21a.web.app/arcade`
 
 重要：
 
 - `h5:lab` 是 `tsx` 直接執行，**沒有 HMR**；改完前端字串或素材後要重啟伺服器。
-- 若 8790 被舊的 server 佔用，先 `lsof -nP -iTCP:8790 -sTCP:LISTEN` 找 PID 再 kill。
+- 若埠號被舊 server 佔用，先 `lsof -nP -iTCP:<port> -sTCP:LISTEN` 找 PID 再 kill。
 
 ---
 
@@ -181,16 +253,29 @@ PORT=8790 pnpm h5:lab
 2. 敵人與 Boss 多為單幀或 2 幀，攻擊動作主要靠程式特效（槍口閃光、衝擊波、爆炸）補足。
 3. 角色雪碧圖本身已含槍械，因此不再疊程序化武器；武器種類以 HUD 顯示為主。
 4. `assets/metal/raw/` 約 6MB；若不想把原始 AI 圖進版控，可只保留 `assets/metal/*.png`，但這樣就無法重新切片。
-5. P2 是 P1 的自動調色盤置換，不是獨立繪製的角色。
-6. 素材若部署時漏帶，遊戲仍可玩，但會退回舊的程序化像素圖。
+5. 角色／背景等素材若部署時漏帶，遊戲仍可玩，但會降級回程序化繪圖（新物件規範仍以生成圖為主）。
+6. **金幣、補給站購買、武器彈藥與分數多為本機狀態**：未同步到排行榜，也未做伺服器防弊；護甲有同步但遠端 HUD 未顯示。
+7. **無暫停、無背景音樂、無獨立音量／靜音控制**（只有音效）。
+8. **沒有接排行榜**：只有手動 `metal/share` 公佈戰報；`leaderboard.ts` 尚未收錄鋼鐵突擊成績。
+9. **正式站靜態資源無快取**：`/api/**` 被 `firebase.json` 設為 `no-store`，JS 與素材每次重載；詳見 [`docs/h5-games-optimization.md`](docs/h5-games-optimization.md) §1。
+10. **IP 風險**：角色名與遊戲名貼近既有商業作品，正式對外前建議改原創（§0.7）。
 
 ---
 
 ## 8. 下次接手建議
 
-1. **雙人實機試玩**：確認 P2 顏色、遠端插值、戰車駕駛權與 Boss 血量縮放。
-2. **手感微調**：角色顯示尺寸、跳躍重力、敵人彈速、Boss 難度。
-3. **補動畫幀**：跳躍／受擊／死亡／上彈；Boss 攻擊動作。
-4. **背景分層**：把 4 張背景拆成遠／中／近三層，做真正的多層視差。
-5. **排行榜**：通關分數接 `src/cloud/leaderboard.ts`。
-6. **Git 提交**：確認試玩滿意後再 commit；`src/cli/h5-racing-client.ts` 建議與鋼鐵突擊分開提交。
+跨遊戲（鋼鐵突擊／GT3 賽車／方塊 Effect）的完整優化待辦、現況證據與驗收清單已整理於：
+
+👉 [`docs/h5-games-optimization.md`](docs/h5-games-optimization.md)
+
+建議優先順序：
+
+1. **靜態資源快取＋壓縮**（`firebase.json` 與 `h5-arcade.ts`；所有遊戲受益）。
+2. **鋼鐵突擊接排行榜＋正式結算面板**（伺服器在 `victory` 自動記錄單人／多人、分關卡最高分與最快通關）。
+3. **賽車畫質／效能自適應**（高／中／節能、行動裝置 DPR 上限、低 FPS 自動降級、首次載入提示）。
+4. **鋼鐵突擊基本體驗**：單人暫停（`Esc`／`P`）、背景分頁自動暫停、BGM、音量／靜音存 localStorage。
+5. **合作可讀性**：遠端玩家護甲／武器狀態顯示、Boss 出招前搖警告與動畫幀、背景多層視差。
+6. **賽車單人目標**：分賽道最佳圈／最佳完賽、幽靈車重播、每日或每週賽道挑戰。
+7. **方塊手感與對戰**：DAS／ARR 可調且持久化、音量／畫質存 localStorage、垃圾行預告與抵銷。
+8. **三遊戲共通**：Gamepad API、降低動態效果、連線品質提示、排行榜資料的伺服器驗證。
+9. 實作後記得跑 `pnpm typecheck`、`pnpm test`，並以 `scripts/deploy-firebase.sh` 或 Cloud Run 指令重新部署；`src/cli/h5-racing-client.ts` 與其他遊戲分開提交較好追蹤。

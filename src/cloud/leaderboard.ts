@@ -26,12 +26,21 @@ export interface PlayerStats {
 	raceRaces?: number
 	raceBestMs?: number
 	raceBestTrack?: string
+	raceTrackBest?: Record<string, { bestMs: number; bestLapMs?: number }>
+	/** 鋼鐵突擊：最高分、單／多人通關次數、最快通關時間與分關卡最高分 */
+	metalBestScore?: number
+	metalClears?: number
+	metalSoloClears?: number
+	metalMultiClears?: number
+	metalBestMs?: number
+	metalBestStage?: string
+	metalStageBest?: Record<string, number>
 	totalWins: number
 	updatedAt: number
 }
 
 export interface MatchRecord {
-	game: VersusGame
+	game: VersusGame | 'metal'
 	winnerUid: string | null
 	winnerName: string | null
 	loserUid: string | null
@@ -47,6 +56,7 @@ export interface SeasonArchive {
 	closedBy: string
 	topOverall: Array<{ name: string; totalWins: number }>
 	topTetris: Array<{ name: string; tetrisBestScore: number }>
+	topMetal?: Array<{ name: string; metalBestScore: number }>
 }
 
 export interface RoomLeaderboardDoc {
@@ -79,6 +89,14 @@ function emptyPlayer(p: LeaderboardPlayer): PlayerStats {
 		raceRaces: 0,
 		raceBestMs: 0,
 		raceBestTrack: '',
+		raceTrackBest: {},
+		metalBestScore: 0,
+		metalClears: 0,
+		metalSoloClears: 0,
+		metalMultiClears: 0,
+		metalBestMs: 0,
+		metalBestStage: '',
+		metalStageBest: {},
 		totalWins: 0,
 		updatedAt: Date.now(),
 	}
@@ -242,11 +260,13 @@ export class LeaderboardStore {
 	recordRace(
 		roomIds: Iterable<number>,
 		opts: {
+			trackId?: string
 			trackName: string
 			results: Array<{
 				player: LeaderboardPlayer
 				rank: number
 				finishMs: number | null
+				bestLapMs?: number | null
 			}>
 			summary: string
 		},
@@ -255,6 +275,7 @@ export class LeaderboardStore {
 		if (finished.length === 0) return
 		const now = Date.now()
 		const multiPlayer = opts.results.length >= 2
+		const trackKey = opts.trackId || opts.trackName
 		for (const key of this.targetKeys(roomIds)) {
 			const doc = this.getOrCreate(key)
 			for (const r of finished) {
@@ -270,12 +291,81 @@ export class LeaderboardStore {
 					s.raceBestMs = r.finishMs
 					s.raceBestTrack = opts.trackName
 				}
+				if (r.finishMs && trackKey) {
+					if (!s.raceTrackBest) s.raceTrackBest = {}
+					const prev = s.raceTrackBest[trackKey]
+					const nextBestMs = prev?.bestMs ? Math.min(prev.bestMs, r.finishMs) : r.finishMs
+					const lapMs =
+						r.bestLapMs && r.bestLapMs > 0
+							? prev?.bestLapMs
+								? Math.min(prev.bestLapMs, r.bestLapMs)
+								: r.bestLapMs
+							: prev?.bestLapMs
+					s.raceTrackBest[trackKey] = {
+						bestMs: nextBestMs,
+						...(lapMs ? { bestLapMs: lapMs } : {}),
+					}
+				}
 			}
 			const winner = finished[0]
 			doc.recentMatches.push({
 				game: 'race',
 				winnerUid: winner?.player.uid ?? null,
 				winnerName: winner?.player.name ?? null,
+				loserUid: null,
+				loserName: null,
+				draw: false,
+				summary: opts.summary,
+				at: now,
+			})
+			if (doc.recentMatches.length > MAX_RECENT_MATCHES) {
+				doc.recentMatches = doc.recentMatches.slice(-MAX_RECENT_MATCHES)
+			}
+			this.persist(doc)
+		}
+	}
+
+	recordMetal(
+		roomIds: Iterable<number>,
+		opts: {
+			stageId: string
+			stageName: string
+			durationMs: number
+			multiPlayer: boolean
+			players: Array<{
+				player: LeaderboardPlayer
+				score: number
+				kills: number
+				pows: number
+			}>
+			summary: string
+		},
+	): void {
+		if (opts.players.length === 0) return
+		const now = Date.now()
+		const durationMs = Math.max(0, Math.floor(opts.durationMs || 0))
+		const sorted = [...opts.players].sort((a, b) => b.score - a.score)
+		const top = sorted[0]
+		for (const key of this.targetKeys(roomIds)) {
+			const doc = this.getOrCreate(key)
+			for (const r of opts.players) {
+				const s = this.ensurePlayer(doc, r.player)
+				const score = Math.max(0, Math.min(9_999_999, Math.floor(Number(r.score) || 0)))
+				s.metalBestScore = Math.max(s.metalBestScore ?? 0, score)
+				if (!s.metalStageBest) s.metalStageBest = {}
+				s.metalStageBest[opts.stageId] = Math.max(s.metalStageBest[opts.stageId] ?? 0, score)
+				s.metalClears = (s.metalClears ?? 0) + 1
+				if (opts.multiPlayer) s.metalMultiClears = (s.metalMultiClears ?? 0) + 1
+				else s.metalSoloClears = (s.metalSoloClears ?? 0) + 1
+				if (durationMs > 0 && (!s.metalBestMs || durationMs < s.metalBestMs)) {
+					s.metalBestMs = durationMs
+					s.metalBestStage = opts.stageName
+				}
+			}
+			doc.recentMatches.push({
+				game: 'metal',
+				winnerUid: top?.player.uid ?? null,
+				winnerName: top?.player.name ?? null,
 				loserUid: null,
 				loserName: null,
 				draw: false,
@@ -300,6 +390,10 @@ export class LeaderboardStore {
 			topTetris: view.tetris
 				.slice(0, 3)
 				.map((p) => ({ name: p.name, tetrisBestScore: p.tetrisBestScore })),
+			topMetal: view.metal.slice(0, 3).map((p) => ({
+				name: p.name,
+				metalBestScore: p.metalBestScore ?? 0,
+			})),
 		}
 		doc.seasonHistory.push(archive)
 		if (doc.seasonHistory.length > 12) {
@@ -322,6 +416,7 @@ export class LeaderboardStore {
 				overall: [] as PlayerStats[],
 				tetris: [] as PlayerStats[],
 				racing: [] as PlayerStats[],
+				metal: [] as PlayerStats[],
 				recentMatches: [] as MatchRecord[],
 			}
 		}
@@ -344,6 +439,15 @@ export class LeaderboardStore {
 					(b.raceWins ?? 0) - (a.raceWins ?? 0),
 			)
 			.slice(0, 20)
+		const metal = all
+			.filter((p) => (p.metalBestScore ?? 0) > 0 || (p.metalClears ?? 0) > 0)
+			.sort(
+				(a, b) =>
+					(b.metalBestScore ?? 0) - (a.metalBestScore ?? 0) ||
+					(b.metalClears ?? 0) - (a.metalClears ?? 0) ||
+					(a.metalBestMs || Infinity) - (b.metalBestMs || Infinity),
+			)
+			.slice(0, 20)
 		return {
 			roomKey,
 			season: doc.season,
@@ -351,6 +455,7 @@ export class LeaderboardStore {
 			overall,
 			tetris,
 			racing,
+			metal,
 			recentMatches: [...doc.recentMatches].reverse().slice(0, 15),
 		}
 	}

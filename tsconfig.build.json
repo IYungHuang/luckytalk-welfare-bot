@@ -10,6 +10,7 @@
 		"src/bot/**/*.ts",
 		"src/cloud/**/*.ts",
 		"src/cli/h5-*.ts",
-		"src/cli/cloud-server.ts"
+		"src/cli/cloud-server.ts",
+		"src/cli/httpAssets.ts"
 	]
 }

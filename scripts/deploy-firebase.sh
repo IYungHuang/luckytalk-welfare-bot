@@ -226,6 +226,7 @@ EOF
 	echo "  已建立本機 .firebaserc（已列入 .gitignore，不會進版控）。"
 fi
 
+node scripts/gen-stems-manifest.mjs
 firebase deploy --only hosting --project "$PROJECT_ID"
 
 echo ""

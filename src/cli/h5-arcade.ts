@@ -9,20 +9,26 @@
 //   7. 通用：5 分鐘 initData 過期自動呼叫 LuckyTalkWebApp.getInitData() 續票重試、Web Audio 音效開關
 
 import { randomUUID } from 'node:crypto'
-import { readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import type { IncomingMessage, Server as HttpServer, ServerResponse } from 'node:http'
+import { extname, join, resolve } from 'node:path'
 import { type WebSocket, WebSocketServer } from 'ws'
 import type { KvBackend } from '../cloud/kvBackend.js'
 import { LeaderboardStore } from '../cloud/leaderboard.js'
 import {
 	configureMetalRoom,
+	formatMetalDuration,
 	formatMetalShare,
+	METAL_STAGES,
 	joinMetalRoom,
 	leaveMetalRoom,
 	newMetalRoom,
+	requestMetalStart,
 	resetMetalToLobby,
-	startMetalMission,
+	setMetalChar,
+	setMetalReady,
 	syncMetalPlayer,
+	tickMetalLaunch,
 	type MetalRoomState,
 	type SyncMetalInput,
 } from '../cloud/metalslug.js'
@@ -57,8 +63,11 @@ import {
 	type TeamState,
 } from '../cloud/welfare.js'
 import { verifyInitData } from './h5-demo.js'
+import { createStaticAsset, sendStaticAsset, type StaticAsset } from './httpAssets.js'
+import { ISLAND_CLIENT_JS } from './h5-island-client.js'
 import { METALSLUG_CLIENT_JS } from './h5-metalslug-client.js'
 import { RACING_CLIENT_JS } from './h5-racing-client.js'
+import { TETRIS_CLIENT_JS } from './h5-tetris-client.js'
 
 interface Player {
 	uid: string
@@ -340,6 +349,7 @@ function newWheel(): WheelState {
 interface ArcadeHub {
 	id: string
 	rooms: Set<number>
+	linkedHubs: Set<ArcadeHub>
 	subscribers: Map<ServerResponse, string>
 	lastSeen: Map<string, number>
 	ttt: TttState
@@ -353,6 +363,7 @@ interface ArcadeHub {
 	race: RaceRoomState
 	metal: MetalRoomState
 	wsClients: Set<{ ws: WebSocket; uid: string }>
+	disconnectTimers: Map<string, ReturnType<typeof setTimeout>>
 	lastMetalWsPushAt: number
 	lastRaceWsPushAt: number
 }
@@ -362,9 +373,16 @@ const leaderboard = new LeaderboardStore()
 const ARCADE_COL = 'arcade_hubs'
 const MAX_ARCADE_SSE = 60
 const SSE_MAX_AGE_MS = 15 * 60 * 1000
+const STALE_PLAYER_MS = 60_000
+const processStartedAt = Date.now()
+let disconnectGraceMs = 15_000
 let arcadeBackend: KvBackend | null = null
 const pendingArcadeWrites = new Set<Promise<void>>()
 let activeArcadeSse = 0
+
+export function setArcadeDisconnectGraceMsForTest(ms: number): void {
+	disconnectGraceMs = Math.max(0, ms)
+}
 
 export async function flushArcadePersistence(): Promise<void> {
 	while (pendingArcadeWrites.size > 0) {
@@ -389,6 +407,8 @@ export function closeAllArcadeWs(): void {
 export function closeAllArcadeSse(): void {
 	closeAllArcadeWs()
 	for (const h of hubs.values()) {
+		for (const t of h.disconnectTimers.values()) clearTimeout(t)
+		h.disconnectTimers.clear()
 		for (const s of h.subscribers.keys()) {
 			try {
 				s.end()
@@ -412,6 +432,7 @@ export async function initArcadePersistence(backend: KvBackend): Promise<number>
 		hubs.set(data.id, {
 			id: data.id,
 			rooms: new Set(Array.isArray(data.rooms) ? data.rooms.map(Number) : []),
+			linkedHubs: new Set(),
 			subscribers: new Map(),
 			lastSeen: new Map(),
 			ttt: (data.ttt as TttState) ?? newTtt(),
@@ -425,6 +446,7 @@ export async function initArcadePersistence(backend: KvBackend): Promise<number>
 			race: newRaceRoom(),
 			metal: newMetalRoom(),
 			wsClients: new Set(),
+			disconnectTimers: new Map(),
 			lastMetalWsPushAt: 0,
 			lastRaceWsPushAt: 0,
 		})
@@ -464,6 +486,7 @@ function getHub(id: string): ArcadeHub {
 		h = {
 			id,
 			rooms: new Set(),
+			linkedHubs: new Set(),
 			subscribers: new Map(),
 			lastSeen: new Map(),
 			ttt: newTtt(),
@@ -477,6 +500,7 @@ function getHub(id: string): ArcadeHub {
 			race: newRaceRoom(),
 			metal: newMetalRoom(),
 			wsClients: new Set(),
+			disconnectTimers: new Map(),
 			lastMetalWsPushAt: 0,
 			lastRaceWsPushAt: 0,
 		}
@@ -485,48 +509,230 @@ function getHub(id: string): ArcadeHub {
 	return h
 }
 
+function getGameHub(h: ArcadeHub): ArcadeHub {
+	const m = /^(\d+):/.exec(h.id)
+	if (!m) return h
+	const gh = getHub(`room:${m[1]}`)
+	gh.linkedHubs.add(h)
+	for (const r of h.rooms) gh.rooms.add(r)
+	return gh
+}
+
+/** 鋼鐵突擊通關時寫入跨局排行榜（同一局只記一次，WS／HTTP 共用） */
+function recordMetalIfFinished(gh: ArcadeHub): boolean {
+	if (gh.metal.recordedRound === gh.metal.round) return false
+	gh.metal.recordedRound = gh.metal.round
+	if (gh.metal.status !== 'victory') return false
+	const st = METAL_STAGES[gh.metal.stageId] ?? METAL_STAGES.jungle
+	const players = Object.values(gh.metal.players)
+		.map((p) => ({
+			player: { uid: p.uid, name: p.name },
+			score: p.score,
+			kills: p.kills,
+			pows: p.pows,
+		}))
+		.sort((a, b) => b.score - a.score)
+	const top = players[0]
+	const elapsed = formatMetalDuration((gh.metal.finishedAt || Date.now()) - gh.metal.startedAt)
+	leaderboard.recordMetal(gh.rooms, {
+		stageId: gh.metal.stageId,
+		stageName: st.name,
+		durationMs: Math.max(0, (gh.metal.finishedAt || Date.now()) - gh.metal.startedAt),
+		multiPlayer: players.length > 1,
+		players,
+		summary: `🪖 鋼鐵突擊（${st.name}）：🏆 小隊通關・耗時 ${elapsed}${
+			top ? `・最高分 ${top.score}（${top.player.name}）` : ''
+		}`,
+	})
+	return true
+}
+
+function collectOnlineUids(hub: ArcadeHub, now: number, out: Set<string>): void {
+	for (const [s, uid] of hub.subscribers.entries()) {
+		if (s.writableEnded || s.destroyed) {
+			hub.subscribers.delete(s)
+			activeArcadeSse = Math.max(0, activeArcadeSse - 1)
+		} else {
+			out.add(uid)
+		}
+	}
+	for (const [uid, ts] of hub.lastSeen.entries()) {
+		if (now - ts > 15_000) hub.lastSeen.delete(uid)
+		else out.add(uid)
+	}
+}
+
+function countOnline(hub: ArcadeHub, now: number): number {
+	const uids = new Set<string>()
+	collectOnlineUids(hub, now, uids)
+	return uids.size
+}
+
+function hasActiveCardSse(hub: ArcadeHub, uid: string): boolean {
+	for (const [s, subUid] of hub.subscribers.entries()) {
+		if (subUid === uid && !s.writableEnded && !s.destroyed) return true
+	}
+	return false
+}
+
+function hasActiveGameConn(gh: ArcadeHub, uid: string): boolean {
+	if (hasActiveCardSse(gh, uid)) return true
+	for (const c of gh.wsClients) {
+		if (c.uid === uid && c.ws.readyState === 1) return true
+	}
+	for (const linked of gh.linkedHubs) {
+		if (hasActiveCardSse(linked, uid)) return true
+	}
+	return false
+}
+
+function cancelDisconnectTimer(gh: ArcadeHub, uid: string): void {
+	const existing = gh.disconnectTimers.get(uid)
+	if (existing) {
+		clearTimeout(existing)
+		gh.disconnectTimers.delete(uid)
+	}
+}
+
+function removePlayerFromGames(gh: ArcadeHub, uid: string): boolean {
+	let changed = false
+	let needPersist = false
+	if (gh.metal.players[uid]) {
+		leaveMetalRoom(gh.metal, uid)
+		changed = true
+	}
+	if (gh.race.players[uid]) {
+		leaveRaceRoom(gh.race, uid)
+		changed = true
+	}
+	if (gh.ttt.players.X?.uid === uid) {
+		gh.ttt.players.X = null
+		changed = true
+		needPersist = true
+	}
+	if (gh.ttt.players.O?.uid === uid) {
+		gh.ttt.players.O = null
+		changed = true
+		needPersist = true
+	}
+	if (gh.oth.players.B?.uid === uid) {
+		gh.oth.players.B = null
+		changed = true
+		needPersist = true
+	}
+	if (gh.oth.players.W?.uid === uid) {
+		gh.oth.players.W = null
+		changed = true
+		needPersist = true
+	}
+	if (gh.rps.players.A?.uid === uid) {
+		gh.rps.players.A = null
+		gh.rps.picks.A = null
+		changed = true
+		needPersist = true
+	}
+	if (gh.rps.players.B?.uid === uid) {
+		gh.rps.players.B = null
+		gh.rps.picks.B = null
+		changed = true
+		needPersist = true
+	}
+	const tetEntry = gh.tetris.board[uid]
+	if (tetEntry?.alive) {
+		tetEntry.alive = false
+		changed = true
+		needPersist = true
+	}
+	if (changed) broadcastGameHub(gh, needPersist)
+	return changed
+}
+
+function scheduleDisconnectCleanup(h: ArcadeHub, gh: ArcadeHub, uid: string): void {
+	if (!hasActiveCardSse(h, uid)) {
+		h.lastSeen.delete(uid)
+	}
+	if (hasActiveGameConn(gh, uid)) return
+	gh.lastSeen.delete(uid)
+	cancelDisconnectTimer(gh, uid)
+	const timer = setTimeout(() => {
+		gh.disconnectTimers.delete(uid)
+		if (hasActiveGameConn(gh, uid)) return
+		const last = gh.lastSeen.get(uid)
+		if (last && Date.now() - last < disconnectGraceMs) return
+		removePlayerFromGames(gh, uid)
+	}, disconnectGraceMs)
+	gh.disconnectTimers.set(uid, timer)
+}
+
+function pruneStaleGamePlayers(gh: ArcadeHub, now: number): void {
+	const candidates = new Map<string, number>()
+	const record = (uid: string | undefined, updatedAt = 0) => {
+		if (!uid) return
+		const seen = gh.lastSeen.get(uid) ?? 0
+		const ts = Math.max(seen, updatedAt) || processStartedAt
+		const prev = candidates.get(uid) ?? 0
+		if (ts > prev) candidates.set(uid, ts)
+	}
+	for (const p of Object.values(gh.metal.players)) record(p.uid, p.updatedAt)
+	for (const r of Object.values(gh.race.players)) record(r.uid, r.updatedAt)
+	record(gh.ttt.players.X?.uid)
+	record(gh.ttt.players.O?.uid)
+	record(gh.oth.players.B?.uid)
+	record(gh.oth.players.W?.uid)
+	record(gh.rps.players.A?.uid)
+	record(gh.rps.players.B?.uid)
+	for (const t of Object.values(gh.tetris.board)) {
+		if (t.alive) record(t.uid, t.updatedAt)
+	}
+	for (const [uid, lastAt] of candidates) {
+		if (!hasActiveGameConn(gh, uid) && now - lastAt > STALE_PLAYER_MS) {
+			removePlayerFromGames(gh, uid)
+		}
+	}
+}
+
 function publicHub(h: ArcadeHub) {
+	const gh = getGameHub(h)
 	const uniqueVoters = new Set<string>()
 	for (const o of h.poll.options) for (const v of o.voters) uniqueVoters.add(v.uid)
 	const now = Date.now()
-	const uniqueOnline = new Set<string>()
-	for (const [s, uid] of h.subscribers.entries()) {
-		if (s.writableEnded || s.destroyed) {
-			h.subscribers.delete(s)
-			activeArcadeSse = Math.max(0, activeArcadeSse - 1)
-		} else {
-			uniqueOnline.add(uid)
-		}
+	pruneStaleGamePlayers(gh, now)
+	const online = countOnline(h, now)
+	let gameOnline = online
+	if (gh !== h) {
+		const gameUids = new Set<string>()
+		collectOnlineUids(gh, now, gameUids)
+		for (const c of gh.wsClients) gameUids.add(c.uid)
+		for (const linked of gh.linkedHubs) collectOnlineUids(linked, now, gameUids)
+		gameOnline = gameUids.size
 	}
-	for (const [uid, ts] of h.lastSeen.entries()) {
-		if (now - ts > 15_000) h.lastSeen.delete(uid)
-		else uniqueOnline.add(uid)
-	}
-	advanceRaceClock(h.race, now)
+	advanceRaceClock(gh.race, now)
 	return {
 		id: h.id,
 		serverNow: now,
-		online: uniqueOnline.size,
-		ttt: h.ttt,
-		oth: h.oth,
+		online,
+		gameOnline,
+		gameShared: gh !== h,
+		ttt: gh.ttt,
+		oth: gh.oth,
 		rps: {
-			players: h.rps.players,
-			ready: { A: Boolean(h.rps.picks.A), B: Boolean(h.rps.picks.B) },
-			revealed: h.rps.revealed,
-			scores: h.rps.scores,
-			bestOf: h.rps.bestOf,
-			round: h.rps.round,
-			matchWinner: h.rps.matchWinner,
-			history: h.rps.history.slice(-8),
+			players: gh.rps.players,
+			ready: { A: Boolean(gh.rps.picks.A), B: Boolean(gh.rps.picks.B) },
+			revealed: gh.rps.revealed,
+			scores: gh.rps.scores,
+			bestOf: gh.rps.bestOf,
+			round: gh.rps.round,
+			matchWinner: gh.rps.matchWinner,
+			history: gh.rps.history.slice(-8),
 		},
 		tetris: {
-			mode: h.tetris.mode,
-			coopGoal: h.tetris.coopGoal,
-			totalLines: h.tetris.totalLines,
-			cleared: h.tetris.cleared,
-			garbageSeq: h.tetris.garbageSeq,
-			lastGarbage: h.tetris.lastGarbage,
-			ranking: Object.values(h.tetris.board).sort((a, b) => b.score - a.score),
+			mode: gh.tetris.mode,
+			coopGoal: gh.tetris.coopGoal,
+			totalLines: gh.tetris.totalLines,
+			cleared: gh.tetris.cleared,
+			garbageSeq: gh.tetris.garbageSeq,
+			lastGarbage: gh.tetris.lastGarbage,
+			ranking: Object.values(gh.tetris.board).sort((a, b) => b.score - a.score),
 		},
 		poll: {
 			...h.poll,
@@ -549,8 +755,8 @@ function publicHub(h: ArcadeHub) {
 			personSummary: summarizeByPerson(h.order.entries),
 		},
 		team: h.team,
-		race: h.race,
-		metal: h.metal,
+		race: gh.race,
+		metal: gh.metal,
 	}
 }
 
@@ -594,22 +800,25 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 		const player = extractPlayer(v.fields)
 		const hubId = hubParam || `${v.fields.roomId || 'r'}:${v.fields.messageId || 'm'}`
 		const h = getHub(hubId)
+		const gh = getGameHub(h)
 
 		wss.handleUpgrade(req, socket, head, (ws) => {
 			const client = { ws, uid: player.uid }
-			h.wsClients.add(client)
+			gh.wsClients.add(client)
+			cancelDisconnectTimer(gh, player.uid)
 			h.lastSeen.set(player.uid, Date.now())
+			gh.lastSeen.set(player.uid, Date.now())
 			try {
 				ws.send(
 					JSON.stringify({
 						type: 'hello',
 						serverNow: Date.now(),
-						metal: h.metal,
-						race: h.race,
+						metal: gh.metal,
+						race: gh.race,
 					}),
 				)
 			} catch {
-				h.wsClients.delete(client)
+				gh.wsClients.delete(client)
 				return
 			}
 
@@ -621,7 +830,9 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 					return
 				}
 				const now = Date.now()
+				cancelDisconnectTimer(gh, player.uid)
 				h.lastSeen.set(player.uid, now)
+				gh.lastSeen.set(player.uid, now)
 				if (msg.type === 'ping') {
 					try {
 						ws.send(JSON.stringify({ type: 'pong', serverNow: now }))
@@ -637,7 +848,7 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 							? (body.tank as Record<string, unknown>)
 							: undefined
 					const { justFinished } = syncMetalPlayer(
-						h.metal,
+						gh.metal,
 						player,
 						{
 							x: Number(body.x) || 0,
@@ -657,6 +868,8 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 							weapon: typeof body.weapon === 'string' ? body.weapon : 'P',
 							ammo: Number(body.ammo) || 0,
 							grenades: Number(body.grenades) || 0,
+							armor: body.armor !== undefined ? Number(body.armor) : undefined,
+							coins: body.coins !== undefined ? Number(body.coins) : undefined,
 							score: Number(body.score) || 0,
 							kills: Number(body.kills) || 0,
 							pows: Number(body.pows) || 0,
@@ -686,6 +899,14 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 							foundSecretIds: Array.isArray(body.foundSecretIds)
 								? (body.foundSecretIds as string[])
 								: undefined,
+							bossAttack:
+								body.bossAttack && typeof body.bossAttack === 'object'
+									? (body.bossAttack as SyncMetalInput['bossAttack'])
+									: undefined,
+							ambushWaves:
+								body.ambushWaves && typeof body.ambushWaves === 'object'
+									? (body.ambushWaves as Record<string, number>)
+									: undefined,
 							clearedAmbushIds: Array.isArray(body.clearedAmbushIds)
 								? (body.clearedAmbushIds as string[])
 								: undefined,
@@ -712,7 +933,8 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						now,
 					)
 					if (justFinished) {
-						broadcastHub(h, false)
+						recordMetalIfFinished(gh)
+						broadcastGameHub(gh, false)
 					}
 					const hasUrgent =
 						justFinished ||
@@ -721,15 +943,15 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						(Array.isArray(body.explodedBarrelIds) && body.explodedBarrelIds.length > 0) ||
 						(Array.isArray(body.destroyedTowerIds) && body.destroyedTowerIds.length > 0) ||
 						(Array.isArray(body.detonatedMineIds) && body.detonatedMineIds.length > 0)
-					if (hasUrgent || now - h.lastMetalWsPushAt >= 33) {
-						h.lastMetalWsPushAt = now
-						pushWs(h, { type: 'metal', serverNow: now, metal: h.metal })
+					if (hasUrgent || now - gh.lastMetalWsPushAt >= 33) {
+						gh.lastMetalWsPushAt = now
+						pushWs(gh, { type: 'metal', serverNow: now, metal: gh.metal })
 					}
 					return
 				}
 				if (msg.type === 'race/sync') {
 					const { justFinishedRace } = syncRacerTelemetry(
-						h.race,
+						gh.race,
 						player,
 						{
 							totalZ: Number(body.totalZ) || 0,
@@ -743,13 +965,14 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						},
 						now,
 					)
-					if (justFinishedRace && h.race.recordedRound !== h.race.round) {
-						h.race.recordedRound = h.race.round
-						const track = RACE_TRACKS[h.race.trackId] ?? RACE_TRACKS.sunset
-						const top = h.race.finalStandings[0]
-						leaderboard.recordRace(h.rooms, {
+					if (justFinishedRace && gh.race.recordedRound !== gh.race.round) {
+						gh.race.recordedRound = gh.race.round
+						const track = RACE_TRACKS[gh.race.trackId] ?? RACE_TRACKS.sunset
+						const top = gh.race.finalStandings[0]
+						leaderboard.recordRace(gh.rooms, {
+							trackId: gh.race.trackId,
 							trackName: track.name,
-							results: h.race.finalStandings.map((s) => ({
+							results: gh.race.finalStandings.map((s) => ({
 								player: { uid: s.uid, name: s.name },
 								rank: s.rank,
 								finishMs: s.finishMs,
@@ -758,17 +981,40 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 								? `🏎️ 房車賽車（${track.name}）：🥇 ${top.name} ${formatRaceTime(top.finishMs)}`
 								: `🏎️ 房車賽車（${track.name}）完賽`,
 						})
-						broadcastHub(h, false)
+						broadcastGameHub(gh, false)
 					}
-					if (justFinishedRace || now - h.lastRaceWsPushAt >= 40) {
-						h.lastRaceWsPushAt = now
-						pushWs(h, { type: 'race', serverNow: now, race: h.race })
+					if (justFinishedRace || now - gh.lastRaceWsPushAt >= 40) {
+						gh.lastRaceWsPushAt = now
+						pushWs(gh, { type: 'race', serverNow: now, race: gh.race })
+					}
+					return
+				}
+				if (msg.type === 'island/sync') {
+					const payload = JSON.stringify({
+						type: 'island',
+						uid: player.uid,
+						name: player.name,
+						x: Math.max(-18, Math.min(18, Number(body.x) || 0)),
+						z: Math.max(-18, Math.min(20, Number(body.z) || 0)),
+						rot: Number(body.rot) || 0,
+						bubble: typeof body.bubble === 'string' ? body.bubble.slice(0, 48) : '',
+						ts: now,
+					})
+					for (const c of gh.wsClients) {
+						if (c === client || c.ws.readyState !== 1) continue
+						try {
+							c.ws.send(payload)
+						} catch {
+							// ignore
+						}
 					}
 				}
 			})
 
 			const cleanup = () => {
-				h.wsClients.delete(client)
+				if (gh.wsClients.delete(client)) {
+					scheduleDisconnectCleanup(h, gh, player.uid)
+				}
 			}
 			ws.on('close', cleanup)
 			ws.on('error', cleanup)
@@ -776,19 +1022,47 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 	})
 }
 
-function broadcastHub(h: ArcadeHub, persist = true) {
-	if (persist) persistHub(h)
-	pushWs(h, { type: 'state', serverNow: Date.now(), metal: h.metal, race: h.race })
-	const data = `data: ${JSON.stringify(publicHub(h))}\n\n`
-	for (const s of h.subscribers.keys()) {
+function pushSse(target: ArcadeHub) {
+	if (target.subscribers.size === 0) return
+	const data = `data: ${JSON.stringify(publicHub(target))}\n\n`
+	for (const s of target.subscribers.keys()) {
 		try {
 			if (s.writableEnded || s.destroyed) throw new Error('closed')
 			s.write(data)
 		} catch {
-			if (h.subscribers.delete(s)) {
+			if (target.subscribers.delete(s)) {
 				activeArcadeSse = Math.max(0, activeArcadeSse - 1)
 			}
 		}
+	}
+}
+
+function broadcastHub(h: ArcadeHub, persist = true) {
+	if (persist) persistHub(h)
+	if (getGameHub(h) === h) {
+		pushWs(h, { type: 'state', serverNow: Date.now(), metal: h.metal, race: h.race })
+	}
+	pushSse(h)
+}
+
+/** 倒數到期時由伺服器開局（tickMetalLaunch 冪等，重複排程也只開一次） */
+function scheduleMetalLaunch(gh: ArcadeHub) {
+	const at = gh.metal.launchAt || 0
+	if (!at) return
+	setTimeout(
+		() => {
+			if (tickMetalLaunch(gh.metal)) broadcastGameHub(gh)
+		},
+		Math.max(0, at - Date.now()) + 30,
+	)
+}
+
+function broadcastGameHub(gh: ArcadeHub, persist = true) {
+	if (persist) persistHub(gh)
+	pushWs(gh, { type: 'state', serverNow: Date.now(), metal: gh.metal, race: gh.race })
+	pushSse(gh)
+	for (const linked of gh.linkedHubs) {
+		if (linked.subscribers.size > 0) pushSse(linked)
 	}
 }
 
@@ -850,7 +1124,8 @@ const ARCADE_HTML = `<!doctype html>
   :root[data-theme="dark"]{--bg:#0e1217;--card:#171d26;--fg:#f1f5f9;--muted:#94a3b8;--bd:#283242;--pri:#3b82f6;--x:#f87171;--o:#60a5fa;--win:#34d399;--warn:#fbbf24;--cell:#212936;--felt:#14532d;--felt2:#166534}
   *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
   body{margin:0;font:14px/1.45 "PingFang TC","PingFang SC","Noto Sans TC","Hiragino Sans",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;background:var(--bg);color:var(--fg);padding:calc(10px + env(safe-area-inset-top)) 10px calc(32px + env(safe-area-inset-bottom))}
-  .shell{max-width:480px;margin:0 auto}
+  .shell{max-width:520px;margin:0 auto}
+  @media (min-width:760px){.shell{max-width:680px}}
   .hdr{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-bottom:8px}
   .hdr h1{font-size:16px;margin:0;white-space:nowrap}
   .hdr-r{display:flex;align-items:center;gap:6px}
@@ -866,10 +1141,29 @@ const ARCADE_HTML = `<!doctype html>
   .banner.show{display:block}
   .row{display:flex;gap:6px;align-items:center;justify-content:center;flex-wrap:wrap;margin:6px 0}
   .btn{padding:7px 11px;border-radius:9px;border:1px solid var(--bd);background:var(--bg);color:var(--fg);font-size:12px;font-weight:600;cursor:pointer}
+  #nav button.active,.btn.active{background:rgba(59,130,246,.2);color:var(--fg);border-color:var(--pri);box-shadow:0 0 0 1px var(--pri) inset}
   .btn.pri{background:var(--pri);color:#fff;border-color:var(--pri)}
   .btn.warn{border-color:var(--warn);color:var(--warn)}
   .btn.danger{border-color:var(--x);color:var(--x)}
   .btn.sm{padding:4px 8px;font-size:11px}
+  .btn,.icon-btn{transition:border-color .15s,background-color .15s,filter .15s,transform .12s}
+  .btn:disabled,.icon-btn:disabled{opacity:.55;cursor:not-allowed}
+  :is(.btn,.icon-btn,.rh-ico-btn,button,input,select,textarea):focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+  kbd{display:inline-block;padding:1px 5px;margin:0 1px;font:600 10.5px/1.35 ui-monospace,SFMono-Regular,Menlo,monospace;border-radius:4px;border:1px solid var(--bd);border-bottom-width:2px;background:var(--cell);color:var(--fg);vertical-align:1px}
+  #p-race kbd,#p-metal kbd{background:#1e293b;border-color:#334155;color:#e2e8f0}
+  .hint-desk{margin-top:6px;text-align:center;line-height:1.65}
+  .hint-touch{display:none;margin-top:6px;text-align:center;line-height:1.55}
+  @media (hover:hover){
+    .btn:not(:disabled):hover,.icon-btn:not(:disabled):hover{border-color:var(--pri);filter:brightness(1.06);transform:translateY(-0.5px)}
+    .btn.pri:not(:disabled):hover{filter:brightness(1.08)}
+    .btn.danger:not(:disabled):hover{border-color:var(--x);background:rgba(239,68,68,.12)}
+    #p-race .btn:not(:disabled):hover,#p-metal .btn:not(:disabled):hover{border-color:#60a5fa;background:#1e293b}
+  }
+  @media (hover:hover) and (pointer:fine){
+    #p-race .status,#p-metal .status{margin:2px 0 6px}
+    #p-race .row,#p-metal .row{margin:4px 0;gap:5px}
+    #p-race .hist,#p-metal .hist{margin-top:5px;max-height:76px}
+  }
   .pgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:8px}
   .pbox{padding:7px 9px;border-radius:10px;border:2px solid var(--bd);background:var(--bg);font-size:12px}
   .pbox.act{border-color:var(--pri)}
@@ -887,25 +1181,45 @@ const ARCADE_HTML = `<!doctype html>
   .dot{width:26%;height:26%;border-radius:50%;background:rgba(255,255,255,.5)}
   .oth button.last{outline:2px solid #facc15;outline-offset:-2px}
   /* RPS */
-  .rps-picks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0}
+  .rps-picks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;max-width:420px;margin:8px auto}
   .rps-picks button{padding:12px 6px;border-radius:12px;border:2px solid var(--bd);background:var(--bg);color:var(--fg);font-size:26px;cursor:pointer}
   .rps-picks button span{display:block;font-size:12px;margin-top:3px}
   .rps-stage{display:flex;justify-content:space-around;align-items:center;padding:12px;background:var(--bg);border-radius:12px;margin:8px 0;font-size:34px}
   .hist{max-height:110px;overflow:auto;font-size:12px;background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:6px 8px;margin-top:8px}
-  /* Tetris */
+  /* Tetris Effect Synesthesia */
+  #p-tetris.card{background:#070b14;color:#e2e8f0;border-color:#1e293b}
+  #p-tetris .btn{background:#151c28;color:#e2e8f0;border-color:#263142}
+  #p-tetris .btn.pri{background:#2563eb;color:#fff;border-color:#3b82f6}
+  #p-tetris .muted{color:#94a3b8}
+  #p-tetris.tet-fs{position:fixed;inset:0;z-index:9999;margin:0;border-radius:0;max-width:none;width:100vw;height:100vh;height:100dvh;overflow:auto;display:flex;flex-direction:column;padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));box-sizing:border-box}
+  #p-tetris.tet-fs .tet-stage{flex:1;display:flex;align-items:center;justify-content:center}
+  #p-tetris.tet-fs #tet-cv{height:min(calc(100dvh - 150px),900px);width:auto}
+  body.tet-fs-lock{overflow:hidden}
   .tet-top{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
-  .tet-wrap{display:flex;gap:10px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
-  #tet-cv{background:#090d12;border:2px solid var(--bd);border-radius:8px;display:block;touch-action:none;user-select:none;-webkit-user-select:none}
-  .tet-side{min-width:165px;flex:1}
+  .tet-stage{position:relative;overflow:hidden;border-radius:12px;background:#030816;border:1px solid rgba(56,189,248,.22);padding:14px 10px;margin-top:4px}
+  #tet-bg-cv{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:0}
+  .tet-wrap{position:relative;z-index:1;display:flex;gap:14px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
+  #tet-cv{background:transparent;border:1.5px solid rgba(255,255,255,.22);border-radius:10px;display:block;touch-action:none;user-select:none;-webkit-user-select:none;transition:box-shadow .15s ease}
+  .tet-side{min-width:178px;max-width:240px;flex:1;background:rgba(8,13,24,.72);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:10px}
   .tet-mini-row{display:flex;gap:6px;margin:6px 0}
-  .tet-box{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:5px;text-align:center;flex:1}
-  .tet-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;touch-action:none;user-select:none;-webkit-user-select:none}
-  .tet-pad button{padding:12px 0;min-height:46px;border-radius:10px;border:1px solid var(--bd);background:var(--cell);color:var(--fg);font-size:16px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
-  .tet-pad button.held,.tet-pad button:active{filter:brightness(1.15);transform:scale(.96)}
+  .tet-box{background:rgba(5,9,18,.8);border:1px solid rgba(148,163,184,.22);border-radius:8px;padding:5px;text-align:center;flex:1}
+  .tet-next-col{display:flex;flex-direction:column;align-items:center;gap:2px}
+  .tet-zone-bar{height:8px;background:rgba(255,255,255,.12);border-radius:999px;overflow:hidden;margin:4px 0 6px}
+  .tet-zone-fill{height:100%;background:linear-gradient(90deg,#22d3ee,#facc15);transition:width .2s}
+  .tet-zone-btn{width:100%;font-weight:800;letter-spacing:.03em;margin-bottom:4px}
+  .tet-zone-btn.ready{background:linear-gradient(90deg,#0891b2,#ca8a04)!important;color:#fff!important;border-color:#fde047!important;box-shadow:0 0 14px rgba(250,204,21,.55);animation:pulseZone 1.1s infinite alternate}
+  .tet-zone-btn.active{background:#f8fafc!important;color:#0f172a!important;border-color:#fff!important;box-shadow:0 0 18px rgba(255,255,255,.75)}
+  @keyframes pulseZone{from{transform:scale(1)}to{transform:scale(1.02)}}
+  .bump{display:inline-block;animation:tetBump .28s ease-out}
+  @keyframes tetBump{0%{transform:scale(1)}35%{transform:scale(1.5);text-shadow:0 0 12px rgba(125,211,252,.95)}100%{transform:scale(1)}}
+  .tet-audio-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:11px;color:#94a3b8}
+  .tet-pad{display:none;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;touch-action:none;user-select:none;-webkit-user-select:none}
+  .tet-pad button{padding:12px 0;min-height:46px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(15,23,42,.82);color:#f8fafc;font-size:16px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+  .tet-pad button.held,.tet-pad button:active{filter:brightness(1.25);transform:scale(.96)}
   .bar-bg{height:10px;background:var(--cell);border-radius:999px;overflow:hidden;margin:4px 0 8px}
   .bar-fg{height:100%;background:var(--win);transition:width .25s}
   .mates{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
-  .mate{background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:4px;text-align:center;font-size:11px}
+  .mate{background:rgba(15,23,42,.85);border:1px solid #263142;border-radius:8px;padding:4px;text-align:center;font-size:11px}
   /* Poll */
   .poll-opt{border:1px solid var(--bd);border-radius:10px;padding:9px 10px;margin:6px 0;cursor:pointer;background:var(--bg);position:relative;overflow:hidden}
   .poll-opt .fill{position:absolute;left:0;top:0;bottom:0;background:rgba(59,130,246,.2);pointer-events:none;transition:width .25s}
@@ -989,12 +1303,23 @@ const ARCADE_HTML = `<!doctype html>
     .rh-gear{font-size:16px}
     .rh-center-title{font-size:20px}
   }
+  /* 桌面駕駛艙視角：地圖、時速、轉速、檔位看車內螢幕；只留被方向盤擋住的氮氣量，警示觸發時才顯示 */
+  @media (hover:hover) and (pointer:fine) and (min-width:769px){
+    .race-hud.in-cockpit .rh-bl,.race-hud.in-cockpit .rh-rpm,.race-hud.in-cockpit .rh-spd-row,.race-hud.in-cockpit .rh-bar-row:not(.keep),.race-hud.in-cockpit #rh-rpm-num,.race-hud.in-cockpit #rh-assist.idle{display:none}
+    .race-hud.in-cockpit .rh-br{min-width:0;width:132px;padding:5px 9px;clip-path:none;border-radius:4px;background:rgba(14,18,26,.6)}
+    .race-hud.in-cockpit .rh-bars{margin-top:0}
+    .race-hud.in-cockpit .rh-badges{margin-top:0;color:#e2e8f0}
+  }
   /* ── 遊戲觸控手把（賽車／鋼鐵突擊共用全螢幕容器） ── */
   .race-console,.metal-console{width:100%;user-select:none;-webkit-user-select:none}
-  .race-console:fullscreen,.metal-console:fullscreen{display:flex;flex-direction:column;width:100vw;height:100vh;background:#05080e}
+  .race-console:fullscreen,.metal-console:fullscreen{display:flex;flex-direction:column;width:100vw;height:100vh;height:100dvh;background:#05080e}
   .race-console:fullscreen .race-stage,.metal-console:fullscreen .metal-stage{flex:1 1 auto;min-height:0;aspect-ratio:auto;border:none;border-radius:0}
   .race-console:fullscreen #race-cv,.metal-console:fullscreen #metal-cv{object-fit:contain;background:#000}
   .race-console:fullscreen .race-touch,.metal-console:fullscreen .metal-touch{flex:0 0 auto;margin-top:0;border-radius:0;border-left:none;border-right:none;border-bottom:none}
+  .race-console:-webkit-full-screen,.metal-console:-webkit-full-screen{display:flex;flex-direction:column;width:100vw;height:100vh;height:100dvh;background:#05080e}
+  .race-console:-webkit-full-screen .race-stage,.metal-console:-webkit-full-screen .metal-stage{flex:1 1 auto;min-height:0;aspect-ratio:auto;border:none;border-radius:0}
+  .race-console:-webkit-full-screen #race-cv,.metal-console:-webkit-full-screen #metal-cv{object-fit:contain;background:#000}
+  .race-console:-webkit-full-screen .race-touch,.metal-console:-webkit-full-screen .metal-touch{flex:0 0 auto;margin-top:0;border-radius:0;border-left:none;border-right:none;border-bottom:none}
   .race-touch{display:none;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(180deg,#111827,#0b0f17);border:1px solid #1e293b;border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:contain}
   .rt-steer{position:relative;flex:1 1 auto;min-width:0;max-width:220px;height:64px;border-radius:999px;background:radial-gradient(ellipse at center,rgba(51,65,85,.55),rgba(15,23,42,.85));border:2px solid rgba(148,163,184,.4);touch-action:none;overflow:hidden;box-shadow:inset 0 4px 14px rgba(0,0,0,.55)}
   .rt-steer::before{content:'◀';position:absolute;left:10px;top:50%;transform:translateY(-50%);color:rgba(148,163,184,.75);font-size:13px;pointer-events:none}
@@ -1009,13 +1334,33 @@ const ARCADE_HTML = `<!doctype html>
   .rt-pedal.brake{grid-column:1;grid-row:2;border-color:#dc2626;background:rgba(220,38,38,.22);color:#fecaca}
   .rt-pedal.nitro{grid-column:1;grid-row:1;border-color:#0284c7;background:rgba(14,165,233,.2);color:#bae6fd}
   .rt-pedal.held,.rt-pedal:active{filter:brightness(1.3);transform:scale(.95);box-shadow:0 1px 0 rgba(0,0,0,.45)}
-  /* ── 鋼鐵突擊 IRON SLUG 樣式（桌機寬版＋手機多點觸控） ── */
+  /* ── 鋼鐵突擊 IRON SQUAD 樣式（桌機寬版＋手機多點觸控） ── */
   #p-metal.card{background:#0b0f17;color:#e2e8f0;border-color:#1e293b}
   #p-metal .btn{background:#151c28;color:#e2e8f0;border-color:#263142}
   #p-metal .btn.pri{background:#d97706;color:#fff;border-color:#f59e0b}
   #p-metal .hist{background:#111722;border-color:#1e293b;color:#cbd5e1}
   #p-metal .muted{color:#94a3b8}
   .metal-stage{position:relative;width:100%;aspect-ratio:16/9;background:#090d16;border:2px solid #334155;border-radius:10px;overflow:hidden;user-select:none;-webkit-user-select:none}
+  .metal-result{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;padding:10px;background:radial-gradient(circle at 50% 35%,rgba(15,23,42,.72),rgba(2,6,23,.9));backdrop-filter:blur(3px);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:#e2e8f0;overflow:auto}
+  .metal-result.hidden{display:none}
+  .metal-blur-hint{position:absolute;top:10px;left:50%;transform:translateX(-50%);z-index:4;background:rgba(15,23,42,.92);border:1px solid #f59e0b;color:#fde68a;font-size:12px;font-weight:700;padding:5px 12px;border-radius:999px;pointer-events:none;white-space:nowrap;box-shadow:0 4px 16px rgba(0,0,0,.45)}
+  .metal-blur-hint.hidden{display:none}
+  .tet-cfg-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 6px;padding:6px 10px;background:rgba(15,23,42,.06);border:1px solid rgba(148,163,184,.35);border-radius:8px;font-size:12px}
+  .tet-cfg-bar.hidden{display:none}
+  .tet-cfg-bar label{display:inline-flex;align-items:center;gap:4px}
+  .tet-cfg-bar input[type=range]{width:66px;vertical-align:middle}
+  .metal-result-card{width:min(560px,96%);max-height:100%;overflow:auto;background:rgba(15,23,42,.94);border:2px solid #facc15;border-radius:12px;padding:12px 14px;box-shadow:0 12px 40px rgba(0,0,0,.6)}
+  .metal-result-title{font-size:20px;font-weight:900;color:#facc15;letter-spacing:.03em;margin-bottom:2px}
+  .metal-result-title.fail{color:#f87171}
+  .metal-result-sub{font-size:11px;color:#94a3b8;margin-bottom:8px}
+  .metal-result-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:8px}
+  .metal-result-stat{background:rgba(30,41,59,.75);border:1px solid #334155;border-radius:8px;padding:6px 8px}
+  .metal-result-stat small{display:block;font-size:9px;color:#94a3b8;letter-spacing:.04em}
+  .metal-result-stat b{font-size:16px;color:#fde047}
+  .metal-result-rows{font-size:11px;line-height:1.55;background:rgba(2,6,23,.55);border:1px solid #1e293b;border-radius:8px;padding:6px 8px;margin-bottom:8px;max-height:120px;overflow:auto}
+  .metal-result-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+  .metal-result-actions .btn{font-family:ui-sans-serif,system-ui,-apple-system,sans-serif}
+  @media (max-width:640px){.metal-result-title{font-size:16px}.metal-result-stats{grid-template-columns:repeat(2,1fr)}.metal-result-stat b{font-size:14px}.metal-result-card{padding:9px 10px}.metal-result-actions .btn{padding:6px 9px;font-size:12px}}
   #metal-cv{width:100%;height:100%;display:block;image-rendering:pixelated;touch-action:none}
   .metal-touch{display:none;justify-content:space-between;align-items:flex-end;gap:10px;margin-top:8px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:linear-gradient(180deg,#111827,#0b0f17);border:1px solid #1e293b;border-radius:12px;touch-action:none;user-select:none;-webkit-user-select:none;overscroll-behavior:contain}
   .mm-stick{position:relative;width:clamp(88px,24vw,112px);height:clamp(88px,24vw,112px);border-radius:50%;background:radial-gradient(circle at 50% 42%,rgba(51,65,85,.65),rgba(15,23,42,.82));border:2px solid rgba(148,163,184,.45);box-shadow:inset 0 5px 16px rgba(0,0,0,.55);touch-action:none;flex:0 0 auto}
@@ -1042,49 +1387,136 @@ const ARCADE_HTML = `<!doctype html>
     .mm-acts{width:158px;height:125px}
     .mm-acts-inner{transform:scale(.855);transform-origin:top left}
   }
-  @media (max-width:899px), (any-pointer:coarse){
+  @media (hover:none) and (pointer:coarse){
     .race-touch,.metal-touch{display:flex}
+    .tet-pad{display:grid}
+    .hint-desk{display:none}
+    .hint-touch{display:block}
   }
-  /* ── 手機橫向（橫版）沉浸式操控：畫面填滿 + 半透明手把疊在左右下角 ── */
+  /* ── 手機橫向（橫版）沉浸式操控：僅在遊玩中或手動全螢幕時填滿畫面 + 半透明手把疊在左右下角 ── */
   .console-exit{display:none}
   @media (orientation:landscape) and (hover:none) and (pointer:coarse){
-    body:not(.landscape-off):has(#p-race.active),
-    body:not(.landscape-off):has(#p-metal.active){overflow:hidden}
-    body:not(.landscape-off) #p-race.active .race-console,
-    body:not(.landscape-off) #p-metal.active .metal-console{position:fixed;inset:0;z-index:2000;display:block;width:100vw;height:100vh;height:100dvh;background:#000;overflow:hidden;touch-action:none;overscroll-behavior:contain}
-    body:not(.landscape-off) #p-race.active .race-stage,
-    body:not(.landscape-off) #p-metal.active .metal-stage{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;border:none;border-radius:0;background:#000}
-    body:not(.landscape-off) #p-race.active #race-cv,
-    body:not(.landscape-off) #p-metal.active #metal-cv{width:100%;height:100%;object-fit:contain;background:#000}
-    body:not(.landscape-off) #p-race.active .race-touch,
-    body:not(.landscape-off) #p-metal.active .metal-touch{position:absolute;inset:0;display:block;margin:0;padding:0;background:none;border:none;border-radius:0;pointer-events:none;z-index:5}
-    body:not(.landscape-off) #p-metal.active .mm-stick{position:absolute;left:calc(18px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));width:clamp(92px,28vh,122px);height:clamp(92px,28vh,122px);pointer-events:auto;opacity:.94}
-    body:not(.landscape-off) #p-metal.active .mm-acts{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));pointer-events:auto;opacity:.95}
-    body:not(.landscape-off) #p-race.active .rt-steer{position:absolute;left:calc(18px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));width:clamp(190px,36vw,300px);max-width:none;height:clamp(60px,19vh,76px);pointer-events:auto;opacity:.94}
-    body:not(.landscape-off) #p-race.active .rt-pedals{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));grid-template-columns:clamp(56px,10vw,72px) clamp(64px,12vw,84px);grid-template-rows:clamp(46px,13vh,58px) clamp(54px,15vh,68px);pointer-events:auto;opacity:.95}
-    body:not(.landscape-off) #p-race.active .rh-tl{top:calc(8px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left))}
-    body:not(.landscape-off) #p-race.active .rh-tc{top:calc(8px + env(safe-area-inset-top))}
-    body:not(.landscape-off) #p-race.active .rh-tr{top:calc(8px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right))}
-    body:not(.landscape-off) #p-race.active .rh-bl{left:calc(12px + env(safe-area-inset-left));bottom:calc(108px + env(safe-area-inset-bottom));width:88px;height:68px}
-    body:not(.landscape-off) #p-race.active .rh-br{right:calc(12px + env(safe-area-inset-right));bottom:calc(142px + env(safe-area-inset-bottom));min-width:146px;padding:6px 10px 6px 12px}
-    body:not(.landscape-off) #p-race.active .rh-spd{font-size:24px}
-    body:not(.landscape-off) #p-race.active .rh-gear{font-size:18px}
-    body:not(.landscape-off) #p-race.active .console-exit,
-    body:not(.landscape-off) #p-metal.active .console-exit{display:flex;align-items:center;position:absolute;left:50%;bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:6;padding:6px 12px;border-radius:999px;border:1px solid rgba(148,163,184,.4);background:rgba(15,23,42,.66);color:#cbd5e1;font-size:11px;font-weight:700;cursor:pointer;touch-action:manipulation;pointer-events:auto;backdrop-filter:blur(4px)}
+    body.race-wide.in-play:not(.landscape-off),
+    body.race-wide.landscape-force:not(.landscape-off){overflow:hidden}
+    body.in-play:not(.landscape-off) #p-race.active .race-console,
+    body.in-play:not(.landscape-off) #p-metal.active .metal-console,
+    body.landscape-force:not(.landscape-off) #p-race.active .race-console,
+    body.landscape-force:not(.landscape-off) #p-metal.active .metal-console{position:fixed;inset:0;z-index:2000;display:block;width:100vw;height:100vh;height:100dvh;background:#000;overflow:hidden;touch-action:none;overscroll-behavior:contain}
+    body.in-play:not(.landscape-off) #p-race.active .race-stage,
+    body.in-play:not(.landscape-off) #p-metal.active .metal-stage,
+    body.landscape-force:not(.landscape-off) #p-race.active .race-stage,
+    body.landscape-force:not(.landscape-off) #p-metal.active .metal-stage{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;border:none;border-radius:0;background:#000}
+    body.in-play:not(.landscape-off) #p-race.active #race-cv,
+    body.in-play:not(.landscape-off) #p-metal.active #metal-cv,
+    body.landscape-force:not(.landscape-off) #p-race.active #race-cv,
+    body.landscape-force:not(.landscape-off) #p-metal.active #metal-cv{width:100%;height:100%;object-fit:contain;background:#000}
+    body.in-play:not(.landscape-off) #p-race.active .race-touch,
+    body.in-play:not(.landscape-off) #p-metal.active .metal-touch,
+    body.landscape-force:not(.landscape-off) #p-race.active .race-touch,
+    body.landscape-force:not(.landscape-off) #p-metal.active .metal-touch{position:absolute;inset:0;display:block;margin:0;padding:0;background:none;border:none;border-radius:0;pointer-events:none;z-index:5}
+    body.in-play:not(.landscape-off) #p-metal.active .mm-stick,
+    body.landscape-force:not(.landscape-off) #p-metal.active .mm-stick{position:absolute;left:calc(18px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));width:clamp(92px,28vh,122px);height:clamp(92px,28vh,122px);pointer-events:auto;opacity:.94}
+    body.in-play:not(.landscape-off) #p-metal.active .mm-acts,
+    body.landscape-force:not(.landscape-off) #p-metal.active .mm-acts{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));pointer-events:auto;opacity:.95}
+    body.in-play:not(.landscape-off) #p-race.active .rt-steer,
+    body.landscape-force:not(.landscape-off) #p-race.active .rt-steer{position:absolute;left:calc(18px + env(safe-area-inset-left));bottom:calc(18px + env(safe-area-inset-bottom));width:clamp(190px,36vw,300px);max-width:none;height:clamp(60px,19vh,76px);pointer-events:auto;opacity:.94}
+    body.in-play:not(.landscape-off) #p-race.active .rt-pedals,
+    body.landscape-force:not(.landscape-off) #p-race.active .rt-pedals{position:absolute;right:calc(16px + env(safe-area-inset-right));bottom:calc(14px + env(safe-area-inset-bottom));grid-template-columns:clamp(56px,10vw,72px) clamp(64px,12vw,84px);grid-template-rows:clamp(46px,13vh,58px) clamp(54px,15vh,68px);pointer-events:auto;opacity:.95}
+    body.in-play:not(.landscape-off) #p-race.active .rh-tl,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-tl{top:calc(8px + env(safe-area-inset-top));left:calc(10px + env(safe-area-inset-left))}
+    body.in-play:not(.landscape-off) #p-race.active .rh-tc,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-tc{top:calc(8px + env(safe-area-inset-top))}
+    body.in-play:not(.landscape-off) #p-race.active .rh-tr,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-tr{top:calc(8px + env(safe-area-inset-top));right:calc(10px + env(safe-area-inset-right))}
+    body.in-play:not(.landscape-off) #p-race.active .rh-bl,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-bl{left:calc(12px + env(safe-area-inset-left));bottom:calc(108px + env(safe-area-inset-bottom));width:88px;height:68px}
+    body.in-play:not(.landscape-off) #p-race.active .rh-br,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-br{right:calc(12px + env(safe-area-inset-right));bottom:calc(142px + env(safe-area-inset-bottom));min-width:146px;padding:6px 10px 6px 12px}
+    body.in-play:not(.landscape-off) #p-race.active .rh-spd,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-spd{font-size:24px}
+    body.in-play:not(.landscape-off) #p-race.active .rh-gear,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-gear{font-size:18px}
+    body.in-play:not(.landscape-off) #p-race.active .console-exit,
+    body.in-play:not(.landscape-off) #p-metal.active .console-exit,
+    body.landscape-force:not(.landscape-off) #p-race.active .console-exit,
+    body.landscape-force:not(.landscape-off) #p-metal.active .console-exit{display:flex;align-items:center;position:absolute;left:50%;bottom:calc(8px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:6;padding:6px 12px;border-radius:999px;border:1px solid rgba(148,163,184,.4);background:rgba(15,23,42,.66);color:#cbd5e1;font-size:11px;font-weight:700;cursor:pointer;touch-action:manipulation;pointer-events:auto;backdrop-filter:blur(4px)}
   }
   @media (orientation:landscape) and (hover:none) and (pointer:coarse) and (max-height:360px){
-    body:not(.landscape-off) #p-metal.active .mm-acts{transform:scale(.84);transform-origin:bottom right}
-    body:not(.landscape-off) #p-race.active .rh-br{bottom:calc(126px + env(safe-area-inset-bottom))}
-    body:not(.landscape-off) #p-race.active .rh-bl{bottom:calc(96px + env(safe-area-inset-bottom))}
+    body.in-play:not(.landscape-off) #p-metal.active .mm-acts,
+    body.landscape-force:not(.landscape-off) #p-metal.active .mm-acts{transform:scale(.84);transform-origin:bottom right}
+    body.in-play:not(.landscape-off) #p-race.active .rh-br,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-br{bottom:calc(126px + env(safe-area-inset-bottom))}
+    body.in-play:not(.landscape-off) #p-race.active .rh-bl,
+    body.landscape-force:not(.landscape-off) #p-race.active .rh-bl{bottom:calc(96px + env(safe-area-inset-bottom))}
   }
+  /* ── 3D 可互動幸運島樣式（Clay × Layered Papercraft 暖調微縮模型質感）── */
+  #nav.collapsed{display:none!important}
+  #p-island{padding:8px}
+  #island-stage{position:relative;width:100%;height:min(74vh,640px);min-height:420px;border-radius:14px;overflow:hidden;background:#26374b;box-shadow:inset 0 0 0 1px rgba(255,248,232,.20);user-select:none;touch-action:none}
+  #island-cv{display:block;width:100%;height:100%;cursor:grab}
+  #island-cv:active{cursor:grabbing}
+  #island-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+  .isl-label{position:absolute;left:0;top:0;display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:999px;border:1.5px solid rgba(244,230,204,.58);background:rgba(36,28,22,.82);color:#fdf6e9;font-size:12px;font-weight:700;white-space:nowrap;opacity:0;pointer-events:none;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(20,14,10,.34);transition:opacity .18s ease,background .15s,border-color .15s}
+  .isl-label.show{opacity:1;pointer-events:auto}
+  .isl-label:hover{background:rgba(194,65,48,.92);border-color:#fde68a}
+  .isl-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:10px;font-weight:800}
+  .isl-tag{position:absolute;left:0;top:0;padding:2px 7px;border-radius:999px;border:1px solid rgba(255,244,224,.28);background:rgba(36,28,22,.72);color:#fff8ee;font-size:10px;font-weight:700;white-space:nowrap;pointer-events:none;opacity:.92;transition:opacity .15s ease}
+  .isl-bubble{position:absolute;left:0;top:0;max-width:240px;overflow:hidden;text-overflow:ellipsis;padding:5px 10px;border-radius:12px;border:1.5px solid #d6c5aa;background:#fbf6ec;color:#2a2019;font-size:11px;font-weight:700;white-space:nowrap;pointer-events:none;box-shadow:0 4px 12px rgba(24,16,10,.26),0 2px 0 #d8cab2}
+  .isl-b-name{color:#b45309;font-weight:900;margin-right:3px}
+  .isl-hud-tl{position:absolute;left:10px;top:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;z-index:4;pointer-events:none}
+  .isl-stat{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;background:rgba(32,25,20,.78);border:1px solid rgba(244,230,204,.28);color:#fdf6e9;font-size:12px;font-weight:700;backdrop-filter:blur(6px);box-shadow:0 2px 8px rgba(18,12,8,.24)}
+  .isl-hud-tr{position:absolute;right:10px;top:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;z-index:4}
+  .isl-hud-tr .btn,.isl-hud-tl .btn{pointer-events:auto;background:rgba(32,25,20,.82);color:#fdf6e9;border-color:rgba(244,230,204,.32);backdrop-filter:blur(6px)}
+  .isl-hud-tr .btn:hover,.isl-hud-tl .btn:hover{background:rgba(52,40,32,.92);border-color:#f3c668}
+  .isl-action{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:none;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;padding:8px 13px;border-radius:14px;background:rgba(32,25,20,.86);border:1.5px solid rgba(243,198,104,.55);backdrop-filter:blur(8px);box-shadow:0 8px 24px rgba(18,12,8,.42);z-index:5;max-width:94%}
+  .isl-action-t{color:#fde68a;font-size:12px;font-weight:800;white-space:nowrap}
+  .isl-tip{position:absolute;left:12px;bottom:10px;font-size:11px;color:rgba(253,246,233,.84);text-shadow:0 1px 4px rgba(0,0,0,.6);pointer-events:none;z-index:3}
+  #island-shop{position:absolute;right:10px;top:52px;width:min(286px,88vw);max-height:calc(100% - 70px);overflow:auto;padding:11px;border-radius:14px;background:rgba(32,25,20,.94);border:1.5px solid rgba(244,230,204,.32);backdrop-filter:blur(10px);box-shadow:0 10px 28px rgba(15,10,6,.45);z-index:6;display:none;color:#fdf6e9}
+  #island-shop.open{display:block}
+  .isl-shop-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:13px;color:#fde68a}
+  .isl-shop-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:10px;background:rgba(52,41,33,.82);border:1px solid rgba(244,230,204,.16);margin-bottom:6px;font-size:12px}
+  .isl-shop-desc{font-size:10px;color:#d6c6b2;margin-top:2px}
+  #isl-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(32,26,22,.90);color:#fdf6e9;font-size:14px;font-weight:700;z-index:8;text-align:center}
+  /* ── 第一人稱垂釣 HUD（張力條＋進度條＋換邊／視角／戰利品卡） ── */
+  #isl-fish-hud{position:absolute;inset:0;display:none;flex-direction:column;justify-content:space-between;padding:52px 12px 12px;pointer-events:none;z-index:5}
+  #isl-fish-hud.open{display:flex}
+  .isl-fh-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;pointer-events:auto}
+  .isl-fh-grp{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .isl-fh-side{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;background:rgba(32,25,20,.80);border:1px solid rgba(244,230,204,.28);color:#fde68a;font-size:12px;font-weight:800;backdrop-filter:blur(6px)}
+  .isl-fh-mid{display:flex;flex-direction:column;align-items:center;gap:8px;margin-top:auto;margin-bottom:8px;pointer-events:none}
+  #isl-fh-duel{display:none;width:min(310px,88vw);padding:10px 12px;border-radius:14px;background:rgba(28,22,18,.86);border:1.5px solid rgba(244,230,204,.34);backdrop-filter:blur(8px);box-shadow:0 8px 24px rgba(10,8,6,.45);color:#fdf6e9}
+  #isl-fh-duel.show{display:block}
+  #isl-fh-state{font-size:13px;font-weight:800;text-align:center;margin-bottom:6px;color:#fde68a}
+  #isl-fh-state.burst{color:#fca5a5}
+  .isl-fh-lbl{display:flex;justify-content:space-between;font-size:10px;color:#e6dac6;margin:4px 0 2px;font-weight:700}
+  .isl-fh-meter{position:relative;height:12px;border-radius:999px;background:linear-gradient(90deg,#38bdf8 0%,#4ade80 35%,#facc15 72%,#ef4444 100%);padding:1px;overflow:hidden;box-shadow:inset 0 1px 3px rgba(0,0,0,.5)}
+  .isl-fh-meter::after{content:'';position:absolute;right:18%;top:0;bottom:0;width:2px;background:rgba(255,255,255,.85)}
+  #isl-fh-tension{position:relative;height:100%;width:30%;border-radius:999px;background:rgba(255,255,255,.92);box-shadow:0 0 8px rgba(255,255,255,.8);transition:none}
+  #isl-fh-tension.danger{background:#fee2e2;box-shadow:0 0 12px #ef4444}
+  .isl-fh-prog{height:9px;border-radius:999px;background:rgba(255,255,255,.16);overflow:hidden;margin-top:2px}
+  #isl-fh-progress{height:100%;width:24%;border-radius:999px;background:linear-gradient(90deg,#fde047,#f59e0b);box-shadow:0 0 8px rgba(250,204,21,.6)}
+  #isl-fh-catch{display:none;pointer-events:auto;flex-direction:column;align-items:center;gap:6px;padding:12px 18px;border-radius:16px;background:rgba(32,25,20,.90);border:1.5px solid #facc15;backdrop-filter:blur(10px);box-shadow:0 12px 32px rgba(10,8,6,.55);color:#fdf6e9;text-align:center}
+  #isl-fh-catch.show{display:flex}
+  #isl-fh-catch-t{font-size:17px;font-weight:900;color:#fde047}
+  #isl-fh-catch-s{font-size:12px;color:#e8dcc8}
+  .isl-fh-bot{display:flex;flex-direction:column;align-items:center;gap:6px;pointer-events:none}
+  #isl-fh-hint{font-size:11px;font-weight:700;color:#fdf6e9;text-shadow:0 1px 4px rgba(0,0,0,.78);padding:2px 10px;border-radius:999px;background:rgba(24,18,14,.52)}
+  #isl-fh-btn{pointer-events:auto;min-width:196px;padding:9px 20px;font-size:14px;font-weight:800;border-radius:999px;touch-action:none;user-select:none;-webkit-user-select:none;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+  #isl-fh-btn.bite{background:#f59e0b;border-color:#fde047;color:#1f1608;box-shadow:0 0 18px rgba(250,204,21,.8)}
+  #isl-fh-btn.reel{background:#16a34a;border-color:#86efac;color:#f0fdf4}
+  @media (max-width:640px){#island-stage{height:min(68vh,540px);min-height:360px}.isl-tip{display:none}#isl-fish-hud{padding:48px 8px 10px}}
 </style>
 </head><body>
 <div class="shell">
   <div class="hdr">
     <h1>互動拼盤</h1>
     <div class="hdr-r">
+      <button class="btn sm" data-t="island">🏝️ 幸運島</button>
+      <button id="btn-nav-toggle" class="btn sm" title="展開或收合快捷選單">📋 選單</button>
       <button class="btn sm" data-t="rank">🏆 排行</button>
+      <button id="btn-motion" class="icon-btn" title="降低動態效果（減少震動、閃光與粒子）">✨</button>
       <button id="btn-sfx" class="icon-btn" title="音效">🔊</button>
+      <span id="conn-pill" class="pill" style="display:none" title="同步連線狀態"></span>
       <span id="me-pill" class="pill">連線中…</span>
     </div>
   </div>
@@ -1102,14 +1534,68 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-t="ttt">❌ 井字棋</button>
       <button class="btn sm" data-t="oth">⚫ 黑白棋</button>
       <button class="btn sm" data-t="rps">✊ 猜拳</button>
-      <button class="btn sm" data-t="tetris">🧱 方塊</button>
     </div>
     <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
       <span class="muted" style="font-size:11px;font-weight:700;min-width:56px">🎮 遊戲</span>
+      <button class="btn sm" data-t="tetris">🧱 方塊Effect</button>
       <button class="btn sm" data-t="race">🏎️ 城市競速</button>
       <button class="btn sm" data-t="metal">🪖 鋼鐵突擊</button>
     </div>
   </div>
+
+  <!-- 0. 3D 可互動幸運島 -->
+  <section class="panel card" id="p-island">
+    <div id="island-stage">
+      <canvas id="island-cv"></canvas>
+      <div id="island-labels"></div>
+      <div class="isl-hud-tl">
+        <span class="isl-stat">⭐ <b id="isl-coins">25</b></span>
+        <span class="isl-stat">🐟 <b id="isl-fish">0</b></span>
+        <span class="isl-stat">🍾 <b id="isl-bottles">0</b></span>
+        <button class="btn sm" id="isl-time-btn">☀️ 日間</button>
+      </div>
+      <div class="isl-hud-tr">
+        <button class="btn sm" id="isl-shop-btn">🛠️ 建設</button>
+        <button class="btn sm" id="isl-emote-btn">💬 打招呼</button>
+        <button class="btn sm" id="isl-reset-btn" title="重置視角">🎯</button>
+      </div>
+      <div id="isl-action" class="isl-action"></div>
+      <div id="isl-fish-hud">
+        <div class="isl-fh-top">
+          <div class="isl-fh-grp">
+            <span class="isl-fh-side" id="isl-fh-side-lbl">🌊 大池西側</span>
+            <button type="button" class="btn sm" id="isl-fh-side-btn">🔄 換邊 (Q)</button>
+            <button type="button" class="btn sm" id="isl-fh-view-btn">👁️ 第一人稱 (V)</button>
+          </div>
+          <button type="button" class="btn sm" id="isl-fh-exit-btn">↩ 返回島嶼 (Esc)</button>
+        </div>
+        <div class="isl-fh-mid">
+          <div id="isl-fh-duel">
+            <div id="isl-fh-state">🐟 順游中 — 按住收線！</div>
+            <div class="isl-fh-lbl"><span>魚線張力</span><span id="isl-fh-tnum">30%</span></div>
+            <div class="isl-fh-meter"><div id="isl-fh-tension"></div></div>
+            <div class="isl-fh-lbl"><span>收線進度</span><span id="isl-fh-pnum">24%</span></div>
+            <div class="isl-fh-prog"><div id="isl-fh-progress"></div></div>
+          </div>
+          <div id="isl-fh-catch">
+            <div id="isl-fh-catch-t">🐟 黃金鮪魚</div>
+            <div id="isl-fh-catch-s">體長 48 cm・+30 ⭐</div>
+            <button type="button" class="btn pri sm" id="isl-fh-again-btn">🎣 繼續垂釣</button>
+          </div>
+        </div>
+        <div class="isl-fh-bot">
+          <div id="isl-fh-hint">移動準星瞄準水下魚影，點擊水面或按鈕拋竿</div>
+          <button type="button" class="btn pri" id="isl-fh-btn">🎣 拋竿</button>
+        </div>
+      </div>
+      <div class="isl-tip">拖曳旋轉視角・滾輪縮放・點擊地面或 WASD 探索・空白鍵跳躍</div>
+      <div id="island-shop">
+        <div class="isl-shop-hdr"><b>🛠️ 島嶼建設商店</b><button class="btn sm" id="isl-shop-close">✕</button></div>
+        <div id="isl-shop-list"></div>
+      </div>
+      <div id="isl-loading"><div>🏝️ 正在建置 3D 幸運島…</div></div>
+    </div>
+  </section>
 
   <!-- 1. 井字棋 -->
   <section class="panel active card" id="p-ttt">
@@ -1180,7 +1666,7 @@ const ARCADE_HTML = `<!doctype html>
     <div id="rps-hist" class="hist muted">尚無出拳紀錄</div>
   </section>
 
-  <!-- 4. 俄羅斯方塊（合作 / 對戰） -->
+  <!-- 4. 俄羅斯方塊（3D 聯覺舞台 / 4軌混音 / ZONE / 合作與對戰） -->
   <section class="panel card" id="p-tetris">
     <div class="tet-top">
       <div class="row" style="margin:0">
@@ -1189,34 +1675,84 @@ const ARCADE_HTML = `<!doctype html>
         <button class="btn sm" id="tet-m-coop">合作</button>
         <button class="btn sm" id="tet-m-vs">對戰</button>
       </div>
-      <span class="muted" id="tet-lv">Lv.1</span>
+      <div class="row" style="margin:0">
+        <button class="btn sm" id="tet-world-btn" title="切換 3D 聯覺舞台">🌌 <span id="tet-world-lbl">深海星塵</span></button>
+        <button class="btn sm" id="tet-fx-btn" title="切換 Bloom 特效畫質">✨ 高畫質</button>
+        <button class="btn sm" id="tet-mute-btn">🔊 音樂</button>
+        <button class="btn sm" id="tet-cfg-btn" title="調整 DAS／ARR／軟降與音量">⚙️ 手感</button>
+        <button class="btn sm" id="tet-fs-btn" title="全螢幕（F）" aria-label="全螢幕">⛶ 全螢幕</button>
+        <span class="muted" id="tet-lv" style="font-weight:800">SPD 1 · 緩流</span>
+      </div>
+    </div>
+    <div id="tet-cfg-bar" class="tet-cfg-bar hidden">
+      <label>DAS <input type="range" id="tet-das" min="70" max="220" step="5" value="135"><span id="tet-das-v">135ms</span></label>
+      <label>ARR <input type="range" id="tet-arr" min="0" max="80" step="5" value="35"><span id="tet-arr-v">35ms</span></label>
+      <label>軟降 <input type="range" id="tet-sdf" min="15" max="80" step="5" value="45"><span id="tet-sdf-v">45ms</span></label>
+      <label>DAS/ARR 預設
+        <select id="tet-preset" style="vertical-align:middle">
+          <option value="">—</option>
+          <option value="160,0">Guideline (160/0)</option>
+          <option value="135,35">平衡 (135/35)</option>
+          <option value="90,15">快速 (90/15)</option>
+        </select>
+      </label>
+      <button class="btn sm pri" id="tet-ghost-btn">👻 Ghost：開</button>
+      <label>音量 <input type="range" id="tet-vol" min="0" max="100" step="5" value="80"><span id="tet-vol-v">80%</span></label>
     </div>
     <div class="status" id="tet-coop-st" style="margin:2px 0 4px">合作目標：0 / 10 行</div>
     <div class="bar-bg"><div id="tet-bar" class="bar-fg" style="width:0%"></div></div>
-    <div class="tet-wrap">
-      <div>
-        <canvas id="tet-cv" width="200" height="400"></canvas>
-        <div class="tet-pad">
-          <button id="t-hold" title="暫存方塊" aria-label="暫存方塊">HOLD</button>
-          <button id="t-rot" title="旋轉" aria-label="旋轉">⟳ 旋轉</button>
-          <button id="t-hard" title="直接落下" aria-label="直接落下">⤓ 落下</button>
-          <button id="t-l" title="左移" aria-label="左移">◀</button>
-          <button id="t-soft" title="加速下降" aria-label="加速下降">⬇ 慢落</button>
-          <button id="t-r" title="右移" aria-label="右移">▶</button>
+    <div class="tet-stage" id="tet-stage">
+      <canvas id="tet-bg-cv"></canvas>
+      <div class="tet-wrap">
+        <div>
+          <canvas id="tet-cv" width="260" height="520"></canvas>
+          <div class="tet-pad">
+            <button id="t-hold" title="暫存方塊" aria-label="暫存方塊">HOLD</button>
+            <button id="t-rot" title="旋轉" aria-label="旋轉">⟳ 旋轉</button>
+            <button id="t-hard" title="直接落下" aria-label="直接落下">⤓ 落下</button>
+            <button id="t-l" title="左移" aria-label="左移">◀</button>
+            <button id="t-soft" title="加速下降" aria-label="加速下降">⬇ 慢落</button>
+            <button id="t-r" title="右移" aria-label="右移">▶</button>
+          </div>
+        </div>
+        <div class="tet-side">
+          <button class="btn sm tet-zone-btn" id="tet-zone-btn">⚡ ZONE 0%</button>
+          <div class="tet-zone-bar"><div id="tet-zone-fill" class="tet-zone-fill" style="width:0%"></div></div>
+          <div class="tet-mini-row">
+            <div class="tet-box">
+              <div class="muted" style="font-size:10px">NEXT</div>
+              <div class="tet-next-col">
+                <canvas id="tet-next" width="60" height="40"></canvas>
+                <canvas id="tet-next-2" width="60" height="36"></canvas>
+                <canvas id="tet-next-3" width="60" height="36"></canvas>
+              </div>
+            </div>
+            <div class="tet-box">
+              <div class="muted" style="font-size:10px">HOLD</div>
+              <canvas id="tet-hold" width="60" height="44"></canvas>
+            </div>
+          </div>
+          <div class="muted" style="font-size:12px">分數：<b id="tet-sc" style="color:#fff">0</b>｜消行：<b id="tet-ln" style="color:#fff">0</b></div>
+          <div class="row" style="justify-content:flex-start;margin-top:6px">
+            <button class="btn sm" id="tet-goal">+10目標</button>
+            <button class="btn sm" id="tet-goalmode">🎯 目標：關</button>
+            <button class="btn sm" id="tet-daily" title="固定出題：同一天所有人的 7-bag 順序相同">📅 每日挑戰</button>
+            <button class="btn sm" id="tet-load-btn" title="載入本機 4 軌分軌音檔 (Drums/Bass/Harmony/Lead)">🎵 載入4軌</button>
+            <input type="file" id="tet-file-in" multiple accept="audio/*" style="display:none">
+          </div>
+          <div class="muted" style="margin-top:8px;font-weight:700;font-size:11px">即時排行</div>
+          <div id="tet-rank" class="muted" style="font-size:11px">尚無紀錄</div>
         </div>
       </div>
-      <div class="tet-side">
-        <div class="tet-mini-row">
-          <div class="tet-box"><div class="muted">NEXT</div><canvas id="tet-next" width="64" height="48"></canvas></div>
-          <div class="tet-box"><div class="muted">HOLD</div><canvas id="tet-hold" width="64" height="48"></canvas></div>
-        </div>
-        <div class="muted">分數：<b id="tet-sc">0</b>｜消行：<b id="tet-ln">0</b></div>
-        <div class="row" style="justify-content:flex-start">
-          <button class="btn sm" id="tet-goal">+10目標</button>
-        </div>
-        <div class="muted" style="margin-top:6px;font-weight:700">即時排行</div>
-        <div id="tet-rank" class="muted">尚無紀錄</div>
+    </div>
+    <div class="tet-audio-bar">
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <span id="tet-audio-st">🎹 內建 4 軌聯覺合成器</span>
+        <select id="tet-track-sel" style="width:auto;min-width:130px;padding:3px 6px;font-size:11px;margin:0;background:#0f172a;color:#e2e8f0;border-color:#334155">
+          <option value="">🎹 內建聯覺合成器</option>
+        </select>
       </div>
+      <span class="hint-desk"><kbd>←</kbd><kbd>→</kbd> 移動・<kbd>↑</kbd>/<kbd>Z</kbd> 旋轉・<kbd>↓</kbd> 慢落・<kbd>Space</kbd> 落下・<kbd>C</kbd> Hold・<kbd>E</kbd> ZONE</span>
     </div>
     <div class="muted" style="margin-top:8px;font-weight:700">隊友／對手即時棋盤</div>
     <div id="tet-mates" class="mates"><span class="muted">等待其他玩家加入…</span></div>
@@ -1224,7 +1760,7 @@ const ARCADE_HTML = `<!doctype html>
 
   <!-- 10. 🏎️ 3D GT3 房車競速（Macau Guia / 4 賽道多人連線） -->
   <section class="panel card" id="p-race">
-    <div id="race-st" class="status">🏎️ GT3 3D 街道競速・1~6 人同房連線</div>
+    <div id="race-st" class="status">🏎️ GT3 城市競速・1~6 人群組同房連線</div>
     <div id="race-console" class="race-console">
     <div id="race-stage" class="race-stage">
       <canvas id="race-cv"></canvas>
@@ -1263,7 +1799,7 @@ const ARCADE_HTML = `<!doctype html>
           <div class="rh-bars">
             <div class="rh-bar-row"><span>油門</span><div class="rh-bar thr"><i id="rh-thr"></i></div></div>
             <div class="rh-bar-row"><span>煞車</span><div class="rh-bar brk"><i id="rh-brk"></i></div></div>
-            <div class="rh-bar-row"><span>氮氣</span><div class="rh-bar nit"><i id="rh-nit"></i></div></div>
+            <div class="rh-bar-row keep"><span>氮氣</span><div class="rh-bar nit"><i id="rh-nit"></i></div></div>
           </div>
           <div class="rh-badges"><span id="rh-assist">ABS · TC · AT</span><span id="rh-rpm-num">1200 RPM</span></div>
         </div>
@@ -1287,8 +1823,11 @@ const ARCADE_HTML = `<!doctype html>
     </div>
     <div class="row" style="margin-top:8px">
       <button class="btn pri" id="race-start">🏁 3-2-1 開跑！</button>
+      <button class="btn" id="rx-chal-btn" title="駕照挑戰：短測驗、即時重試、幽靈車">駕照挑戰</button>
       <button class="btn" id="race-join">🙋 加入車隊</button>
       <button class="btn sm pri" id="rc-autogas">自動油門：開</button>
+      <button class="btn sm" id="race-quality-btn" title="切換賽車畫質：高／中／節能（低 FPS 會自動降級）">🎨 畫質：高</button>
+      <button class="btn sm pri" id="race-ghost-btn" title="顯示個人最佳單圈幽靈車">👻 幽靈車：開</button>
       <button class="btn sm" id="race-reset">回大廳</button>
       <button class="btn sm" id="race-share">📣 公佈戰報</button>
     </div>
@@ -1298,21 +1837,38 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-rtrack="sunset">🌅 夕陽海岸</button>
       <button class="btn sm" data-rtrack="tokyo">🌃 東京灣</button>
       <button class="btn sm" data-rtrack="alpine">🏔️ 阿爾卑斯</button>
+      <span class="muted" style="margin-left:4px">難度：</span>
+      <button class="btn sm pri" data-rdiff="easy">簡單</button>
+      <button class="btn sm" data-rdiff="hard">困難</button>
       <span class="muted" style="margin-left:4px">圈數：</span>
       <button class="btn sm" data-rlaps="1">1圈</button>
       <button class="btn sm pri" data-rlaps="2">2圈</button>
       <button class="btn sm" data-rlaps="3">3圈</button>
     </div>
     <div id="race-roster" class="hist muted">目前尚無車手，直接點「🏁 3-2-1 開跑！」即可開戰！</div>
-    <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：←/→ 或 A/D 轉向・↑/W 油門・↓/S 煞車・空白鍵/Shift 氮氣・C 換視角<br>手機：左側拖曳轉向・右側油門／煞車／氮氣（橫放或全螢幕更順手）</div>
+    <div class="muted hint-desk"><kbd>←</kbd><kbd>→</kbd>/<kbd>A</kbd><kbd>D</kbd> 轉向・<kbd>↑</kbd>/<kbd>W</kbd> 油門・<kbd>↓</kbd>/<kbd>S</kbd> 煞車・<kbd>Space</kbd>/<kbd>Shift</kbd> 氮氣・<kbd>C</kbd> 換視角</div>
+    <div class="muted hint-touch">手機：左側拖曳轉向・右側油門／煞車／氮氣（橫放或全螢幕更順手）</div>
   </section>
 
-  <!-- 11. 🪖 鋼鐵突擊 IRON SLUG（合金彈頭風 2–4 人線上合作） -->
+  <!-- 11. 🪖 鋼鐵突擊 IRON SQUAD（2–4 人線上合作） -->
   <section class="panel card" id="p-metal">
-    <div id="metal-st" class="status">🪖 鋼鐵突擊 IRON SLUG・2–4 人線上合作街機射擊</div>
+    <div id="metal-st" class="status">🪖 鋼鐵突擊 IRON SQUAD・2–4 人群組同房合作</div>
     <div id="metal-console" class="metal-console">
     <div id="metal-stage" class="metal-stage">
       <canvas id="metal-cv"></canvas>
+      <div id="metal-blur-hint" class="metal-blur-hint hidden"></div>
+      <div id="metal-pause" class="metal-result hidden" role="dialog" aria-label="遊戲暫停">
+        <div class="metal-result-card" style="max-width:380px;text-align:center">
+          <div class="metal-result-title">⏸️ 遊戲暫停</div>
+          <div class="metal-result-sub">按 Esc 或 P 可隨時恢復戰鬥</div>
+          <div class="metal-result-actions">
+            <button class="btn pri sm" data-mpause="resume">▶ 繼續戰鬥</button>
+            <button class="btn sm" data-mpause="restart">↻ 重新開始</button>
+            <button class="btn sm" data-mpause="lobby">🚪 返回大廳</button>
+          </div>
+        </div>
+      </div>
+      <div id="metal-result" class="metal-result hidden" role="dialog" aria-label="任務結算"></div>
     </div>
     <div id="metal-touch" class="metal-touch">
       <div id="mp-stick" class="mm-stick" aria-label="移動與瞄準搖桿">
@@ -1333,6 +1889,10 @@ const ARCADE_HTML = `<!doctype html>
     <div class="row" style="margin-top:8px">
       <button class="btn pri" id="metal-start">🚀 開始任務！</button>
       <button class="btn" id="metal-join">🙋 加入小隊</button>
+      <button class="btn sm" id="metal-pause-btn">⏸ 暫停</button>
+      <button class="btn sm pri" id="metal-bgm-btn">🎵 BGM：開</button>
+      <button class="btn sm pri" id="metal-sfx-btn">🔊 音效：開</button>
+      <label class="muted" style="font-size:12px;display:inline-flex;align-items:center;gap:4px">音量<input type="range" id="metal-vol" min="0" max="100" step="5" value="70" style="width:74px;vertical-align:middle" aria-label="鋼鐵突擊音量"></label>
       <button class="btn sm" id="metal-fs">⛶ 全螢幕</button>
       <button class="btn sm" id="metal-reset">回大廳</button>
       <button class="btn sm" id="metal-share">📣 公佈戰報</button>
@@ -1346,11 +1906,14 @@ const ARCADE_HTML = `<!doctype html>
     </div>
     <div class="row" style="margin-top:4px">
       <span class="muted">角色：</span>
-      <button class="btn sm pri" data-mchar="0">🪖 馬可（紅頭巾）</button>
-      <button class="btn sm" data-mchar="1">🕶️ 菲奧（護目鏡）</button>
+      <button class="btn sm pri" data-mchar="0">🪖 赤隼（紅頭巾）</button>
+      <button class="btn sm" data-mchar="1">🕶️ 蒼鏡（護目鏡）</button>
+      <button class="btn sm" data-mchar="2">😎 影狼（墨鏡）</button>
+      <button class="btn sm" data-mchar="3">💣 金雀（金髮頭帶）</button>
     </div>
     <div id="metal-roster" class="hist muted">目前尚無隊員，點「🙋 加入小隊」或直接「🚀 開始任務！」即可出擊（最多 4 人線上合作）！</div>
-    <div class="muted" style="margin-top:6px;text-align:center">桌機鍵盤：WASD／方向鍵移動與瞄準・J/Z/空白鍵 射擊・F/V 揮刀（近身解救戰俘）・K/X 跳躍・L/C 手榴彈・E/Shift 上下戰車（按住↓+E 戰車自爆衝鋒！）<br>手機：左側搖桿移動／斜上瞄準・右側按住射擊、跳躍、小刀（解救戰俘）、手雷、戰車（橫放或全螢幕更順手）</div>
+    <div class="muted hint-desk"><kbd>WASD</kbd>/<kbd>方向鍵</kbd> 移動瞄準・<kbd>J</kbd><kbd>Z</kbd><kbd>Space</kbd> 射擊・<kbd>K</kbd><kbd>X</kbd> 跳躍・<kbd>F</kbd><kbd>V</kbd> 小刀・<kbd>L</kbd><kbd>C</kbd> 手雷・<kbd>E</kbd><kbd>Shift</kbd> 戰車（<kbd>↓</kbd>+<kbd>E</kbd> 自爆）・<kbd>P</kbd>/<kbd>Esc</kbd> 暫停</div>
+    <div class="muted hint-touch">手機：左側搖桿移動／斜上瞄準・右側按住射擊、跳躍、小刀（解救戰俘）、手雷、戰車（橫放或全螢幕更順手）</div>
   </section>
 
   <!-- 5. 群組投票與活動報名（福委會完整版） -->
@@ -1540,6 +2103,8 @@ const ARCADE_HTML = `<!doctype html>
     <div id="rank-tetris" class="hist muted">尚無方塊紀錄</div>
     <div class="muted" style="margin:10px 0 4px;font-weight:700">🏎️ 本季城市競速最速榜</div>
     <div id="rank-racing" class="hist muted">尚無完賽紀錄</div>
+    <div class="muted" style="margin:10px 0 4px;font-weight:700">🪖 本季鋼鐵突擊最高分</div>
+    <div id="rank-metal" class="hist muted">尚無通關紀錄</div>
     <div class="muted" style="margin:10px 0 4px;font-weight:700">📜 近期對戰紀錄</div>
     <div id="rank-recent" class="hist muted">尚無對戰紀錄</div>
     <div class="muted" style="margin:10px 0 4px;font-weight:700">🏛️ 歷屆賽季冠軍</div>
@@ -1570,11 +2135,51 @@ function showToast(msg) {
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => el.classList.remove('show'), 2200)
 }
+const SFX_STORE_KEY = 'arcade.sfxOn'
 let sfxOn = true
+try {
+  const savedSfx = localStorage.getItem(SFX_STORE_KEY)
+  if (savedSfx === '0' || savedSfx === '1') sfxOn = savedSfx === '1'
+} catch {}
 let audioCtx = null
+const sfxListeners = new Set()
+function syncSfxBtn() {
+  const b = $('btn-sfx')
+  if (!b) return
+  b.textContent = sfxOn ? '🔊' : '🔇'
+  b.title = sfxOn ? '全域音效：開（點擊靜音全部遊戲）' : '全域音效：關（點擊恢復音效）'
+}
+syncSfxBtn()
 $('btn-sfx').onclick = () => {
   sfxOn = !sfxOn
-  $('btn-sfx').textContent = sfxOn ? '🔊' : '🔇'
+  try { localStorage.setItem(SFX_STORE_KEY, sfxOn ? '1' : '0') } catch {}
+  syncSfxBtn()
+  for (const fn of sfxListeners) {
+    try { fn(sfxOn) } catch {}
+  }
+  showToast(sfxOn ? '🔊 已開啟全域音效' : '🔇 已靜音全部遊戲')
+}
+const REDUCED_MOTION_KEY = 'arcade.reducedMotion'
+let reducedMotion = false
+try {
+  const rm = localStorage.getItem(REDUCED_MOTION_KEY)
+  if (rm === '1' || rm === '0') reducedMotion = rm === '1'
+  else if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) reducedMotion = true
+} catch {}
+function syncMotionBtn() {
+  const bm = $('btn-motion')
+  if (!bm) return
+  bm.textContent = reducedMotion ? '🫧' : '✨'
+  bm.title = reducedMotion ? '降低動態效果：開（點擊恢復標準動態）' : '降低動態效果：關（點擊減少震動與閃光）'
+}
+syncMotionBtn()
+if ($('btn-motion')) {
+  $('btn-motion').onclick = () => {
+    reducedMotion = !reducedMotion
+    try { localStorage.setItem(REDUCED_MOTION_KEY, reducedMotion ? '1' : '0') } catch {}
+    syncMotionBtn()
+    showToast(reducedMotion ? '🫧 已開啟降低動態效果' : '✨ 已恢復標準動態效果')
+  }
 }
 function beep(freq = 520, dur = 0.06, type = 'sine') {
   if (!sfxOn) return
@@ -1596,11 +2201,13 @@ addEventListener('hashchange', () => { if (location.hash.includes('ltWebAppData=
 const qs = new URLSearchParams(location.search)
 const queryHub = qs.get('hub') || qs.get('game') || ''
 const queryTitle = qs.get('title') || ''
-const initTab = qs.get('tab') || 'order'
+const initTab = qs.get('tab') || 'island'
 
 let hubId = ''
 let me = { uid: '', name: '' }
 let state = null
+let currentTab = initTab
+let lastTetMode = null
 let lastSpinId = 0
 let lastGarbageSeq = 0
 let wheelAngle = 0
@@ -1654,12 +2261,31 @@ const WS_ORIGIN_CFG = __WS_ORIGIN__
 function getWsEndpoint() {
   const q = '?hub=' + encodeURIComponent(hubId) + '&initData=' + encodeURIComponent(initData)
   if (WS_ORIGIN_CFG) return WS_ORIGIN_CFG + '/ws/arcade' + q
+  // Legacy default fallback (prefer setting WS_ORIGIN env var for new deployments)
   if (location.hostname === 'hi-friend-9c21a.web.app' || location.hostname === 'hi-friend-9c21a.firebaseapp.com') {
     return 'wss://luckytalk-h5-arcade-680842329921.asia-east1.run.app/ws/arcade' + q
   }
   const proto = location.protocol === 'https:' ? 'wss://' : 'ws://'
   return proto + location.host + '/ws/arcade' + q
 }
+
+let connMode = 'local'
+function updateConnPill(mode) {
+  connMode = mode
+  const cp = $('conn-pill')
+  if (!cp) return
+  if (mode === 'local' || !hubId || !initData) {
+    cp.style.display = 'none'
+    return
+  }
+  cp.style.display = ''
+  if (mode === 'ws') cp.textContent = '🟢 即時'
+  else if (mode === 'http') cp.textContent = '🟡 重連中'
+  else cp.textContent = '🔴 離線'
+}
+window.addEventListener('online', () => { if (hubId && initData) updateConnPill(arcadeWsOpen ? 'ws' : 'http') })
+window.addEventListener('offline', () => { if (hubId && initData) updateConnPill('offline') })
+window.addEventListener('gamepadconnected', () => showToast('🎮 已偵測到手把連線！'))
 
 function connectArcadeWs() {
   if (!hubId || !initData) return
@@ -1670,6 +2296,7 @@ function connectArcadeWs() {
     ws.onopen = () => {
       arcadeWsOpen = true
       wsRetryMs = 1000
+      updateConnPill('ws')
       if (wsPingTimer) clearInterval(wsPingTimer)
       wsPingTimer = setInterval(() => {
         if (ws.readyState === 1) ws.send(JSON.stringify({ type: 'ping' }))
@@ -1683,6 +2310,7 @@ function connectArcadeWs() {
     }
     const onDown = () => {
       arcadeWsOpen = false
+      updateConnPill(navigator.onLine === false ? 'offline' : 'http')
       if (wsPingTimer) { clearInterval(wsPingTimer); wsPingTimer = null }
       if (wsRetryTimer) clearTimeout(wsRetryTimer)
       wsRetryTimer = setTimeout(() => {
@@ -1700,9 +2328,52 @@ function ensureArcadeBridge() {
   if (window.__ARCADE_BRIDGE__) return
   window.__ARCADE_BRIDGE__ = {
     post,
+    switchTab,
+    getCurrentTab: () => currentTab,
     getMe: () => me,
     getState: () => state,
     sfxOn: () => sfxOn,
+    onSfxChange: (fn) => {
+      if (typeof fn === 'function') sfxListeners.add(fn)
+    },
+    reducedMotion: () => reducedMotion,
+    getConnState: () => connMode,
+    haptic: (ms = 25, strong = 0.35, weak = 0.2) => {
+      if (reducedMotion) return
+      try { if (navigator.vibrate) navigator.vibrate(ms) } catch {}
+      try {
+        const pads = navigator.getGamepads ? navigator.getGamepads() : []
+        for (const gp of pads) {
+          if (gp && gp.vibrationActuator && gp.vibrationActuator.playEffect) {
+            gp.vibrationActuator.playEffect('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak }).catch(() => {})
+            break
+          }
+        }
+      } catch {}
+    },
+    readGamepad: () => {
+      try {
+        const pads = navigator.getGamepads ? navigator.getGamepads() : []
+        for (const gp of pads) {
+          if (!gp || !gp.connected) continue
+          const ax = (i) => {
+            const v = gp.axes && gp.axes[i] ? gp.axes[i] : 0
+            return Math.abs(v) < 0.25 ? 0 : v
+          }
+          const btn = (i) => Boolean(gp.buttons && gp.buttons[i] && gp.buttons[i].pressed)
+          const val = (i) => (gp.buttons && gp.buttons[i] ? gp.buttons[i].value || (gp.buttons[i].pressed ? 1 : 0) : 0)
+          return {
+            connected: true,
+            lx: ax(0), ly: ax(1),
+            dpadL: btn(14), dpadR: btn(15), dpadU: btn(12), dpadD: btn(13),
+            a: btn(0), b: btn(1), x: btn(2), y: btn(3),
+            lb: btn(4), rb: btn(5), lt: val(6), rt: val(7),
+            select: btn(8), start: btn(9),
+          }
+        }
+      } catch {}
+      return null
+    },
     getAudioCtx: () => {
       try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); return audioCtx } catch { return null }
     },
@@ -1722,13 +2393,41 @@ function ensureArcadeBridge() {
     },
   }
 }
+let islandScriptLoaded = false
+function ensureIslandScript() {
+  if (islandScriptLoaded) return
+  islandScriptLoaded = true
+  ensureArcadeBridge()
+  const sc = document.createElement('script')
+  sc.src = '/api/arcade/assets/island.js?v=__ISLAND_VER__'
+  sc.onerror = () => {
+    islandScriptLoaded = false
+    const ld = $('isl-loading')
+    if (ld) ld.innerHTML = '<div>⚠️ 3D 島嶼載入失敗，請重新整理或改用上方「📋 選單」</div>'
+  }
+  document.body.appendChild(sc)
+}
 let raceScriptLoaded = false
 function ensureRaceScript() {
   if (raceScriptLoaded) return
   raceScriptLoaded = true
   ensureArcadeBridge()
+  const c = $('rh-center'), ct = $('rh-center-title'), cs = $('rh-center-sub')
+  if (c && ct && cs) {
+    c.classList.remove('hidden')
+    ct.textContent = '⏳ 載入 3D 賽道中…'
+    cs.textContent = '首次進入需載入引擎與材質，請稍候'
+  }
   const sc = document.createElement('script')
-  sc.src = '/api/arcade/assets/racing.js'
+  sc.src = '/api/arcade/assets/racing.js?v=__RACING_VER__'
+  sc.onerror = () => {
+    raceScriptLoaded = false
+    if (c && ct && cs) {
+      c.classList.remove('hidden')
+      ct.textContent = '⚠️ 3D 賽道載入失敗'
+      cs.textContent = '請重新整理或切換分頁重試'
+    }
+  }
   document.body.appendChild(sc)
 }
 let metalScriptLoaded = false
@@ -1737,17 +2436,65 @@ function ensureMetalScript() {
   metalScriptLoaded = true
   ensureArcadeBridge()
   const sc = document.createElement('script')
-  sc.src = '/api/arcade/assets/metalslug.js'
+  sc.src = '/api/arcade/assets/metalslug.js?v=__METALSLUG_VER__'
   document.body.appendChild(sc)
 }
+let tetrisScriptLoaded = false
+function ensureTetrisScript() {
+  if (tetrisScriptLoaded) return
+  tetrisScriptLoaded = true
+  ensureArcadeBridge()
+  const sc = document.createElement('script')
+  sc.src = '/api/arcade/assets/tetris.js?v=__TETRIS_VER__'
+  document.body.appendChild(sc)
+}
+function updateHeaderPill() {
+  if (!state) return
+  const name = me.name || '訪客'
+  const isGameTab = ['ttt', 'oth', 'rps', 'tetris', 'race', 'metal'].includes(currentTab)
+  if (state.gameShared) {
+    if (isGameTab) {
+      $('me-pill').textContent = name + ' · 群組同房 ' + (state.gameOnline ?? state.online) + ' 人'
+    } else {
+      $('me-pill').textContent = name + ' · 本次活動 ' + state.online + ' 人'
+    }
+  } else {
+    $('me-pill').textContent = name + ' · ' + state.online + ' 在線'
+  }
+}
+function updateNavBadges(s) {
+  const counts = {
+    ttt: [s.ttt?.players?.X, s.ttt?.players?.O].filter(Boolean).length,
+    oth: [s.oth?.players?.B, s.oth?.players?.W].filter(Boolean).length,
+    rps: [s.rps?.players?.A, s.rps?.players?.B].filter(Boolean).length,
+    tetris: (s.tetris?.ranking || []).filter((x) => x.alive && (!x.updatedAt || Date.now() - x.updatedAt < 120000)).length,
+    race: Object.keys(s.race?.players || {}).length,
+    metal: Object.keys(s.metal?.players || {}).length,
+  }
+  const caps = { ttt: 2, oth: 2, rps: 2, race: 6, metal: 4 }
+  document.querySelectorAll('#nav button[data-t]').forEach((b) => {
+    const t = b.dataset.t
+    if (!(t in counts)) return
+    if (!b.dataset.label) b.dataset.label = b.textContent
+    const n = counts[t]
+    b.textContent = n > 0 ? b.dataset.label + ' (' + n + (caps[t] ? '/' + caps[t] : '') + ')' : b.dataset.label
+  })
+}
 function switchTab(t) {
+  currentTab = t
   document.querySelectorAll('button[data-t]').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
-  document.body.classList.toggle('race-wide', t === 'race' || t === 'metal')
-  document.body.classList.remove('landscape-off')
+  document.body.classList.toggle('race-wide', t === 'island' || t === 'race' || t === 'metal' || t === 'tetris')
+  document.body.classList.remove('landscape-off', 'landscape-force')
+  if (t !== 'race' && t !== 'metal') document.body.classList.remove('in-play')
+  const navEl = $('nav')
+  if (navEl && t === 'island') navEl.classList.add('collapsed')
+  updateHeaderPill()
+  if (t === 'island') ensureIslandScript()
   if (t === 'rank') loadLeaderboard()
   if (t === 'race') ensureRaceScript()
   if (t === 'metal') ensureMetalScript()
+  if (t === 'tetris') ensureTetrisScript()
 }
 let lastLeaderboard = null
 async function loadLeaderboard() {
@@ -1771,14 +2518,33 @@ async function loadLeaderboard() {
       const s = ms / 1000, m = Math.floor(s / 60), sec = Math.floor(s % 60), cs = Math.floor((ms % 1000) / 10)
       return String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0') + '.' + String(cs).padStart(2, '0')
     }
+    const fmtRaceTracks = (tb) => {
+      if (!tb) return ''
+      const names = [['macau','澳門'],['macau_pro','澳門困難'],['sunset','夕陽'],['sunset_pro','夕陽困難'],['tokyo','東京'],['tokyo_pro','東京困難'],['alpine','阿爾卑斯'],['alpine_pro','阿爾卑斯困難']]
+      const parts = names.filter(([id]) => tb[id] && tb[id].bestMs > 0).map(([id, lbl]) => lbl + ':' + (tb[id].bestMs / 1000).toFixed(2) + 's')
+      return parts.length ? ' 〔' + parts.join(' · ') + '〕' : ''
+    }
     $('rank-racing').innerHTML = (lb.racing && lb.racing.length)
-      ? lb.racing.map((p, i) => (medals[i] || (i + 1) + '.') + ' <b>' + esc(p.name) + '</b>：最速 <b>' + fmtRaceMs(p.raceBestMs) + '</b>' + (p.raceBestTrack ? '（' + esc(p.raceBestTrack) + '）' : '') + ' · 冠軍 ' + (p.raceWins || 0) + ' 次').join('<br>')
+      ? lb.racing.map((p, i) => (medals[i] || (i + 1) + '.') + ' <b>' + esc(p.name) + '</b>：最速 <b>' + fmtRaceMs(p.raceBestMs) + '</b>' + (p.raceBestTrack ? '（' + esc(p.raceBestTrack) + '）' : '') + ' · 冠軍 ' + (p.raceWins || 0) + ' 次' + fmtRaceTracks(p.raceTrackBest)).join('<br>')
       : '尚無完賽紀錄（跑完一場城市競速即自動寫入最速榜！）'
+    const fmtDur = (ms) => {
+      const sec = Math.floor((ms || 0) / 1000)
+      return String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0')
+    }
+    const fmtMetalStages = (sb) => {
+      if (!sb) return ''
+      const names = [['jungle','M1'],['beach','M2'],['desert','M3'],['citadel','M4']]
+      const parts = names.filter(([id]) => (sb[id] || 0) > 0).map(([id, lbl]) => lbl + ':' + Number(sb[id]).toLocaleString())
+      return parts.length ? ' 〔' + parts.join(' · ') + '〕' : ''
+    }
+    $('rank-metal').innerHTML = (lb.metal && lb.metal.length)
+      ? lb.metal.map((p, i) => (medals[i] || (i + 1) + '.') + ' <b>' + esc(p.name) + '</b>：最高 <b>' + (p.metalBestScore || 0).toLocaleString() + '</b> 分（通關 ' + (p.metalClears || 0) + ' 次・單人 ' + (p.metalSoloClears || 0) + '／多人 ' + (p.metalMultiClears || 0) + (p.metalBestMs ? '・最快 ' + fmtDur(p.metalBestMs) + (p.metalBestStage ? '（' + esc(p.metalBestStage) + '）' : '') : '') + '）' + fmtMetalStages(p.metalStageBest)).join('<br>')
+      : '尚無通關紀錄（與隊友通關鋼鐵突擊即自動寫入！）'
     $('rank-recent').innerHTML = lb.recentMatches.length
       ? lb.recentMatches.map((m) => esc(m.summary)).join('<br>')
       : '尚無對戰紀錄'
     $('rank-seasons').innerHTML = (lb.seasonHistory && lb.seasonHistory.length)
-      ? lb.seasonHistory.map((sh) => '第 ' + sh.season + ' 季：對戰冠軍 ' + esc(sh.topOverall[0]?.name || '無') + ' / 方塊冠軍 ' + esc(sh.topTetris[0]?.name || '無')).join('<br>')
+      ? lb.seasonHistory.map((sh) => '第 ' + sh.season + ' 季：對戰冠軍 ' + esc(sh.topOverall[0]?.name || '無') + ' / 方塊冠軍 ' + esc(sh.topTetris[0]?.name || '無') + (sh.topMetal && sh.topMetal.length ? ' / 鋼鐵冠軍 ' + esc(sh.topMetal[0].name) + '（' + (sh.topMetal[0].metalBestScore || 0).toLocaleString() + '分）' : '')).join('<br>')
       : '尚無歷史賽季'
   } catch {}
 }
@@ -1795,6 +2561,14 @@ $('rank-copy').onclick = async () => {
     lines.push('【俄羅斯方塊最高分】')
     lb.tetris.forEach((p, i) => lines.push((i + 1) + '. ' + p.name + '：' + p.tetrisBestScore + '分'))
   }
+  if (lb.racing && lb.racing.length) {
+    lines.push('【城市競速最速】')
+    lb.racing.forEach((p, i) => lines.push((i + 1) + '. ' + p.name + '：' + (p.raceBestMs / 1000).toFixed(2) + '秒'))
+  }
+  if (lb.metal && lb.metal.length) {
+    lines.push('【鋼鐵突擊最高分】')
+    lb.metal.forEach((p, i) => lines.push((i + 1) + '. ' + p.name + '：' + p.metalBestScore + '分（通關' + (p.metalClears || 0) + '次）'))
+  }
   try { await navigator.clipboard.writeText(lines.join('\\n')); showToast('已複製排行榜名單！') } catch { showToast('複製失敗') }
 }
 $('rank-share').onclick = () => post('leaderboard/share').then((d) => showToast(d.ok ? '已公佈排行榜到群組！' : (d.error || '公佈失敗')))
@@ -1807,12 +2581,20 @@ $('rank-reset-season').onclick = async () => {
 document.querySelectorAll('button[data-t]').forEach((b) => { b.onclick = () => { beep(440, 0.04); switchTab(b.dataset.t) } })
 ;['metal-exit', 'race-exit'].forEach((id) => {
   const el = $(id)
-  if (el) el.addEventListener('click', (e) => { e.preventDefault(); document.body.classList.add('landscape-off') })
+  if (el) el.addEventListener('click', (e) => {
+    e.preventDefault()
+    document.body.classList.add('landscape-off')
+    document.body.classList.remove('landscape-force')
+  })
 })
 const orientationMq = matchMedia('(orientation: landscape)')
-const onOrientationChange = () => { if (!orientationMq.matches) document.body.classList.remove('landscape-off') }
+const onOrientationChange = () => {
+  if (!orientationMq.matches) document.body.classList.remove('landscape-off', 'landscape-force')
+}
 if (orientationMq.addEventListener) orientationMq.addEventListener('change', onOrientationChange)
 else if (orientationMq.addListener) orientationMq.addListener(onOrientationChange)
+const navToggleBtn = $('btn-nav-toggle')
+if (navToggleBtn) navToggleBtn.onclick = () => { const n = $('nav'); if (n) n.classList.toggle('collapsed') }
 switchTab(initTab)
 
 // ── Build Grids ──
@@ -2000,7 +2782,8 @@ const RPS_EMOJI = { rock: '✊', paper: '✋', scissors: '✌️' }
 
 function renderAll(s) {
   state = s
-  $('me-pill').textContent = (me.name || '訪客') + ' · ' + s.online + ' 在線'
+  updateHeaderPill()
+  updateNavBadges(s)
 
   // 1. TTT
   const t = s.ttt
@@ -2063,11 +2846,18 @@ function renderAll(s) {
 
   // 4. Tetris
   const te = s.tetris
+  if (lastTetMode && lastTetMode !== te.mode) {
+    showToast('方塊模式已切換為 ' + (te.mode === 'coop' ? '🤝 合作' : '⚔️ 對戰'))
+  }
+  lastTetMode = te.mode
   $('tet-m-coop').classList.toggle('pri', te.mode === 'coop')
   $('tet-m-vs').classList.toggle('pri', te.mode === 'versus')
   $('tet-coop-st').textContent = te.mode === 'coop'
-    ? (te.cleared ? '🎉 合作通關！' : '🤝 合作目標：') + '全場累計消 ' + te.totalLines + ' / ' + te.coopGoal + ' 行'
-    : '⚔️ 對戰模式：一次消 2+ 行會送垃圾行給對手！'
+    ? (te.cleared ? '🎉 合作通關！' : '🤝 合作目標：') + '全房累計消 ' + te.totalLines + ' / ' + te.coopGoal + ' 行'
+    : '⚔️ 對戰模式：一次消 2+ 行會送垃圾行給同房所有對手！'
+  const barWrap = $('tet-bar').parentElement
+  if (barWrap) barWrap.style.display = te.mode === 'coop' ? '' : 'none'
+  $('tet-goal').style.display = te.mode === 'coop' ? '' : 'none'
   $('tet-bar').style.width = Math.min(100, Math.round((te.totalLines / Math.max(1, te.coopGoal)) * 100)) + '%'
   $('tet-rank').innerHTML = te.ranking.length
     ? te.ranking.map((x, idx) => (idx + 1) + '. ' + x.name + '：' + x.score + '分 (' + x.lines + '行)').join('<br>')
@@ -2075,12 +2865,7 @@ function renderAll(s) {
   renderMates(te.ranking)
   if (te.garbageSeq > lastGarbageSeq) {
     lastGarbageSeq = te.garbageSeq
-    const g = te.lastGarbage
-    if (te.mode === 'versus' && g && g.fromUid !== me.uid && tTimer && !tPaused) {
-      addGarbageLines(g.lines)
-      showToast('⚔️ ' + g.fromName + ' 送了 ' + g.lines + ' 行垃圾行！')
-      beep(220, 0.14, 'sawtooth')
-    }
+    if (window.__TETRIS_ON_STATE__) window.__TETRIS_ON_STATE__(te, me.uid)
   }
 
   // 5. Poll
@@ -2231,77 +3016,16 @@ function animateWheel(w) {
   requestAnimationFrame(step)
 }
 
-// ── Tetris Engine（Next / Ghost / Hold / Pause / Level / Garbage / Mini Boards）──
-const SHAPES = [
-  [[1,1,1,1]],
-  [[1,1],[1,1]],
-  [[0,1,0],[1,1,1]],
-  [[0,1,1],[1,1,0]],
-  [[1,1,0],[0,1,1]],
-  [[1,0,0],[1,1,1]],
-  [[0,0,1],[1,1,1]],
-]
-const TCOL = ['#06b6d4','#eab308','#a855f7','#22c55e','#ef4444','#3b82f6','#f97316','#64748b']
-let tg = null, tp = null, tNext = null, tHold = null, tHoldUsed = false
-let tTimer = null, tPaused = false, tScore = 0, tLines = 0
-
-function randPiece() {
-  const i = Math.floor(Math.random() * SHAPES.length)
-  return { i, m: SHAPES[i].map((r) => [...r]), c: i + 1, x: 3, y: 0 }
-}
-function drawSmall(cvId, piece) {
-  const cv = $(cvId), ctx = cv.getContext('2d')
-  ctx.clearRect(0, 0, cv.width, cv.height)
-  if (!piece) return
-  const m = SHAPES[piece.i], col = TCOL[piece.i]
-  const sz = 11, ox = Math.floor((cv.width - m[0].length * sz) / 2), oy = Math.floor((cv.height - m.length * sz) / 2)
-  m.forEach((r, dy) => r.forEach((v, dx) => { if (v) { ctx.fillStyle = col; ctx.fillRect(ox + dx * sz, oy + dy * sz, sz - 1, sz - 1) } }))
-}
-function collide(m, ox, oy) {
-  for (let y = 0; y < m.length; y++) for (let x = 0; x < m[y].length; x++) {
-    if (!m[y][x]) continue
-    const nx = ox + x, ny = oy + y
-    if (nx < 0 || nx >= 10 || ny >= 20 || (ny >= 0 && tg[ny][nx])) return true
-  }
-  return false
-}
-function ghostY() {
-  let y = tp.y
-  while (!collide(tp.m, tp.x, y + 1)) y++
-  return y
-}
-function drawTet() {
-  const cv = $('tet-cv'), ctx = cv.getContext('2d')
-  ctx.fillStyle = '#090d12'; ctx.fillRect(0, 0, 200, 400)
-  if (!tg) return
-  for (let y = 0; y < 20; y++) for (let x = 0; x < 10; x++) if (tg[y][x]) {
-    ctx.fillStyle = TCOL[tg[y][x] - 1] || '#64748b'
-    ctx.fillRect(x * 20 + 1, y * 20 + 1, 18, 18)
-  }
-  if (tp) {
-    const gy = ghostY()
-    ctx.strokeStyle = 'rgba(255,255,255,0.28)'
-    tp.m.forEach((r, dy) => r.forEach((v, dx) => { if (v) ctx.strokeRect((tp.x + dx) * 20 + 2, (gy + dy) * 20 + 2, 16, 16) }))
-    tp.m.forEach((r, dy) => r.forEach((v, dx) => {
-      if (v) { ctx.fillStyle = TCOL[tp.c - 1]; ctx.fillRect((tp.x + dx) * 20 + 1, (tp.y + dy) * 20 + 1, 18, 18) }
-    }))
-  }
-  if (tPaused) {
-    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(0, 0, 200, 400)
-    ctx.fillStyle = '#fff'; ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center'
-    ctx.fillText('PAUSED', 100, 200)
-  }
-}
-function encodeMini() {
-  if (!tg) return ''
-  let s = ''
-  for (let y = 0; y < 20; y++) for (let x = 0; x < 10; x++) s += String(tg[y][x] || 0)
-  return s
-}
+// ── Tetris 隊友迷你棋盤與模式按鈕（主引擎動態載入自 /api/arcade/assets/tetris.js）──
+const MINI_TCOL = ['#22d3ee','#facc15','#c084fc','#4ade80','#fb7185','#60a5fa','#fb923c','#64748b','#e2e8f0']
 function renderMates(ranking) {
-  const others = ranking.filter((x) => x.uid !== me.uid && x.mini)
+  const others = ranking.filter((x) => x.uid !== me.uid && x.mini && x.alive)
   const box = $('tet-mates')
-  if (!others.length) { box.innerHTML = '<span class="muted">等待其他玩家加入…</span>'; return }
+  if (!others.length) {
+    const onlineCnt = state ? (state.gameOnline ?? state.online ?? 1) : 1
+    box.innerHTML = '<span class="muted">點「開始」即會顯示於即時棋盤（目前同房 ' + onlineCnt + ' 人在線）</span>'
+    return
+  }
   box.innerHTML = ''
   for (const m of others.slice(0, 4)) {
     const wrap = document.createElement('div')
@@ -2312,195 +3036,16 @@ function renderMates(ranking) {
     ctx.fillStyle = '#090d12'; ctx.fillRect(0, 0, 60, 120)
     for (let i = 0; i < 200; i++) {
       const v = Number(m.mini[i] || 0)
-      if (v) { ctx.fillStyle = TCOL[v - 1] || '#64748b'; ctx.fillRect((i % 10) * 6, Math.floor(i / 10) * 6, 5, 5) }
+      if (v) { ctx.fillStyle = MINI_TCOL[v - 1] || '#64748b'; ctx.fillRect((i % 10) * 6, Math.floor(i / 10) * 6, 5, 5) }
     }
     const lbl = document.createElement('div')
     lbl.textContent = m.name.slice(0, 8) + ' (' + m.score + ')'
     wrap.appendChild(cv); wrap.appendChild(lbl); box.appendChild(wrap)
   }
 }
-function addGarbageLines(n) {
-  if (!tg) return
-  for (let i = 0; i < n; i++) {
-    const hole = Math.floor(Math.random() * 10)
-    const row = Array.from({ length: 10 }, (_, x) => (x === hole ? 0 : 8))
-    tg.shift(); tg.push(row)
-  }
-  drawTet()
-}
-function syncTimerSpeed() {
-  if (!tTimer) return
-  clearInterval(tTimer)
-  const lv = Math.min(10, 1 + Math.floor(tLines / 5))
-  $('tet-lv').textContent = 'Lv.' + lv
-  tTimer = setInterval(stepTet, Math.max(140, 560 - (lv - 1) * 45))
-}
-function spawnTet() {
-  tp = tNext || randPiece()
-  tp.x = 3; tp.y = 0
-  tNext = randPiece()
-  tHoldUsed = false
-  drawSmall('tet-next', tNext)
-  drawSmall('tet-hold', tHold)
-  if (collide(tp.m, tp.x, tp.y)) {
-    clearInterval(tTimer); tTimer = null
-    showToast('Game Over！分數 ' + tScore)
-    beep(180, 0.2, 'sawtooth')
-    post('tetris/score', { score: tScore, linesDelta: 0, mini: encodeMini(), alive: false })
-  }
-}
-function lockTet() {
-  tp.m.forEach((r, dy) => r.forEach((v, dx) => { if (v && tp.y + dy >= 0) tg[tp.y + dy][tp.x + dx] = tp.c }))
-  let cleared = 0
-  for (let y = 19; y >= 0; y--) {
-    if (tg[y].every(Boolean)) { tg.splice(y, 1); tg.unshift(Array(10).fill(0)); cleared++; y++ }
-  }
-  if (cleared) {
-    tLines += cleared
-    tScore += cleared * cleared * 100
-    $('tet-sc').textContent = String(tScore); $('tet-ln').textContent = String(tLines)
-    beep(780, 0.09)
-    syncTimerSpeed()
-  }
-  post('tetris/score', { score: tScore, linesDelta: cleared, mini: encodeMini(), alive: true })
-  spawnTet()
-}
-function stepTet() {
-  if (!tp || tPaused) return
-  if (!collide(tp.m, tp.x, tp.y + 1)) tp.y++
-  else lockTet()
-  drawTet()
-}
-function startTet() {
-  tg = Array.from({ length: 20 }, () => Array(10).fill(0))
-  tScore = 0; tLines = 0; tPaused = false; tHold = null; tNext = randPiece()
-  $('tet-sc').textContent = '0'; $('tet-ln').textContent = '0'; $('tet-lv').textContent = 'Lv.1'
-  spawnTet(); drawTet()
-  if (tTimer) clearInterval(tTimer)
-  tTimer = setInterval(stepTet, 560)
-  post('tetris/score', { score: 0, linesDelta: 0, mini: encodeMini(), alive: true })
-}
-$('tet-start').onclick = startTet
-$('tet-pause').onclick = () => { if (!tTimer) return; tPaused = !tPaused; $('tet-pause').textContent = tPaused ? '繼續' : '暫停'; drawTet() }
-$('tet-m-coop').onclick = () => post('tetris/mode', { mode: 'coop' })
-$('tet-m-vs').onclick = () => post('tetris/mode', { mode: 'versus' })
-$('tet-goal').onclick = () => post('tetris/goal')
-function tetMove(dx) {
-  if (tp && !tPaused && !collide(tp.m, tp.x + dx, tp.y)) { tp.x += dx; drawTet() }
-}
-function tetRotate() {
-  if (!tp || tPaused) return
-  const rot = tp.m[0].map((_, i) => tp.m.map((r) => r[i]).reverse())
-  if (!collide(rot, tp.x, tp.y)) { tp.m = rot; drawTet() }
-}
-function tetHardDrop() {
-  if (!tp || tPaused) return
-  tp.y = ghostY(); lockTet(); drawTet()
-}
-function tetHold() {
-  if (!tp || tPaused || tHoldUsed) return
-  tHoldUsed = true
-  const cur = { i: tp.i, m: SHAPES[tp.i].map((r) => [...r]), c: tp.i + 1, x: 3, y: 0 }
-  if (tHold) { tp = tHold; tp.x = 3; tp.y = 0; tHold = cur }
-  else { tHold = cur; spawnTet(); tHoldUsed = true }
-  drawSmall('tet-hold', tHold); drawTet()
-}
-const tetResetters = []
-function bindTetButton(id, fn, repeatMs) {
-  const el = $(id)
-  if (!el) return
-  let timer = null
-  const stop = () => {
-    if (timer) { clearInterval(timer); timer = null }
-    el.classList.remove('held')
-  }
-  tetResetters.push(stop)
-  el.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'mouse' && e.button !== 0) return
-    e.preventDefault()
-    try { el.setPointerCapture(e.pointerId) } catch {}
-    stop()
-    el.classList.add('held')
-    fn()
-    if (repeatMs) timer = setInterval(fn, repeatMs)
-    if (navigator.vibrate) navigator.vibrate(6)
-  })
-  const up = (e) => { e.preventDefault(); stop() }
-  el.addEventListener('pointerup', up)
-  el.addEventListener('pointercancel', up)
-  el.addEventListener('lostpointercapture', stop)
-  el.addEventListener('pointerleave', (e) => {
-    if (!el.hasPointerCapture || !el.hasPointerCapture(e.pointerId)) stop()
-  })
-  el.addEventListener('contextmenu', (e) => e.preventDefault())
-  el.addEventListener('click', (e) => { if (e.detail === 0) fn() })
-}
-bindTetButton('t-l', () => tetMove(-1), 95)
-bindTetButton('t-r', () => tetMove(1), 95)
-bindTetButton('t-soft', stepTet, 60)
-bindTetButton('t-rot', tetRotate, 0)
-bindTetButton('t-hard', tetHardDrop, 0)
-bindTetButton('t-hold', tetHold, 0)
-window.addEventListener('blur', () => tetResetters.forEach((fn) => fn()))
-document.addEventListener('visibilitychange', () => { if (document.hidden) tetResetters.forEach((fn) => fn()) })
-// 手機直覺手勢：棋盤上左右滑動移動、下滑慢落、上滑直接落下、點一下旋轉
-;(() => {
-  const cv = $('tet-cv')
-  if (!cv) return
-  let drag = null
-  cv.addEventListener('pointerdown', (e) => {
-    if (!$('p-tetris').classList.contains('active')) return
-    e.preventDefault()
-    try { cv.setPointerCapture(e.pointerId) } catch {}
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t: performance.now(), did: false }
-  })
-  cv.addEventListener('pointermove', (e) => {
-    if (!drag || drag.id !== e.pointerId) return
-    e.preventDefault()
-    const dx = e.clientX - drag.x
-    const dy = e.clientY - drag.y
-    const stepX = 24
-    const stepY = 28
-    if (Math.abs(dx) >= stepX && Math.abs(dx) >= Math.abs(dy) * 0.8) {
-      const steps = Math.trunc(dx / stepX)
-      for (let i = 0; i < Math.abs(steps); i++) tetMove(steps > 0 ? 1 : -1)
-      drag.x += steps * stepX
-      drag.did = true
-    } else if (dy >= stepY && Math.abs(dy) > Math.abs(dx) * 1.1) {
-      const steps = Math.trunc(dy / stepY)
-      for (let i = 0; i < steps; i++) stepTet()
-      drag.y += steps * stepY
-      drag.did = true
-    }
-  })
-  const end = (e) => {
-    if (!drag || drag.id !== e.pointerId) return
-    const d = drag
-    drag = null
-    if (e.type === 'pointercancel') return
-    const totalX = e.clientX - d.sx
-    const totalY = e.clientY - d.sy
-    const dt = performance.now() - d.t
-    if (!d.did && dt < 320 && Math.hypot(totalX, totalY) < 14) {
-      tetRotate()
-    } else if (!d.did && totalY < -44 && Math.abs(totalY) > Math.abs(totalX) * 1.2) {
-      tetHardDrop()
-    }
-  }
-  cv.addEventListener('pointerup', end)
-  cv.addEventListener('pointercancel', end)
-  cv.addEventListener('contextmenu', (e) => e.preventDefault())
-})()
-addEventListener('keydown', (e) => {
-  if (!$('p-tetris').classList.contains('active') || !tp) return
-  if (e.key === 'ArrowLeft') tetMove(-1)
-  else if (e.key === 'ArrowRight') tetMove(1)
-  else if (e.key === 'ArrowUp') tetRotate()
-  else if (e.key === 'ArrowDown') stepTet()
-  else if (e.key === 'c' || e.key === 'C') tetHold()
-  else if (e.key === 'p' || e.key === 'P') $('tet-pause').click()
-  else if (e.key === ' ') { e.preventDefault(); tetHardDrop() }
-})
+$('tet-m-coop').onclick = (e) => { e.currentTarget?.blur?.(); post('tetris/mode', { mode: 'coop' }) }
+$('tet-m-vs').onclick = (e) => { e.currentTarget?.blur?.(); post('tetris/mode', { mode: 'versus' }) }
+$('tet-goal').onclick = (e) => { e.currentTarget?.blur?.(); post('tetris/goal') }
 
 // ── Boot ──
 ;(async () => {
@@ -2537,24 +3082,65 @@ addEventListener('keydown', (e) => {
 </script>
 </body></html>`
 
-const threeAssetCache = new Map<string, string>()
-function getThreeAsset(file: 'three.module.js' | 'three.core.js'): string {
+const CLIENT_ASSETS = {
+	island: createStaticAsset(ISLAND_CLIENT_JS),
+	racing: createStaticAsset(RACING_CLIENT_JS),
+	metalslug: createStaticAsset(METALSLUG_CLIENT_JS),
+	tetris: createStaticAsset(TETRIS_CLIENT_JS),
+}
+const threeAssetCache = new Map<string, StaticAsset>()
+function getThreeAsset(file: 'three.module.js' | 'three.core.js'): StaticAsset {
 	const cached = threeAssetCache.get(file)
 	if (cached) return cached
 	const content = readFileSync(
 		new URL(`../../node_modules/three/build/${file}`, import.meta.url),
 		'utf8',
 	)
-	threeAssetCache.set(file, content)
-	return content
+	const asset = createStaticAsset(content)
+	threeAssetCache.set(file, asset)
+	return asset
+}
+const metalStaticAssetCache = new Map<string, StaticAsset>()
+function getMetalStaticAsset(file: string): StaticAsset | null {
+	const cached = metalStaticAssetCache.get(file)
+	if (cached) return cached
+	const buf = getMetalAsset(file)
+	if (!buf) return null
+	const asset = createStaticAsset(buf)
+	metalStaticAssetCache.set(file, asset)
+	return asset
+}
+const audioStaticAssetCache = new Map<string, StaticAsset>()
+function getAudioStaticAsset(fullPath: string): StaticAsset {
+	const cached = audioStaticAssetCache.get(fullPath)
+	if (cached) return cached
+	const asset = createStaticAsset(readFileSync(fullPath))
+	audioStaticAssetCache.set(fullPath, asset)
+	return asset
+}
+let arcadeHtmlAsset: StaticAsset | null = null
+function getArcadeHtmlAsset(): StaticAsset {
+	if (!arcadeHtmlAsset) arcadeHtmlAsset = createStaticAsset(renderArcadeHtml())
+	return arcadeHtmlAsset
+}
+/** 帶版本查詢字串（?v=）的靜態資產可長期 immutable；未帶版本者短 TTL + ETag 重驗 */
+function staticAssetCacheControl(u: URL): string {
+	return u.searchParams.has('v')
+		? 'public, max-age=31536000, immutable'
+		: 'public, max-age=300, must-revalidate'
 }
 
 // Metal Slug sprite sheet / backdrop assets live in the repo's assets/metal folder.
 // Only whitelisted file names are ever read from disk.
 const METAL_ASSET_FILES = new Set([
+	'cage_sheet.png',
+	'supply_sheet.png',
 	'p1_sheet.png',
 	'p2_sheet.png',
+	'p3_sheet.png',
+	'p4_sheet.png',
 	'throw_sheet.png',
+	'throw_p34_sheet.png',
 	'enemies_sheet.png',
 	'enemy_soldier_sheet.png',
 	'enemy_special_sheet.png',
@@ -2588,6 +3174,16 @@ function getMetalAsset(file: string): Buffer | null {
 	}
 }
 
+/** 互動拼盤頁面 HTML（供本機開發測試入口注入假身分 SDK） */
+export function renderArcadeHtml(): string {
+	const ver = (asset: StaticAsset) => asset.etag.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10)
+	return ARCADE_HTML.replace('__WS_ORIGIN__', JSON.stringify(resolveWsOrigin()))
+		.replace(/__ISLAND_VER__/g, ver(CLIENT_ASSETS.island))
+		.replace(/__RACING_VER__/g, ver(CLIENT_ASSETS.racing))
+		.replace(/__METALSLUG_VER__/g, ver(CLIENT_ASSETS.metalslug))
+		.replace(/__TETRIS_VER__/g, ver(CLIENT_ASSETS.tetris))
+}
+
 export async function handleArcadeRequest(
 	req: IncomingMessage,
 	res: ServerResponse,
@@ -2599,61 +3195,142 @@ export async function handleArcadeRequest(
 		json: (res: ServerResponse, status: number, data: unknown) => void
 	},
 ): Promise<boolean> {
-	if (req.method === 'GET' && u.pathname === '/arcade') {
-		res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-		res.end(ARCADE_HTML.replace('__WS_ORIGIN__', JSON.stringify(resolveWsOrigin())))
+	const isGetOrHead = req.method === 'GET' || req.method === 'HEAD'
+	if (isGetOrHead && u.pathname === '/arcade') {
+		sendStaticAsset(req, res, getArcadeHtmlAsset(), {
+			contentType: 'text/html; charset=utf-8',
+			cacheControl: 'no-cache',
+			compress: true,
+		})
 		return true
 	}
 	if (!u.pathname.startsWith('/api/arcade/')) return false
 
-	if (req.method === 'GET' && u.pathname === '/api/arcade/assets/racing.js') {
-		res.writeHead(200, {
-			'Content-Type': 'application/javascript; charset=utf-8',
-			'Cache-Control': 'no-store',
+	if (isGetOrHead && u.pathname === '/api/arcade/assets/island.js') {
+		sendStaticAsset(req, res, CLIENT_ASSETS.island, {
+			contentType: 'application/javascript; charset=utf-8',
+			cacheControl: staticAssetCacheControl(u),
+			compress: true,
 		})
-		res.end(RACING_CLIENT_JS)
 		return true
 	}
 
-	if (req.method === 'GET' && u.pathname === '/api/arcade/assets/metalslug.js') {
-		res.writeHead(200, {
-			'Content-Type': 'application/javascript; charset=utf-8',
-			'Cache-Control': 'no-store',
+	if (isGetOrHead && u.pathname === '/api/arcade/assets/racing.js') {
+		sendStaticAsset(req, res, CLIENT_ASSETS.racing, {
+			contentType: 'application/javascript; charset=utf-8',
+			cacheControl: staticAssetCacheControl(u),
+			compress: true,
 		})
-		res.end(METALSLUG_CLIENT_JS)
+		return true
+	}
+
+	if (isGetOrHead && u.pathname === '/api/arcade/assets/metalslug.js') {
+		sendStaticAsset(req, res, CLIENT_ASSETS.metalslug, {
+			contentType: 'application/javascript; charset=utf-8',
+			cacheControl: staticAssetCacheControl(u),
+			compress: true,
+		})
+		return true
+	}
+
+	if (isGetOrHead && u.pathname === '/api/arcade/assets/tetris.js') {
+		sendStaticAsset(req, res, CLIENT_ASSETS.tetris, {
+			contentType: 'application/javascript; charset=utf-8',
+			cacheControl: staticAssetCacheControl(u),
+			compress: true,
+		})
+		return true
+	}
+
+	if (req.method === 'GET' && u.pathname === '/api/arcade/assets/tetris/tracks') {
+		const assetsDir = resolve(new URL('../../assets', import.meta.url).pathname)
+		const tracks: Array<{ name: string; files: string[] }> = []
+		const audioRe = /\.(mp3|wav|ogg|m4a|flac|aac|webm)$/i
+		for (const root of ['stems', 'tetris']) {
+			const dir = root === 'stems' ? resolve(assetsDir, '../public/stems') : join(assetsDir, root)
+			if (!existsSync(dir)) continue
+			const entries = readdirSync(dir).sort()
+			const rootFiles = entries.filter((f) => audioRe.test(f)).map((f) => `${root}/${f}`)
+			if (rootFiles.length) tracks.push({ name: root, files: rootFiles })
+			for (const entry of entries) {
+				const sub = join(dir, entry)
+				try {
+					if (statSync(sub).isDirectory()) {
+						const files = readdirSync(sub)
+							.filter((f) => audioRe.test(f))
+							.sort()
+							.map((f) => `${root}/${entry}/${f}`)
+						if (files.length) tracks.push({ name: entry, files })
+					}
+				} catch {}
+			}
+		}
+		ctx.json(res, 200, { ok: true, tracks })
+		return true
+	}
+
+	if (isGetOrHead && u.pathname === '/api/arcade/assets/tetris/file') {
+		const rel = (u.searchParams.get('path') || '').trim()
+		const assetsDir = resolve(new URL('../../assets', import.meta.url).pathname)
+		const full = rel.startsWith('stems/')
+			? resolve(assetsDir, '../public', rel)
+			: resolve(assetsDir, rel)
+		const stemsRoot = resolve(assetsDir, '../public/stems') + '/'
+		const tetrisRoot = join(assetsDir, 'tetris') + '/'
+		const mimeMap: Record<string, string> = {
+			'.mp3': 'audio/mpeg',
+			'.wav': 'audio/wav',
+			'.ogg': 'audio/ogg',
+			'.m4a': 'audio/mp4',
+			'.flac': 'audio/flac',
+			'.aac': 'audio/aac',
+			'.webm': 'audio/webm',
+		}
+		const ext = extname(full).toLowerCase()
+		const inAllowedDir = full.startsWith(stemsRoot) || full.startsWith(tetrisRoot)
+		if (!rel || !inAllowedDir || !mimeMap[ext] || !existsSync(full)) {
+			res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+			res.end('audio asset not found')
+			return true
+		}
+		const asset = getAudioStaticAsset(full)
+		sendStaticAsset(req, res, asset, {
+			contentType: mimeMap[ext],
+			cacheControl: staticAssetCacheControl(u),
+			compress: false,
+		})
 		return true
 	}
 
 	const metalMatch = u.pathname.match(/^\/api\/arcade\/assets\/metal\/([a-z0-9_]+\.png)$/)
-	if (req.method === 'GET' && metalMatch) {
-		const buf = getMetalAsset(metalMatch[1])
-		if (!buf) {
+	if (isGetOrHead && metalMatch) {
+		const asset = getMetalStaticAsset(metalMatch[1])
+		if (!asset) {
 			res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
 			res.end('asset not found')
 			return true
 		}
-		res.writeHead(200, {
-			'Content-Type': 'image/png',
-			'Content-Length': buf.length,
-			'Cache-Control': 'public, max-age=3600',
+		sendStaticAsset(req, res, asset, {
+			contentType: 'image/png',
+			cacheControl: staticAssetCacheControl(u),
+			compress: false,
 		})
-		res.end(buf)
 		return true
 	}
 
 	if (
-		req.method === 'GET' &&
+		isGetOrHead &&
 		(u.pathname === '/api/arcade/assets/three.module.js' ||
 			u.pathname === '/api/arcade/assets/three.core.js')
 	) {
 		const file =
 			u.pathname === '/api/arcade/assets/three.module.js' ? 'three.module.js' : 'three.core.js'
-		const code = getThreeAsset(file)
-		res.writeHead(200, {
-			'Content-Type': 'application/javascript; charset=utf-8',
-			'Cache-Control': 'public, max-age=86400',
+		const asset = getThreeAsset(file)
+		sendStaticAsset(req, res, asset, {
+			contentType: 'application/javascript; charset=utf-8',
+			cacheControl: staticAssetCacheControl(u),
+			compress: true,
 		})
-		res.end(code)
 		return true
 	}
 
@@ -2662,8 +3339,14 @@ export async function handleArcadeRequest(
 		if (!id) return (ctx.json(res, 400, { ok: false }), true)
 		const h = hubs.get(id)
 		if (!h) return (ctx.json(res, 404, { ok: false, error: 'HUB_NOT_FOUND' }), true)
+		const gh = getGameHub(h)
 		const pollUid = (u.searchParams.get('uid') || '').trim().slice(0, 64)
-		if (pollUid) h.lastSeen.set(pollUid, Date.now())
+		if (pollUid) {
+			const now = Date.now()
+			cancelDisconnectTimer(gh, pollUid)
+			h.lastSeen.set(pollUid, now)
+			gh.lastSeen.set(pollUid, now)
+		}
 		ctx.json(res, 200, { ok: true, state: publicHub(h) })
 		return true
 	}
@@ -2702,9 +3385,13 @@ export async function handleArcadeRequest(
 		res.write(': ok\n\n')
 		const sseUid =
 			(u.searchParams.get('uid') || '').trim().slice(0, 64) || `anon-${randomUUID().slice(0, 8)}`
+		const gh = getGameHub(h)
+		cancelDisconnectTimer(gh, sseUid)
+		gh.lastSeen.set(sseUid, Date.now())
 		activeArcadeSse += 1
 		h.subscribers.set(res, sseUid)
 		broadcastHub(h, false)
+		if (gh !== h) broadcastGameHub(gh, false)
 		let cleaned = false
 		const cleanup = () => {
 			if (cleaned) return
@@ -2713,7 +3400,9 @@ export async function handleArcadeRequest(
 			clearTimeout(idleTimer)
 			if (h.subscribers.delete(res)) {
 				activeArcadeSse = Math.max(0, activeArcadeSse - 1)
+				scheduleDisconnectCleanup(h, gh, sseUid)
 				broadcastHub(h, false)
+				if (gh !== h) broadcastGameHub(gh, false)
 			}
 		}
 		const heartbeat = setInterval(() => {
@@ -2756,16 +3445,19 @@ export async function handleArcadeRequest(
 		String(body.hubId || body.hub || '').trim() ||
 		`${v.fields.roomId || 'r'}:${v.fields.messageId || 'm'}`
 	const h = getHub(hubId)
-	h.lastSeen.set(player.uid, Date.now())
-	if (Number.isInteger(roomId) && roomId > 0) h.rooms.add(roomId)
+	const gh = getGameHub(h)
+	const nowSeen = Date.now()
+	cancelDisconnectTimer(gh, player.uid)
+	h.lastSeen.set(player.uid, nowSeen)
+	gh.lastSeen.set(player.uid, nowSeen)
+	if (Number.isInteger(roomId) && roomId > 0) {
+		h.rooms.add(roomId)
+		gh.rooms.add(roomId)
+	}
 
 	const action = u.pathname.slice('/api/arcade/'.length)
 
 	if (action === 'join') {
-		if (h.ttt.players.X?.uid !== player.uid && h.ttt.players.O?.uid !== player.uid) {
-			if (!h.ttt.players.X) h.ttt.players.X = player
-			else if (!h.ttt.players.O) h.ttt.players.O = player
-		}
 		const initTitle = String(body.title || '')
 			.trim()
 			.slice(0, 50)
@@ -2773,257 +3465,262 @@ export async function handleArcadeRequest(
 		if (initTitle && !hasVotes) h.poll.title = initTitle
 		const mc = Number(v.fields.memberCount)
 		if (Number.isInteger(mc) && mc > 0) h.poll.memberCount = mc
-		broadcastHub(h)
+		broadcastHub(h, false)
+		if (gh !== h) broadcastGameHub(gh, false)
 		ctx.json(res, 200, { ok: true, player, state: publicHub(h) })
 		return true
 	}
 
 	// ── 1. TTT ──
 	if (action === 'ttt/join') {
-		if (h.ttt.players.X?.uid !== player.uid && h.ttt.players.O?.uid !== player.uid) {
-			if (!h.ttt.players.X) h.ttt.players.X = player
-			else if (!h.ttt.players.O) h.ttt.players.O = player
+		if (gh.ttt.players.X?.uid !== player.uid && gh.ttt.players.O?.uid !== player.uid) {
+			if (!gh.ttt.players.X) gh.ttt.players.X = player
+			else if (!gh.ttt.players.O) gh.ttt.players.O = player
 		}
-		broadcastHub(h)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/leave') {
-		if (h.ttt.players.X?.uid === player.uid) h.ttt.players.X = null
-		if (h.ttt.players.O?.uid === player.uid) h.ttt.players.O = null
-		broadcastHub(h)
+		if (gh.ttt.players.X?.uid === player.uid) gh.ttt.players.X = null
+		if (gh.ttt.players.O?.uid === player.uid) gh.ttt.players.O = null
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/swap') {
-		const tmp = h.ttt.players.X
-		h.ttt.players.X = h.ttt.players.O
-		h.ttt.players.O = tmp
-		broadcastHub(h)
+		const tmp = gh.ttt.players.X
+		gh.ttt.players.X = gh.ttt.players.O
+		gh.ttt.players.O = tmp
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/clear') {
-		h.ttt = newTtt(1)
-		broadcastHub(h)
+		gh.ttt = newTtt(1)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/resign') {
 		const mk: TttMark | null =
-			h.ttt.players.X?.uid === player.uid ? 'X' : h.ttt.players.O?.uid === player.uid ? 'O' : null
-		if (mk && !h.ttt.winner) {
+			gh.ttt.players.X?.uid === player.uid ? 'X' : gh.ttt.players.O?.uid === player.uid ? 'O' : null
+		if (mk && !gh.ttt.winner) {
 			const w: TttMark = mk === 'X' ? 'O' : 'X'
-			h.ttt.winner = w
-			h.ttt.wins[w] += 1
-			h.ttt.note = `🏳️ ${player.name} 認輸，${h.ttt.players[w]?.name ?? w} 獲勝！`
-			leaderboard.recordMatch(h.rooms, {
+			gh.ttt.winner = w
+			gh.ttt.wins[w] += 1
+			gh.ttt.note = `🏳️ ${player.name} 認輸，${gh.ttt.players[w]?.name ?? w} 獲勝！`
+			leaderboard.recordMatch(gh.rooms, {
 				game: 'ttt',
-				winner: h.ttt.players[w],
+				winner: gh.ttt.players[w],
 				loser: player,
 				draw: false,
-				summary: `❌⭕ 井字棋：${h.ttt.players[w]?.name ?? w} 勝 ${player.name}（認輸）`,
+				summary: `❌⭕ 井字棋：${gh.ttt.players[w]?.name ?? w} 勝 ${player.name}（認輸）`,
 			})
-			void sendToRooms(h, `❌⭕ 井字棋：${h.ttt.note}`, ctx)
-			broadcastHub(h)
+			void sendToRooms(gh, `❌⭕ 井字棋：${gh.ttt.note}`, ctx)
+			broadcastGameHub(gh)
 		}
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/move') {
 		const idx = Number(body.index)
 		const mk: TttMark | null =
-			h.ttt.players.X?.uid === player.uid ? 'X' : h.ttt.players.O?.uid === player.uid ? 'O' : null
-		if (mk && !h.ttt.winner && h.ttt.turn === mk && idx >= 0 && idx < 9 && !h.ttt.board[idx]) {
-			h.ttt.board[idx] = mk
-			const r = checkTtt(h.ttt.board)
-			h.ttt.winner = r.winner
-			h.ttt.winLine = r.winLine
-			if (!r.winner) h.ttt.turn = mk === 'X' ? 'O' : 'X'
+			gh.ttt.players.X?.uid === player.uid ? 'X' : gh.ttt.players.O?.uid === player.uid ? 'O' : null
+		if (mk && !gh.ttt.winner && gh.ttt.turn === mk && idx >= 0 && idx < 9 && !gh.ttt.board[idx]) {
+			gh.ttt.board[idx] = mk
+			const r = checkTtt(gh.ttt.board)
+			gh.ttt.winner = r.winner
+			gh.ttt.winLine = r.winLine
+			if (!r.winner) gh.ttt.turn = mk === 'X' ? 'O' : 'X'
 			else {
-				h.ttt.wins[r.winner] += 1
+				gh.ttt.wins[r.winner] += 1
 				const sym = (c: '' | TttMark) => (c === 'X' ? '❌' : c === 'O' ? '⭕' : '⬜')
 				const grid = [0, 3, 6]
-					.map((i) => sym(h.ttt.board[i]) + sym(h.ttt.board[i + 1]) + sym(h.ttt.board[i + 2]))
+					.map((i) => sym(gh.ttt.board[i]) + sym(gh.ttt.board[i + 1]) + sym(gh.ttt.board[i + 2]))
 					.join('\n')
 				const msg =
 					r.winner === 'draw'
 						? `🤝 井字棋平手！\n${grid}`
-						: `🏆 井字棋：${h.ttt.players[r.winner]?.name ?? r.winner} (${r.winner}) 獲勝！\n${grid}`
+						: `🏆 井字棋：${gh.ttt.players[r.winner]?.name ?? r.winner} (${r.winner}) 獲勝！\n${grid}`
 				if (r.winner === 'draw') {
-					leaderboard.recordMatch(h.rooms, {
+					leaderboard.recordMatch(gh.rooms, {
 						game: 'ttt',
-						winner: h.ttt.players.X,
-						loser: h.ttt.players.O,
+						winner: gh.ttt.players.X,
+						loser: gh.ttt.players.O,
 						draw: true,
-						summary: `❌⭕ 井字棋：${h.ttt.players.X?.name ?? 'X'} 與 ${h.ttt.players.O?.name ?? 'O'} 平手`,
+						summary: `❌⭕ 井字棋：${gh.ttt.players.X?.name ?? 'X'} 與 ${gh.ttt.players.O?.name ?? 'O'} 平手`,
 					})
 				} else {
 					const loserMark: TttMark = r.winner === 'X' ? 'O' : 'X'
-					leaderboard.recordMatch(h.rooms, {
+					leaderboard.recordMatch(gh.rooms, {
 						game: 'ttt',
-						winner: h.ttt.players[r.winner],
-						loser: h.ttt.players[loserMark],
+						winner: gh.ttt.players[r.winner],
+						loser: gh.ttt.players[loserMark],
 						draw: false,
-						summary: `❌⭕ 井字棋：${h.ttt.players[r.winner]?.name ?? r.winner} 擊敗 ${h.ttt.players[loserMark]?.name ?? loserMark}`,
+						summary: `❌⭕ 井字棋：${gh.ttt.players[r.winner]?.name ?? r.winner} 擊敗 ${gh.ttt.players[loserMark]?.name ?? loserMark}`,
 					})
 				}
-				void sendToRooms(h, msg, ctx)
+				void sendToRooms(gh, msg, ctx)
 			}
-			broadcastHub(h)
+			broadcastGameHub(gh)
 		}
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'ttt/reset') {
-		const { players, wins, round } = h.ttt
-		h.ttt = newTtt(round + 1)
-		h.ttt.players = players
-		h.ttt.wins = wins
-		broadcastHub(h)
+		const { players, wins, round } = gh.ttt
+		gh.ttt = newTtt(round + 1)
+		gh.ttt.players = players
+		gh.ttt.wins = wins
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 
 	// ── 2. Othello ──
 	if (action === 'oth/join') {
-		if (h.oth.players.B?.uid !== player.uid && h.oth.players.W?.uid !== player.uid) {
-			if (!h.oth.players.B) h.oth.players.B = player
-			else if (!h.oth.players.W) h.oth.players.W = player
+		if (gh.oth.players.B?.uid !== player.uid && gh.oth.players.W?.uid !== player.uid) {
+			if (!gh.oth.players.B) gh.oth.players.B = player
+			else if (!gh.oth.players.W) gh.oth.players.W = player
 		}
-		broadcastHub(h)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/leave') {
-		if (h.oth.players.B?.uid === player.uid) h.oth.players.B = null
-		if (h.oth.players.W?.uid === player.uid) h.oth.players.W = null
-		broadcastHub(h)
+		if (gh.oth.players.B?.uid === player.uid) gh.oth.players.B = null
+		if (gh.oth.players.W?.uid === player.uid) gh.oth.players.W = null
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/swap') {
-		const tmp = h.oth.players.B
-		h.oth.players.B = h.oth.players.W
-		h.oth.players.W = tmp
-		broadcastHub(h)
+		const tmp = gh.oth.players.B
+		gh.oth.players.B = gh.oth.players.W
+		gh.oth.players.W = tmp
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/clear') {
-		h.oth = newOth(1)
-		broadcastHub(h)
+		gh.oth = newOth(1)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/resign') {
 		const col: OthColor | null =
-			h.oth.players.B?.uid === player.uid ? 'B' : h.oth.players.W?.uid === player.uid ? 'W' : null
-		if (col && !h.oth.winner) {
+			gh.oth.players.B?.uid === player.uid ? 'B' : gh.oth.players.W?.uid === player.uid ? 'W' : null
+		if (col && !gh.oth.winner) {
 			const w: OthColor = col === 'B' ? 'W' : 'B'
-			h.oth.winner = w
-			h.oth.passBanner = `🏳️ ${player.name} 認輸`
-			leaderboard.recordMatch(h.rooms, {
+			gh.oth.winner = w
+			gh.oth.passBanner = `🏳️ ${player.name} 認輸`
+			leaderboard.recordMatch(gh.rooms, {
 				game: 'oth',
-				winner: h.oth.players[w],
+				winner: gh.oth.players[w],
 				loser: player,
 				draw: false,
-				summary: `⚫⚪ 黑白棋：${h.oth.players[w]?.name ?? w} 勝 ${player.name}（認輸）`,
+				summary: `⚫⚪ 黑白棋：${gh.oth.players[w]?.name ?? w} 勝 ${player.name}（認輸）`,
 			})
 			void sendToRooms(
-				h,
-				`⚫⚪ 黑白棋：${player.name} 認輸，${h.oth.players[w]?.name ?? w} 獲勝！`,
+				gh,
+				`⚫⚪ 黑白棋：${player.name} 認輸，${gh.oth.players[w]?.name ?? w} 獲勝！`,
 				ctx,
 			)
-			broadcastHub(h)
+			broadcastGameHub(gh)
 		}
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/move') {
 		const idx = Number(body.index)
 		const col: OthColor | null =
-			h.oth.players.B?.uid === player.uid ? 'B' : h.oth.players.W?.uid === player.uid ? 'W' : null
-		if (col && !h.oth.winner && h.oth.turn === col && idx >= 0 && idx < 64) {
-			const flips = othFlips(h.oth.board, idx, col)
+			gh.oth.players.B?.uid === player.uid ? 'B' : gh.oth.players.W?.uid === player.uid ? 'W' : null
+		if (col && !gh.oth.winner && gh.oth.turn === col && idx >= 0 && idx < 64) {
+			const flips = othFlips(gh.oth.board, idx, col)
 			if (flips.length) {
-				h.oth.board[idx] = col
-				for (const f of flips) h.oth.board[f] = col
-				h.oth.lastMove = idx
-				h.oth.scores = othScores(h.oth.board)
-				h.oth.passBanner = ''
+				gh.oth.board[idx] = col
+				for (const f of flips) gh.oth.board[f] = col
+				gh.oth.lastMove = idx
+				gh.oth.scores = othScores(gh.oth.board)
+				gh.oth.passBanner = ''
 				const opp: OthColor = col === 'B' ? 'W' : 'B'
-				const oppMoves = othValidMoves(h.oth.board, opp)
-				const myMoves = othValidMoves(h.oth.board, col)
+				const oppMoves = othValidMoves(gh.oth.board, opp)
+				const myMoves = othValidMoves(gh.oth.board, col)
 				if (oppMoves.length) {
-					h.oth.turn = opp
-					h.oth.validMoves = oppMoves
+					gh.oth.turn = opp
+					gh.oth.validMoves = oppMoves
 				} else if (myMoves.length) {
-					h.oth.turn = col
-					h.oth.validMoves = myMoves
-					h.oth.passBanner = `${opp === 'B' ? '黑棋' : '白棋'}無合法步，自動 Pass！換回${col === 'B' ? '黑棋' : '白棋'}`
+					gh.oth.turn = col
+					gh.oth.validMoves = myMoves
+					gh.oth.passBanner = `${opp === 'B' ? '黑棋' : '白棋'}無合法步，自動 Pass！換回${col === 'B' ? '黑棋' : '白棋'}`
 				} else {
-					h.oth.validMoves = []
-					h.oth.winner =
-						h.oth.scores.B === h.oth.scores.W ? 'draw' : h.oth.scores.B > h.oth.scores.W ? 'B' : 'W'
+					gh.oth.validMoves = []
+					gh.oth.winner =
+						gh.oth.scores.B === gh.oth.scores.W
+							? 'draw'
+							: gh.oth.scores.B > gh.oth.scores.W
+								? 'B'
+								: 'W'
 					const msg =
-						h.oth.winner === 'draw'
-							? `🤝 黑白棋平手（⚫ ${h.oth.scores.B} : ⚪ ${h.oth.scores.W}）`
-							: `🏆 黑白棋：${h.oth.players[h.oth.winner]?.name ?? h.oth.winner} 獲勝（⚫ ${h.oth.scores.B} : ⚪ ${h.oth.scores.W}）！`
-					if (h.oth.winner === 'draw') {
-						leaderboard.recordMatch(h.rooms, {
+						gh.oth.winner === 'draw'
+							? `🤝 黑白棋平手（⚫ ${gh.oth.scores.B} : ⚪ ${gh.oth.scores.W}）`
+							: `🏆 黑白棋：${gh.oth.players[gh.oth.winner]?.name ?? gh.oth.winner} 獲勝（⚫ ${gh.oth.scores.B} : ⚪ ${gh.oth.scores.W}）！`
+					if (gh.oth.winner === 'draw') {
+						leaderboard.recordMatch(gh.rooms, {
 							game: 'oth',
-							winner: h.oth.players.B,
-							loser: h.oth.players.W,
+							winner: gh.oth.players.B,
+							loser: gh.oth.players.W,
 							draw: true,
-							summary: `⚫⚪ 黑白棋平手（${h.oth.scores.B}:${h.oth.scores.W}）`,
+							summary: `⚫⚪ 黑白棋平手（${gh.oth.scores.B}:${gh.oth.scores.W}）`,
 						})
 					} else {
-						const loserCol: OthColor = h.oth.winner === 'B' ? 'W' : 'B'
-						leaderboard.recordMatch(h.rooms, {
+						const loserCol: OthColor = gh.oth.winner === 'B' ? 'W' : 'B'
+						leaderboard.recordMatch(gh.rooms, {
 							game: 'oth',
-							winner: h.oth.players[h.oth.winner],
-							loser: h.oth.players[loserCol],
+							winner: gh.oth.players[gh.oth.winner],
+							loser: gh.oth.players[loserCol],
 							draw: false,
-							summary: `⚫⚪ 黑白棋：${h.oth.players[h.oth.winner]?.name ?? h.oth.winner} 勝 ${h.oth.players[loserCol]?.name ?? loserCol}（${h.oth.scores.B}:${h.oth.scores.W}）`,
+							summary: `⚫⚪ 黑白棋：${gh.oth.players[gh.oth.winner]?.name ?? gh.oth.winner} 勝 ${gh.oth.players[loserCol]?.name ?? loserCol}（${gh.oth.scores.B}:${gh.oth.scores.W}）`,
 						})
 					}
-					void sendToRooms(h, msg, ctx)
+					void sendToRooms(gh, msg, ctx)
 				}
-				broadcastHub(h)
+				broadcastGameHub(gh)
 			}
 		}
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'oth/reset') {
-		const prev = h.oth.players
-		h.oth = newOth(h.oth.round + 1)
-		h.oth.players = prev
-		broadcastHub(h)
+		const prev = gh.oth.players
+		gh.oth = newOth(gh.oth.round + 1)
+		gh.oth.players = prev
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 
 	// ── 3. RPS ──
 	if (action === 'rps/join') {
-		if (h.rps.players.A?.uid !== player.uid && h.rps.players.B?.uid !== player.uid) {
-			if (!h.rps.players.A) h.rps.players.A = player
-			else if (!h.rps.players.B) h.rps.players.B = player
+		if (gh.rps.players.A?.uid !== player.uid && gh.rps.players.B?.uid !== player.uid) {
+			if (!gh.rps.players.A) gh.rps.players.A = player
+			else if (!gh.rps.players.B) gh.rps.players.B = player
 		}
-		broadcastHub(h)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'rps/leave') {
-		if (h.rps.players.A?.uid === player.uid) {
-			h.rps.players.A = null
-			h.rps.picks.A = null
+		if (gh.rps.players.A?.uid === player.uid) {
+			gh.rps.players.A = null
+			gh.rps.picks.A = null
 		}
-		if (h.rps.players.B?.uid === player.uid) {
-			h.rps.players.B = null
-			h.rps.picks.B = null
+		if (gh.rps.players.B?.uid === player.uid) {
+			gh.rps.players.B = null
+			gh.rps.picks.B = null
 		}
-		broadcastHub(h)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'rps/clear') {
-		h.rps = newRps(h.rps.bestOf)
-		broadcastHub(h)
+		gh.rps = newRps(gh.rps.bestOf)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'rps/bestof') {
 		const bo = Number(body.bestOf)
 		if (bo === 1 || bo === 3 || bo === 5) {
-			const prev = h.rps.players
-			h.rps = newRps(bo)
-			h.rps.players = prev
-			broadcastHub(h)
+			const prev = gh.rps.players
+			gh.rps = newRps(bo)
+			gh.rps.players = prev
+			broadcastGameHub(gh)
 		}
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
@@ -3031,74 +3728,79 @@ export async function handleArcadeRequest(
 		const pick = body.pick as RpsPick
 		if (!['rock', 'paper', 'scissors'].includes(pick))
 			return (ctx.json(res, 400, { ok: false }), true)
-		if (h.rps.players.A?.uid !== player.uid && h.rps.players.B?.uid !== player.uid) {
-			if (!h.rps.players.A) h.rps.players.A = player
-			else if (!h.rps.players.B) h.rps.players.B = player
+		if (gh.rps.players.A?.uid !== player.uid && gh.rps.players.B?.uid !== player.uid) {
+			if (!gh.rps.players.A) gh.rps.players.A = player
+			else if (!gh.rps.players.B) gh.rps.players.B = player
 		}
 		const side =
-			h.rps.players.A?.uid === player.uid ? 'A' : h.rps.players.B?.uid === player.uid ? 'B' : null
-		if (side && !h.rps.matchWinner) {
-			h.rps.revealed = null
-			h.rps.picks[side] = pick
-			if (h.rps.picks.A && h.rps.picks.B) {
-				const rw = judgeRps(h.rps.picks.A, h.rps.picks.B)
-				if (rw === 'A') h.rps.scores.A += 1
-				else if (rw === 'B') h.rps.scores.B += 1
-				h.rps.revealed = { A: h.rps.picks.A, B: h.rps.picks.B, roundWinner: rw }
-				h.rps.history.push({ round: h.rps.round, A: h.rps.picks.A, B: h.rps.picks.B, winner: rw })
-				h.rps.picks = { A: null, B: null }
-				h.rps.round += 1
-				const need = Math.ceil(h.rps.bestOf / 2)
-				if (h.rps.scores.A >= need || h.rps.scores.B >= need) {
-					h.rps.matchWinner = h.rps.scores.A >= need ? 'A' : 'B'
-					const loserSide = h.rps.matchWinner === 'A' ? 'B' : 'A'
-					const wName = h.rps.players[h.rps.matchWinner]?.name ?? h.rps.matchWinner
-					const lName = h.rps.players[loserSide]?.name ?? loserSide
-					leaderboard.recordMatch(h.rooms, {
+			gh.rps.players.A?.uid === player.uid ? 'A' : gh.rps.players.B?.uid === player.uid ? 'B' : null
+		if (side && !gh.rps.matchWinner) {
+			gh.rps.revealed = null
+			gh.rps.picks[side] = pick
+			if (gh.rps.picks.A && gh.rps.picks.B) {
+				const rw = judgeRps(gh.rps.picks.A, gh.rps.picks.B)
+				if (rw === 'A') gh.rps.scores.A += 1
+				else if (rw === 'B') gh.rps.scores.B += 1
+				gh.rps.revealed = { A: gh.rps.picks.A, B: gh.rps.picks.B, roundWinner: rw }
+				gh.rps.history.push({
+					round: gh.rps.round,
+					A: gh.rps.picks.A,
+					B: gh.rps.picks.B,
+					winner: rw,
+				})
+				gh.rps.picks = { A: null, B: null }
+				gh.rps.round += 1
+				const need = Math.ceil(gh.rps.bestOf / 2)
+				if (gh.rps.scores.A >= need || gh.rps.scores.B >= need) {
+					gh.rps.matchWinner = gh.rps.scores.A >= need ? 'A' : 'B'
+					const loserSide = gh.rps.matchWinner === 'A' ? 'B' : 'A'
+					const wName = gh.rps.players[gh.rps.matchWinner]?.name ?? gh.rps.matchWinner
+					const lName = gh.rps.players[loserSide]?.name ?? loserSide
+					leaderboard.recordMatch(gh.rooms, {
 						game: 'rps',
-						winner: h.rps.players[h.rps.matchWinner],
-						loser: h.rps.players[loserSide],
+						winner: gh.rps.players[gh.rps.matchWinner],
+						loser: gh.rps.players[loserSide],
 						draw: false,
-						summary: `✊✋✌️ 猜拳：${wName} 勝 ${lName}（${h.rps.scores.A}:${h.rps.scores.B}）`,
+						summary: `✊✋✌️ 猜拳：${wName} 勝 ${lName}（${gh.rps.scores.A}:${gh.rps.scores.B}）`,
 					})
 					void sendToRooms(
-						h,
-						`✊✋✌️ 猜拳（${h.rps.bestOf} 戰制）：🏆 ${wName} 獲勝（${h.rps.scores.A} : ${h.rps.scores.B}）！`,
+						gh,
+						`✊✋✌️ 猜拳（${gh.rps.bestOf} 戰制）：🏆 ${wName} 獲勝（${gh.rps.scores.A} : ${gh.rps.scores.B}）！`,
 						ctx,
 					)
 				}
 			}
-			broadcastHub(h)
+			broadcastGameHub(gh)
 		}
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'rps/reset') {
-		const prev = h.rps.players
-		h.rps = newRps(h.rps.bestOf)
-		h.rps.players = prev
-		broadcastHub(h)
+		const prev = gh.rps.players
+		gh.rps = newRps(gh.rps.bestOf)
+		gh.rps.players = prev
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 
 	// ── 4. Tetris ──
 	if (action === 'tetris/mode') {
 		if (body.mode === 'coop' || body.mode === 'versus') {
-			h.tetris.mode = body.mode
-			broadcastHub(h)
+			gh.tetris.mode = body.mode
+			broadcastGameHub(gh)
 		}
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'tetris/goal') {
-		h.tetris.coopGoal = h.tetris.coopGoal >= 30 ? 10 : h.tetris.coopGoal + 10
-		h.tetris.cleared = h.tetris.totalLines >= h.tetris.coopGoal
-		broadcastHub(h)
+		gh.tetris.coopGoal = gh.tetris.coopGoal >= 30 ? 10 : gh.tetris.coopGoal + 10
+		gh.tetris.cleared = gh.tetris.totalLines >= gh.tetris.coopGoal
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'tetris/score') {
 		const score = Math.max(0, Math.floor(Number(body.score) || 0))
 		const linesDelta = Math.max(0, Math.min(4, Math.floor(Number(body.linesDelta) || 0)))
 		const mini = typeof body.mini === 'string' && body.mini.length === 200 ? body.mini : ''
-		const cur = h.tetris.board[player.uid] ?? {
+		const cur = gh.tetris.board[player.uid] ?? {
 			uid: player.uid,
 			name: player.name,
 			score: 0,
@@ -3113,34 +3815,38 @@ export async function handleArcadeRequest(
 		if (mini) cur.mini = mini
 		cur.alive = body.alive !== false
 		cur.updatedAt = Date.now()
-		h.tetris.board[player.uid] = cur
-		leaderboard.recordTetris(h.rooms, player, score, linesDelta)
+		gh.tetris.board[player.uid] = cur
+		leaderboard.recordTetris(gh.rooms, player, score, linesDelta)
 		if (linesDelta > 0) {
-			const wasCleared = h.tetris.cleared
-			h.tetris.totalLines += linesDelta
-			if (h.tetris.mode === 'coop' && !wasCleared && h.tetris.totalLines >= h.tetris.coopGoal) {
-				h.tetris.cleared = true
-				const names = Object.values(h.tetris.board)
+			const wasCleared = gh.tetris.cleared
+			gh.tetris.totalLines += linesDelta
+			if (gh.tetris.mode === 'coop' && !wasCleared && gh.tetris.totalLines >= gh.tetris.coopGoal) {
+				gh.tetris.cleared = true
+				const names = Object.values(gh.tetris.board)
 					.map((x) => `${x.name}(${x.lines}行)`)
 					.join('、')
 				void sendToRooms(
-					h,
-					`🧱 俄羅斯方塊合作通關！全場累計消滿 ${h.tetris.coopGoal} 行：${names}`,
+					gh,
+					`🧱 俄羅斯方塊合作通關！全場累計消滿 ${gh.tetris.coopGoal} 行：${names}`,
 					ctx,
 				)
 			}
-			if (h.tetris.mode === 'versus' && linesDelta >= 2) {
-				h.tetris.garbageSeq += 1
-				h.tetris.lastGarbage = {
-					seq: h.tetris.garbageSeq,
+			const attackLines =
+				body.attackLines !== undefined
+					? Math.max(0, Math.min(4, Math.floor(Number(body.attackLines) || 0)))
+					: linesDelta
+			if (gh.tetris.mode === 'versus' && attackLines >= 2) {
+				gh.tetris.garbageSeq += 1
+				gh.tetris.lastGarbage = {
+					seq: gh.tetris.garbageSeq,
 					fromUid: player.uid,
 					fromName: player.name,
-					lines: linesDelta - 1,
+					lines: attackLines - 1,
 					at: Date.now(),
 				}
 			}
 		}
-		broadcastHub(h)
+		broadcastGameHub(gh)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 
@@ -3166,7 +3872,23 @@ export async function handleArcadeRequest(
 				)
 			})
 		}
-		if (!lb.overall.length && !lb.tetris.length) {
+		if (lb.racing.length) {
+			lines.push('**🏎️ 城市競速最速**')
+			lb.racing.slice(0, 5).forEach((p, i) => {
+				lines.push(
+					`${medals[i] ?? `${i + 1}.`} ${p.name}：${formatRaceTime(p.raceBestMs || 0)}${p.raceBestTrack ? `（${p.raceBestTrack}）` : ''}・冠軍 ${p.raceWins ?? 0} 次`,
+				)
+			})
+		}
+		if (lb.metal.length) {
+			lines.push('**🪖 鋼鐵突擊最高分**')
+			lb.metal.slice(0, 5).forEach((p, i) => {
+				lines.push(
+					`${medals[i] ?? `${i + 1}.`} ${p.name}：${p.metalBestScore ?? 0} 分（通關 ${p.metalClears ?? 0} 次・單人 ${p.metalSoloClears ?? 0}／多人 ${p.metalMultiClears ?? 0}${p.metalBestMs ? `・最快 ${formatMetalDuration(p.metalBestMs)}` : ''}）`,
+				)
+			})
+		}
+		if (!lb.overall.length && !lb.tetris.length && !lb.racing.length && !lb.metal.length) {
 			lines.push('目前尚無戰績紀錄，快來開局搶佔榜首！')
 		}
 		const r = await sendToRooms(h, lines.join('\n'), ctx)
@@ -3193,6 +3915,12 @@ export async function handleArcadeRequest(
 			lines.push(
 				'🧱 方塊前三名：' +
 					archived.topTetris.map((p, i) => `${i + 1}.${p.name}(${p.tetrisBestScore}分)`).join('、'),
+			)
+		}
+		if (archived.topMetal && archived.topMetal.length) {
+			lines.push(
+				'🪖 鋼鐵突擊前三名：' +
+					archived.topMetal.map((p, i) => `${i + 1}.${p.name}(${p.metalBestScore}分)`).join('、'),
 			)
 		}
 		void sendToRooms(h, lines.join('\n'), ctx)
@@ -3590,8 +4318,8 @@ export async function handleArcadeRequest(
 
 	// ── 10. Racing (偽 3D 房車公路衝刺) ──
 	if (action === 'race/join') {
-		const ok = joinRaceRoom(h.race, player)
-		broadcastHub(h, false)
+		const ok = joinRaceRoom(gh.race, player)
+		broadcastGameHub(gh, false)
 		return (
 			ctx.json(res, ok ? 200 : 400, {
 				ok,
@@ -3602,32 +4330,32 @@ export async function handleArcadeRequest(
 		)
 	}
 	if (action === 'race/leave') {
-		leaveRaceRoom(h.race, player.uid)
-		broadcastHub(h, false)
+		leaveRaceRoom(gh.race, player.uid)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'race/config') {
-		configureRaceRoom(h.race, {
+		configureRaceRoom(gh.race, {
 			trackId: typeof body.trackId === 'string' ? body.trackId : undefined,
 			laps: body.laps !== undefined ? Number(body.laps) : undefined,
 		})
-		broadcastHub(h, false)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'race/start') {
-		startRace(h.race, player)
-		broadcastHub(h, false)
+		startRace(gh.race, player)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'race/reset') {
-		resetRaceToLobby(h.race)
-		broadcastHub(h, false)
+		resetRaceToLobby(gh.race)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'race/sync') {
 		const now = Date.now()
 		const { justFinishedRace } = syncRacerTelemetry(
-			h.race,
+			gh.race,
 			player,
 			{
 				totalZ: Number(body.totalZ) || 0,
@@ -3641,13 +4369,14 @@ export async function handleArcadeRequest(
 			},
 			now,
 		)
-		if (justFinishedRace && h.race.recordedRound !== h.race.round) {
-			h.race.recordedRound = h.race.round
-			const track = RACE_TRACKS[h.race.trackId] ?? RACE_TRACKS.sunset
-			const top = h.race.finalStandings[0]
-			leaderboard.recordRace(h.rooms, {
+		if (justFinishedRace && gh.race.recordedRound !== gh.race.round) {
+			gh.race.recordedRound = gh.race.round
+			const track = RACE_TRACKS[gh.race.trackId] ?? RACE_TRACKS.sunset
+			const top = gh.race.finalStandings[0]
+			leaderboard.recordRace(gh.rooms, {
+				trackId: gh.race.trackId,
 				trackName: track.name,
-				results: h.race.finalStandings.map((s) => ({
+				results: gh.race.finalStandings.map((s) => ({
 					player: { uid: s.uid, name: s.name },
 					rank: s.rank,
 					finishMs: s.finishMs,
@@ -3656,19 +4385,20 @@ export async function handleArcadeRequest(
 					? `🏎️ 房車賽車（${track.name}）：🥇 ${top.name} ${formatRaceTime(top.finishMs)}`
 					: `🏎️ 房車賽車（${track.name}）完賽`,
 			})
-			broadcastHub(h, false)
+			broadcastGameHub(gh, false)
 		}
-		return (ctx.json(res, 200, { ok: true, serverNow: now, race: h.race }), true)
+		return (ctx.json(res, 200, { ok: true, serverNow: now, race: gh.race }), true)
 	}
 	if (action === 'race/share') {
-		const r = await sendToRooms(h, formatRaceShare(h.race), ctx)
+		const r = await sendToRooms(gh, formatRaceShare(gh.race), ctx)
 		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 
 	// ── 11. Iron Slug (鋼鐵突擊 2–4 人線上合作) ──
+	if (action.startsWith('metal/') && tickMetalLaunch(gh.metal)) broadcastGameHub(gh, false)
 	if (action === 'metal/join') {
-		const ok = joinMetalRoom(h.metal, player)
-		broadcastHub(h, false)
+		const ok = joinMetalRoom(gh.metal, player, Date.now(), body.charId)
+		broadcastGameHub(gh, false)
 		return (
 			ctx.json(res, ok ? 200 : 400, {
 				ok,
@@ -3679,25 +4409,37 @@ export async function handleArcadeRequest(
 		)
 	}
 	if (action === 'metal/leave') {
-		leaveMetalRoom(h.metal, player.uid)
-		broadcastHub(h, false)
+		leaveMetalRoom(gh.metal, player.uid)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'metal/config') {
-		configureMetalRoom(h.metal, {
+		configureMetalRoom(gh.metal, {
 			stageId: typeof body.stageId === 'string' ? body.stageId : undefined,
 		})
-		broadcastHub(h, false)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'metal/start') {
-		startMetalMission(h.metal, player)
-		broadcastHub(h, false)
-		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
+		const phase = requestMetalStart(gh.metal, player, Date.now(), body.charId)
+		if (phase === 'countdown') scheduleMetalLaunch(gh)
+		broadcastGameHub(gh, false)
+		return (ctx.json(res, 200, { ok: true, phase, state: publicHub(h) }), true)
+	}
+	if (action === 'metal/char') {
+		const ok = setMetalChar(gh.metal, player.uid, body.charId)
+		broadcastGameHub(gh, false)
+		return (ctx.json(res, ok ? 200 : 400, { ok, state: publicHub(h) }), true)
+	}
+	if (action === 'metal/ready') {
+		const ok = setMetalReady(gh.metal, player.uid, body.ready !== false)
+		if (gh.metal.launchAt) scheduleMetalLaunch(gh)
+		broadcastGameHub(gh, false)
+		return (ctx.json(res, ok ? 200 : 400, { ok, state: publicHub(h) }), true)
 	}
 	if (action === 'metal/reset') {
-		resetMetalToLobby(h.metal)
-		broadcastHub(h, false)
+		resetMetalToLobby(gh.metal)
+		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'metal/sync') {
@@ -3707,7 +4449,7 @@ export async function handleArcadeRequest(
 				? (body.tank as Record<string, unknown>)
 				: undefined
 		const { justFinished } = syncMetalPlayer(
-			h.metal,
+			gh.metal,
 			player,
 			{
 				x: Number(body.x) || 0,
@@ -3727,6 +4469,8 @@ export async function handleArcadeRequest(
 				weapon: typeof body.weapon === 'string' ? body.weapon : 'P',
 				ammo: Number(body.ammo) || 0,
 				grenades: Number(body.grenades) || 0,
+				armor: body.armor !== undefined ? Number(body.armor) : undefined,
+				coins: body.coins !== undefined ? Number(body.coins) : undefined,
 				score: Number(body.score) || 0,
 				kills: Number(body.kills) || 0,
 				pows: Number(body.pows) || 0,
@@ -3756,6 +4500,14 @@ export async function handleArcadeRequest(
 				foundSecretIds: Array.isArray(body.foundSecretIds)
 					? (body.foundSecretIds as string[])
 					: undefined,
+				bossAttack:
+					body.bossAttack && typeof body.bossAttack === 'object'
+						? (body.bossAttack as SyncMetalInput['bossAttack'])
+						: undefined,
+				ambushWaves:
+					body.ambushWaves && typeof body.ambushWaves === 'object'
+						? (body.ambushWaves as Record<string, number>)
+						: undefined,
 				clearedAmbushIds: Array.isArray(body.clearedAmbushIds)
 					? (body.clearedAmbushIds as string[])
 					: undefined,
@@ -3780,12 +4532,13 @@ export async function handleArcadeRequest(
 			now,
 		)
 		if (justFinished) {
-			broadcastHub(h, false)
+			recordMetalIfFinished(gh)
+			broadcastGameHub(gh, false)
 		}
-		return (ctx.json(res, 200, { ok: true, serverNow: now, metal: h.metal }), true)
+		return (ctx.json(res, 200, { ok: true, serverNow: now, metal: gh.metal }), true)
 	}
 	if (action === 'metal/share') {
-		const r = await sendToRooms(h, formatMetalShare(h.metal), ctx)
+		const r = await sendToRooms(gh, formatMetalShare(gh.metal), ctx)
 		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 

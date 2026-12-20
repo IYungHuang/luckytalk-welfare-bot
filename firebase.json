@@ -4,11 +4,20 @@
 		"ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
 		"headers": [
 			{
-				"source": "/api/**",
+				"source": "/stems/**/*.@(mp3|ogg|opus|m4a|wav)",
 				"headers": [
 					{
 						"key": "Cache-Control",
-						"value": "no-store"
+						"value": "public, max-age=2592000, immutable"
+					}
+				]
+			},
+			{
+				"source": "/stems/manifest.json",
+				"headers": [
+					{
+						"key": "Cache-Control",
+						"value": "public, max-age=300"
 					}
 				]
 			},

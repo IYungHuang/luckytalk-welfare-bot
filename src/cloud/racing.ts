@@ -1,6 +1,7 @@
 // 偽 3D 房車公路衝刺（Touring Car GP）多人房間引擎與賽道定義
 
-export type RaceTrackId = 'macau' | 'sunset' | 'tokyo' | 'alpine'
+export type RaceTrackId =
+	'macau' | 'sunset' | 'tokyo' | 'alpine' | 'macau_pro' | 'sunset_pro' | 'tokyo_pro' | 'alpine_pro'
 export type RaceStatus = 'lobby' | 'countdown' | 'racing' | 'finished'
 
 export interface RaceTrackMeta {
@@ -45,10 +46,46 @@ export const RACE_TRACKS: Record<RaceTrackId, RaceTrackMeta> = {
 		segments: 480,
 		segmentLength: 200,
 	},
+	// 困難版：同場地佈景，路線多出髮夾與 S 彎（客戶端 TRACK_DEFS 同名）
+	macau_pro: {
+		id: 'macau_pro',
+		name: '澳門東望洋・困難',
+		emoji: '🏁',
+		subtitle: '加長漁人碼頭 S 彎與回馬彎',
+		segments: 488,
+		segmentLength: 200,
+	},
+	sunset_pro: {
+		id: 'sunset_pro',
+		name: '夕陽海岸公路・困難',
+		emoji: '🌅',
+		subtitle: '斷崖 S 彎・燈塔髮夾・海灣迴旋',
+		segments: 485,
+		segmentLength: 200,
+	},
+	tokyo_pro: {
+		id: 'tokyo_pro',
+		name: '東京灣高速・困難',
+		emoji: '🌃',
+		subtitle: '彩虹 S 彎・港區急彎・濕地連彎',
+		segments: 492,
+		segmentLength: 200,
+	},
+	alpine_pro: {
+		id: 'alpine_pro',
+		name: '阿爾卑斯山道・困難',
+		emoji: '🏔️',
+		subtitle: '松林雙髮夾・高低落差',
+		segments: 510,
+		segmentLength: 200,
+	},
 }
 
 export const RACE_MAX_PLAYERS = 6
 export const RACE_COUNTDOWN_MS = 3200
+/** 發車格前後間距／左右位置（與客戶端 gridSlotPose 對齊；真人先排、AI 接續） */
+export const RACE_GRID_GAP_Z = 190
+export const RACE_GRID_X = 0.42
 export const RACE_MIN_VALID_FINISH_MS = 8000
 
 export interface RaceRacer {
@@ -197,8 +234,8 @@ export function startRace(
 	const racers = Object.values(room.players)
 	// 起跑格錯位排列（前後交錯，第一人稱視野可直接看見隊友）
 	racers.forEach((r, idx) => {
-		r.totalZ = idx * 120
-		r.x = idx % 2 === 0 ? -0.32 : 0.32
+		r.totalZ = idx * RACE_GRID_GAP_Z
+		r.x = idx % 2 === 0 ? -RACE_GRID_X : RACE_GRID_X
 		r.speed = 0
 		r.steer = 0
 		r.nitro = false
