@@ -64,6 +64,7 @@ import {
 } from '../cloud/welfare.js'
 import { verifyInitData } from './h5-demo.js'
 import { createStaticAsset, sendStaticAsset, type StaticAsset } from './httpAssets.js'
+import { ISLAND_CLIENT_JS } from './h5-island-client.js'
 import { METALSLUG_CLIENT_JS } from './h5-metalslug-client.js'
 import { RACING_CLIENT_JS } from './h5-racing-client.js'
 import { TETRIS_CLIENT_JS } from './h5-tetris-client.js'
@@ -986,6 +987,27 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						gh.lastRaceWsPushAt = now
 						pushWs(gh, { type: 'race', serverNow: now, race: gh.race })
 					}
+					return
+				}
+				if (msg.type === 'island/sync') {
+					const payload = JSON.stringify({
+						type: 'island',
+						uid: player.uid,
+						name: player.name,
+						x: Math.max(-18, Math.min(18, Number(body.x) || 0)),
+						z: Math.max(-18, Math.min(20, Number(body.z) || 0)),
+						rot: Number(body.rot) || 0,
+						bubble: typeof body.bubble === 'string' ? body.bubble.slice(0, 48) : '',
+						ts: now,
+					})
+					for (const c of gh.wsClients) {
+						if (c === client || c.ws.readyState !== 1) continue
+						try {
+							c.ws.send(payload)
+						} catch {
+							// ignore
+						}
+					}
 				}
 			})
 
@@ -1418,12 +1440,43 @@ const ARCADE_HTML = `<!doctype html>
     body.in-play:not(.landscape-off) #p-race.active .rh-bl,
     body.landscape-force:not(.landscape-off) #p-race.active .rh-bl{bottom:calc(96px + env(safe-area-inset-bottom))}
   }
+  /* ── 3D 可互動幸運島樣式（Clay × Layered Papercraft 暖調微縮模型質感）── */
+  #nav.collapsed{display:none!important}
+  #p-island{padding:8px}
+  #island-stage{position:relative;width:100%;height:min(74vh,640px);min-height:420px;border-radius:14px;overflow:hidden;background:#26374b;box-shadow:inset 0 0 0 1px rgba(255,248,232,.20);user-select:none;touch-action:none}
+  #island-cv{display:block;width:100%;height:100%;cursor:grab}
+  #island-cv:active{cursor:grabbing}
+  #island-labels{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+  .isl-label{position:absolute;left:0;top:0;display:inline-flex;align-items:center;gap:5px;padding:4px 11px;border-radius:999px;border:1.5px solid rgba(244,230,204,.58);background:rgba(36,28,22,.82);color:#fdf6e9;font-size:12px;font-weight:700;white-space:nowrap;opacity:0;pointer-events:none;cursor:pointer;backdrop-filter:blur(8px);box-shadow:0 4px 14px rgba(20,14,10,.34);transition:opacity .18s ease,background .15s,border-color .15s}
+  .isl-label.show{opacity:1;pointer-events:auto}
+  .isl-label:hover{background:rgba(194,65,48,.92);border-color:#fde68a}
+  .isl-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:10px;font-weight:800}
+  .isl-tag{position:absolute;left:0;top:0;padding:2px 7px;border-radius:999px;border:1px solid rgba(255,244,224,.28);background:rgba(36,28,22,.72);color:#fff8ee;font-size:10px;font-weight:700;white-space:nowrap;pointer-events:none;opacity:.92;transition:opacity .15s ease}
+  .isl-bubble{position:absolute;left:0;top:0;max-width:240px;overflow:hidden;text-overflow:ellipsis;padding:5px 10px;border-radius:12px;border:1.5px solid #d6c5aa;background:#fbf6ec;color:#2a2019;font-size:11px;font-weight:700;white-space:nowrap;pointer-events:none;box-shadow:0 4px 12px rgba(24,16,10,.26),0 2px 0 #d8cab2}
+  .isl-b-name{color:#b45309;font-weight:900;margin-right:3px}
+  .isl-hud-tl{position:absolute;left:10px;top:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;z-index:4;pointer-events:none}
+  .isl-stat{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;background:rgba(32,25,20,.78);border:1px solid rgba(244,230,204,.28);color:#fdf6e9;font-size:12px;font-weight:700;backdrop-filter:blur(6px);box-shadow:0 2px 8px rgba(18,12,8,.24)}
+  .isl-hud-tr{position:absolute;right:10px;top:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;z-index:4}
+  .isl-hud-tr .btn,.isl-hud-tl .btn{pointer-events:auto;background:rgba(32,25,20,.82);color:#fdf6e9;border-color:rgba(244,230,204,.32);backdrop-filter:blur(6px)}
+  .isl-hud-tr .btn:hover,.isl-hud-tl .btn:hover{background:rgba(52,40,32,.92);border-color:#f3c668}
+  .isl-action{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:none;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;padding:8px 13px;border-radius:14px;background:rgba(32,25,20,.86);border:1.5px solid rgba(243,198,104,.55);backdrop-filter:blur(8px);box-shadow:0 8px 24px rgba(18,12,8,.42);z-index:5;max-width:94%}
+  .isl-action-t{color:#fde68a;font-size:12px;font-weight:800;white-space:nowrap}
+  .isl-tip{position:absolute;left:12px;bottom:10px;font-size:11px;color:rgba(253,246,233,.84);text-shadow:0 1px 4px rgba(0,0,0,.6);pointer-events:none;z-index:3}
+  #island-shop{position:absolute;right:10px;top:52px;width:min(286px,88vw);max-height:calc(100% - 70px);overflow:auto;padding:11px;border-radius:14px;background:rgba(32,25,20,.94);border:1.5px solid rgba(244,230,204,.32);backdrop-filter:blur(10px);box-shadow:0 10px 28px rgba(15,10,6,.45);z-index:6;display:none;color:#fdf6e9}
+  #island-shop.open{display:block}
+  .isl-shop-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:13px;color:#fde68a}
+  .isl-shop-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:10px;background:rgba(52,41,33,.82);border:1px solid rgba(244,230,204,.16);margin-bottom:6px;font-size:12px}
+  .isl-shop-desc{font-size:10px;color:#d6c6b2;margin-top:2px}
+  #isl-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(32,26,22,.90);color:#fdf6e9;font-size:14px;font-weight:700;z-index:8;text-align:center}
+  @media (max-width:640px){#island-stage{height:min(68vh,540px);min-height:360px}.isl-tip{display:none}}
 </style>
 </head><body>
 <div class="shell">
   <div class="hdr">
     <h1>互動拼盤</h1>
     <div class="hdr-r">
+      <button class="btn sm" data-t="island">🏝️ 幸運島</button>
+      <button id="btn-nav-toggle" class="btn sm" title="展開或收合快捷選單">📋 選單</button>
       <button class="btn sm" data-t="rank">🏆 排行</button>
       <button id="btn-motion" class="icon-btn" title="降低動態效果（減少震動、閃光與粒子）">✨</button>
       <button id="btn-sfx" class="icon-btn" title="音效">🔊</button>
@@ -1453,6 +1506,32 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-t="metal">🪖 鋼鐵突擊</button>
     </div>
   </div>
+
+  <!-- 0. 3D 可互動幸運島 -->
+  <section class="panel card" id="p-island">
+    <div id="island-stage">
+      <canvas id="island-cv"></canvas>
+      <div id="island-labels"></div>
+      <div class="isl-hud-tl">
+        <span class="isl-stat">⭐ <b id="isl-coins">25</b></span>
+        <span class="isl-stat">🐟 <b id="isl-fish">0</b></span>
+        <span class="isl-stat">🍾 <b id="isl-bottles">0</b></span>
+        <button class="btn sm" id="isl-time-btn">☀️ 日間</button>
+      </div>
+      <div class="isl-hud-tr">
+        <button class="btn sm" id="isl-shop-btn">🛠️ 建設</button>
+        <button class="btn sm" id="isl-emote-btn">💬 打招呼</button>
+        <button class="btn sm" id="isl-reset-btn" title="重置視角">🎯</button>
+      </div>
+      <div id="isl-action" class="isl-action"></div>
+      <div class="isl-tip">拖曳旋轉視角・滾輪縮放・點擊地面或 WASD 探索・空白鍵跳躍</div>
+      <div id="island-shop">
+        <div class="isl-shop-hdr"><b>🛠️ 島嶼建設商店</b><button class="btn sm" id="isl-shop-close">✕</button></div>
+        <div id="isl-shop-list"></div>
+      </div>
+      <div id="isl-loading"><div>🏝️ 正在建置 3D 幸運島…</div></div>
+    </div>
+  </section>
 
   <!-- 1. 井字棋 -->
   <section class="panel active card" id="p-ttt">
@@ -2047,7 +2126,7 @@ addEventListener('hashchange', () => { if (location.hash.includes('ltWebAppData=
 const qs = new URLSearchParams(location.search)
 const queryHub = qs.get('hub') || qs.get('game') || ''
 const queryTitle = qs.get('title') || ''
-const initTab = qs.get('tab') || 'order'
+const initTab = qs.get('tab') || 'island'
 
 let hubId = ''
 let me = { uid: '', name: '' }
@@ -2174,6 +2253,8 @@ function ensureArcadeBridge() {
   if (window.__ARCADE_BRIDGE__) return
   window.__ARCADE_BRIDGE__ = {
     post,
+    switchTab,
+    getCurrentTab: () => currentTab,
     getMe: () => me,
     getState: () => state,
     sfxOn: () => sfxOn,
@@ -2236,6 +2317,20 @@ function ensureArcadeBridge() {
       if (typeof fn === 'function') wsListeners.add(fn)
     },
   }
+}
+let islandScriptLoaded = false
+function ensureIslandScript() {
+  if (islandScriptLoaded) return
+  islandScriptLoaded = true
+  ensureArcadeBridge()
+  const sc = document.createElement('script')
+  sc.src = '/api/arcade/assets/island.js?v=__ISLAND_VER__'
+  sc.onerror = () => {
+    islandScriptLoaded = false
+    const ld = $('isl-loading')
+    if (ld) ld.innerHTML = '<div>⚠️ 3D 島嶼載入失敗，請重新整理或改用上方「📋 選單」</div>'
+  }
+  document.body.appendChild(sc)
 }
 let raceScriptLoaded = false
 function ensureRaceScript() {
@@ -2314,10 +2409,13 @@ function switchTab(t) {
   currentTab = t
   document.querySelectorAll('button[data-t]').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
-  document.body.classList.toggle('race-wide', t === 'race' || t === 'metal' || t === 'tetris')
+  document.body.classList.toggle('race-wide', t === 'island' || t === 'race' || t === 'metal' || t === 'tetris')
   document.body.classList.remove('landscape-off', 'landscape-force')
   if (t !== 'race' && t !== 'metal') document.body.classList.remove('in-play')
+  const navEl = $('nav')
+  if (navEl && t === 'island') navEl.classList.add('collapsed')
   updateHeaderPill()
+  if (t === 'island') ensureIslandScript()
   if (t === 'rank') loadLeaderboard()
   if (t === 'race') ensureRaceScript()
   if (t === 'metal') ensureMetalScript()
@@ -2420,6 +2518,8 @@ const onOrientationChange = () => {
 }
 if (orientationMq.addEventListener) orientationMq.addEventListener('change', onOrientationChange)
 else if (orientationMq.addListener) orientationMq.addListener(onOrientationChange)
+const navToggleBtn = $('btn-nav-toggle')
+if (navToggleBtn) navToggleBtn.onclick = () => { const n = $('nav'); if (n) n.classList.toggle('collapsed') }
 switchTab(initTab)
 
 // ── Build Grids ──
@@ -2908,6 +3008,7 @@ $('tet-goal').onclick = (e) => { e.currentTarget?.blur?.(); post('tetris/goal') 
 </body></html>`
 
 const CLIENT_ASSETS = {
+	island: createStaticAsset(ISLAND_CLIENT_JS),
 	racing: createStaticAsset(RACING_CLIENT_JS),
 	metalslug: createStaticAsset(METALSLUG_CLIENT_JS),
 	tetris: createStaticAsset(TETRIS_CLIENT_JS),
@@ -3002,6 +3103,7 @@ function getMetalAsset(file: string): Buffer | null {
 export function renderArcadeHtml(): string {
 	const ver = (asset: StaticAsset) => asset.etag.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10)
 	return ARCADE_HTML.replace('__WS_ORIGIN__', JSON.stringify(resolveWsOrigin()))
+		.replace(/__ISLAND_VER__/g, ver(CLIENT_ASSETS.island))
 		.replace(/__RACING_VER__/g, ver(CLIENT_ASSETS.racing))
 		.replace(/__METALSLUG_VER__/g, ver(CLIENT_ASSETS.metalslug))
 		.replace(/__TETRIS_VER__/g, ver(CLIENT_ASSETS.tetris))
@@ -3028,6 +3130,15 @@ export async function handleArcadeRequest(
 		return true
 	}
 	if (!u.pathname.startsWith('/api/arcade/')) return false
+
+	if (isGetOrHead && u.pathname === '/api/arcade/assets/island.js') {
+		sendStaticAsset(req, res, CLIENT_ASSETS.island, {
+			contentType: 'application/javascript; charset=utf-8',
+			cacheControl: staticAssetCacheControl(u),
+			compress: true,
+		})
+		return true
+	}
 
 	if (isGetOrHead && u.pathname === '/api/arcade/assets/racing.js') {
 		sendStaticAsset(req, res, CLIENT_ASSETS.racing, {
