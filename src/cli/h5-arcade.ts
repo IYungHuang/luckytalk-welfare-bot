@@ -1592,6 +1592,7 @@ const ARCADE_HTML = `<!doctype html>
           <div class="muted" style="font-size:12px">分數：<b id="tet-sc" style="color:#fff">0</b>｜消行：<b id="tet-ln" style="color:#fff">0</b></div>
           <div class="row" style="justify-content:flex-start;margin-top:6px">
             <button class="btn sm" id="tet-goal">+10目標</button>
+            <button class="btn sm" id="tet-goalmode">🎯 目標：關</button>
             <button class="btn sm" id="tet-load-btn" title="載入本機 4 軌分軌音檔 (Drums/Bass/Harmony/Lead)">🎵 載入4軌</button>
             <input type="file" id="tet-file-in" multiple accept="audio/*" style="display:none">
           </div>
