@@ -938,6 +938,60 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     return tex
   }
 
+  // ── 4 通道無縫程序化大氣／焦散／星芒雜訊貼圖（R=星雲/沙丘, G=焦散網紋, B=銳利星點, A=氣流旋渦）──
+  function makeAtmosNoiseTexture(size = 128) {
+    const data = new Uint8Array(size * size * 4)
+    const hash2 = (ix, iy) => {
+      const s = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123
+      return s - Math.floor(s)
+    }
+    for (let y = 0; y < size; y++) {
+      const v = y / size
+      const vy = v * Math.PI * 2
+      for (let x = 0; x < size; x++) {
+        const u = x / size
+        const ux = u * Math.PI * 2
+        // R: 低頻星雲 / 沙丘起伏
+        const rVal =
+          0.5 +
+          0.26 * Math.sin(ux * 2 + Math.cos(vy * 2) * 1.4) +
+          0.16 * Math.cos(vy * 3 - Math.sin(ux * 3) * 1.1) +
+          0.08 * Math.sin((ux + vy) * 5)
+        // G: 雙向交叉焦散亮紋
+        const c1 = Math.sin(ux * 3 + Math.sin(vy * 2) * 1.6)
+        const c2 = Math.cos(vy * 3 + Math.sin(ux * 2) * 1.6)
+        const c3 = Math.sin((ux - vy) * 4 + Math.cos((ux + vy) * 2))
+        const gVal = Math.pow(Math.max(0, 1.0 - Math.abs(c1 + c2) * 0.55), 2.4) * 0.72 + Math.pow(Math.max(0, 1.0 - Math.abs(c3)), 3.0) * 0.45
+        // B: 銳利高空細針星芒晶點（避免粗大光斑，呈現清透星海）
+        const gx = Math.floor(u * 48)
+        const gy = Math.floor(v * 48)
+        const h = hash2(gx, gy)
+        const fx = (u * 48 - gx) - 0.5
+        const fy = (v * 48 - gy) - 0.5
+        const sd = Math.hypot(fx, fy)
+        const bVal = h > 0.84 ? Math.pow(Math.max(0, 1.0 - sd * 5.6), 3.0) * (0.55 + (h - 0.84) * 2.5) : 0
+        // A: 中頻氣流旋渦擾動
+        const aVal =
+          0.5 +
+          0.28 * Math.sin(ux * 4 + Math.cos(vy * 3) * 1.8) +
+          0.22 * Math.cos(vy * 5 - Math.sin(ux * 4) * 1.3)
+        const idx = (y * size + x) * 4
+        data[idx] = Math.max(0, Math.min(255, Math.round(rVal * 255)))
+        data[idx + 1] = Math.max(0, Math.min(255, Math.round(gVal * 255)))
+        data[idx + 2] = Math.max(0, Math.min(255, Math.round(bVal * 255)))
+        data[idx + 3] = Math.max(0, Math.min(255, Math.round(aVal * 255)))
+      }
+    }
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat)
+    tex.wrapS = THREE.RepeatWrapping
+    tex.wrapT = THREE.RepeatWrapping
+    tex.magFilter = THREE.LinearFilter
+    tex.minFilter = THREE.LinearMipmapLinearFilter
+    tex.generateMipmaps = true
+    tex.needsUpdate = true
+    return tex
+  }
+
   // ── 真立方體積「六面十二導角幾何」（BoxGeometry 3x3x3 球角推出＋三色階明亮頂點色，絕無死黑側壁）──
   function buildChamferCubeGeo() {
     const inner = 0.385
@@ -1077,6 +1131,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.dollyZ = 0
       this.dollyVel = 0
       this.failAmt = 0
+      this.worldShockR = 42
+      this.worldShockAmp = 0
       this.holdSpin = 0
       this.nextSlide = 0
       this.previewIM = null
@@ -1162,28 +1218,86 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.envGroup = new THREE.Group()
       this.scene.add(this.envGroup)
 
-      // 1. 動態大氣天穹（GLSL 漸層＋極光／水波光影）
-      const skyGeo = new THREE.SphereGeometry(85, 32, 24)
+      // 1. 4 通道共用程序化大氣雜訊貼圖 + 四態電影級動態大氣天穹
+      this.atmosTex = makeAtmosNoiseTexture(128)
+      const skyGeo = new THREE.SphereGeometry(85, 40, 28)
       this.skyMat = new THREE.ShaderMaterial({
         side: THREE.BackSide,
         depthWrite: false,
         uniforms: {
           uTime: { value: 0 },
           uBass: { value: 0 },
+          uWorld: { value: 0 },
+          uShock: { value: 0 },
+          uZone: { value: 0 },
+          tNoise: { value: this.atmosTex },
           uCol1: { value: new THREE.Color(WORLDS[0].c1) },
           uCol2: { value: new THREE.Color(WORLDS[0].c2) },
           uBg: { value: new THREE.Color(WORLDS[0].bg) },
         },
         vertexShader: 'varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
         fragmentShader: [
-          'uniform float uTime; uniform float uBass; uniform vec3 uCol1; uniform vec3 uCol2; uniform vec3 uBg; varying vec3 vPos;',
+          'uniform float uTime; uniform float uBass; uniform float uWorld; uniform float uShock; uniform float uZone;',
+          'uniform sampler2D tNoise; uniform vec3 uCol1; uniform vec3 uCol2; uniform vec3 uBg; varying vec3 vPos;',
+          'float skyHash(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453123); }',
+          'float skyStarLayer(vec3 dir, float scale, float t){',
+          '  vec3 p = dir * scale;',
+          '  vec3 id = floor(p);',
+          '  vec3 f = fract(p) - 0.5;',
+          '  float h = skyHash(id);',
+          '  if (h < 0.962) return 0.0;',
+          '  vec3 off = vec3(skyHash(id + 1.3), skyHash(id + 2.7), skyHash(id + 4.1)) * 0.56 - 0.28;',
+          '  float d = length(f - off);',
+          '  float tw = 0.65 + 0.35 * sin(t * 2.1 + h * 90.0);',
+          '  return smoothstep(0.125, 0.0, d) * tw * smoothstep(0.962, 0.998, h);',
+          '}',
           'void main(){',
           '  vec3 d = normalize(vPos);',
           '  float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);',
-          '  float wave = sin(d.x * 5.0 + uTime * 0.6) * cos(d.z * 4.0 - uTime * 0.4) * 0.5 + 0.5;',
-          '  vec3 sky = mix(uBg * 0.62, mix(uCol2, uCol1, wave) * (0.20 + uBass * 0.22), pow(1.0 - abs(d.y), 2.2));',
-          '  sky += uCol1 * smoothstep(0.55, 1.0, h) * 0.07;',
-          '  gl_FragColor = vec4(sky, 1.0);',
+          '  float horiz = pow(1.0 - abs(d.y), 2.8);',
+          '  vec2 sphUv = vec2(atan(d.z, d.x) * 0.15915 + 0.5, h);',
+          '  vec4 n1 = texture2D(tNoise, sphUv * vec2(2.0, 1.5) + vec2(uTime * 0.008, 0.0));',
+          '  vec4 n2 = texture2D(tNoise, sphUv * vec2(3.5, 2.5) - vec2(uTime * 0.006, uTime * 0.004));',
+          '  vec3 sky = uBg * 0.58;',
+          '  if (uWorld < 0.5) {',
+          '    // 深海星塵：深淵墨藍 -> 海面天光漸層 + 頂部動態雙層陽光焦散波紋',
+          '    float topLight = smoothstep(0.32, 0.98, h);',
+          '    float caustic = pow(n1.g * 0.65 + n2.g * 0.55, 1.8) * topLight;',
+          '    sky = mix(vec3(0.01, 0.025, 0.065), vec3(0.02, 0.14, 0.28), pow(h, 1.35));',
+          '    sky += vec3(0.10, 0.52, 0.72) * caustic * (0.36 + uBass * 0.28 + uShock * 0.22);',
+          '    sky += mix(uCol2, uCol1, n1.r) * horiz * (0.14 + uBass * 0.12);',
+          '  } else if (uWorld < 1.5) {',
+          '    // 日落霓虹：紫夜星穹 -> 紫紅晚霞 -> 橘金地平線 + 流動雲絮剪影',
+          '    sky = mix(vec3(0.04, 0.015, 0.09), vec3(0.36, 0.06, 0.26), smoothstep(0.75, 0.38, h));',
+          '    sky = mix(sky, vec3(0.95, 0.32, 0.18), pow(clamp(1.0 - abs(d.y) * 2.1, 0.0, 1.0), 2.4) * (0.48 + uBass * 0.18));',
+          '    float cloud = smoothstep(0.42, 0.78, n1.r * 0.7 + n2.a * 0.4) * smoothstep(0.42, 0.58, h) * smoothstep(0.92, 0.62, h);',
+          '    sky = mix(sky, vec3(0.16, 0.04, 0.20) + vec3(0.75, 0.28, 0.32) * (1.0 - n2.r) * 0.35, cloud * 0.55);',
+          '    float stars = (skyStarLayer(d, 74.0, uTime) + skyStarLayer(d, 126.0, uTime) * 0.65) * smoothstep(0.54, 0.84, h);',
+          '    sky += vec3(1.0, 0.88, 0.96) * stars * 1.15;',
+          '  } else if (uWorld < 2.5) {',
+          '    // 極光星雲：斜跨天穹的翡翠／紫羅蘭銀河塵埃帶 + 解析式細針雙色星海',
+          '    float rotD = d.x * 0.55 + d.y * 0.83;',
+          '    float band = exp(-pow(rotD * 2.7, 2.0));',
+          '    float dust = n1.r * 0.6 + n2.a * 0.5;',
+          '    vec3 neb = mix(vec3(0.05, 0.52, 0.42), vec3(0.46, 0.16, 0.72), smoothstep(0.25, 0.85, dust));',
+          '    sky = mix(vec3(0.01, 0.03, 0.05), vec3(0.03, 0.08, 0.11), horiz);',
+          '    sky += neb * band * (0.32 + uBass * 0.18 + uShock * 0.2);',
+          '    float stA = skyStarLayer(d, 76.0, uTime);',
+          '    float stB = skyStarLayer(d, 132.0, uTime * 1.15);',
+          '    sky += vec3(0.78, 0.98, 0.94) * stA * 1.05 + vec3(0.88, 0.76, 1.0) * stB * 0.78;',
+          '  } else {',
+          '    // 量子核心：深邃星盤穹頂 + 經緯同步脈衝波環 + 無方格細針星點',
+          '    sky = mix(vec3(0.02, 0.02, 0.06), vec3(0.05, 0.07, 0.16), horiz);',
+          '    float lat = abs(fract(h * 12.0 - uTime * 0.06) - 0.5);',
+          '    float lon = abs(fract((atan(d.z, d.x) * 0.15915 + 0.5) * 18.0) - 0.5);',
+          '    float gridL = smoothstep(0.47, 0.495, max(lat, lon)) * smoothstep(0.05, 0.6, h);',
+          '    float scanW = exp(-pow((h - fract(uTime * 0.12)) * 12.0, 2.0)) * (0.28 + uBass * 0.4 + uShock * 0.35);',
+          '    sky += mix(uCol2, uCol1, n1.a) * (gridL * 0.22 + scanW * 0.26);',
+          '    float qStars = skyStarLayer(d, 78.0, uTime) + skyStarLayer(d, 134.0, uTime) * 0.6;',
+          '    sky += vec3(1.0, 0.92, 0.68) * qStars * 0.82;',
+          '  }',
+          '  sky += vec3(0.05, 0.12, 0.20) * uZone * horiz;',
+          '  gl_FragColor = vec4(clamp(sky, vec3(0.0), vec3(8.0)), 1.0);',
           '}',
         ].join('\n'),
       })
@@ -1242,18 +1356,106 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.particles = new THREE.Points(pGeo, this.pMat)
       this.envGroup.add(this.particles)
 
-      // 3. 透視起伏地形網格
-      const gridGeo = new THREE.PlaneGeometry(58, 58, 44, 44)
+      // 3. 四態專屬程序化地景 Shader（取代共用 wireframe 地板：焦散海床 / 濕面落日海灣公路 / 星雲流體 / 量子星盤反應底面）
+      const gridGeo = new THREE.PlaneGeometry(76, 56, 72, 52)
       gridGeo.rotateX(-Math.PI / 2)
-      this.gridMat = new THREE.MeshBasicMaterial({
-        color: WORLDS[0].c2,
-        wireframe: true,
+      this.terrainMat = new THREE.ShaderMaterial({
         transparent: true,
-        opacity: 0.22,
+        depthWrite: false,
+        side: THREE.DoubleSide,
         blending: THREE.AdditiveBlending,
+        uniforms: {
+          uTime: { value: 0 },
+          uBass: { value: 0 },
+          uPulse: { value: 0 },
+          uWorld: { value: 0 },
+          uShockR: { value: 42 },
+          uShockAmp: { value: 0 },
+          tNoise: { value: this.atmosTex },
+          uCol1: { value: new THREE.Color(WORLDS[0].c1) },
+          uCol2: { value: new THREE.Color(WORLDS[0].c2) },
+        },
+        vertexShader: [
+          'uniform float uTime; uniform float uBass; uniform float uPulse; uniform float uWorld;',
+          'varying vec2 vUv; varying vec3 vLocal;',
+          'void main(){',
+          '  vUv = uv;',
+          '  vec3 p = position;',
+          '  float dist = length(p.xz);',
+          '  float flank = smoothstep(7.5, 22.0, abs(p.x));',
+          '  if (uWorld < 0.5) {',
+          '    p.y += sin(p.x * 0.22 + uTime * 0.7) * cos(p.z * 0.22 + uTime * 0.5) * (0.55 + uBass * 0.5) + flank * 2.2;',
+          '  } else if (uWorld < 1.5) {',
+          '    p.y += sin(p.z * 0.38 - uTime * 1.8) * 0.04;',
+          '  } else if (uWorld < 2.5) {',
+          '    p.y += sin(p.x * 0.26 + uTime * 0.9) * cos(p.z * 0.24 - uTime * 0.7) * (0.95 + uBass * 0.8 + uPulse * 0.6);',
+          '  } else {',
+          '    float ring = sin(dist * 0.85 - uTime * 1.8) * (0.42 + uBass * 0.55 + uPulse * 0.45);',
+          '    p.y += ring;',
+          '  }',
+          '  vLocal = p;',
+          '  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);',
+          '}',
+        ].join('\n'),
+        fragmentShader: [
+          'uniform float uTime; uniform float uBass; uniform float uPulse; uniform float uWorld;',
+          'uniform float uShockR; uniform float uShockAmp; uniform sampler2D tNoise;',
+          'uniform vec3 uCol1; uniform vec3 uCol2;',
+          'varying vec2 vUv; varying vec3 vLocal;',
+          'void main(){',
+          '  vec2 uv = vUv;',
+          '  float dist = length(vLocal.xz + vec2(0.0, 2.0));',
+          '  float edgeFade = smoothstep(0.0, 0.18, uv.x) * smoothstep(1.0, 0.82, uv.x) * smoothstep(0.0, 0.22, uv.y) * smoothstep(1.0, 0.72, uv.y);',
+          '  float shockRing = exp(-pow((dist - uShockR) * 0.36, 2.0)) * uShockAmp;',
+          '  vec3 col = vec3(0.0);',
+          '  float alpha = 0.0;',
+          '  if (uWorld < 0.5) {',
+          '    // 深海焦散海床 + 螢光孢子點',
+          '    float c1 = texture2D(tNoise, vLocal.xz * 0.065 + vec2(uTime * 0.018, uTime * 0.012)).g;',
+          '    float c2 = texture2D(tNoise, vLocal.xz * 0.11 - vec2(uTime * 0.014, uTime * 0.02)).g;',
+          '    float caust = pow(c1 * c2 * 2.2, 1.15);',
+          '    float spore = texture2D(tNoise, vLocal.xz * 0.09 + vec2(0.0, uTime * 0.008)).b;',
+          '    col = mix(vec3(0.04, 0.38, 0.68), vec3(0.18, 0.92, 1.0), caust) * (0.28 + caust * 0.95 + uBass * 0.28);',
+          '    col += vec3(0.45, 0.98, 1.0) * (spore * 1.4 + shockRing * 1.1);',
+          '    alpha = (0.14 + caust * 0.42 + spore * 0.45 + shockRing * 0.55) * edgeFade;',
+          '  } else if (uWorld < 1.5) {',
+          '    // 濕潤鏡面 Outrun 大道 + 遠方地平線霞光倒影 + 透視光軌',
+          '    float speedZ = vLocal.z + uTime * 7.5;',
+          '    float gx = abs(fract(vLocal.x * 0.35 + 0.5) - 0.5);',
+          '    float gz = abs(fract(speedZ * 0.35 + 0.5) - 0.5);',
+          '    float line = max(smoothstep(0.445, 0.492, gx), smoothstep(0.435, 0.492, gz));',
+          '    float wellCalm = mix(0.48, 1.0, smoothstep(2.4, 6.8, abs(vLocal.x)));',
+          '    float farShimmer = smoothstep(4.0, -22.0, vLocal.z);',
+          '    float sunStrip = exp(-pow(vLocal.x * 0.052, 2.0)) * farShimmer * (0.28 + 0.18 * sin(vLocal.z * 2.0 + uTime * 2.8));',
+          '    vec3 refl = mix(vec3(0.96, 0.18, 0.52), vec3(1.0, 0.64, 0.22), farShimmer) * sunStrip;',
+          '    col = mix(vec3(0.92, 0.16, 0.58), vec3(1.0, 0.52, 0.18), smoothstep(6.0, 22.0, abs(vLocal.x))) * line * wellCalm * (0.58 + uBass * 0.38);',
+          '    col += refl * (0.36 * wellCalm + 0.16) + vec3(1.0, 0.82, 0.45) * shockRing * 0.9;',
+          '    alpha = (line * 0.46 * wellCalm + sunStrip * 0.22 + shockRing * 0.5) * edgeFade;',
+          '  } else if (uWorld < 2.5) {',
+          '    // 極光星雲流體等高光絲與雙色星塵漩渦',
+          '    float r1 = texture2D(tNoise, vLocal.xz * 0.045 + vec2(uTime * 0.012, -uTime * 0.008)).r;',
+          '    float r2 = texture2D(tNoise, vLocal.xz * 0.06 - vec2(uTime * 0.01, uTime * 0.014)).a;',
+          '    float contour = pow(abs(sin((r1 + r2) * 14.0)), 10.0);',
+          '    col = mix(vec3(0.06, 0.92, 0.64), vec3(0.68, 0.28, 0.98), smoothstep(0.3, 0.75, r2)) * (0.28 + contour * 0.95 + uBass * 0.3);',
+          '    col += vec3(0.55, 1.0, 0.85) * shockRing * 1.15;',
+          '    alpha = (0.14 + contour * 0.46 + shockRing * 0.55) * edgeFade;',
+          '  } else {',
+          '    // 量子核心極座標星盤能量環 + 放射導流光子線',
+          '    float ang = atan(vLocal.z + 2.0, vLocal.x);',
+          '    float radRing = pow(abs(sin(dist * 1.05 - uTime * 1.2)), 14.0);',
+          '    float spokes = pow(abs(sin(ang * 12.0)), 18.0) * smoothstep(2.0, 14.0, dist);',
+          '    float pulseWave = pow(max(0.0, sin(dist * 0.55 - uTime * 2.8)), 6.0);',
+          '    col = mix(uCol2, uCol1, radRing * 0.7 + pulseWave * 0.3) * (radRing * 0.82 + spokes * 0.62 + pulseWave * 0.36);',
+          '    col += vec3(1.0, 0.92, 0.55) * shockRing * 1.2;',
+          '    alpha = (0.08 + radRing * 0.38 + spokes * 0.30 + pulseWave * 0.22 + shockRing * 0.6) * edgeFade;',
+          '  }',
+          '  gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(6.0)), clamp(alpha, 0.0, 0.9));',
+          '}',
+        ].join('\n'),
       })
-      this.gridMesh = new THREE.Mesh(gridGeo, this.gridMat)
-      this.gridMesh.position.set(0, -6.8, -12)
+      this.gridMat = this.terrainMat
+      this.gridMesh = new THREE.Mesh(gridGeo, this.terrainMat)
+      this.gridMesh.position.set(0, -6.4, -15)
       this.envGroup.add(this.gridMesh)
 
       // 4a. [深海星塵] 發光水母群＋氣泡珠串＋斜射焦散光束
@@ -1300,12 +1502,14 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           fragmentShader: [
             'uniform vec3 uCol; uniform float uGlow; varying float vFrac; varying vec3 vNorm; varying vec3 vView;',
             'void main(){',
-            '  float fres = pow(1.0 - abs(dot(normalize(vNorm), normalize(vView))), 2.1);',
-            '  float coreGlow = smoothstep(0.55, 0.0, vFrac) * 0.12;',
-            '  float skirtFade = smoothstep(1.0, 0.68, vFrac);',
-            '  float alpha = (0.04 + fres * (0.36 + uGlow * 0.3) + coreGlow * (1.0 + uGlow * 2.5)) * skirtFade;',
-            '  vec3 col = mix(uCol, vec3(0.75, 0.96, 1.0), fres * 0.55 + coreGlow + uGlow * 0.2);',
-            '  gl_FragColor = vec4(col, alpha);',
+            '  float fres = pow(1.0 - abs(dot(normalize(vNorm), normalize(vView))), 2.0);',
+            '  float radialRib = pow(0.5 + 0.5 * cos(atan(vNorm.z, vNorm.x) * 16.0), 6.0) * smoothstep(0.05, 0.85, vFrac);',
+            '  float coreGlow = smoothstep(0.58, 0.0, vFrac) * 0.26;',
+            '  float rimGlow = smoothstep(0.68, 0.96, vFrac) * 0.42;',
+            '  float skirtFade = smoothstep(1.0, 0.72, vFrac);',
+            '  float alpha = (0.06 + fres * (0.44 + uGlow * 0.32) + radialRib * 0.28 + coreGlow * (1.0 + uGlow * 2.2) + rimGlow) * skirtFade;',
+            '  vec3 col = mix(uCol, vec3(0.75, 0.98, 1.0), fres * 0.55 + radialRib * 0.35 + coreGlow + rimGlow * 0.5 + uGlow * 0.22);',
+            '  gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(6.0)), clamp(alpha, 0.0, 0.95));',
             '}',
           ].join('\n'),
         })
@@ -1357,14 +1561,14 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           tentMats.push(tMat)
         }
         const spots = [
-          [-8.8,  1.8, -1.2, 0.92],
-          [ 9.0,  2.0, -1.5, 0.88],
-          [-10.6, -1.8, -2.4, 0.78],
-          [ 10.4, -1.5, -2.8, 0.82],
-          [-7.6, -2.8, -5.2, 0.68],
-          [ 8.2,  3.0, -5.5, 0.66],
-          [-5.0,  2.6, -11.5, 0.58],
-          [ 5.4, -1.8, -12.5, 0.56],
+          [-12.2,  2.2, -4.2, 1.05],
+          [ 12.4,  2.5, -4.5, 1.02],
+          [-15.5, -1.6, -6.5, 0.92],
+          [ 15.2, -1.2, -6.8, 0.95],
+          [-10.2, -3.1, -8.5, 0.78],
+          [ 10.6,  3.6, -9.0, 0.76],
+          [-17.5,  3.2, -12.5, 0.72],
+          [ 17.8, -2.6, -13.0, 0.70],
         ]
         const [jx, jy, jz, js] = spots[i]
         jg.position.set(jx, jy, jz)
@@ -1372,125 +1576,220 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         this.biolumeGroup.add(jg)
         this.jellies.push({ group: jg, baseY: jg.position.y, phase: i * 1.15, bellMat, tentMats })
       }
-      // 氣泡珠串 InstancedMesh
-      const bubCount = 48
+      // 氣泡珠串 InstancedMesh（64 顆，自左右珊瑚熱泉蜿蜒升起）
+      const bubCount = 64
       const bubGeo = new THREE.SphereGeometry(0.11, 10, 8)
       const bubMat = new THREE.MeshStandardMaterial({
         color: 0x7dd3fc,
         emissive: 0x06b6d4,
-        emissiveIntensity: 0.45,
+        emissiveIntensity: 0.55,
         roughness: 0.08,
         metalness: 0.1,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.62,
       })
       this.bubbleIM = new THREE.InstancedMesh(bubGeo, bubMat, bubCount)
       this.bubbles = []
       for (let i = 0; i < bubCount; i++) {
         const side = i % 2 === 0 ? -1 : 1
         this.bubbles.push({
-          x: side * (4.8 + Math.random() * 6.5),
+          x: side * (8.5 + Math.random() * 11.5),
           y: (Math.random() - 0.5) * 14,
-          z: -2 - Math.random() * 10,
-          s: 0.45 + Math.random() * 1.15,
-          spd: 0.7 + Math.random() * 1.2,
+          z: -3.5 - Math.random() * 14,
+          s: 0.45 + Math.random() * 1.2,
+          spd: 0.75 + Math.random() * 1.35,
           ph: Math.random() * 6.283,
         })
       }
       this.biolumeGroup.add(this.bubbleIM)
-      // 斜射焦散光束
-      const rayGeo = new THREE.PlaneGeometry(1.9, 18)
-      this.godRayMat = new THREE.MeshBasicMaterial({
-        color: 0x38bdf8,
+
+      // 深海雙翼鬼蝠魟巡游（2 隻 GLSL 振翅滑翔生物螢光剪影）
+      this.mantaMeshes = []
+      const mantaGeo = new THREE.PlaneGeometry(4.8, 2.5, 24, 12)
+      mantaGeo.rotateX(-Math.PI * 0.5)
+      for (let i = 0; i < 2; i++) {
+        const mMat = new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          uniforms: { uTime: { value: 0 }, uPhase: { value: i * 2.4 }, uGlow: { value: 0.45 } },
+          vertexShader: [
+            'uniform float uTime; uniform float uPhase; varying vec2 vUv;',
+            'void main(){',
+            '  vUv = uv;',
+            '  vec3 p = position;',
+            '  float wing = abs(p.x) / 2.4;',
+            '  p.y += sin(uTime * 1.85 + uPhase - wing * 2.1) * wing * wing * 0.75;',
+            '  p.z += wing * 0.45;',
+            '  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);',
+            '}',
+          ].join('\n'),
+          fragmentShader: [
+            'uniform float uGlow; varying vec2 vUv;',
+            'void main(){',
+            '  float x = abs(vUv.x - 0.5) * 2.0;',
+            '  float y = vUv.y - 0.5;',
+            '  float bodyShape = 1.0 - smoothstep(0.0, 0.5 - x * 0.48, abs(y + x * 0.14));',
+            '  float tail = smoothstep(0.04, 0.0, abs(x)) * smoothstep(0.05, 0.48, -y) * 0.85;',
+            '  float mask = max(bodyShape * smoothstep(1.0, 0.82, x), tail);',
+            '  if (mask < 0.03) discard;',
+            '  float spot = pow(0.5 + 0.5 * sin(x * 16.0) * cos(y * 14.0), 4.0);',
+            '  vec3 col = mix(vec3(0.08, 0.52, 0.78), vec3(0.45, 0.96, 1.0), spot * 0.65 + (1.0 - bodyShape) * 0.4) * (0.7 + uGlow * 0.8);',
+            '  gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(4.0)), clamp(mask * 0.58, 0.0, 0.8));',
+            '}',
+          ].join('\n'),
+        })
+        const mm = new THREE.Mesh(mantaGeo, mMat)
+        mm.position.set(i === 0 ? -13.5 : 13.5, i === 0 ? 4.2 : -0.6, i === 0 ? -14.5 : -19.5)
+        mm.scale.setScalar(i === 0 ? 1.15 : 0.92)
+        this.biolumeGroup.add(mm)
+        this.mantaMeshes.push({ mesh: mm, mat: mMat, dir: i === 0 ? 1 : -1, baseY: mm.position.y, phase: i * 2.4 })
+      }
+
+      // 斜射體積海面神光束（7 道柔和羽化漸層光幕）
+      const rayGeo = new THREE.PlaneGeometry(2.6, 22)
+      this.godRayMat = new THREE.ShaderMaterial({
         transparent: true,
-        opacity: 0.045,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         side: THREE.DoubleSide,
+        uniforms: { uOpacity: { value: 0.08 } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: [
+          'uniform float uOpacity; varying vec2 vUv;',
+          'void main(){',
+          '  float hx = sin(vUv.x * 3.14159);',
+          '  float hy = smoothstep(0.0, 0.35, vUv.y) * smoothstep(1.0, 0.65, vUv.y);',
+          '  gl_FragColor = vec4(vec3(0.28, 0.82, 1.0), pow(hx, 2.2) * hy * uOpacity);',
+          '}',
+        ].join('\n'),
       })
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < 7; i++) {
         const ray = new THREE.Mesh(rayGeo, this.godRayMat)
-        ray.position.set(-7.5 + i * 5.0, 2.5, -13)
-        ray.rotation.z = -0.22 + i * 0.14
+        ray.position.set(-16.5 + i * 5.5, 3.2, -14 - (i % 2) * 3.5)
+        ray.rotation.z = -0.26 + i * 0.08
         this.biolumeGroup.add(ray)
       }
       this.envGroup.add(this.biolumeGroup)
 
-      // 4b. [日落霓虹] 掃描線落日＋金屬頻譜光柱（HDR 頂蓋）＋霓虹線框山脈
+      // 4b. [日落霓虹] 寬景地平線巨型半沉落日穹頂＋外翼海岸稜線山脈＋平滑 Outrun 大道
       this.sunsetGroup = new THREE.Group()
-      const sunGeo = new THREE.CircleGeometry(7.2, 64)
+      const sunGeo = new THREE.CircleGeometry(26.0, 96)
       this.sunMat = new THREE.ShaderMaterial({
         transparent: true,
+        depthWrite: false,
         blending: THREE.AdditiveBlending,
         uniforms: { uTime: { value: 0 }, uBass: { value: 0 } },
-        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-        fragmentShader: [
-          'uniform float uTime; uniform float uBass; varying vec2 vUv;',
+        vertexShader: [
+          'varying vec2 vPos;',
           'void main(){',
-          '  float y = vUv.y;',
-          '  float stripe = step(0.18, fract(y * 11.0 - uTime * 0.15)) + step(0.55, y);',
-          '  stripe = clamp(stripe, 0.0, 1.0);',
-          '  vec3 col = mix(vec3(1.0, 0.18, 0.55), vec3(1.0, 0.78, 0.22), y);',
-          '  float edge = smoothstep(0.5, 0.47, length(vUv - 0.5));',
-          '  gl_FragColor = vec4(col * (1.1 + uBass * 0.45), stripe * edge * 0.85);',
+          '  vPos = position.xy;',
+          '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+          '}',
+        ].join('\n'),
+        fragmentShader: [
+          'uniform float uTime; uniform float uBass; varying vec2 vPos;',
+          'void main(){',
+          '  float envY = vPos.y - 6.2;',
+          '  float aboveHoriz = smoothstep(-6.45, -5.85, envY);',
+          '  if (aboveHoriz <= 0.001) discard;',
+          '  float r = length(vPos) / 21.5;',
+          '  float disc = smoothstep(1.0, 0.965, r);',
+          '  float corona = exp(-pow(max(0.0, r - 0.96) * 5.5, 1.5)) * 0.26;',
+          '  float hNorm = clamp((envY + 6.4) / 21.7, 0.0, 1.0);',
+          '  float gapDuty = mix(0.46, 0.0, smoothstep(0.04, 0.76, hNorm));',
+          '  float band = fract(hNorm * 14.0 - uTime * 0.10);',
+          '  float stripe = smoothstep(gapDuty - 0.03, gapDuty + 0.03, band);',
+          '  vec3 lowCol = vec3(0.95, 0.14, 0.44);',
+          '  vec3 midCol = vec3(0.98, 0.36, 0.22);',
+          '  vec3 topCol = vec3(1.0, 0.72, 0.26);',
+          '  vec3 col = mix(lowCol, midCol, smoothstep(0.05, 0.48, hNorm));',
+          '  col = mix(col, topCol, smoothstep(0.42, 0.95, hNorm));',
+          '  float wellVeil = mix(0.42, 0.88, smoothstep(2.6, 8.2, abs(vPos.x)));',
+          '  float alpha = clamp((disc * stripe * 0.82 + corona) * aboveHoriz * wellVeil, 0.0, 0.88);',
+          '  gl_FragColor = vec4(clamp(col * (0.54 + uBass * 0.16), vec3(0.0), vec3(3.0)), alpha);',
           '}',
         ].join('\n'),
       })
       const sunMesh = new THREE.Mesh(sunGeo, this.sunMat)
-      sunMesh.position.set(0, 1.8, -24)
+      sunMesh.position.set(0, -6.2, -35.0)
       this.sunsetGroup.add(sunMesh)
 
-      this.bars = []
-      this.barCaps = []
-      const barGeo = new THREE.BoxGeometry(0.28, 1, 0.28)
-      const capGeo = new THREE.BoxGeometry(0.32, 0.12, 0.32)
-      const capMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.0, 0.5), blending: THREE.AdditiveBlending })
-      for (let i = 0; i < 24; i++) {
-        const side = i < 12 ? -1 : 1
-        const idx = i % 12
-        const colHex = idx % 2 === 0 ? 0xf97316 : 0xec4899
-        const bm = new THREE.MeshStandardMaterial({
-          color: 0x1e1026,
-          emissive: colHex,
-          emissiveIntensity: 0.75,
-          roughness: 0.25,
-          metalness: 0.85,
-        })
-        const bar = new THREE.Mesh(barGeo, bm)
-        bar.position.set(side * (5.2 + idx * 0.68), -3.8, -5.0 - idx * 0.4)
-        this.sunsetGroup.add(bar)
-        const cap = new THREE.Mesh(capGeo, capMat)
-        cap.position.copy(bar.position)
-        this.sunsetGroup.add(cap)
-        this.bars.push(bar)
-        this.barCaps.push(cap)
+      // 合成波遠景無縫薄暮海岸稜線山脈（開闊海灣谷地＋銳利稜線＋霞霧融合）
+      const mtnGeo = new THREE.PlaneGeometry(124, 28, 144, 38)
+      const mtnPos = mtnGeo.attributes.position
+      const smoothS = (a, b, v) => {
+        const t = Math.max(0, Math.min(1, (v - a) / (b - a)))
+        return t * t * (3 - 2 * t)
       }
-      // 合成波左右遠景霓虹線框山脈
-      for (const side of [-1, 1]) {
-        const mGeo = new THREE.PlaneGeometry(18, 14, 12, 10)
-        const mPos = mGeo.attributes.position
-        for (let k = 0; k < mPos.count; k++) {
-          const mx = mPos.getX(k)
-          const my = mPos.getY(k)
-          const ridge = Math.abs(Math.sin(mx * 0.38 + side) * Math.cos(my * 0.32)) * 3.8 + Math.max(0, 1 - Math.abs(mx) / 9) * 1.4
-          mPos.setZ(k, ridge)
-        }
-        mGeo.computeVertexNormals()
-        const mSolid = new THREE.Mesh(mGeo, new THREE.MeshStandardMaterial({ color: 0x14071e, roughness: 0.7, metalness: 0.3 }))
-        const mWire = new THREE.Mesh(mGeo, new THREE.MeshBasicMaterial({ color: side < 0 ? 0xec4899 : 0xf97316, wireframe: true, transparent: true, opacity: 0.42 }))
-        const mg = new THREE.Group()
-        mg.add(mSolid); mg.add(mWire)
-        mg.rotation.x = -Math.PI * 0.5
-        mg.position.set(side * 12.5, -6.2, -16)
-        this.sunsetGroup.add(mg)
+      for (let k = 0; k < mtnPos.count; k++) {
+        const mx = mtnPos.getX(k)
+        const my = mtnPos.getY(k)
+        const ax = Math.abs(mx)
+        const valley = smoothS(21.5, 31.5, ax)
+        const edgeX = smoothS(58.0, 42.0, ax)
+        const edgeZ = smoothS(13.8, 3.0, Math.abs(my))
+        const mask = valley * edgeX * edgeZ
+        const r1 = 1 - Math.abs(Math.sin(mx * 0.14 + my * 0.09 + 0.6))
+        const r2 = Math.pow(1 - Math.abs(Math.sin(mx * 0.27 - my * 0.21 + 1.9)), 1.4)
+        const r3 = 1 - Math.abs(Math.sin(mx * 0.48 + my * 0.37 + 0.3))
+        const h = mask * (0.8 + r1 * 3.1 + r2 * 2.5 + r3 * 0.85)
+        mtnPos.setZ(k, h)
       }
+      mtnGeo.computeVertexNormals()
+      this.sunsetMtnMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: true,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uTime: { value: 0 },
+          uBass: { value: 0 },
+          uShock: { value: 0 },
+        },
+        vertexShader: [
+          'varying float vH; varying vec3 vNorm; varying vec3 vWorld;',
+          'void main(){',
+          '  vH = position.z;',
+          '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+          '  vWorld = wp.xyz;',
+          '  vNorm = normalize(mat3(modelMatrix) * normal);',
+          '  gl_Position = projectionMatrix * viewMatrix * wp;',
+          '}',
+        ].join('\n'),
+        fragmentShader: [
+          'uniform float uTime; uniform float uBass; uniform float uShock;',
+          'varying float vH; varying vec3 vNorm; varying vec3 vWorld;',
+          'void main(){',
+          '  float alpha = smoothstep(0.05, 0.72, vH);',
+          '  if (alpha < 0.02) discard;',
+          '  vec3 n = normalize(vNorm);',
+          '  vec3 toSun = normalize(vec3(0.0, 2.0, -35.0) - vWorld);',
+          '  float sunRim = pow(clamp(dot(n, toSun) * 0.5 + 0.5, 0.0, 1.0), 3.0);',
+          '  float elev = clamp(vH / 6.2, 0.0, 1.0);',
+          '  vec3 haze = vec3(0.38, 0.12, 0.28);',
+          '  vec3 base = mix(vec3(0.28, 0.08, 0.26), vec3(0.11, 0.04, 0.19), pow(elev, 0.8));',
+          '  float contour = pow(abs(sin(vH * 4.8 - uTime * 0.24)), 20.0) * smoothstep(0.6, 2.2, vH);',
+          '  float ridgeLine = pow(1.0 - clamp(n.y, 0.0, 1.0), 2.2) * smoothstep(0.45, 1.9, vH);',
+          '  vec3 warmGlow = mix(vec3(0.95, 0.26, 0.56), vec3(1.0, 0.62, 0.26), sunRim * 0.68 + elev * 0.32);',
+          '  vec3 col = base + warmGlow * (sunRim * 0.45 + contour * (0.46 + uBass * 0.24 + uShock * 0.32) + ridgeLine * 0.28);',
+          '  col = mix(haze, col, smoothstep(0.06, 1.8, vH));',
+          '  gl_FragColor = vec4(clamp(col, vec3(0.0), vec3(4.0)), alpha);',
+          '}',
+        ].join('\n'),
+      })
+      const mtnMesh = new THREE.Mesh(mtnGeo, this.sunsetMtnMat)
+      mtnMesh.rotation.x = -Math.PI * 0.5
+      mtnMesh.position.set(0, -6.42, -28.0)
+      this.sunsetGroup.add(mtnMesh)
       this.envGroup.add(this.sunsetGroup)
 
-      // 4c. [極光星雲] 雙層 GLSL 流動極光布幕＋懸浮切割冰晶簇
+      // 4c. [極光星雲] 四重環場磁力線極光天幕＋斜跨行星六角水晶環帶＋節拍流星雨
       this.auroraGroup = new THREE.Group()
       this.auroraMats = []
-      for (let i = 0; i < 2; i++) {
-        const aGeo = new THREE.PlaneGeometry(36, 12, 48, 8)
+      for (let i = 0; i < 4; i++) {
+        const rad = 25 + i * 3.8
+        const aGeo = new THREE.CylinderGeometry(rad, rad, 11.8, 72, 12, true, Math.PI * 0.60, Math.PI * 0.80)
         const aMat = new THREE.ShaderMaterial({
           transparent: true,
           depthWrite: false,
@@ -1499,117 +1798,275 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           uniforms: {
             uTime: { value: 0 },
             uMid: { value: 0 },
-            uOffset: { value: i * 2.1 },
+            uOffset: { value: i * 1.85 },
+            tNoise: { value: this.atmosTex },
           },
           vertexShader: [
             'uniform float uTime; uniform float uMid; uniform float uOffset; varying vec2 vUv;',
             'void main(){',
             '  vUv = uv;',
             '  vec3 p = position;',
-            '  p.z += sin(p.x * 0.24 + uTime * 0.9 + uOffset) * (1.8 + uMid * 2.6);',
-            '  p.y += uMid * 0.9 * sin(p.x * 0.3 + uOffset);',
-            '  p.y += cos(p.x * 0.16 - uTime * 0.6 + uOffset) * 0.9;',
+            '  float ang = atan(p.z, p.x);',
+            '  float wave = sin(ang * 5.0 + uTime * 0.8 + uOffset) * (1.2 + uMid * 2.1);',
+            '  p.x += cos(ang) * wave;',
+            '  p.z += sin(ang) * wave;',
+            '  p.y += sin(ang * 3.5 - uTime * 0.5 + uOffset) * 1.1;',
             '  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);',
             '}',
           ].join('\n'),
           fragmentShader: [
-            'uniform float uTime; uniform float uMid; uniform float uOffset; varying vec2 vUv;',
+            'uniform float uTime; uniform float uMid; uniform float uOffset; uniform sampler2D tNoise; varying vec2 vUv;',
             'void main(){',
-            '  float vFade = sin(vUv.y * 3.14159);',
-            '  float hFade = smoothstep(0.0, 0.2, vUv.x) * smoothstep(1.0, 0.8, vUv.x);',
-            '  float curtain = 0.5 + 0.5 * sin(vUv.x * 22.0 + uTime * 1.3 + uOffset);',
-            '  vec3 col = mix(vec3(0.08, 0.95, 0.62), vec3(0.68, 0.28, 0.98), vUv.y + curtain * 0.35);',
-            '  float alpha = pow(vFade, 1.6) * hFade * (0.28 + curtain * 0.35 + uMid * 0.55);',
-            '  gl_FragColor = vec4(col, alpha);',
+            '  float vFade = smoothstep(0.0, 0.24, vUv.y) * smoothstep(1.0, 0.58, vUv.y);',
+            '  float hFade = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);',
+            '  float ray1 = texture2D(tNoise, vec2(vUv.x * 5.2 + uTime * 0.04 + uOffset * 0.2, 0.25)).r;',
+            '  float ray2 = 0.5 + 0.5 * sin(vUv.x * 56.0 + uTime * 1.2 + uOffset);',
+            '  float striations = pow(ray1 * 0.72 + ray2 * 0.42, 1.6);',
+            '  vec3 col = mix(vec3(0.06, 0.96, 0.64), vec3(0.66, 0.24, 0.98), smoothstep(0.18, 0.82, vUv.y));',
+            '  col = mix(col, vec3(0.95, 0.34, 0.72), smoothstep(0.65, 0.95, vUv.y) * 0.55);',
+            '  float alpha = vFade * hFade * (0.22 + striations * 0.58 + uMid * 0.35);',
+            '  gl_FragColor = vec4(clamp(col * (0.85 + striations * 0.5), vec3(0.0), vec3(4.0)), clamp(alpha, 0.0, 0.82));',
             '}',
           ].join('\n'),
         })
         const aMesh = new THREE.Mesh(aGeo, aMat)
-        aMesh.position.set(0, 2.2 + i * 1.5, -14 - i * 4.5)
-        aMesh.rotation.x = 0.18
+        aMesh.position.set(0, 2.0 + i * 1.35, -3)
+        aMesh.rotation.y = Math.PI
         this.auroraGroup.add(aMesh)
         this.auroraMats.push(aMat)
       }
-      this.iceCrystals = []
-      const cryGeo = new THREE.OctahedronGeometry(0.45, 0)
-      for (let i = 0; i < 14; i++) {
-        const side = i % 2 === 0 ? -1 : 1
-        const cMat = new THREE.MeshStandardMaterial({
-          color: i % 3 === 0 ? 0x6ee7b7 : 0xc084fc,
-          emissive: i % 3 === 0 ? 0x10b981 : 0x7e22ce,
-          emissiveIntensity: 0.38,
-          roughness: 0.08,
-          metalness: 0.25,
-          transparent: true,
-          opacity: 0.82,
-        })
-        const cm = new THREE.Mesh(cryGeo, cMat)
-        const baseX = side * (5.6 + (i % 4) * 1.4)
-        const baseY = -3.8 + ((i * 1.73) % 7.6)
-        cm.position.set(baseX, baseY, -4 - (i % 5) * 1.8)
-        cm.scale.set(0.65 + (i % 3) * 0.28, 1.15 + (i % 2) * 0.45, 0.65 + (i % 3) * 0.28)
-        this.auroraGroup.add(cm)
-        this.iceCrystals.push({ mesh: cm, baseY, ph: i * 0.9, spd: 0.4 + (i % 4) * 0.18 })
+      // 聯覺流星雨光梭（10 道 InstancedMesh）
+      this.cometIM = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(2.8, 0.08, 0.08),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(0.85, 1.4, 1.25), blending: THREE.AdditiveBlending, transparent: true, opacity: 0.85 }),
+        10
+      )
+      this.comets = []
+      for (let i = 0; i < 10; i++) {
+        this.comets.push({ x: -24, y: 10, z: -12, vx: 0, vy: 0, life: 0, maxLife: 1 })
       }
+      this.cometIM.count = 0
+      this.auroraGroup.add(this.cometIM)
+      this.iceCrystals = []
       this.envGroup.add(this.auroraGroup)
 
-      // 4d. [量子核心] 戴森能量環（附發光節點）＋三層式量子反應爐
+      // 4d. [量子核心] 教堂級全景星盤戴森環＋雙翼同步輻射加速塔＋跨塔電漿光弧
       this.quantumGroup = new THREE.Group()
       this.rings = []
-      const nodeGeo = new THREE.SphereGeometry(0.11, 10, 8)
-      const nodeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.3, 0.6), blending: THREE.AdditiveBlending })
-      for (let i = 0; i < 5; i++) {
-        const rg = new THREE.TorusGeometry(4.2 + i * 1.45, 0.055, 12, 72)
+      const nodeGeo = new THREE.SphereGeometry(0.16, 10, 8)
+      const nodeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.5, 1.35, 0.65), blending: THREE.AdditiveBlending })
+      const dRadii = [7.6, 10.2, 12.8, 15.5, 18.4]
+      for (let i = 0; i < dRadii.length; i++) {
+        const rr = dRadii[i]
+        const rg = new THREE.TorusGeometry(rr, 0.075, 12, 88)
         const rm = new THREE.MeshStandardMaterial({
           color: 0x1e293b,
           emissive: i % 2 === 0 ? 0xfacc15 : 0x38bdf8,
-          emissiveIntensity: 0.65,
+          emissiveIntensity: 0.72,
           roughness: 0.2,
-          metalness: 0.9,
+          metalness: 0.85,
         })
         const ringHolder = new THREE.Group()
         ringHolder.add(new THREE.Mesh(rg, rm))
-        for (let n = 0; n < 4; n++) {
-          const ang = (n / 4) * Math.PI * 2
+        for (let n = 0; n < 8; n++) {
+          const ang = (n / 8) * Math.PI * 2
           const nd = new THREE.Mesh(nodeGeo, nodeMat)
-          nd.position.set(Math.cos(ang) * (4.2 + i * 1.45), Math.sin(ang) * (4.2 + i * 1.45), 0)
+          nd.position.set(Math.cos(ang) * rr, Math.sin(ang) * rr, 0)
           ringHolder.add(nd)
         }
-        ringHolder.position.set(0, 0.2, -6.5 - i * 1.5)
+        ringHolder.position.set(0, 0.4, -12.5 - i * 1.9)
         this.quantumGroup.add(ringHolder)
         this.rings.push(ringHolder)
       }
-      // 三層核心：內層電漿球 + 中層半透明晶體二十面體 + 外層拉絲金測地線籠
+      // 遠景全息電漿奇點＋Fresnel 磁約束力場＋精密三軸金屬星盤陀螺儀（退至 z = -16.5）
       this.coreMesh = new THREE.Group()
-      this.coreMesh.position.set(0, 0.2, -8.5)
-      this.corePlasma = new THREE.Mesh(
-        new THREE.SphereGeometry(1.15, 24, 18),
-        new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 1.25, 0.55), blending: THREE.AdditiveBlending })
-      )
-      this.coreShell = new THREE.Mesh(
-        new THREE.IcosahedronGeometry(2.15, 0),
-        new THREE.MeshStandardMaterial({
-          color: 0x38bdf8,
-          emissive: 0x0284c7,
-          emissiveIntensity: 0.45,
-          roughness: 0.08,
-          metalness: 0.35,
-          transparent: true,
-          opacity: 0.52,
-        })
-      )
-      this.coreMat = new THREE.MeshBasicMaterial({
-        color: 0xfacc15,
-        wireframe: true,
+      this.coreMesh.position.set(0, 0.4, -16.5)
+      this.corePlasmaMat = new THREE.ShaderMaterial({
         transparent: true,
-        opacity: 0.55,
+        depthWrite: false,
         blending: THREE.AdditiveBlending,
+        uniforms: {
+          uTime: { value: 0 },
+          uBass: { value: 0 },
+          tNoise: { value: this.atmosTex },
+        },
+        vertexShader: [
+          'varying vec3 vNorm; varying vec3 vView; varying vec2 vUv;',
+          'void main(){',
+          '  vUv = uv;',
+          '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+          '  vNorm = normalize(normalMatrix * normal);',
+          '  vView = normalize(-mv.xyz);',
+          '  gl_Position = projectionMatrix * mv;',
+          '}',
+        ].join('\n'),
+        fragmentShader: [
+          'uniform float uTime; uniform float uBass; uniform sampler2D tNoise;',
+          'varying vec3 vNorm; varying vec3 vView; varying vec2 vUv;',
+          'void main(){',
+          '  float ndv = clamp(dot(normalize(vNorm), normalize(vView)), 0.0, 1.0);',
+          '  float n1 = texture2D(tNoise, vUv * 2.4 + vec2(uTime * 0.06, -uTime * 0.04)).r;',
+          '  float n2 = texture2D(tNoise, vUv * 3.6 - vec2(uTime * 0.05, uTime * 0.07)).a;',
+          '  float turb = 0.68 + 0.32 * (n1 * 0.6 + n2 * 0.4);',
+          '  float core = pow(ndv, 3.6);',
+          '  float corona = pow(ndv, 1.45) * turb;',
+          '  vec3 col = mix(vec3(0.14, 0.68, 1.0), vec3(1.0, 0.88, 0.48), smoothstep(0.15, 0.85, core + n1 * 0.25));',
+          '  col = mix(col, vec3(1.0, 0.98, 0.92), core * 0.78);',
+          '  float alpha = clamp(corona * (0.72 + uBass * 0.25), 0.0, 0.92);',
+          '  gl_FragColor = vec4(clamp(col * (0.95 + uBass * 0.35), vec3(0.0), vec3(4.2)), alpha);',
+          '}',
+        ].join('\n'),
       })
-      this.coreCage = new THREE.Mesh(new THREE.IcosahedronGeometry(3.0, 1), this.coreMat)
-      this.coreMesh.add(this.corePlasma)
-      this.coreMesh.add(this.coreShell)
-      this.coreMesh.add(this.coreCage)
+      this.corePlasma = new THREE.Mesh(new THREE.SphereGeometry(1.55, 36, 28), this.corePlasmaMat)
+
+      this.coreShellMat = new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.FrontSide,
+        uniforms: {
+          uTime: { value: 0 },
+          uBass: { value: 0 },
+        },
+        vertexShader: [
+          'varying vec3 vNorm; varying vec3 vView; varying vec2 vUv;',
+          'void main(){',
+          '  vUv = uv;',
+          '  vec4 mv = modelViewMatrix * vec4(position, 1.0);',
+          '  vNorm = normalize(normalMatrix * normal);',
+          '  vView = normalize(-mv.xyz);',
+          '  gl_Position = projectionMatrix * mv;',
+          '}',
+        ].join('\n'),
+        fragmentShader: [
+          'uniform float uTime; uniform float uBass;',
+          'varying vec3 vNorm; varying vec3 vView; varying vec2 vUv;',
+          'void main(){',
+          '  float ndv = clamp(dot(normalize(vNorm), normalize(vView)), 0.0, 1.0);',
+          '  float fres = pow(1.0 - ndv, 2.7);',
+          '  float bands = pow(0.5 + 0.5 * sin(vUv.y * 28.0 - uTime * 2.2), 6.0) * 0.35;',
+          '  float lon = pow(0.5 + 0.5 * sin(vUv.x * 24.0 + uTime * 0.8), 8.0) * 0.22;',
+          '  vec3 col = mix(vec3(0.18, 0.72, 1.0), vec3(0.98, 0.82, 0.36), bands * 0.7);',
+          '  float alpha = clamp(fres * (0.68 + bands + lon + uBass * 0.22), 0.0, 0.85);',
+          '  gl_FragColor = vec4(clamp(col * (0.95 + uBass * 0.25), vec3(0.0), vec3(3.6)), alpha);',
+          '}',
+        ].join('\n'),
+      })
+      this.coreShell = new THREE.Mesh(new THREE.SphereGeometry(2.35, 40, 30), this.coreShellMat)
+
+      this.coreMat = new THREE.MeshStandardMaterial({
+        color: 0x334155,
+        emissive: 0xfacc15,
+        emissiveIntensity: 0.68,
+        roughness: 0.2,
+        metalness: 0.85,
+        transparent: true,
+        opacity: 0.74,
+      })
+      this.coreCage = new THREE.Group()
+      const gyroGeo = new THREE.TorusGeometry(3.15, 0.042, 12, 84)
+      const gyroBeadGeo = new THREE.SphereGeometry(0.075, 8, 6)
+      const gyroBeadMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.25, 0.58), blending: THREE.AdditiveBlending })
+      const gyroAngles = [
+        [0.45, 0.1, 0],
+        [-0.75, 1.05, 0.4],
+        [1.15, -0.55, -0.35],
+      ]
+      for (let g = 0; g < gyroAngles.length; g++) {
+        const gh = new THREE.Group()
+        gh.add(new THREE.Mesh(gyroGeo, this.coreMat))
+        for (let b = 0; b < 4; b++) {
+          const ang = (b / 4) * Math.PI * 2
+          const bead = new THREE.Mesh(gyroBeadGeo, gyroBeadMat)
+          bead.position.set(Math.cos(ang) * 3.15, Math.sin(ang) * 3.15, 0)
+          gh.add(bead)
+        }
+        gh.rotation.set(gyroAngles[g][0], gyroAngles[g][1], gyroAngles[g][2])
+        this.coreCage.add(gh)
+      }
+      this.coreMesh.add(this.corePlasma, this.coreShell, this.coreCage)
       this.quantumGroup.add(this.coreMesh)
+
+      // 40 枚多切面半透明清漆水晶雙錐（三色階切面頂點色＋Fresnel 晶稜光暈＋景深霧化融合）
+      const buildQuantumShardGeo = () => {
+        const base = new THREE.OctahedronGeometry(0.24, 0)
+        base.scale(0.56, 1.48, 0.56)
+        const geo = base.toNonIndexed()
+        base.dispose()
+        geo.computeVertexNormals()
+        const pos = geo.attributes.position
+        const nrm = geo.attributes.normal
+        const cols = new Float32Array(pos.count * 3)
+        for (let i = 0; i < pos.count; i++) {
+          const ny = nrm.getY(i)
+          const nx = nrm.getX(i)
+          const lum = ny > 0.35 ? 1.18 : ny < -0.35 ? 0.72 : (nx > 0 ? 1.02 : 0.84)
+          cols[i * 3] = lum
+          cols[i * 3 + 1] = lum
+          cols[i * 3 + 2] = lum
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(cols, 3))
+        return geo
+      }
+      this.qShardMat = new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+        roughness: 0.08,
+        metalness: 0.16,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        envMapIntensity: 1.55,
+        transparent: true,
+        opacity: 0.74,
+        depthWrite: false,
+      })
+      this.qShardMat.customProgramCacheKey = () => 'tet-quantum-shard-v1'
+      this.qShardMat.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vQsNrm;\nvarying vec3 vQsView;\nvarying float vQsDist;')
+          .replace(
+            '#include <project_vertex>',
+            [
+              '#include <project_vertex>',
+              'vQsNrm = normalize(normal);',
+              'mat3 qsMV = mat3(modelViewMatrix);',
+              '#ifdef USE_INSTANCING',
+              '  qsMV = qsMV * mat3(instanceMatrix);',
+              '#endif',
+              'vQsView = normalize(transpose(qsMV) * (-mvPosition.xyz));',
+              'vQsDist = -mvPosition.z;',
+            ].join('\n')
+          )
+        shader.fragmentShader = shader.fragmentShader
+          .replace('#include <common>', '#include <common>\nvarying vec3 vQsNrm;\nvarying vec3 vQsView;\nvarying float vQsDist;')
+          .replace(
+            '#include <emissivemap_fragment>',
+            [
+              '#include <emissivemap_fragment>',
+              'float qsFres = pow(1.0 - abs(dot(normalize(vQsNrm), normalize(vQsView))), 2.1);',
+              'float qsFade = smoothstep(32.0, 12.0, vQsDist);',
+              'vec3 qsTint = clamp(diffuseColor.rgb, vec3(0.05), vec3(1.4));',
+              'totalEmissiveRadiance += clamp(qsTint * (0.28 + qsFres * 0.78) * qsFade, vec3(0.0), vec3(1.6));',
+              'diffuseColor.a *= mix(0.32, 1.0, qsFade);',
+            ].join('\n')
+          )
+      }
+      this.quantumShardsIM = new THREE.InstancedMesh(buildQuantumShardGeo(), this.qShardMat, 40)
+      this.qShardMeta = []
+      for (let i = 0; i < 40; i++) {
+        const side = i < 20 ? -1 : 1
+        this.qShardMeta.push({
+          x: side * (9.2 + Math.random() * 12.5),
+          y: -4.5 + Math.random() * 10.5,
+          z: -4.5 - Math.random() * 14.0,
+          sc: 0.55 + Math.random() * 0.85,
+          ph: i * 0.85,
+        })
+        this._tmpCol.setHex(i % 2 === 0 ? 0xfacc15 : 0x38bdf8)
+        this.quantumShardsIM.setColorAt(i, this._tmpCol)
+      }
+      if (this.quantumShardsIM.instanceColor) this.quantumShardsIM.instanceColor.needsUpdate = true
+      this.quantumGroup.add(this.quantumShardsIM)
       this.envGroup.add(this.quantumGroup)
 
       // 5. 3D 實體透視棋盤系統（boardRig：1 unit = 1 cell，與 #tet-cv 像素級對齊）
@@ -2498,7 +2955,12 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.skyMat.uniforms.uBg.value.setHex(w.bg)
       this.pMat.uniforms.uCol1.value.setHex(w.c1)
       this.pMat.uniforms.uCol2.value.setHex(w.c2)
-      this.gridMat.color.setHex(w.c2)
+      this.skyMat.uniforms.uWorld.value = this.worldIdx
+      if (this.terrainMat) {
+        this.terrainMat.uniforms.uWorld.value = this.worldIdx
+        this.terrainMat.uniforms.uCol1.value.setHex(w.c1)
+        this.terrainMat.uniforms.uCol2.value.setHex(w.c2)
+      }
       this.rimLight.color.setHex(w.c1).lerp(new THREE.Color(0xfff7ed), 0.55)
       if (this.wellBackMat) this.wellBackMat.color.setHex(prof.wellTint || 0x0c2d48)
       this.wellGridMat.color.setHex(w.c1)
@@ -2532,6 +2994,29 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.shake = Math.min(0.45, this.shake + shake)
     }
 
+    triggerWorldShock(amp = 1.0) {
+      this.worldShockR = 2.5
+      this.worldShockAmp = Math.min(2.0, Math.max(this.worldShockAmp * 0.5, amp))
+      if (this.worldIdx === 2 && this.comets) {
+        const spawnN = amp >= 1.1 ? 4 : 2
+        let spawned = 0
+        for (let i = 0; i < this.comets.length && spawned < spawnN; i++) {
+          const cm = this.comets[i]
+          if (cm.life <= 0) {
+            const fromLeft = Math.random() < 0.5
+            cm.x = fromLeft ? -26 : 26
+            cm.y = 3.5 + Math.random() * 6.5
+            cm.z = -9 - Math.random() * 10
+            cm.vx = (fromLeft ? 1 : -1) * (20 + Math.random() * 12)
+            cm.vy = -(4.5 + Math.random() * 4.0)
+            cm.maxLife = 0.9 + Math.random() * 0.5
+            cm.life = cm.maxLife
+            spawned++
+          }
+        }
+      }
+    }
+
     render(t, dt, energy, inZone, waveSpeed = 1.0, boardState = null, previewState = null) {
       if (!this.ready) return
       this.inZone = inZone
@@ -2554,8 +3039,14 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.pulse *= Math.pow(0.08, dt)
       this.shake *= Math.pow(0.015, dt)
 
-      this.skyMat.uniforms.uTime.value = t
+      const tWrap = t % 6283.185
+      this.worldShockR += dt * 26 * (inZone ? 0.45 : 1.0)
+      this.worldShockAmp *= Math.pow(0.06, dt)
+      this.skyMat.uniforms.uTime.value = tWrap
       this.skyMat.uniforms.uBass.value = bass * 0.7 + kick * 0.4
+      this.skyMat.uniforms.uWorld.value = this.worldIdx
+      this.skyMat.uniforms.uShock.value = this.worldShockAmp
+      this.skyMat.uniforms.uZone.value = inZone ? 1 : 0
       this.rimLight.intensity = 1.05 + bass * 0.55 + kick * 0.45
       this.wellGridMat.opacity = 0.11 + bass * 0.09 + kick * 0.08
       if (this.outerBlockMat) {
@@ -2574,23 +3065,23 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       }
       pos.needsUpdate = true
       this.particles.rotation.y += dt * 0.04 * speedScale
-      this.pMat.uniforms.uTime.value = t
+      this.pMat.uniforms.uTime.value = tWrap
       this.pMat.uniforms.uBass.value = bass * 0.6 + flux * 0.5 + kick * 0.3
       this.pMat.uniforms.uPulse.value = this.pulse
 
-      // 起伏海床／霓虹網格
-      const gPos = this.gridMesh.geometry.attributes.position
-      const gArr = gPos.array
-      for (let i = 0; i < gArr.length; i += 3) {
-        const gx = gArr[i]
-        const gz = gArr[i + 2]
-        const wave = Math.sin(gx * 0.28 + t * 1.4 * speedScale) * Math.cos(gz * 0.28 + t * 1.1 * speedScale)
-        gArr[i + 1] = wave * (0.65 + bass * 1.3 + flux * 1.0 + kick * 0.5 + this.pulse * 0.9)
+      // 更新四態專屬程序化地景 Uniforms
+      if (this.terrainMat) {
+        this.terrainMat.uniforms.uTime.value = tWrap
+        this.terrainMat.uniforms.uBass.value = bass
+        this.terrainMat.uniforms.uPulse.value = this.pulse
+        this.terrainMat.uniforms.uWorld.value = this.worldIdx
+        this.terrainMat.uniforms.uShockR.value = this.worldShockR
+        this.terrainMat.uniforms.uShockAmp.value = this.worldShockAmp
       }
-      gPos.needsUpdate = true
-      this.gridMat.opacity = 0.14 + bass * 0.14 + kick * 0.28 + this.pulse * 0.18
 
-      // 專屬世界動畫
+      // 專屬全景世界動畫
+      const obj = this._tmpObj
+      const wCol = this._tmpCol
       if (this.worldIdx === 0) {
         for (const j of this.jellies) {
           const bob = Math.sin(t * 0.72 * speedScale + j.phase)
@@ -2599,67 +3090,119 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           j.group.position.y = j.baseY + bob * 0.4 + swell * 0.22 + tw * 0.14
           j.group.rotation.y += dt * 0.10 * speedScale
           const contract = bob * 0.6 + swell * 0.45 + tw * 1.5
-          j.bellMat.uniforms.uGlow.value = swell * 0.45 + tw * 1.3
-          j.bellMat.uniforms.uTime.value = t * speedScale
+          j.bellMat.uniforms.uGlow.value = swell * 0.45 + tw * 1.3 + this.worldShockAmp * 0.65
+          j.bellMat.uniforms.uTime.value = tWrap * speedScale
           j.bellMat.uniforms.uContract.value = contract
           for (const tm of j.tentMats) {
-            tm.uniforms.uTime.value = t * speedScale
+            tm.uniforms.uTime.value = tWrap * speedScale
             tm.uniforms.uContract.value = contract
           }
         }
-        const obj = this._tmpObj
         for (let i = 0; i < this.bubbles.length; i++) {
           const b = this.bubbles[i]
           b.y += b.spd * dt * speedScale
-          if (b.y > 7.8) b.y = -7.8
-          obj.position.set(b.x + Math.sin(t * 1.2 + b.ph) * 0.25, b.y, b.z)
+          if (b.y > 8.6) b.y = -7.8
+          obj.position.set(b.x + Math.sin(t * 1.2 + b.ph) * 0.28, b.y, b.z)
           obj.rotation.set(0, 0, 0)
           obj.scale.setScalar(b.s)
           obj.updateMatrix()
           this.bubbleIM.setMatrixAt(i, obj.matrix)
         }
         this.bubbleIM.instanceMatrix.needsUpdate = true
-        this.godRayMat.opacity = 0.038 + bass * 0.025 + this.pulse * 0.02
+        if (this.mantaMeshes) {
+          for (const mt of this.mantaMeshes) {
+            mt.mesh.position.x += mt.dir * dt * 1.35 * speedScale
+            if (mt.mesh.position.x > 26) mt.mesh.position.x = -26
+            else if (mt.mesh.position.x < -26) mt.mesh.position.x = 26
+            mt.mesh.position.y = mt.baseY + Math.sin(t * 0.6 + mt.phase) * 0.85
+            mt.mesh.rotation.y = mt.dir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5
+            mt.mat.uniforms.uTime.value = tWrap
+            mt.mat.uniforms.uGlow.value = 0.4 + bass * 0.4 + this.worldShockAmp * 0.5
+          }
+        }
+        if (this.godRayMat && this.godRayMat.uniforms) {
+          this.godRayMat.uniforms.uOpacity.value = 0.08 + bass * 0.045 + this.pulse * 0.04 + this.worldShockAmp * 0.04
+        }
       } else if (this.worldIdx === 1) {
-        this.sunMat.uniforms.uTime.value = t
-        this.sunMat.uniforms.uBass.value = bass
-        for (let i = 0; i < this.bars.length; i++) {
-          const bar = this.bars[i]
-          const cap = this.barCaps[i]
-          const idx = i % 12
-          const h = 0.9 + (idx % 2 === 0 ? bass : mid) * (5.2 - idx * 0.28) + kick * 1.6 + flux * 1.2 + this.pulse * 1.3
-          const ch = Math.max(0.4, h)
-          bar.scale.y = ch
-          bar.position.y = -4.6 + ch * 0.5
-          if (cap) cap.position.set(bar.position.x, -4.6 + ch + 0.08, bar.position.z)
+        this.sunMat.uniforms.uTime.value = tWrap
+        this.sunMat.uniforms.uBass.value = bass + this.worldShockAmp * 0.35
+        if (this.sunsetMtnMat) {
+          this.sunsetMtnMat.uniforms.uTime.value = tWrap
+          this.sunsetMtnMat.uniforms.uBass.value = bass
+          this.sunsetMtnMat.uniforms.uShock.value = this.worldShockAmp
         }
       } else if (this.worldIdx === 2) {
-        this.auroraT += dt * (1 + kick * 1.0 + flux * 0.6) * speedScale
+        this.auroraT = (this.auroraT + dt * (1 + kick * 1.0 + flux * 0.6) * speedScale) % 6283.185
         for (const am of this.auroraMats) {
           am.uniforms.uTime.value = this.auroraT
-          am.uniforms.uMid.value = mid * 0.6 + bass * 0.6 + kick * 1.1 + this.pulse * 0.5
+          am.uniforms.uMid.value = mid * 0.6 + bass * 0.6 + kick * 1.0 + this.pulse * 0.45 + this.worldShockAmp * 0.55
         }
-        for (const c of this.iceCrystals) {
-          c.mesh.position.y = c.baseY + Math.sin(t * c.spd + c.ph) * 0.45
-          c.mesh.rotation.y += dt * (0.4 + kick * 0.8) * speedScale
-          c.mesh.rotation.x += dt * 0.2 * speedScale
+        if (this.cometIM && this.comets) {
+          let cCnt = 0
+          for (let i = 0; i < this.comets.length; i++) {
+            const cm = this.comets[i]
+            if (cm.life <= 0) {
+              if (Math.random() < dt * 0.25) {
+                const fromLeft = Math.random() < 0.5
+                cm.x = fromLeft ? -26 : 26
+                cm.y = 4.0 + Math.random() * 6.0
+                cm.z = -10 - Math.random() * 9
+                cm.vx = (fromLeft ? 1 : -1) * (18 + Math.random() * 10)
+                cm.vy = -(3.8 + Math.random() * 3.5)
+                cm.maxLife = 1.05
+                cm.life = cm.maxLife
+              }
+              continue
+            }
+            cm.life -= dt
+            cm.x += cm.vx * dt
+            cm.y += cm.vy * dt
+            const frac = Math.max(0.05, cm.life / cm.maxLife)
+            obj.position.set(cm.x, cm.y, cm.z)
+            obj.rotation.set(0, 0, Math.atan2(cm.vy, cm.vx))
+            obj.scale.set(frac * 1.4, frac, 1)
+            obj.updateMatrix()
+            this.cometIM.setMatrixAt(cCnt, obj.matrix)
+            cCnt++
+          }
+          this.cometIM.count = cCnt
+          this.cometIM.instanceMatrix.needsUpdate = true
         }
       } else if (this.worldIdx === 3) {
         for (let i = 0; i < this.rings.length; i++) {
           const ring = this.rings[i]
-          const s = 1 + bass * 0.14 + flux * 0.28 + kick * (0.24 - i * 0.03) + this.pulse * 0.12 + Math.sin(t * 2 + i) * 0.03
+          const s = 1 + bass * 0.08 + flux * 0.14 + kick * (0.14 - i * 0.02) + this.pulse * 0.08 + Math.sin(t * 1.6 + i) * 0.02
           ring.scale.set(s, s, 1)
-          ring.rotation.x = Math.sin(t * 0.4 + i) * 0.35
-          ring.userData.spin = (ring.userData.spin || 0) + dt * (0.16 + i * 0.06 + kick * 0.6) * speedScale
+          ring.rotation.x = Math.sin(t * 0.32 + i) * 0.38
+          ring.userData.spin = (ring.userData.spin || 0) + dt * (0.12 + i * 0.05 + kick * 0.45) * speedScale
           ring.rotation.z = ring.userData.spin * (i % 2 === 0 ? 1 : -1)
         }
-        this.coreCage.rotation.x += dt * 0.3 * speedScale
-        this.coreCage.rotation.y += dt * 0.45 * speedScale
-        this.coreShell.rotation.y -= dt * 0.55 * speedScale
-        this.coreShell.rotation.z += dt * 0.28 * speedScale
-        const cs = 1 + bass * 0.18 + flux * 0.22 + kick * 0.32 + this.pulse * 0.18
+        this.coreCage.rotation.x += dt * 0.25 * speedScale
+        this.coreCage.rotation.y += dt * 0.38 * speedScale
+        this.coreShell.rotation.y -= dt * 0.45 * speedScale
+        this.coreShell.rotation.z += dt * 0.22 * speedScale
+        const cs = 1 + bass * 0.14 + flux * 0.16 + kick * 0.22 + this.pulse * 0.14
         this.coreMesh.scale.setScalar(cs)
-        this.coreMat.opacity = Math.min(1, 0.32 + kick * 0.45 + flux * 0.2 + this.pulse * 0.18)
+        this.coreMat.opacity = Math.min(0.9, 0.56 + kick * 0.25 + this.pulse * 0.14)
+        if (this.corePlasmaMat) {
+          this.corePlasmaMat.uniforms.uTime.value = tWrap
+          this.corePlasmaMat.uniforms.uBass.value = bass + this.worldShockAmp * 0.35
+        }
+        if (this.coreShellMat) {
+          this.coreShellMat.uniforms.uTime.value = tWrap
+          this.coreShellMat.uniforms.uBass.value = bass + this.worldShockAmp * 0.35
+        }
+        if (this.quantumShardsIM && this.qShardMeta) {
+          for (let i = 0; i < this.qShardMeta.length; i++) {
+            const qs = this.qShardMeta[i]
+            obj.position.set(qs.x, qs.y + Math.sin(t * 1.15 + qs.ph) * 0.5, qs.z)
+            obj.rotation.set(t * 0.45 + qs.ph, t * 0.72 + qs.ph, 0)
+            obj.scale.setScalar(qs.sc * (1 + kick * 0.18 + this.worldShockAmp * 0.18))
+            obj.updateMatrix()
+            this.quantumShardsIM.setMatrixAt(i, obj.matrix)
+          }
+          this.quantumShardsIM.instanceMatrix.needsUpdate = true
+        }
       }
 
       // 環境群組反向視差耦合（強化前景寶石 -> 厚方塊 -> 井底 -> 宇宙背景四層運動視差）
@@ -2678,13 +3221,13 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         this.quadMesh.material = this.blurMat
         this.blurMat.uniforms.tDiffuse.value = this.rtScene.texture
         this.blurMat.uniforms.uThreshold.value = 0.92
-        this.blurMat.uniforms.uDir.value.set(2.2, 0)
+        this.blurMat.uniforms.uDir.value.set(1.1, 0)
         this.renderer.setRenderTarget(this.rtBloomA)
         this.renderer.render(this.quadScene, this.quadCam)
 
         this.blurMat.uniforms.tDiffuse.value = this.rtBloomA.texture
         this.blurMat.uniforms.uThreshold.value = 0.0
-        this.blurMat.uniforms.uDir.value.set(0, 2.2)
+        this.blurMat.uniforms.uDir.value.set(0, 1.1)
         this.renderer.setRenderTarget(this.rtBloomB)
         this.renderer.render(this.quadScene, this.quadCam)
 
@@ -3381,6 +3924,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     zoneLines = 0
     audio.playSfx('zone_in')
       bg3d.triggerPulse(1.4, 0.3)
+      bg3d.triggerWorldShock(1.6)
       bg3d.kickCamera({ dolly: 2.8, pitch: -0.14, roll: 0.18 })
       bg3d.triggerShockwave3D(4.5, 10, '#38bdf8', 7.2, 0)
     clearFlash = 0.3
@@ -3409,6 +3953,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     }
     audio.playSfx('zone_out')
     bg3d.triggerPulse(1.6, 0.4)
+    bg3d.triggerWorldShock(1.6)
     clearFlash = Math.max(clearFlash, 0.45)
     if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, 0.4)
     if (cleared > 0) {
@@ -3623,6 +4168,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       if (b2bActive) audio.playSfx('b2b')
 
       bg3d.triggerPulse(0.45 + cleared * 0.28 + (tSpin ? 0.35 : 0) + (pc ? 0.8 : 0), 0.08 + cleared * 0.07)
+      bg3d.triggerWorldShock(pc ? 1.85 : (cleared >= 4 || tSpin ? 1.35 : 0.65 + cleared * 0.2))
       bg3d.kickCamera({
         dolly: pc ? 3.8 : (cleared >= 4 || tSpin ? 2.4 : 0.9 + cleared * 0.35),
         pitch: -0.10 - cleared * 0.025,
@@ -3818,6 +4364,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     }))
     audio.playSfx('drop', dist)
     bg3d.triggerPulse(0.32 + Math.min(0.5, dist * 0.025), 0.06)
+    bg3d.triggerWorldShock(0.32 + Math.min(0.35, dist * 0.02))
     lockPiece()
   }
 

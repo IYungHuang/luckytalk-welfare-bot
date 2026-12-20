@@ -147,6 +147,26 @@ describe('Tetris Effect 3D Upgrade', () => {
 		expect(arcadeSrc).not.toMatch(/\.tet-wing\{[^}]*backdrop-filter/)
 	})
 
+	it('includes panoramic 4-world environments, procedural terrain shader, and world shockwaves', () => {
+		expect(TETRIS_CLIENT_JS).toContain('makeAtmosNoiseTexture')
+		expect(TETRIS_CLIENT_JS).toContain('terrainMat')
+		expect(TETRIS_CLIENT_JS).toContain('triggerWorldShock')
+		expect(TETRIS_CLIENT_JS).toContain('mantaMeshes')
+		expect(TETRIS_CLIENT_JS).toContain('cometIM')
+		expect(TETRIS_CLIENT_JS).toContain('quantumShardsIM')
+		expect(TETRIS_CLIENT_JS).toContain('skyStarLayer')
+		expect(TETRIS_CLIENT_JS).toContain('sunsetMtnMat')
+		expect(TETRIS_CLIENT_JS).toContain('corePlasmaMat')
+		expect(TETRIS_CLIENT_JS).toContain('coreShellMat')
+		expect(TETRIS_CLIENT_JS).toContain('buildQuantumShardGeo')
+		expect(TETRIS_CLIENT_JS).toContain('tet-quantum-shard-v1')
+		// Removed coarse pillars, cones, buildings, and pylons
+		expect(TETRIS_CLIENT_JS).not.toContain('coralIM')
+		expect(TETRIS_CLIENT_JS).not.toContain('cityIM')
+		expect(TETRIS_CLIENT_JS).not.toContain('crystalRingIM')
+		expect(TETRIS_CLIENT_JS).not.toContain('pylonIM')
+	})
+
 	it('includes 3-act collapse failure animation, shockwaves, and uFail shader', () => {
 		expect(TETRIS_CLIENT_JS).toContain('triggerFailureCollapse')
 		expect(TETRIS_CLIENT_JS).toContain('deathCells')
