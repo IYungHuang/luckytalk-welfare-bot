@@ -1557,6 +1557,10 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   let goalProgress = 0
   let goalWon = false
 
+  // 每日挑戰：固定 seed（同一天所有人的 7-bag 順序相同）
+  let dailyMode = false
+  let bagRand = Math.random
+
   // 視覺粒子與光束
   const sparks = []
   const beams = []
@@ -1569,7 +1573,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   function refillBag() {
     const arr = [0, 1, 2, 3, 4, 5, 6]
     for (let i = arr.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1))
+      const j = Math.floor(bagRand() * (i + 1))
       ;[arr[i], arr[j]] = [arr[j], arr[i]]
     }
     bag.push(...arr)
@@ -1696,6 +1700,11 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       gm.textContent = goalMode
         ? (goalStage >= 1 ? '🎯 目標開 ' + goalStage + '/' + GOALS.length : '🎯 目標開 ✓ 達成')
         : '🎯 目標：關'
+    }
+    const dm = $('tet-daily')
+    if (dm) {
+      dm.classList.toggle('pri', dailyMode)
+      dm.textContent = dailyMode ? '📅 每日開 ' + todayLabel() : '📅 每日挑戰'
     }
     const w = WORLDS[worldIdx]
     if ($('tet-world-lbl')) $('tet-world-lbl').textContent = w.name
@@ -1852,6 +1861,56 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       goalStage = 0
       goalProgress = 0
       goalDeadline = 0
+    }
+    updateHud()
+  }
+
+  // ── 每日挑戰（固定 seed 7-bag）──
+  function mulberry32(a) {
+    return function () {
+      a |= 0
+      a = (a + 0x6d2b79f5) | 0
+      let t = Math.imul(a ^ (a >>> 15), 1 | a)
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+    }
+  }
+  function todaySeed() {
+    const d = new Date()
+    return ((d.getFullYear() * 100 + d.getMonth() + 1) * 100 + d.getDate()) ^ 0x9e3779b9
+  }
+  function todayLabel() {
+    const d = new Date()
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0')
+  }
+  function dailySequence(n) {
+    const r = mulberry32(todaySeed())
+    const b = []
+    const out = []
+    for (let i = 0; i < n; i++) {
+      if (b.length === 0) {
+        const arr = [0, 1, 2, 3, 4, 5, 6]
+        for (let k = arr.length - 1; k > 0; k--) {
+          const j = Math.floor(r() * (k + 1))
+          ;[arr[k], arr[j]] = [arr[j], arr[k]]
+        }
+        b.push(...arr)
+      }
+      out.push(b.shift())
+    }
+    return out
+  }
+  function setDailyMode(on) {
+    dailyMode = !!on
+    if (on) {
+      bagRand = mulberry32(todaySeed())
+      setGoalMode(true)
+      if (!running) startGame()
+      showCallout('📅 每日挑戰 ' + todayLabel() + '（固定出題）')
+    } else {
+      bagRand = Math.random
+      setGoalMode(false)
+      showCallout('每日挑戰已關閉')
     }
     updateHud()
   }
@@ -2073,6 +2132,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       goalProgress = 0
       goalDeadline = GOALS[goalStage - 1].time
     }
+    // 每日挑戰：每次重開都從同一天的固定出題順序開始
+    if (dailyMode) bagRand = mulberry32(todaySeed())
     sparks.length = 0
     beams.length = 0
     hitPause = 0
@@ -2459,6 +2520,10 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     if (on && !running) startGame()
     else if (!on) showCallout('目標模式已關閉')
   }
+  if ($('tet-daily')) $('tet-daily').onclick = (e) => {
+    e.currentTarget?.blur?.()
+    setDailyMode(!dailyMode)
+  }
   function syncTetPrefsUi() {
     if ($('tet-fx-btn')) $('tet-fx-btn').textContent = bg3d.highQuality ? '✨ 高畫質' : '⚡ 節能'
     if ($('tet-mute-btn')) $('tet-mute-btn').textContent = audio.muted ? '🔇 靜音' : '🔊 音樂'
@@ -2764,6 +2829,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     goalDeadline: Math.round(goalDeadline * 10) / 10,
     goalProgress,
     goalWon,
+    dailyMode,
+    dailyLabel: todayLabel(),
   })
 
   // QA 用目標模式測試輔助（跳過實際消行直接驗收/倒數歸零）
@@ -2776,6 +2843,20 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       return goalStage === 0 ? 'won' : 'stage-' + goalStage
     },
     setDeadline: (s) => { goalDeadline = Math.max(0, Number(s) || 0); updateHud() },
+  }
+
+  // QA 用每日挑戰測試輔助（固定 seed 的出題序列）
+  window.__TETRIS_DAILY_TEST__ = {
+    on: () => dailyMode,
+    seed: () => todaySeed(),
+    // 從固定 seed 重算前 n 個出題（不影響實際棋盤）
+    sequence: (n) => dailySequence(Number(n) || 14).join(''),
+    // 實際已發出的當前方塊＋ NEXT 隊列（用於比對確定性）
+    dealt: () => {
+      const d = [cur ? cur.i : -1]
+      for (let i = 0; i < nextQueue.length; i++) d.push(nextQueue[i])
+      return d.join('')
+    },
   }
 
   updateHud()

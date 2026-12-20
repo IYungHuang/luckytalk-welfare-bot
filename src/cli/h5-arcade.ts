@@ -1593,6 +1593,7 @@ const ARCADE_HTML = `<!doctype html>
           <div class="row" style="justify-content:flex-start;margin-top:6px">
             <button class="btn sm" id="tet-goal">+10目標</button>
             <button class="btn sm" id="tet-goalmode">🎯 目標：關</button>
+            <button class="btn sm" id="tet-daily" title="固定出題：同一天所有人的 7-bag 順序相同">📅 每日挑戰</button>
             <button class="btn sm" id="tet-load-btn" title="載入本機 4 軌分軌音檔 (Drums/Bass/Harmony/Lead)">🎵 載入4軌</button>
             <input type="file" id="tet-file-in" multiple accept="audio/*" style="display:none">
           </div>

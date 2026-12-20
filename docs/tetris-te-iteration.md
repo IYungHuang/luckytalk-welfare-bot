@@ -31,9 +31,9 @@
 - [x] ZONE 系統（集能量→凍結→引爆，TETRIS ZONE/ULTIMATRIS 命名）
 - [x] Wave/Stage 進度（緩流→…）＋speed up/down 演出
 - [x] 多人對戰垃圾行攻擊＋抵銷
-- [ ] TE 式「關卡目標」：時間/行数/全消 目標制，失敗可重來 — 待 P3
-- [ ] 每日挑戰（固定 seed 7-bag）— 待 P3
-- [ ] 成績/排行榜接入（`tetris/score` 已上送）— 待 P3
+- [ ] TE 式「關卡目標」：時間/行数/全消 目標制，失敗可重來 — ✅ P3a（5 目標制＋重來該目標）
+- [ ] 每日挑戰（固定 seed 7-bag）— ✅ P3b（日期 seed，同天出題一致）
+- [ ] 成績/排行榜接入（`tetris/score` 已上送）— ✅ 已接（`recordTetris`＋全群排行 topTetris）
 
 ### 打磨（P4–P5）
 - [ ] 分數/行数/combo 翻牌動畫
@@ -53,6 +53,6 @@
 | P0 | 基線截圖＋對標 checklist | ✅ |
 | P1 | 手感：hit-pause、震動、TETRIS/ZONE 儀式、音效、DAS 預設 | ✅ 本次 |
 | P2 | 音樂聯動強化：ZONE 慢板專曲、music-out 尾音、節拍對齊 | ✅ |
-| P3 | 模式：目標制關卡、每日挑戰、排行榜 | ⬜ |
+| P3 | 模式：目標制關卡、每日挑戰、排行榜 | ✅ |
 | P4 | 打磨：翻牌動畫、game over 演出、效能 | ⬜ |
 | P5 | 全量回歸＋實機驗證 | ⬜ |
