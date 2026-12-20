@@ -1301,6 +1301,13 @@ const ARCADE_HTML = `<!doctype html>
     .rh-gear{font-size:16px}
     .rh-center-title{font-size:20px}
   }
+  /* 桌面駕駛艙視角：地圖、時速、轉速、檔位看車內螢幕；只留被方向盤擋住的氮氣量，警示觸發時才顯示 */
+  @media (hover:hover) and (pointer:fine) and (min-width:769px){
+    .race-hud.in-cockpit .rh-bl,.race-hud.in-cockpit .rh-rpm,.race-hud.in-cockpit .rh-spd-row,.race-hud.in-cockpit .rh-bar-row:not(.keep),.race-hud.in-cockpit #rh-rpm-num,.race-hud.in-cockpit #rh-assist.idle{display:none}
+    .race-hud.in-cockpit .rh-br{min-width:0;width:132px;padding:5px 9px;clip-path:none;border-radius:4px;background:rgba(14,18,26,.6)}
+    .race-hud.in-cockpit .rh-bars{margin-top:0}
+    .race-hud.in-cockpit .rh-badges{margin-top:0;color:#e2e8f0}
+  }
   /* ── 遊戲觸控手把（賽車／鋼鐵突擊共用全螢幕容器） ── */
   .race-console,.metal-console{width:100%;user-select:none;-webkit-user-select:none}
   .race-console:fullscreen,.metal-console:fullscreen{display:flex;flex-direction:column;width:100vw;height:100vh;height:100dvh;background:#05080e}
@@ -1725,7 +1732,7 @@ const ARCADE_HTML = `<!doctype html>
           <div class="rh-bars">
             <div class="rh-bar-row"><span>油門</span><div class="rh-bar thr"><i id="rh-thr"></i></div></div>
             <div class="rh-bar-row"><span>煞車</span><div class="rh-bar brk"><i id="rh-brk"></i></div></div>
-            <div class="rh-bar-row"><span>氮氣</span><div class="rh-bar nit"><i id="rh-nit"></i></div></div>
+            <div class="rh-bar-row keep"><span>氮氣</span><div class="rh-bar nit"><i id="rh-nit"></i></div></div>
           </div>
           <div class="rh-badges"><span id="rh-assist">ABS · TC · AT</span><span id="rh-rpm-num">1200 RPM</span></div>
         </div>
@@ -1749,6 +1756,7 @@ const ARCADE_HTML = `<!doctype html>
     </div>
     <div class="row" style="margin-top:8px">
       <button class="btn pri" id="race-start">🏁 3-2-1 開跑！</button>
+      <button class="btn" id="rx-chal-btn" title="駕照挑戰：短測驗、即時重試、幽靈車">駕照挑戰</button>
       <button class="btn" id="race-join">🙋 加入車隊</button>
       <button class="btn sm pri" id="rc-autogas">自動油門：開</button>
       <button class="btn sm" id="race-quality-btn" title="切換賽車畫質：高／中／節能（低 FPS 會自動降級）">🎨 畫質：高</button>

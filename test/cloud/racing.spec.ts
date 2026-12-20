@@ -196,6 +196,43 @@ describe('racing room engine', () => {
 		expect(RACING_CLIENT_JS).toContain('function cabinMat(kind, params')
 		expect(RACING_CLIENT_JS).toContain('attribute vec3 aBldgCol;')
 		expect(RACING_CLIENT_JS).toContain('BLDG_ROOFS[bp.styleId]')
-		expect(RACING_CLIENT_JS).toContain("'bot_pine_bough_v2'")
+		expect(RACING_CLIENT_JS).toContain("'bot_spruce_atlas_v1'")
+		// 體驗層：駕照挑戰資料表、三段計時、重播機位射線檢查、成績單
+		expect(RACING_CLIENT_JS).toContain('const RX_CHALLENGES = [')
+		expect(RACING_CLIENT_JS).toContain('__RACE_CHALLENGES__')
+		expect(RACING_CLIENT_JS).toContain('function rxSectorCross(')
+		expect(RACING_CLIENT_JS).toContain('function* rxCamValid(')
+		expect(RACING_CLIENT_JS).toContain('function rxShowResults(')
+		expect(RACING_CLIENT_JS).toContain('rxReplayStep(frameDt)')
+		expect(RACING_CLIENT_JS).toContain('rx-chal-btn')
+		expect(RACING_CLIENT_JS).toContain('function rxChalPre(')
+		expect(RACING_CLIENT_JS).toContain('function rxReplayAudio(')
+		expect(RACING_CLIENT_JS).toContain('function* rxBuildShots(st)')
+		expect(RACING_CLIENT_JS).toContain('body.rx-fit')
+		// 重播鏡頭自持 FOV；背景建機位時不得觸發自動降畫質；倒數從 3 開始
+		expect(RACING_CLIENT_JS).toContain('camera.fov = rp.fov')
+		expect(RACING_CLIENT_JS).toContain('if (rp.gen) resetFpsSampling(')
+		expect(RACING_CLIENT_JS).toContain('Math.min(3, Math.ceil(c.cd))')
+		// 輪胎聲只用噪聲（無方波哨音）；山脊寬度受限；起跑區結構沿賽道彎曲；全線觀眾
+		expect(RACING_CLIENT_JS).not.toContain('sqOsc')
+		expect(RACING_CLIENT_JS).toContain('ridgeRoom(samplePts, sampleRights, SAMPLES, halfW, 85)')
+		expect(RACING_CLIENT_JS).toContain(
+			'bendStraightGroup(straightGroup, curve, 0.006, worldLength)',
+		)
+		expect(RACING_CLIENT_JS).toContain('addSpectators({')
+		// 斜張橋索錨沿彎道；實體維修區；攝影記者；假光照材質與人形材質各有獨立 program 鍵
+		expect(RACING_CLIENT_JS).toContain('buildCableBridge(curve, worldLength, halfW, 0.365)')
+		expect(RACING_CLIENT_JS).toContain('buildPitComplex(straightGroup, halfW, theme)')
+		expect(RACING_CLIENT_JS).toContain('makePersonGeo(false, true)')
+		expect(RACING_CLIENT_JS).toContain("m.customProgramCacheKey = () => 'person'")
+		// 獎牌時間遞增，且銀／銅與金維持同一公式（1.06／1.15／1.30）
+		const medals = [...RACING_CLIENT_JS.matchAll(/medals: \[(\d+), (\d+), (\d+)\]/g)].map((m) =>
+			m.slice(1).map(Number),
+		)
+		expect(medals).toHaveLength(6)
+		for (const [g, sv, b] of medals) {
+			expect(sv! / g!).toBeCloseTo(1.15 / 1.06, 2)
+			expect(b! / g!).toBeCloseTo(1.3 / 1.06, 2)
+		}
 	})
 })
