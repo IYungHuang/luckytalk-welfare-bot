@@ -1186,40 +1186,85 @@ const ARCADE_HTML = `<!doctype html>
   .rps-picks button span{display:block;font-size:12px;margin-top:3px}
   .rps-stage{display:flex;justify-content:space-around;align-items:center;padding:12px;background:var(--bg);border-radius:12px;margin:8px 0;font-size:34px}
   .hist{max-height:110px;overflow:auto;font-size:12px;background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:6px 8px;margin-top:8px}
-  /* Tetris Effect Synesthesia */
-  #p-tetris.card{background:#070b14;color:#e2e8f0;border-color:#1e293b}
-  #p-tetris .btn{background:#151c28;color:#e2e8f0;border-color:#263142}
-  #p-tetris .btn.pri{background:#2563eb;color:#fff;border-color:#3b82f6}
+  /* Tetris Effect Synesthesia — Widescreen 3D Theater */
+  #p-tetris.card{background:linear-gradient(180deg,#060b16,#040710);color:#e2e8f0;border-color:rgba(56,189,248,.22);padding:12px}
+  #p-tetris .btn{background:rgba(15,23,42,.88);color:#e2e8f0;border-color:rgba(148,163,184,.28)}
+  #p-tetris .btn.pri{background:linear-gradient(135deg,#2563eb,#0284c7);color:#fff;border-color:#38bdf8;box-shadow:0 0 12px rgba(56,189,248,.3)}
   #p-tetris .muted{color:#94a3b8}
+  #p-tetris kbd{background:#162033;border-color:#334155;color:#e2e8f0}
   #p-tetris.tet-fs{position:fixed;inset:0;z-index:9999;margin:0;border-radius:0;max-width:none;width:100vw;height:100vh;height:100dvh;overflow:auto;display:flex;flex-direction:column;padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));box-sizing:border-box}
-  #p-tetris.tet-fs .tet-stage{flex:1;display:flex;align-items:center;justify-content:center}
-  #p-tetris.tet-fs #tet-cv{height:min(calc(100dvh - 150px),900px);width:auto}
+  #p-tetris.tet-fs .tet-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center}
+  #p-tetris.tet-fs #tet-cv{height:min(calc(100dvh - 140px),880px)!important;width:auto!important;aspect-ratio:1/2}
   body.tet-fs-lock{overflow:hidden}
   .tet-top{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px}
-  .tet-stage{position:relative;overflow:hidden;border-radius:12px;background:#030816;border:1px solid rgba(56,189,248,.22);padding:14px 10px;margin-top:4px}
+  .tet-coop-row{display:flex;align-items:center;gap:10px;margin:2px 0 6px;padding:4px 10px;border-radius:999px;background:rgba(15,23,42,.66);border:1px solid rgba(56,189,248,.18)}
+  .tet-coop-row .status{margin:0;min-height:0;font-size:12px;text-align:left;white-space:nowrap;color:#bae6fd}
+  .tet-coop-row .bar-bg{flex:1;height:6px;margin:0;background:rgba(30,41,59,.9);min-width:60px}
+  .tet-stage{position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 30%,#0c172a 0%,#030712 75%);border:1px solid rgba(56,189,248,.28);box-shadow:inset 0 0 0 1px rgba(255,255,255,.04),0 14px 40px rgba(0,0,0,.55);padding:16px 18px;margin-top:4px;min-height:580px;display:flex;align-items:center;justify-content:center}
   #tet-bg-cv{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;z-index:0}
-  .tet-wrap{position:relative;z-index:1;display:flex;gap:14px;justify-content:center;align-items:flex-start;flex-wrap:wrap}
+  .tet-wrap{position:relative;z-index:1;width:100%;display:grid;grid-template-columns:minmax(176px,212px) auto minmax(186px,224px);align-items:stretch;justify-content:center;gap:18px}
+  .tet-center-col{display:flex;flex-direction:column;align-items:center;justify-content:center}
   #tet-cv{background:transparent;border:1.5px solid rgba(255,255,255,.22);border-radius:10px;display:block;touch-action:none;user-select:none;-webkit-user-select:none;transition:box-shadow .15s ease}
-  .tet-side{min-width:178px;max-width:240px;flex:1;background:rgba(8,13,24,.72);backdrop-filter:blur(8px);border:1px solid rgba(255,255,255,.1);border-radius:10px;padding:10px}
-  .tet-mini-row{display:flex;gap:6px;margin:6px 0}
-  .tet-box{background:rgba(5,9,18,.8);border:1px solid rgba(148,163,184,.22);border-radius:8px;padding:5px;text-align:center;flex:1}
-  .tet-next-col{display:flex;flex-direction:column;align-items:center;gap:2px}
-  .tet-zone-bar{height:8px;background:rgba(255,255,255,.12);border-radius:999px;overflow:hidden;margin:4px 0 6px}
-  .tet-zone-fill{height:100%;background:linear-gradient(90deg,#22d3ee,#facc15);transition:width .2s}
+  #tet-stage.tet-3d-on #tet-cv{border-color:transparent;box-shadow:none!important;background:transparent}
+  .tet-wing{display:flex;flex-direction:column;gap:10px;background:rgba(7,12,24,.62);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(148,163,184,.2);border-radius:12px;padding:12px;box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 10px 28px rgba(0,0,0,.35)}
+  .tet-wing-hdr{display:flex;justify-content:space-between;align-items:center;font-size:10px;font-weight:800;letter-spacing:.12em;color:#94a3b8;text-transform:uppercase;margin-bottom:4px}
+  .tet-wing-hdr kbd{font-size:9px;padding:0 4px}
+  .tet-box{background:rgba(3,7,18,.68);border:1px solid rgba(148,163,184,.2);border-radius:10px;padding:8px;text-align:center}
+  .tet-next-col{display:flex;flex-direction:column;align-items:center;gap:4px}
+  .tet-next-col canvas{display:block;border-radius:6px;background:rgba(15,23,42,.4)}
+  .tet-next-col #tet-next{background:rgba(30,41,59,.45);border:1px solid rgba(56,189,248,.22)}
+  .tet-zone-card{background:rgba(3,7,18,.68);border:1px solid rgba(56,189,248,.22);border-radius:10px;padding:8px}
+  .tet-zone-bar{height:8px;background:rgba(255,255,255,.12);border-radius:999px;overflow:hidden;margin:4px 0 0}
+  .tet-zone-fill{height:100%;background:linear-gradient(90deg,#22d3ee,#facc15);transition:width .15s}
   .tet-zone-btn{width:100%;font-weight:800;letter-spacing:.03em;margin-bottom:4px}
-  .tet-zone-btn.ready{background:linear-gradient(90deg,#0891b2,#ca8a04)!important;color:#fff!important;border-color:#fde047!important;box-shadow:0 0 14px rgba(250,204,21,.55);animation:pulseZone 1.1s infinite alternate}
-  .tet-zone-btn.active{background:#f8fafc!important;color:#0f172a!important;border-color:#fff!important;box-shadow:0 0 18px rgba(255,255,255,.75)}
+  .tet-zone-btn.ready{background:linear-gradient(90deg,#0891b2,#ca8a04)!important;color:#fff!important;border-color:#fde047!important;box-shadow:0 0 16px rgba(250,204,21,.6);animation:pulseZone 1.1s infinite alternate}
+  .tet-zone-btn.active{background:#f8fafc!important;color:#0f172a!important;border-color:#fff!important;box-shadow:0 0 20px rgba(255,255,255,.85)}
   @keyframes pulseZone{from{transform:scale(1)}to{transform:scale(1.02)}}
+  .tet-telemetry{display:flex;flex-direction:column;gap:5px;margin-top:auto}
+  .tet-pill-row{display:flex;gap:5px;flex-wrap:wrap}
+  .tet-stat-pill{flex:1;min-width:68px;padding:5px 7px;border-radius:8px;background:rgba(15,23,42,.78);border:1px solid rgba(148,163,184,.2);font-size:10px;font-weight:800;color:#94a3b8;text-align:center;letter-spacing:.04em;transition:all .18s ease}
+  .tet-stat-pill.hot{color:#fde047;border-color:rgba(250,204,21,.6);background:rgba(113,63,18,.35);box-shadow:0 0 10px rgba(250,204,21,.28)}
+  .tet-stat-pill.spin{color:#e879f9;border-color:rgba(232,121,249,.65);background:rgba(88,28,135,.4);box-shadow:0 0 12px rgba(232,121,249,.3)}
+  .tet-stat-pill.warn{color:#fca5a5;border-color:rgba(239,68,68,.75);background:rgba(127,29,29,.45);box-shadow:0 0 12px rgba(239,68,68,.35)}
+  .tet-kpi-grid{display:grid;grid-template-columns:1fr;gap:6px}
+  .tet-kpi{background:rgba(3,7,18,.72);border:1px solid rgba(148,163,184,.2);border-radius:10px;padding:7px 10px;display:flex;flex-direction:column;gap:1px}
+  .tet-kpi small{font-size:9px;font-weight:800;letter-spacing:.12em;color:#94a3b8}
+  .tet-kpi b#tet-sc{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:24px;font-weight:900;color:#fff;text-shadow:0 0 14px rgba(125,211,252,.45);line-height:1.1}
+  .tet-kpi b#tet-ln{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:18px;font-weight:900;color:#7dd3fc;line-height:1.15}
+  .tet-rank-box{flex:1;min-height:72px;overflow:auto;background:rgba(3,7,18,.62);border:1px solid rgba(148,163,184,.16);border-radius:10px;padding:7px 9px}
   .bump{display:inline-block;animation:tetBump .28s ease-out}
-  @keyframes tetBump{0%{transform:scale(1)}35%{transform:scale(1.5);text-shadow:0 0 12px rgba(125,211,252,.95)}100%{transform:scale(1)}}
-  .tet-audio-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:6px;font-size:11px;color:#94a3b8}
-  .tet-pad{display:none;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px;touch-action:none;user-select:none;-webkit-user-select:none}
-  .tet-pad button{padding:12px 0;min-height:46px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(15,23,42,.82);color:#f8fafc;font-size:16px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+  @keyframes tetBump{0%{transform:scale(1)}35%{transform:scale(1.32);text-shadow:0 0 16px rgba(125,211,252,.95)}100%{transform:scale(1)}}
+  .tet-audio-bar{display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-top:8px;font-size:11px;color:#94a3b8}
+  .tet-pad{display:none;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px;width:100%;max-width:300px;touch-action:none;user-select:none;-webkit-user-select:none}
+  .tet-pad button{padding:11px 0;min-height:44px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:rgba(15,23,42,.86);color:#f8fafc;font-size:13px;font-weight:800;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
   .tet-pad button.held,.tet-pad button:active{filter:brightness(1.25);transform:scale(.96)}
   .bar-bg{height:10px;background:var(--cell);border-radius:999px;overflow:hidden;margin:4px 0 8px}
-  .bar-fg{height:100%;background:var(--win);transition:width .25s}
-  .mates{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}
-  .mate{background:rgba(15,23,42,.85);border:1px solid #263142;border-radius:8px;padding:4px;text-align:center;font-size:11px}
+  .bar-fg{height:100%;background:linear-gradient(90deg,#10b981,#38bdf8);transition:width .25s}
+  .mates{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+  .mate{background:rgba(8,13,26,.85);border:1px solid rgba(148,163,184,.25);border-radius:10px;padding:6px 7px;text-align:center;font-size:11px;box-shadow:0 4px 16px rgba(0,0,0,.32);transition:border-color .2s,box-shadow .2s}
+  .mate.attacking{border-color:#ef4444;box-shadow:0 0 18px rgba(239,68,68,.65);animation:pulseZone .4s infinite alternate}
+  .mate-hdr{font-size:10px;font-weight:800;color:#e2e8f0;margin-bottom:3px;max-width:74px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mate canvas{display:block;border-radius:4px;border:1px solid rgba(255,255,255,.08)}
+  .mate-sub{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9px;color:#94a3b8;margin-top:3px}
+  /* Tetris Result Modal */
+  .tet-result{position:absolute;inset:0;z-index:5;display:flex;align-items:center;justify-content:center;padding:14px;background:radial-gradient(circle at 50% 40%,rgba(12,18,34,.68),rgba(2,6,23,.88));backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+  .tet-result.hidden{display:none}
+  @keyframes tetModalIn{from{opacity:0;transform:translateY(14px) scale(.94)}to{opacity:1;transform:translateY(0) scale(1)}}
+  .tet-result-card{width:min(420px,95%);background:rgba(10,16,30,.92);border:1.5px solid rgba(56,189,248,.55);border-radius:16px;padding:18px 20px;text-align:center;box-shadow:0 18px 48px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.12);animation:tetModalIn .28s cubic-bezier(.16,1,.3,1)}
+  .tet-res-title{font-size:22px;font-weight:900;letter-spacing:.04em;color:#fff;text-shadow:0 0 18px rgba(56,189,248,.65)}
+  .tet-res-sub{font-size:11px;color:#94a3b8;margin:4px 0 14px}
+  .tet-res-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:14px}
+  .tet-res-stat{background:rgba(15,23,42,.82);border:1px solid rgba(148,163,184,.22);border-radius:10px;padding:9px 10px}
+  .tet-res-stat small{display:block;font-size:9px;font-weight:800;letter-spacing:.08em;color:#94a3b8;margin-bottom:2px}
+  .tet-res-stat b{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:16px;color:#fde047}
+  .tet-res-actions{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+  @media (max-width:780px){
+    .tet-stage{min-height:0;padding:10px 8px}
+    .tet-wrap{grid-template-columns:1fr 1fr;gap:8px}
+    .tet-center-col{grid-column:1 / -1;order:-1}
+    .tet-wing{padding:8px;gap:6px}
+    .tet-coop-row{flex-direction:column;align-items:stretch;border-radius:10px;gap:4px}
+  }
   /* Poll */
   .poll-opt{border:1px solid var(--bd);border-radius:10px;padding:9px 10px;margin:6px 0;cursor:pointer;background:var(--bg);position:relative;overflow:hidden}
   .poll-opt .fill{position:absolute;left:0;top:0;bottom:0;background:rgba(59,130,246,.2);pointer-events:none;transition:width .25s}
@@ -1668,22 +1713,26 @@ const ARCADE_HTML = `<!doctype html>
     <div id="rps-hist" class="hist muted">尚無出拳紀錄</div>
   </section>
 
-  <!-- 4. 俄羅斯方塊（3D 聯覺舞台 / 4軌混音 / ZONE / 合作與對戰） -->
+  <!-- 4. 俄羅斯方塊（3D 實體透視舞台 / 4軌混音 / ZONE / T-Spin / 合作與對戰） -->
   <section class="panel card" id="p-tetris">
     <div class="tet-top">
-      <div class="row" style="margin:0">
+      <div class="row" style="margin:0;justify-content:flex-start">
         <button class="btn pri sm" id="tet-start">開始／重來</button>
         <button class="btn sm" id="tet-pause">暫停</button>
         <button class="btn sm" id="tet-m-coop">合作</button>
         <button class="btn sm" id="tet-m-vs">對戰</button>
+        <button class="btn sm" id="tet-goal">+10目標</button>
+        <button class="btn sm" id="tet-goalmode">🎯 目標：關</button>
+        <button class="btn sm" id="tet-daily" title="固定出題：同一天所有人的 7-bag 順序相同">📅 每日挑戰</button>
       </div>
-      <div class="row" style="margin:0">
-        <button class="btn sm" id="tet-world-btn" title="切換 3D 聯覺舞台">🌌 <span id="tet-world-lbl">深海星塵</span></button>
+      <div class="row" style="margin:0;justify-content:flex-end">
+        <button class="btn sm" id="tet-world-btn" title="切換 3D 聯覺舞台與方塊材質">🌌 <span id="tet-world-lbl">深海星塵</span></button>
         <button class="btn sm" id="tet-fx-btn" title="切換 Bloom 特效畫質">✨ 高畫質</button>
         <button class="btn sm" id="tet-mute-btn">🔊 音樂</button>
         <button class="btn sm" id="tet-cfg-btn" title="調整 DAS／ARR／軟降與音量">⚙️ 手感</button>
+        <button class="btn sm" id="tet-load-btn" title="載入本機 4 軌分軌音檔 (Drums/Bass/Harmony/Lead)">🎵 載入4軌</button>
+        <input type="file" id="tet-file-in" multiple accept="audio/*" style="display:none">
         <button class="btn sm" id="tet-fs-btn" title="全螢幕（F）" aria-label="全螢幕">⛶ 全螢幕</button>
-        <span class="muted" id="tet-lv" style="font-weight:800">SPD 1 · 緩流</span>
       </div>
     </div>
     <div id="tet-cfg-bar" class="tet-cfg-bar hidden">
@@ -1701,49 +1750,84 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm pri" id="tet-ghost-btn">👻 Ghost：開</button>
       <label>音量 <input type="range" id="tet-vol" min="0" max="100" step="5" value="80"><span id="tet-vol-v">80%</span></label>
     </div>
-    <div class="status" id="tet-coop-st" style="margin:2px 0 4px">合作目標：0 / 10 行</div>
-    <div class="bar-bg"><div id="tet-bar" class="bar-fg" style="width:0%"></div></div>
+    <div class="tet-coop-row">
+      <div class="status" id="tet-coop-st">合作目標：0 / 10 行</div>
+      <div class="bar-bg"><div id="tet-bar" class="bar-fg" style="width:0%"></div></div>
+    </div>
     <div class="tet-stage" id="tet-stage">
       <canvas id="tet-bg-cv"></canvas>
       <div class="tet-wrap">
-        <div>
-          <canvas id="tet-cv" width="260" height="520"></canvas>
+        <!-- 左翼懸浮毛玻璃艙 -->
+        <aside class="tet-wing tet-wing-l">
+          <div class="tet-box">
+            <div class="tet-wing-hdr"><span>HOLD</span><kbd>C</kbd></div>
+            <canvas id="tet-hold" width="84" height="56" style="display:block;margin:0 auto"></canvas>
+          </div>
+          <div class="tet-zone-card">
+            <button class="btn sm tet-zone-btn" id="tet-zone-btn">⚡ ZONE 0%</button>
+            <div class="tet-zone-bar"><div id="tet-zone-fill" class="tet-zone-fill" style="width:0%"></div></div>
+          </div>
+          <div class="tet-box" style="padding:7px 8px">
+            <div class="tet-wing-hdr" style="margin-bottom:2px"><span>WAVE</span><span>SPEED</span></div>
+            <div id="tet-lv" style="font-weight:900;font-size:13px;color:#38bdf8">SPD 1 · 緩流</div>
+          </div>
+          <div class="tet-telemetry">
+            <div class="tet-pill-row">
+              <div class="tet-stat-pill" id="tet-chain-pill">COMBO —</div>
+              <div class="tet-stat-pill" id="tet-b2b-pill">B2B —</div>
+            </div>
+            <div class="tet-stat-pill" id="tet-spin-pill">✨ 3D 實體方塊就緒</div>
+          </div>
+        </aside>
+        <!-- 中央 3D 棋盤視窗 -->
+        <div class="tet-center-col">
+          <canvas id="tet-cv" width="270" height="540"></canvas>
           <div class="tet-pad">
             <button id="t-hold" title="暫存方塊" aria-label="暫存方塊">HOLD</button>
-            <button id="t-rot" title="旋轉" aria-label="旋轉">⟳ 旋轉</button>
-            <button id="t-hard" title="直接落下" aria-label="直接落下">⤓ 落下</button>
+            <button id="t-ccw" title="逆時針旋轉" aria-label="逆時針旋轉">⟲ 逆轉</button>
+            <button id="t-rot" title="順時針旋轉" aria-label="旋轉">⟳ 旋轉</button>
+            <button id="t-rot180" title="180度翻轉" aria-label="180度翻轉">↻ 180°</button>
             <button id="t-l" title="左移" aria-label="左移">◀</button>
             <button id="t-soft" title="加速下降" aria-label="加速下降">⬇ 慢落</button>
             <button id="t-r" title="右移" aria-label="右移">▶</button>
+            <button id="t-hard" title="直接落下" aria-label="直接落下">⤓ 落下</button>
           </div>
         </div>
-        <div class="tet-side">
-          <button class="btn sm tet-zone-btn" id="tet-zone-btn">⚡ ZONE 0%</button>
-          <div class="tet-zone-bar"><div id="tet-zone-fill" class="tet-zone-fill" style="width:0%"></div></div>
-          <div class="tet-mini-row">
-            <div class="tet-box">
-              <div class="muted" style="font-size:10px">NEXT</div>
-              <div class="tet-next-col">
-                <canvas id="tet-next" width="60" height="40"></canvas>
-                <canvas id="tet-next-2" width="60" height="36"></canvas>
-                <canvas id="tet-next-3" width="60" height="36"></canvas>
-              </div>
-            </div>
-            <div class="tet-box">
-              <div class="muted" style="font-size:10px">HOLD</div>
-              <canvas id="tet-hold" width="60" height="44"></canvas>
+        <!-- 右翼懸浮毛玻璃艙 -->
+        <aside class="tet-wing tet-wing-r">
+          <div class="tet-box">
+            <div class="tet-wing-hdr"><span>NEXT</span><span>×3</span></div>
+            <div class="tet-next-col">
+              <canvas id="tet-next" width="88" height="50"></canvas>
+              <canvas id="tet-next-2" width="80" height="42"></canvas>
+              <canvas id="tet-next-3" width="80" height="42"></canvas>
             </div>
           </div>
-          <div class="muted" style="font-size:12px">分數：<b id="tet-sc" style="color:#fff">0</b>｜消行：<b id="tet-ln" style="color:#fff">0</b></div>
-          <div class="row" style="justify-content:flex-start;margin-top:6px">
-            <button class="btn sm" id="tet-goal">+10目標</button>
-            <button class="btn sm" id="tet-goalmode">🎯 目標：關</button>
-            <button class="btn sm" id="tet-daily" title="固定出題：同一天所有人的 7-bag 順序相同">📅 每日挑戰</button>
-            <button class="btn sm" id="tet-load-btn" title="載入本機 4 軌分軌音檔 (Drums/Bass/Harmony/Lead)">🎵 載入4軌</button>
-            <input type="file" id="tet-file-in" multiple accept="audio/*" style="display:none">
+          <div class="tet-kpi-grid">
+            <div class="tet-kpi"><small>SCORE</small><b id="tet-sc">0</b></div>
+            <div class="tet-kpi"><small>LINES</small><b id="tet-ln">0</b></div>
           </div>
-          <div class="muted" style="margin-top:8px;font-weight:700;font-size:11px">即時排行</div>
-          <div id="tet-rank" class="muted" style="font-size:11px">尚無紀錄</div>
+          <div class="tet-rank-box">
+            <div class="tet-wing-hdr" style="margin-bottom:4px"><span>LIVE RANK</span><span>同房</span></div>
+            <div id="tet-rank" class="muted" style="font-size:11px;line-height:1.5">尚無紀錄</div>
+          </div>
+        </aside>
+      </div>
+      <!-- 賽後毛玻璃結算彈窗 -->
+      <div id="tet-result" class="tet-result hidden">
+        <div class="tet-result-card">
+          <div id="tet-res-title" class="tet-res-title">⚡ SYNESTHESIA OVER</div>
+          <div id="tet-res-sub" class="tet-res-sub">深海星塵 · 合作模式</div>
+          <div class="tet-res-grid">
+            <div class="tet-res-stat"><small>SCORE 總分</small><b id="tet-res-sc">0</b></div>
+            <div class="tet-res-stat"><small>LINES / MAX SPD</small><b id="tet-res-ln">0 · SPD 1</b></div>
+            <div class="tet-res-stat"><small>MAX COMBO / B2B</small><b id="tet-res-cmb">0 · ×0</b></div>
+            <div class="tet-res-stat"><small>T-SPIN / TETRIS / PC</small><b id="tet-res-tech">0 / 0 / 0</b></div>
+          </div>
+          <div class="tet-res-actions">
+            <button class="btn pri" id="tet-res-retry">↻ 再戰一局</button>
+            <button class="btn" id="tet-res-close">✕ 檢視棋盤</button>
+          </div>
         </div>
       </div>
     </div>
@@ -1754,7 +1838,7 @@ const ARCADE_HTML = `<!doctype html>
           <option value="">🎹 內建聯覺合成器</option>
         </select>
       </div>
-      <span class="hint-desk"><kbd>←</kbd><kbd>→</kbd> 移動・<kbd>↑</kbd>/<kbd>Z</kbd> 旋轉・<kbd>↓</kbd> 慢落・<kbd>Space</kbd> 落下・<kbd>C</kbd> Hold・<kbd>E</kbd> ZONE</span>
+      <span class="hint-desk"><kbd>←</kbd><kbd>→</kbd> 移・<kbd>↑</kbd>/<kbd>Z</kbd>/<kbd>A</kbd> 轉/180°・<kbd>↓</kbd> 慢落・<kbd>Space</kbd> 落下・<kbd>C</kbd> Hold・<kbd>E</kbd> ZONE</span>
     </div>
     <div class="muted" style="margin-top:8px;font-weight:700">隊友／對手即時棋盤</div>
     <div id="tet-mates" class="mates"><span class="muted">等待其他玩家加入…</span></div>
@@ -3029,20 +3113,38 @@ function renderMates(ranking) {
     return
   }
   box.innerHTML = ''
+  const medals = ['🥇', '🥈', '🥉']
+  const lg = state && state.tetris && state.tetris.lastGarbage
+  const now = Date.now()
   for (const m of others.slice(0, 4)) {
+    const rIdx = ranking.indexOf(m)
     const wrap = document.createElement('div')
-    wrap.className = 'mate'
+    const isAtk = lg && lg.fromUid === m.uid && now - (lg.at || 0) < 2500
+    wrap.className = 'mate' + (isAtk ? ' attacking' : '')
+    const hdr = document.createElement('div')
+    hdr.className = 'mate-hdr'
+    hdr.textContent = (medals[rIdx] || ('#' + (rIdx + 1))) + ' ' + m.name.slice(0, 7)
     const cv = document.createElement('canvas')
-    cv.width = 60; cv.height = 120
+    cv.width = 70; cv.height = 140
     const ctx = cv.getContext('2d')
-    ctx.fillStyle = '#090d12'; ctx.fillRect(0, 0, 60, 120)
+    ctx.fillStyle = '#060a14'; ctx.fillRect(0, 0, 70, 140)
+    ctx.strokeStyle = 'rgba(148,163,184,0.12)'; ctx.lineWidth = 0.5
+    for (let x = 1; x < 10; x++) { ctx.beginPath(); ctx.moveTo(x * 7, 0); ctx.lineTo(x * 7, 140); ctx.stroke() }
+    for (let y = 1; y < 20; y++) { ctx.beginPath(); ctx.moveTo(0, y * 7); ctx.lineTo(70, y * 7); ctx.stroke() }
     for (let i = 0; i < 200; i++) {
       const v = Number(m.mini[i] || 0)
-      if (v) { ctx.fillStyle = MINI_TCOL[v - 1] || '#64748b'; ctx.fillRect((i % 10) * 6, Math.floor(i / 10) * 6, 5, 5) }
+      if (v) {
+        const px = (i % 10) * 7, py = Math.floor(i / 10) * 7
+        ctx.fillStyle = MINI_TCOL[v - 1] || '#64748b'
+        ctx.fillRect(px + 0.5, py + 0.5, 6, 6)
+        ctx.fillStyle = 'rgba(255,255,255,0.28)'
+        ctx.fillRect(px + 0.5, py + 0.5, 6, 1.5)
+      }
     }
-    const lbl = document.createElement('div')
-    lbl.textContent = m.name.slice(0, 8) + ' (' + m.score + ')'
-    wrap.appendChild(cv); wrap.appendChild(lbl); box.appendChild(wrap)
+    const sub = document.createElement('div')
+    sub.className = 'mate-sub'
+    sub.textContent = Number(m.score || 0).toLocaleString() + ' · ' + (m.lines || 0) + 'L'
+    wrap.appendChild(hdr); wrap.appendChild(cv); wrap.appendChild(sub); box.appendChild(wrap)
   }
 }
 $('tet-m-coop').onclick = (e) => { e.currentTarget?.blur?.(); post('tetris/mode', { mode: 'coop' }) }
@@ -3876,7 +3978,7 @@ export async function handleArcadeRequest(
 	}
 	if (action === 'tetris/score') {
 		const score = Math.max(0, Math.floor(Number(body.score) || 0))
-		const linesDelta = Math.max(0, Math.min(4, Math.floor(Number(body.linesDelta) || 0)))
+		const linesDelta = Math.max(0, Math.min(20, Math.floor(Number(body.linesDelta) || 0)))
 		const mini = typeof body.mini === 'string' && body.mini.length === 200 ? body.mini : ''
 		const cur = gh.tetris.board[player.uid] ?? {
 			uid: player.uid,
@@ -3909,17 +4011,23 @@ export async function handleArcadeRequest(
 					ctx,
 				)
 			}
-			const attackLines =
-				body.attackLines !== undefined
-					? Math.max(0, Math.min(4, Math.floor(Number(body.attackLines) || 0)))
-					: linesDelta
-			if (gh.tetris.mode === 'versus' && attackLines >= 2) {
+			let garbageToSend = 0
+			if (body.garbageSent !== undefined) {
+				garbageToSend = Math.max(0, Math.min(10, Math.floor(Number(body.garbageSent) || 0)))
+			} else {
+				const attackLines =
+					body.attackLines !== undefined
+						? Math.max(0, Math.min(4, Math.floor(Number(body.attackLines) || 0)))
+						: linesDelta
+				if (attackLines >= 2) garbageToSend = attackLines - 1
+			}
+			if (gh.tetris.mode === 'versus' && garbageToSend >= 1) {
 				gh.tetris.garbageSeq += 1
 				gh.tetris.lastGarbage = {
 					seq: gh.tetris.garbageSeq,
 					fromUid: player.uid,
 					fromName: player.name,
-					lines: attackLines - 1,
+					lines: garbageToSend,
 					at: Date.now(),
 				}
 			}

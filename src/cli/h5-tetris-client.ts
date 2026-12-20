@@ -719,9 +719,40 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         playSoftTap(659.25, 0.26, 0.28, 0)
         playSoftTap(392.00, 0.34, 0.32, 0.08)
       } else if (type === 'gameover') {
-        playAirNoise(750, 0.8, 0.5, 0.34)
-        playSoftTap(392.00, 0.4, 0.30)
-        playSoftTap(261.63, 0.5, 0.30, 0.14)
+        // 低頻斷電滑音（145Hz -> 30Hz 鋸齒低通掃頻）+ 下行水晶碎裂琶音 + 殘響雷鳴
+        const powOsc = ctx.createOscillator()
+        const powLp = ctx.createBiquadFilter()
+        const powG = ctx.createGain()
+        powOsc.type = 'sawtooth'
+        powOsc.frequency.setValueAtTime(145, now)
+        powOsc.frequency.exponentialRampToValueAtTime(30, now + 0.95)
+        powLp.type = 'lowpass'
+        powLp.frequency.setValueAtTime(920, now)
+        powLp.frequency.exponentialRampToValueAtTime(110, now + 0.95)
+        powG.gain.setValueAtTime(0.42, now)
+        powG.gain.exponentialRampToValueAtTime(0.001, now + 1.05)
+        powOsc.connect(powLp); powLp.connect(powG); powG.connect(this.sfxGain)
+        powOsc.start(now); powOsc.stop(now + 1.1)
+        playAirNoise(480, 0.7, 0.85, 0.44, 0.04)
+        playAirNoise(1800, 1.4, 0.32, 0.24, 0.12)
+        const fallNotes = [523.25, 466.16, 392.00, 311.13, 261.63]
+        for (let i = 0; i < fallNotes.length; i++) {
+          playSoftTap(fallNotes[i], 0.48, 0.28, i * 0.095)
+        }
+      } else if (type === 'tspin') {
+        playAirNoise(2800, 1.5, 0.22, 0.30)
+        playSoftTap(587.33, 0.26, 0.34, 0)
+        playSoftTap(880.00, 0.32, 0.36, 0.045)
+        playSoftTap(1174.66, 0.40, 0.28, 0.09)
+      } else if (type === 'b2b') {
+        playSoftTap(1046.50, 0.30, 0.26, 0.06)
+        playSoftTap(1318.51, 0.36, 0.26, 0.12)
+      } else if (type === 'perfect') {
+        playAirNoise(1800, 0.8, 0.65, 0.38)
+        const chord = [523.25, 659.25, 783.99, 987.77, 1046.50, 1318.51]
+        for (let i = 0; i < chord.length; i++) {
+          playSoftTap(chord[i], 0.55, 0.30, i * 0.055)
+        }
       }
     }
 
@@ -770,7 +801,209 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     }
   }
 
-  // ── Three.js 3D 聯覺舞台（GLSL 天穹＋柔光散景粒子＋4大專屬場景＋HDR Bloom＋色散後製）──
+  // ── 程序化 128x128 法線貼圖產生器（雙線性 Mipmap 過濾，消除顆粒噪點）──
+  function makeNormalTexture(kind) {
+    const size = 128
+    const data = new Uint8Array(size * size * 4)
+    const heights = new Float32Array(size * size)
+    if (kind === 'seaglass') {
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const u = (x / size) * Math.PI * 2
+          const v = (y / size) * Math.PI * 2
+          heights[y * size + x] =
+            Math.sin(u * 2.0 + Math.cos(v * 2.0)) * 0.48 +
+            Math.cos(v * 2.0 - Math.sin(u * 2.0)) * 0.36 +
+            Math.sin(u * 3.0 + v * 3.0) * 0.16
+        }
+      }
+    } else if (kind === 'brushed') {
+      for (let y = 0; y < size; y++) {
+        const v = (y / size) * Math.PI * 2
+        const band =
+          Math.sin(v * 14.0) * 0.36 +
+          Math.sin(v * 28.0 + 1.1) * 0.24 +
+          Math.cos(v * 46.0 + 0.4) * 0.14
+        for (let x = 0; x < size; x++) {
+          const u = (x / size) * Math.PI * 2
+          heights[y * size + x] = band + Math.sin(u * 2.0 + v * 2.0) * 0.08
+        }
+      }
+    } else if (kind === 'icefacet') {
+      const pts = []
+      for (let i = 0; i < 10; i++) {
+        const s1 = Math.sin((i + 1) * 78.233) * 43758.5453
+        const s2 = Math.sin((i + 1) * 45.164) * 24634.6345
+        pts.push([(s1 - Math.floor(s1)) * size, (s2 - Math.floor(s2)) * size])
+      }
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          let d1 = 1e9
+          let d2 = 1e9
+          for (let i = 0; i < pts.length; i++) {
+            let dx = Math.abs(x - pts[i][0])
+            let dy = Math.abs(y - pts[i][1])
+            if (dx > size * 0.5) dx = size - dx
+            if (dy > size * 0.5) dy = size - dy
+            const d = Math.hypot(dx, dy)
+            if (d < d1) { d2 = d1; d1 = d }
+            else if (d < d2) { d2 = d }
+          }
+          heights[y * size + x] = Math.min(1, (d2 - d1) / 28)
+        }
+      }
+    } else {
+      // circuit（平滑斜邊蝕刻電路溝槽）
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const gx = x % 32
+          const gy = y % 32
+          const dTrace = Math.min(Math.abs(gx - 4), Math.abs(gy - 4))
+          const trace = Math.max(0, 1 - dTrace / 2.2) * -0.45
+          const dBox = Math.max(Math.abs(gx - 20), Math.abs(gy - 20))
+          const pad = Math.max(0, 1 - Math.abs(dBox - 5.5) / 1.8) * -0.42
+          const via = Math.max(0, 1 - Math.hypot(gx - 20, gy - 20) / 3.2) * -0.65
+          heights[y * size + x] = 0.5 + trace + pad + via
+        }
+      }
+    }
+    const strength = kind === 'brushed' ? 1.4 : kind === 'icefacet' ? 2.4 : kind === 'circuit' ? 2.2 : 1.2
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const xm = (x - 1 + size) % size
+        const xp = (x + 1) % size
+        const ym = (y - 1 + size) % size
+        const yp = (y + 1) % size
+        const dx = (heights[y * size + xp] - heights[y * size + xm]) * strength
+        const dy = (heights[yp * size + x] - heights[ym * size + x]) * strength
+        let nx = -dx
+        let ny = -dy
+        let nz = 1.0
+        const len = Math.hypot(nx, ny, nz) || 1
+        nx /= len; ny /= len; nz /= len
+        const idx = (y * size + x) * 4
+        data[idx] = Math.round((nx * 0.5 + 0.5) * 255)
+        data[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255)
+        data[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255)
+        data[idx + 3] = 255
+      }
+    }
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat)
+    tex.wrapS = THREE.RepeatWrapping
+    tex.wrapT = THREE.RepeatWrapping
+    tex.magFilter = THREE.LinearFilter
+    tex.minFilter = THREE.LinearMipmapLinearFilter
+    tex.generateMipmaps = true
+    tex.needsUpdate = true
+    return tex
+  }
+
+  // ── 真立方體積「六面十二導角幾何」（BoxGeometry 3x3x3 球角推出＋三色階明亮頂點色，絕無死黑側壁）──
+  function buildChamferCubeGeo() {
+    const inner = 0.385
+    const bevel = 0.068
+    const base = new THREE.BoxGeometry(1, 1, 1, 3, 3, 3)
+    const posAttr = base.attributes.position
+    for (let i = 0; i < posAttr.count; i++) {
+      const px = posAttr.getX(i)
+      const py = posAttr.getY(i)
+      const pz = posAttr.getZ(i)
+      const ix = Math.max(-inner, Math.min(inner, px))
+      const iy = Math.max(-inner, Math.min(inner, py))
+      const iz = Math.max(-inner, Math.min(inner, pz))
+      const dx = px - ix
+      const dy = py - iy
+      const dz = pz - iz
+      const len = Math.hypot(dx, dy, dz)
+      if (len > 1e-5) {
+        posAttr.setXYZ(i, ix + (dx / len) * bevel, iy + (dy / len) * bevel, (iz + (dz / len) * bevel) * 0.94)
+      } else {
+        posAttr.setXYZ(i, ix, iy, iz * 0.94)
+      }
+    }
+    const geo = base.toNonIndexed()
+    geo.computeVertexNormals()
+    const p = geo.attributes.position
+    const nrm = geo.attributes.normal
+    const colors = new Float32Array(p.count * 3)
+    for (let i = 0; i < p.count; i++) {
+      const nx = nrm.getX(i)
+      const ny = nrm.getY(i)
+      const nz = nrm.getZ(i)
+      const ax = Math.abs(nx)
+      const ay = Math.abs(ny)
+      const az = Math.abs(nz)
+      // 區分主面與 12 條 45° 機械導角稜邊（含往 -Z 延伸的 4 條深度側稜線）
+      const isEdge = (ax > 0.25 && ay > 0.25) || (ax > 0.25 && az > 0.25) || (ay > 0.25 && az > 0.25)
+      let v = 1.0
+      if (isEdge) {
+        v = 1.24
+      } else if (ay >= ax && ay >= az) {
+        v = ny > 0 ? 1.15 : 0.70
+      } else if (ax >= ay && ax >= az) {
+        v = 0.82
+      } else {
+        v = nz > 0 ? 1.00 : 0.72
+      }
+      colors[i * 3] = v
+      colors[i * 3 + 1] = v
+      colors[i * 3 + 2] = v
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+    return geo
+  }
+
+  // ── 3D 十二稜全息體積落點框幾何（前框＋後框＋4 條 Z 軸透視深度稜柱）──
+  function buildHologramCubeGeo() {
+    const hw = 0.41
+    const hz = 0.39
+    const t = 0.046
+    const parts = [
+      // 前框 4 根
+      [0,  hw,  hz, hw * 2 + t, t, t],
+      [0, -hw,  hz, hw * 2 + t, t, t],
+      [-hw, 0,  hz, t, hw * 2 - t, t],
+      [ hw, 0,  hz, t, hw * 2 - t, t],
+      // 後框 4 根
+      [0,  hw, -hz, hw * 2 + t, t, t],
+      [0, -hw, -hz, hw * 2 + t, t, t],
+      [-hw, 0, -hz, t, hw * 2 - t, t],
+      [ hw, 0, -hz, t, hw * 2 - t, t],
+      // 4 條往深處延伸的 Z 軸透視稜柱
+      [-hw,  hw, 0, t, t, hz * 2],
+      [ hw,  hw, 0, t, t, hz * 2],
+      [-hw, -hw, 0, t, t, hz * 2],
+      [ hw, -hw, 0, t, t, hz * 2],
+    ]
+    const pos = []
+    const nrm = []
+    for (let i = 0; i < parts.length; i++) {
+      const [cx, cy, cz, sx, sy, sz] = parts[i]
+      const box = new THREE.BoxGeometry(sx, sy, sz).toNonIndexed()
+      box.translate(cx, cy, cz)
+      const bp = box.attributes.position.array
+      const bn = box.attributes.normal.array
+      for (let k = 0; k < bp.length; k++) {
+        pos.push(bp[k])
+        nrm.push(bn[k])
+      }
+      box.dispose()
+    }
+    const merged = new THREE.BufferGeometry()
+    merged.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    merged.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3))
+    return merged
+  }
+
+  // ── 4 世界方塊物理材質規格（晶透琉璃／緞面陽極合金，杜絕黑鏡金屬度）──
+  const WORLD_MAT_PROFILES = [
+    { tex: 'seaglass', roughness: 0.08, metalness: 0.08, clearcoat: 1.00, clearcoatRoughness: 0.03, envMapIntensity: 1.45, opacity: 1.0, normalScale: 0.14, wellTint: 0x0c2d48 },
+    { tex: 'brushed',  roughness: 0.17, metalness: 0.32, clearcoat: 0.88, clearcoatRoughness: 0.08, envMapIntensity: 1.55, opacity: 1.0, normalScale: 0.22, wellTint: 0x2b103b },
+    { tex: 'icefacet', roughness: 0.05, metalness: 0.14, clearcoat: 1.00, clearcoatRoughness: 0.02, envMapIntensity: 1.68, opacity: 1.0, normalScale: 0.20, wellTint: 0x0a2e2a },
+    { tex: 'circuit',  roughness: 0.19, metalness: 0.36, clearcoat: 0.92, clearcoatRoughness: 0.06, envMapIntensity: 1.58, opacity: 1.0, normalScale: 0.22, wellTint: 0x182042 },
+  ]
+
+  // ── Three.js 3D 聯覺舞台（實體導角 3D 方塊棋盤＋PMREM 柔光箱＋門檻式 HDR Bloom＋4 大升級舞台）──
   class Tetris3DStage {
     constructor(canvas) {
       this.canvas = canvas
@@ -785,26 +1018,100 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.auroraT = 0
       this.inZone = false
       this.ready = false
-      this.shockwaves = []
+      this.recoilY = 0
+      this.recoilVel = 0
+      this.boardYaw = 0
+      this.boardPitch = 0.056
+      this.boardRoll = 0
+      this.camBaseZ = 8.8
+      this.ptrX = 0
+      this.ptrY = 0
+      this.smoothPtrX = 0
+      this.smoothPtrY = 0
+      this.camKickYaw = 0
+      this.camVelYaw = 0
+      this.camKickPitch = 0
+      this.camVelPitch = 0
+      this.camKickRoll = 0
+      this.camVelRoll = 0
+      this.dollyZ = 0
+      this.dollyVel = 0
+      this.failAmt = 0
+      this.shatterPool = []
+      this.beams3d = []
+      this.sweeps3d = []
+      this.shockwaves3d = []
+      this._tmpObj = null
+      this._tmpCol = null
+      this._lastLayoutKey = ''
       if (!THREE) return
       try {
         this.initThree()
         this.ready = true
+        stageEl.classList.add('tet-3d-on')
       } catch {
         this.enabled = false
       }
     }
 
     initThree() {
-      const r = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: false, powerPreference: 'high-performance', alpha: false })
+      const r = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: 'high-performance', alpha: false })
       r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
       r.outputColorSpace = THREE.SRGBColorSpace
       this.renderer = r
 
+      this._tmpObj = new THREE.Object3D()
+      this._tmpCol = new THREE.Color()
+
       this.scene = new THREE.Scene()
-      this.scene.fog = new THREE.FogExp2(WORLDS[0].bg, 0.022)
-      this.camera = new THREE.PerspectiveCamera(56, 16 / 9, 0.1, 180)
-      this.camera.position.set(0, 1.4, 13.5)
+      this.scene.fog = new THREE.FogExp2(WORLDS[0].bg, 0.017)
+      this.camera = new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 180)
+      this.camera.position.set(0, 0, this.camBaseZ)
+      this.camera.lookAt(0, 0, 0)
+
+      // 0. 360° 全向六面明亮柔光箱 PMREM 環境貼圖 + 固定三色階打光（消滅純黑側壁）
+      const envScene = new THREE.Scene()
+      envScene.background = new THREE.Color(0x3b5278)
+      const panelGeo = new THREE.PlaneGeometry(16, 12)
+      const topPanel = new THREE.Mesh(panelGeo, new THREE.MeshBasicMaterial({ color: 0xf8fafc, side: THREE.DoubleSide }))
+      topPanel.position.set(0, 8, 1); topPanel.rotation.x = Math.PI * 0.5
+      envScene.add(topPanel)
+      const leftPanel = new THREE.Mesh(panelGeo, new THREE.MeshBasicMaterial({ color: 0xbae6fd, side: THREE.DoubleSide }))
+      leftPanel.position.set(-9, 1, 1); leftPanel.rotation.y = Math.PI * 0.5
+      envScene.add(leftPanel)
+      const rightPanel = new THREE.Mesh(panelGeo, new THREE.MeshBasicMaterial({ color: 0xfef3c7, side: THREE.DoubleSide }))
+      rightPanel.position.set(9, 1, 1); rightPanel.rotation.y = -Math.PI * 0.5
+      envScene.add(rightPanel)
+      const botPanel = new THREE.Mesh(panelGeo, new THREE.MeshBasicMaterial({ color: 0x7dd3fc, side: THREE.DoubleSide }))
+      botPanel.position.set(0, -8, 1); botPanel.rotation.x = -Math.PI * 0.5
+      envScene.add(botPanel)
+      const frontPanel = new THREE.Mesh(panelGeo, new THREE.MeshBasicMaterial({ color: 0xe2e8f0, side: THREE.DoubleSide }))
+      frontPanel.position.set(0, 0, 10)
+      envScene.add(frontPanel)
+      const backPanel = new THREE.Mesh(panelGeo, new THREE.MeshBasicMaterial({ color: 0xc4b5fd, side: THREE.DoubleSide }))
+      backPanel.position.set(0, 0, -10)
+      envScene.add(backPanel)
+      const pmrem = new THREE.PMREMGenerator(r)
+      this.envRT = pmrem.fromScene(envScene, 0.04)
+      this.scene.environment = this.envRT.texture
+      pmrem.dispose()
+
+      // 三色階彩度打光（頂面 115% -> 正面 100% -> 側壁飽滿 78% -> 底面 68%，絕不變黑）
+      this.hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x475569, 0.92)
+      this.scene.add(this.hemiLight)
+      this.keyLight = new THREE.DirectionalLight(0xffffff, 1.85)
+      this.keyLight.position.set(-5.2, 10.5, 9.5)
+      this.scene.add(this.keyLight)
+      this.rimLight = new THREE.DirectionalLight(0xfff1f2, 1.35)
+      this.rimLight.position.set(8.5, -4.5, 5.8)
+      this.scene.add(this.rimLight)
+      this.specLight = new THREE.DirectionalLight(0xf0f9ff, 0.55)
+      this.specLight.position.set(-1.5, 4.0, 12.0)
+      this.scene.add(this.specLight)
+
+      // 環境群組（相機固定垂直對齊 3D 棋盤，改讓環境做呼吸微擺）
+      this.envGroup = new THREE.Group()
+      this.scene.add(this.envGroup)
 
       // 1. 動態大氣天穹（GLSL 漸層＋極光／水波光影）
       const skyGeo = new THREE.SphereGeometry(85, 32, 24)
@@ -825,22 +1132,22 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           '  vec3 d = normalize(vPos);',
           '  float h = clamp(d.y * 0.5 + 0.5, 0.0, 1.0);',
           '  float wave = sin(d.x * 5.0 + uTime * 0.6) * cos(d.z * 4.0 - uTime * 0.4) * 0.5 + 0.5;',
-          '  vec3 sky = mix(uBg * 0.6, mix(uCol2, uCol1, wave) * (0.22 + uBass * 0.25), pow(1.0 - abs(d.y), 2.2));',
-          '  sky += uCol1 * smoothstep(0.55, 1.0, h) * 0.08;',
+          '  vec3 sky = mix(uBg * 0.62, mix(uCol2, uCol1, wave) * (0.20 + uBass * 0.22), pow(1.0 - abs(d.y), 2.2));',
+          '  sky += uCol1 * smoothstep(0.55, 1.0, h) * 0.07;',
           '  gl_FragColor = vec4(sky, 1.0);',
           '}',
         ].join('\n'),
       })
-      this.scene.add(new THREE.Mesh(skyGeo, this.skyMat))
+      this.envGroup.add(new THREE.Mesh(skyGeo, this.skyMat))
 
       // 2. 柔光散景粒子星海（2,600 顆圓形發光 Bokeh 粒子）
       const pCount = 2600
       const pPos = new Float32Array(pCount * 3)
-      const pAttr = new Float32Array(pCount * 3) // [seed, size, colorMix]
+      const pAttr = new Float32Array(pCount * 3)
       for (let i = 0; i < pCount; i++) {
         pPos[i * 3] = (Math.random() - 0.5) * 44
         pPos[i * 3 + 1] = (Math.random() - 0.5) * 30
-        pPos[i * 3 + 2] = (Math.random() - 0.5) * 44 - 6
+        pPos[i * 3 + 2] = (Math.random() - 0.5) * 44 - 8
         pAttr[i * 3] = Math.random() * 6.283
         pAttr[i * 3 + 1] = 0.4 + Math.pow(Math.random(), 2.0) * 1.8
         pAttr[i * 3 + 2] = Math.random()
@@ -878,30 +1185,29 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           '  if (d > 0.48) discard;',
           '  float core = smoothstep(0.46, 0.0, d);',
           '  float glow = pow(core, 3.0) + pow(core, 7.0) * 0.9;',
-          '  vec3 col = mix(uCol1, uCol2, vMix) * (1.1 + glow * 0.5);',
-          '  gl_FragColor = vec4(col, glow * vTwinkle * 0.82);',
+          '  vec3 col = mix(uCol1, uCol2, vMix) * (1.05 + glow * 0.45);',
+          '  gl_FragColor = vec4(col, glow * vTwinkle * 0.78);',
           '}',
         ].join('\n'),
       })
       this.particles = new THREE.Points(pGeo, this.pMat)
-      this.scene.add(this.particles)
+      this.envGroup.add(this.particles)
 
-      // 3. 透視起伏地形網格（帶有距離衰減的發光線框）
+      // 3. 透視起伏地形網格
       const gridGeo = new THREE.PlaneGeometry(58, 58, 44, 44)
       gridGeo.rotateX(-Math.PI / 2)
       this.gridMat = new THREE.MeshBasicMaterial({
         color: WORLDS[0].c2,
         wireframe: true,
         transparent: true,
-        opacity: 0.24,
+        opacity: 0.22,
         blending: THREE.AdditiveBlending,
       })
       this.gridMesh = new THREE.Mesh(gridGeo, this.gridMat)
-      this.gridMesh.position.set(0, -6.2, -10)
-      this.scene.add(this.gridMesh)
+      this.gridMesh.position.set(0, -6.8, -12)
+      this.envGroup.add(this.gridMesh)
 
-      // 4. 場景專屬主視覺群組
-      // 4a. [深海星塵] 發光水母群（半透明傘帽＋延遲波浪律動觸手）
+      // 4a. [深海星塵] 發光水母群＋氣泡珠串＋斜射焦散光束
       this.biolumeGroup = new THREE.Group()
       this.jellies = []
       const bellGeo = new THREE.SphereGeometry(0.88, 32, 24, 0, Math.PI * 2, 0, Math.PI * 0.62)
@@ -948,7 +1254,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
             '  float fres = pow(1.0 - abs(dot(normalize(vNorm), normalize(vView))), 2.1);',
             '  float coreGlow = smoothstep(0.55, 0.0, vFrac) * 0.12;',
             '  float skirtFade = smoothstep(1.0, 0.68, vFrac);',
-            '  float alpha = (0.04 + fres * (0.34 + uGlow * 0.3) + coreGlow * (1.0 + uGlow * 2.5)) * skirtFade;',
+            '  float alpha = (0.04 + fres * (0.36 + uGlow * 0.3) + coreGlow * (1.0 + uGlow * 2.5)) * skirtFade;',
             '  vec3 col = mix(uCol, vec3(0.75, 0.96, 1.0), fres * 0.55 + coreGlow + uGlow * 0.2);',
             '  gl_FragColor = vec4(col, alpha);',
             '}',
@@ -1001,16 +1307,15 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           jg.add(tent)
           tentMats.push(tMat)
         }
-        // 左右兩側開放水域各放 3 隻（避開中央棋盤與資訊面板），深處放 2 隻遠景
         const spots = [
-          [-8.6,  1.6,  1.2, 0.92],
-          [ 8.8,  1.8,  0.8, 0.88],
-          [-10.4, -1.6, -1.4, 0.78],
-          [ 10.2, -1.4, -1.8, 0.82],
-          [-7.6, -2.5, -4.2, 0.68],
-          [ 8.0,  2.8, -4.5, 0.66],
-          [-4.8,  2.2, -10.5, 0.58],
-          [ 5.2, -1.8, -11.5, 0.56],
+          [-8.8,  1.8, -1.2, 0.92],
+          [ 9.0,  2.0, -1.5, 0.88],
+          [-10.6, -1.8, -2.4, 0.78],
+          [ 10.4, -1.5, -2.8, 0.82],
+          [-7.6, -2.8, -5.2, 0.68],
+          [ 8.2,  3.0, -5.5, 0.66],
+          [-5.0,  2.6, -11.5, 0.58],
+          [ 5.4, -1.8, -12.5, 0.56],
         ]
         const [jx, jy, jz, js] = spots[i]
         jg.position.set(jx, jy, jz)
@@ -1018,11 +1323,53 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         this.biolumeGroup.add(jg)
         this.jellies.push({ group: jg, baseY: jg.position.y, phase: i * 1.15, bellMat, tentMats })
       }
-      this.scene.add(this.biolumeGroup)
+      // 氣泡珠串 InstancedMesh
+      const bubCount = 48
+      const bubGeo = new THREE.SphereGeometry(0.11, 10, 8)
+      const bubMat = new THREE.MeshStandardMaterial({
+        color: 0x7dd3fc,
+        emissive: 0x06b6d4,
+        emissiveIntensity: 0.45,
+        roughness: 0.08,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.55,
+      })
+      this.bubbleIM = new THREE.InstancedMesh(bubGeo, bubMat, bubCount)
+      this.bubbles = []
+      for (let i = 0; i < bubCount; i++) {
+        const side = i % 2 === 0 ? -1 : 1
+        this.bubbles.push({
+          x: side * (4.8 + Math.random() * 6.5),
+          y: (Math.random() - 0.5) * 14,
+          z: -2 - Math.random() * 10,
+          s: 0.45 + Math.random() * 1.15,
+          spd: 0.7 + Math.random() * 1.2,
+          ph: Math.random() * 6.283,
+        })
+      }
+      this.biolumeGroup.add(this.bubbleIM)
+      // 斜射焦散光束
+      const rayGeo = new THREE.PlaneGeometry(1.9, 18)
+      this.godRayMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.045,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      })
+      for (let i = 0; i < 4; i++) {
+        const ray = new THREE.Mesh(rayGeo, this.godRayMat)
+        ray.position.set(-7.5 + i * 5.0, 2.5, -13)
+        ray.rotation.z = -0.22 + i * 0.14
+        this.biolumeGroup.add(ray)
+      }
+      this.envGroup.add(this.biolumeGroup)
 
-      // 4b. [日落霓虹] 復古掃描線落日＋32 根對稱音頻頻譜光柱
+      // 4b. [日落霓虹] 掃描線落日＋金屬頻譜光柱（HDR 頂蓋）＋霓虹線框山脈
       this.sunsetGroup = new THREE.Group()
-      const sunGeo = new THREE.CircleGeometry(6.8, 64)
+      const sunGeo = new THREE.CircleGeometry(7.2, 64)
       this.sunMat = new THREE.ShaderMaterial({
         transparent: true,
         blending: THREE.AdditiveBlending,
@@ -1036,7 +1383,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           '  stripe = clamp(stripe, 0.0, 1.0);',
           '  vec3 col = mix(vec3(1.0, 0.18, 0.55), vec3(1.0, 0.78, 0.22), y);',
           '  float edge = smoothstep(0.5, 0.47, length(vUv - 0.5));',
-          '  gl_FragColor = vec4(col * (1.1 + uBass * 0.45), stripe * edge * 0.82);',
+          '  gl_FragColor = vec4(col * (1.1 + uBass * 0.45), stripe * edge * 0.85);',
           '}',
         ].join('\n'),
       })
@@ -1045,24 +1392,52 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.sunsetGroup.add(sunMesh)
 
       this.bars = []
-      const barGeo = new THREE.CylinderGeometry(0.08, 0.08, 1, 12)
+      this.barCaps = []
+      const barGeo = new THREE.BoxGeometry(0.28, 1, 0.28)
+      const capGeo = new THREE.BoxGeometry(0.32, 0.12, 0.32)
+      const capMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.0, 0.5), blending: THREE.AdditiveBlending })
       for (let i = 0; i < 24; i++) {
         const side = i < 12 ? -1 : 1
         const idx = i % 12
-        const bm = new THREE.MeshBasicMaterial({
-          color: idx % 2 === 0 ? 0xf97316 : 0xec4899,
-          transparent: true,
-          opacity: 0.65,
-          blending: THREE.AdditiveBlending,
+        const colHex = idx % 2 === 0 ? 0xf97316 : 0xec4899
+        const bm = new THREE.MeshStandardMaterial({
+          color: 0x1e1026,
+          emissive: colHex,
+          emissiveIntensity: 0.75,
+          roughness: 0.25,
+          metalness: 0.85,
         })
         const bar = new THREE.Mesh(barGeo, bm)
-        bar.position.set(side * (5.5 + idx * 0.68), -3.8, -4.0 - idx * 0.35)
+        bar.position.set(side * (5.2 + idx * 0.68), -3.8, -5.0 - idx * 0.4)
         this.sunsetGroup.add(bar)
+        const cap = new THREE.Mesh(capGeo, capMat)
+        cap.position.copy(bar.position)
+        this.sunsetGroup.add(cap)
         this.bars.push(bar)
+        this.barCaps.push(cap)
       }
-      this.scene.add(this.sunsetGroup)
+      // 合成波左右遠景霓虹線框山脈
+      for (const side of [-1, 1]) {
+        const mGeo = new THREE.PlaneGeometry(18, 14, 12, 10)
+        const mPos = mGeo.attributes.position
+        for (let k = 0; k < mPos.count; k++) {
+          const mx = mPos.getX(k)
+          const my = mPos.getY(k)
+          const ridge = Math.abs(Math.sin(mx * 0.38 + side) * Math.cos(my * 0.32)) * 3.8 + Math.max(0, 1 - Math.abs(mx) / 9) * 1.4
+          mPos.setZ(k, ridge)
+        }
+        mGeo.computeVertexNormals()
+        const mSolid = new THREE.Mesh(mGeo, new THREE.MeshStandardMaterial({ color: 0x14071e, roughness: 0.7, metalness: 0.3 }))
+        const mWire = new THREE.Mesh(mGeo, new THREE.MeshBasicMaterial({ color: side < 0 ? 0xec4899 : 0xf97316, wireframe: true, transparent: true, opacity: 0.42 }))
+        const mg = new THREE.Group()
+        mg.add(mSolid); mg.add(mWire)
+        mg.rotation.x = -Math.PI * 0.5
+        mg.position.set(side * 12.5, -6.2, -16)
+        this.sunsetGroup.add(mg)
+      }
+      this.envGroup.add(this.sunsetGroup)
 
-      // 4c. [極光星雲] 雙層 GLSL 流動極光布幕
+      // 4c. [極光星雲] 雙層 GLSL 流動極光布幕＋懸浮切割冰晶簇
       this.auroraGroup = new THREE.Group()
       this.auroraMats = []
       for (let i = 0; i < 2; i++) {
@@ -1106,40 +1481,745 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         this.auroraGroup.add(aMesh)
         this.auroraMats.push(aMat)
       }
-      this.scene.add(this.auroraGroup)
+      this.iceCrystals = []
+      const cryGeo = new THREE.OctahedronGeometry(0.45, 0)
+      for (let i = 0; i < 14; i++) {
+        const side = i % 2 === 0 ? -1 : 1
+        const cMat = new THREE.MeshStandardMaterial({
+          color: i % 3 === 0 ? 0x6ee7b7 : 0xc084fc,
+          emissive: i % 3 === 0 ? 0x10b981 : 0x7e22ce,
+          emissiveIntensity: 0.38,
+          roughness: 0.08,
+          metalness: 0.25,
+          transparent: true,
+          opacity: 0.82,
+        })
+        const cm = new THREE.Mesh(cryGeo, cMat)
+        const baseX = side * (5.6 + (i % 4) * 1.4)
+        const baseY = -3.8 + ((i * 1.73) % 7.6)
+        cm.position.set(baseX, baseY, -4 - (i % 5) * 1.8)
+        cm.scale.set(0.65 + (i % 3) * 0.28, 1.15 + (i % 2) * 0.45, 0.65 + (i % 3) * 0.28)
+        this.auroraGroup.add(cm)
+        this.iceCrystals.push({ mesh: cm, baseY, ph: i * 0.9, spd: 0.4 + (i % 4) * 0.18 })
+      }
+      this.envGroup.add(this.auroraGroup)
 
-      // 4d. [量子核心] 戴森能量環＋Fresnel 發光水晶核心
+      // 4d. [量子核心] 戴森能量環（附發光節點）＋三層式量子反應爐
       this.quantumGroup = new THREE.Group()
       this.rings = []
+      const nodeGeo = new THREE.SphereGeometry(0.11, 10, 8)
+      const nodeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.4, 1.3, 0.6), blending: THREE.AdditiveBlending })
       for (let i = 0; i < 5; i++) {
-        const rg = new THREE.TorusGeometry(4.0 + i * 1.45, 0.045, 10, 72)
-        const rm = new THREE.MeshBasicMaterial({
-          color: i % 2 === 0 ? 0xfacc15 : 0x38bdf8,
-          transparent: true,
-          opacity: 0.42 - i * 0.05,
-          blending: THREE.AdditiveBlending,
+        const rg = new THREE.TorusGeometry(4.2 + i * 1.45, 0.055, 12, 72)
+        const rm = new THREE.MeshStandardMaterial({
+          color: 0x1e293b,
+          emissive: i % 2 === 0 ? 0xfacc15 : 0x38bdf8,
+          emissiveIntensity: 0.65,
+          roughness: 0.2,
+          metalness: 0.9,
         })
-        const mesh = new THREE.Mesh(rg, rm)
-        mesh.position.set(0, 0.3, -5 - i * 1.6)
-        this.quantumGroup.add(mesh)
-        this.rings.push(mesh)
+        const ringHolder = new THREE.Group()
+        ringHolder.add(new THREE.Mesh(rg, rm))
+        for (let n = 0; n < 4; n++) {
+          const ang = (n / 4) * Math.PI * 2
+          const nd = new THREE.Mesh(nodeGeo, nodeMat)
+          nd.position.set(Math.cos(ang) * (4.2 + i * 1.45), Math.sin(ang) * (4.2 + i * 1.45), 0)
+          ringHolder.add(nd)
+        }
+        ringHolder.position.set(0, 0.2, -6.5 - i * 1.5)
+        this.quantumGroup.add(ringHolder)
+        this.rings.push(ringHolder)
       }
-      const coreGeo = new THREE.IcosahedronGeometry(2.9, 1)
+      // 三層核心：內層電漿球 + 中層半透明晶體二十面體 + 外層拉絲金測地線籠
+      this.coreMesh = new THREE.Group()
+      this.coreMesh.position.set(0, 0.2, -8.5)
+      this.corePlasma = new THREE.Mesh(
+        new THREE.SphereGeometry(1.15, 24, 18),
+        new THREE.MeshBasicMaterial({ color: new THREE.Color(1.45, 1.25, 0.55), blending: THREE.AdditiveBlending })
+      )
+      this.coreShell = new THREE.Mesh(
+        new THREE.IcosahedronGeometry(2.15, 0),
+        new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          emissive: 0x0284c7,
+          emissiveIntensity: 0.45,
+          roughness: 0.08,
+          metalness: 0.35,
+          transparent: true,
+          opacity: 0.52,
+        })
+      )
       this.coreMat = new THREE.MeshBasicMaterial({
         color: 0xfacc15,
         wireframe: true,
         transparent: true,
-        opacity: 0.38,
+        opacity: 0.55,
         blending: THREE.AdditiveBlending,
       })
-      this.coreMesh = new THREE.Mesh(coreGeo, this.coreMat)
-      this.coreMesh.position.set(0, 0.3, -7)
+      this.coreCage = new THREE.Mesh(new THREE.IcosahedronGeometry(3.0, 1), this.coreMat)
+      this.coreMesh.add(this.corePlasma)
+      this.coreMesh.add(this.coreShell)
+      this.coreMesh.add(this.coreCage)
       this.quantumGroup.add(this.coreMesh)
-      this.scene.add(this.quantumGroup)
+      this.envGroup.add(this.quantumGroup)
 
-      // 5. 雙層 HDR Bloom＋色散＋暗角＋ACES 色調映射
+      // 5. 3D 實體透視棋盤系統（boardRig：1 unit = 1 cell，與 #tet-cv 像素級對齊）
+      this.initBoard3D()
+
+      // 6. 門檻式雙層 HDR Bloom＋色散＋暗角＋ACES 色調映射
       this.initBloom()
       this.setWorld(0)
+    }
+
+    initBoard3D() {
+      this.boardRig = new THREE.Group()
+      this.scene.add(this.boardRig)
+
+      // 4 張常駐程序化法線貼圖
+      this.normalTex = {
+        seaglass: makeNormalTexture('seaglass'),
+        brushed: makeNormalTexture('brushed'),
+        icefacet: makeNormalTexture('icefacet'),
+        circuit: makeNormalTexture('circuit'),
+      }
+
+      // 清透世界色玻璃井底背板（退後至 z = -0.84，去黑底化讓後方舞台自然透出）
+      this.wellBackMat = new THREE.MeshStandardMaterial({
+        color: 0x0c2d48,
+        roughness: 0.25,
+        metalness: 0.12,
+        transparent: true,
+        opacity: 0.15,
+        depthWrite: false,
+      })
+      const backMesh = new THREE.Mesh(new THREE.PlaneGeometry(10.22, 20.22), this.wellBackMat)
+      backMesh.position.set(0, 0, -0.84)
+      this.boardRig.add(backMesh)
+
+      // 3D 內格線＋井壁內側透視深度肋條（從前緣 z = +0.28 延伸至井底 z = -0.80）
+      const gPts = []
+      for (let x = 0; x <= 10; x++) {
+        gPts.push(x - 5, -10, -0.80, x - 5, 10, -0.80)
+        // 上下內緣深度肋線
+        gPts.push(x - 5, -10, 0.28, x - 5, -10, -0.80)
+        gPts.push(x - 5, 10, 0.28, x - 5, 10, -0.80)
+      }
+      for (let y = 0; y <= 20; y++) {
+        gPts.push(-5, y - 10, -0.80, 5, y - 10, -0.80)
+        // 左右井壁內側深度刻度肋線
+        gPts.push(-5, y - 10, 0.28, -5, y - 10, -0.80)
+        gPts.push(5, y - 10, 0.28, 5, y - 10, -0.80)
+      }
+      const gGeo = new THREE.BufferGeometry()
+      gGeo.setAttribute('position', new THREE.Float32BufferAttribute(gPts, 3))
+      this.wellGridMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.26 })
+      this.boardRig.add(new THREE.LineSegments(gGeo, this.wellGridMat))
+
+      // 珠光緞面銀鈦金屬立柱與底座（提亮避免融進暗色背景）
+      const pillarMat = new THREE.MeshStandardMaterial({
+        color: 0x64748b,
+        roughness: 0.28,
+        metalness: 0.46,
+        normalMap: this.normalTex.brushed,
+        normalScale: new THREE.Vector2(0.24, 0.24),
+      })
+      const sideGeo = new THREE.BoxGeometry(0.28, 20.52, 1.26)
+      const leftP = new THREE.Mesh(sideGeo, pillarMat)
+      leftP.position.set(-5.18, -0.02, -0.26)
+      const rightP = new THREE.Mesh(sideGeo, pillarMat)
+      rightP.position.set(5.18, -0.02, -0.26)
+      const botP = new THREE.Mesh(new THREE.BoxGeometry(10.66, 0.30, 1.28), pillarMat)
+      botP.position.set(0, -10.18, -0.26)
+      this.boardRig.add(leftP, rightP, botP)
+
+      // 發光世界嵌條
+      this.trimMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 0.9, 1.25), blending: THREE.AdditiveBlending })
+      const trimGeo = new THREE.BoxGeometry(0.06, 20.18, 0.08)
+      const lt = new THREE.Mesh(trimGeo, this.trimMat); lt.position.set(-5.03, 0, 0.28)
+      const rt = new THREE.Mesh(trimGeo, this.trimMat); rt.position.set(5.03, 0, 0.28)
+      const bt = new THREE.Mesh(new THREE.BoxGeometry(10.12, 0.07, 0.08), this.trimMat); bt.position.set(0, -10.02, 0.28)
+      this.boardRig.add(lt, rt, bt)
+
+      // 頂部危險警戒線（堆疊 >= 15 行時紅光脈衝）
+      this.dangerMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending })
+      const dangerBar = new THREE.Mesh(new THREE.BoxGeometry(10.06, 0.07, 0.08), this.dangerMat)
+      dangerBar.position.set(0, 10.04, 0.28)
+      this.boardRig.add(dangerBar)
+
+      // 左側 3D 垃圾行預警電漿柱（最多 16 格）
+      const gBarGeo = new THREE.BoxGeometry(0.18, 0.78, 0.18)
+      const gBarMat = new THREE.MeshBasicMaterial({ color: 0xffffff })
+      this.garbageIM = new THREE.InstancedMesh(gBarGeo, gBarMat, 16)
+      this.garbageIM.count = 0
+      this.garbageIM.setColorAt(0, new THREE.Color(0xef4444))
+      if (this.garbageIM.instanceColor) this.garbageIM.instanceColor.needsUpdate = true
+      this.boardRig.add(this.garbageIM)
+
+      // 導角圓角形狀工具（Ghost 外框繼續使用 ExtrudeGeometry）
+      const mkRoundedShape = (half, rad) => {
+        const s = new THREE.Shape()
+        s.moveTo(-half + rad, -half)
+        s.lineTo(half - rad, -half)
+        s.quadraticCurveTo(half, -half, half, -half + rad)
+        s.lineTo(half, half - rad)
+        s.quadraticCurveTo(half, half, half - rad, half)
+        s.lineTo(-half + rad, half)
+        s.quadraticCurveTo(-half, half, -half, half - rad)
+        s.lineTo(-half, -half + rad)
+        s.quadraticCurveTo(-half, -half, -half + rad, -half)
+        return s
+      }
+
+      // 六面十二導角真立方體積 3D 方塊（MeshPhysicalMaterial＋GLSL 內部折射視差晶核＋Fresnel 側壁邊緣光）
+      const outerGeo = buildChamferCubeGeo()
+      this.outerBlockMat = new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        roughness: 0.08,
+        metalness: 0.08,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
+        envMapIntensity: 1.45,
+        normalMap: this.normalTex.seaglass,
+        normalScale: new THREE.Vector2(0.14, 0.14),
+        vertexColors: true,
+        transparent: false,
+      })
+      this.outerBlockMat.customProgramCacheKey = () => 'tet-crystal-cube-v1'
+      this.outerBlockMat.onBeforeCompile = (shader) => {
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            '#include <common>',
+            [
+              '#include <common>',
+              'varying vec3 vTetLocalPos;',
+              'varying vec3 vTetLocalNrm;',
+              'varying vec3 vTetLocalView;',
+            ].join('\n')
+          )
+          .replace(
+            '#include <project_vertex>',
+            [
+              '#include <project_vertex>',
+              'vTetLocalPos = position;',
+              'vTetLocalNrm = normalize(normal);',
+              'mat3 tetMV = mat3(modelViewMatrix);',
+              '#ifdef USE_INSTANCING',
+              '  tetMV = tetMV * mat3(instanceMatrix);',
+              '#endif',
+              'vTetLocalView = normalize(transpose(tetMV) * (-mvPosition.xyz));',
+            ].join('\n')
+          )
+        shader.fragmentShader = shader.fragmentShader
+          .replace(
+            '#include <common>',
+            [
+              '#include <common>',
+              'varying vec3 vTetLocalPos;',
+              'varying vec3 vTetLocalNrm;',
+              'varying vec3 vTetLocalView;',
+            ].join('\n')
+          )
+          .replace(
+            '#include <emissivemap_fragment>',
+            [
+              '#include <emissivemap_fragment>',
+              'vec3 tv = normalize(vTetLocalView);',
+              'vec3 tn = normalize(vTetLocalNrm);',
+              'float fres = pow(1.0 - abs(dot(tn, tv)), 2.2);',
+              'float tz = max(0.25, abs(tv.z));',
+              'vec2 pCore = vTetLocalPos.xy - tv.xy * ((vTetLocalPos.z + 0.10) / tz) * 0.42;',
+              'float dCore = max(abs(pCore.x), abs(pCore.y));',
+              'float coreGlow = smoothstep(0.27, 0.04, dCore) * smoothstep(0.35, 0.85, abs(tn.z));',
+              'float sideRim = fres * (0.28 + 0.24 * (1.0 - abs(tn.z)));',
+              'vec3 baseTint = clamp(diffuseColor.rgb, vec3(0.05), vec3(1.5));',
+              'totalEmissiveRadiance += clamp(baseTint * (coreGlow * 0.48 + sideRim * 0.62) + vec3(coreGlow * 0.22), vec3(0.0), vec3(1.2));',
+            ].join('\n')
+          )
+      }
+      this.outerBlockIM = new THREE.InstancedMesh(outerGeo, this.outerBlockMat, 240)
+      this.outerBlockIM.count = 0
+      this.outerBlockIM.setColorAt(0, new THREE.Color(0xffffff))
+      if (this.outerBlockIM.instanceColor) this.outerBlockIM.instanceColor.needsUpdate = true
+      this.boardRig.add(this.outerBlockIM)
+
+      // 3D 十二稜全息體積落點預示框（取代扁平 2D 方框，前後框＋4 條 Z 軸深度稜柱）
+      this.ghostBlockIM = new THREE.InstancedMesh(
+        buildHologramCubeGeo(),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }),
+        8
+      )
+      this.ghostBlockIM.count = 0
+      this.ghostBlockIM.setColorAt(0, new THREE.Color(0xffffff))
+      if (this.ghostBlockIM.instanceColor) this.ghostBlockIM.instanceColor.needsUpdate = true
+      this.boardRig.add(this.ghostBlockIM)
+
+      // 3D 半透明全息內體積（讓落點具備清透立體量感）
+      this.ghostFillIM = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(0.82, 0.82, 0.76),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false }),
+        8
+      )
+      this.ghostFillIM.count = 0
+      this.ghostFillIM.setColorAt(0, new THREE.Color(0xffffff))
+      if (this.ghostFillIM.instanceColor) this.ghostFillIM.instanceColor.needsUpdate = true
+      this.boardRig.add(this.ghostFillIM)
+
+      // 垂直雷射對位導引光幕（連接活動方塊最左／最右緣與全息落點）
+      this.guideBeamIM = new THREE.InstancedMesh(
+        new THREE.PlaneGeometry(0.055, 1),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.18, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+        4
+      )
+      this.guideBeamIM.count = 0
+      this.guideBeamIM.setColorAt(0, new THREE.Color(0xffffff))
+      if (this.guideBeamIM.instanceColor) this.guideBeamIM.instanceColor.needsUpdate = true
+      this.boardRig.add(this.guideBeamIM)
+
+      // 3D Hard Drop 垂直光帶
+      this.beamIM = new THREE.InstancedMesh(
+        new THREE.PlaneGeometry(0.84, 1),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.38, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+        24
+      )
+      this.beamIM.count = 0
+      this.beamIM.setColorAt(0, new THREE.Color(0xffffff))
+      if (this.beamIM.instanceColor) this.beamIM.instanceColor.needsUpdate = true
+      this.boardRig.add(this.beamIM)
+
+      // 3D 消行水平雷射掃描光刃
+      this.sweepIM = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(10.3, 0.55, 0.65),
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false }),
+        8
+      )
+      this.sweepIM.count = 0
+      this.sweepIM.setColorAt(0, new THREE.Color(1.4, 1.4, 1.4))
+      if (this.sweepIM.instanceColor) this.sweepIM.instanceColor.needsUpdate = true
+      this.boardRig.add(this.sweepIM)
+
+      // 3D 爆裂翻滾碎塊
+      const shGeo = new THREE.OctahedronGeometry(0.20, 0)
+      this.shatterIM = new THREE.InstancedMesh(
+        shGeo,
+        new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92, blending: THREE.AdditiveBlending, depthWrite: false }),
+        180
+      )
+      this.shatterIM.count = 0
+      this.shatterIM.setColorAt(0, new THREE.Color(1.3, 1.3, 1.3))
+      if (this.shatterIM.instanceColor) this.shatterIM.instanceColor.needsUpdate = true
+      this.boardRig.add(this.shatterIM)
+
+      // 3D 擴散衝擊波光環（失敗／Perfect Clear／ZONE 共用 3 枚可重用環）
+      const swRingGeo = new THREE.RingGeometry(0.72, 1.0, 48)
+      this.shockwaveMeshes = []
+      for (let i = 0; i < 3; i++) {
+        const rm = new THREE.MeshBasicMaterial({
+          color: 0xff4d6d,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+        })
+        const ring = new THREE.Mesh(swRingGeo, rm)
+        ring.visible = false
+        this.boardRig.add(ring)
+        this.shockwaveMeshes.push(ring)
+      }
+    }
+
+    triggerShockwave3D(gx, gy, hexCol, maxScale = 7.5, delay = 0) {
+      if (!this.ready || !this.shockwaveMeshes) return
+      this.shockwaves3d.push({ gx, gy, col: hexCol, maxScale, delay, age: 0, dur: 0.72 })
+      if (this.shockwaves3d.length > 3) this.shockwaves3d.shift()
+    }
+
+    spawnBeam3D(gx, yStart, yEnd, hexCol) {
+      if (!this.ready) return
+      this.beams3d.push({ gx, y1: yStart, y2: yEnd, col: hexCol, life: 0.28, maxLife: 0.28 })
+      if (this.beams3d.length > 24) this.beams3d.shift()
+    }
+
+    spawnSweep3D(gy, hexCol) {
+      if (!this.ready) return
+      this.sweeps3d.push({ gy, col: hexCol, life: 0.34, maxLife: 0.34 })
+      if (this.sweeps3d.length > 8) this.sweeps3d.shift()
+    }
+
+    spawnShatter3D(gx, gy, hexCol, count = 4) {
+      if (!this.ready || (api.reducedMotion && api.reducedMotion())) return
+      for (let i = 0; i < count; i++) {
+        if (this.shatterPool.length >= 180) this.shatterPool.shift()
+        this.shatterPool.push({
+          x: gx - 4.5 + (Math.random() - 0.5) * 0.6,
+          y: 9.5 - gy + (Math.random() - 0.5) * 0.4,
+          z: 0.25 + Math.random() * 0.3,
+          vx: (Math.random() - 0.5) * 8.5,
+          vy: 1.5 + Math.random() * 6.5,
+          vz: 1.8 + Math.random() * 5.2,
+          rx: Math.random() * 6,
+          ry: Math.random() * 6,
+          vrx: (Math.random() - 0.5) * 14,
+          vry: (Math.random() - 0.5) * 14,
+          col: hexCol,
+          life: 0.55 + Math.random() * 0.42,
+          maxLife: 0.95,
+        })
+      }
+    }
+
+    triggerRecoil(dist) {
+      if (api.reducedMotion && api.reducedMotion()) return
+      this.recoilVel = Math.min(5.5, 1.4 + dist * 0.22)
+    }
+
+    kickCamera(opts) {
+      if (!opts || (api.reducedMotion && api.reducedMotion())) return
+      if (opts.yaw) this.camVelYaw += opts.yaw
+      if (opts.pitch) this.camVelPitch += opts.pitch
+      if (opts.roll) this.camVelRoll += opts.roll
+      if (opts.dolly) this.dollyVel += opts.dolly
+    }
+
+    syncBoardRigLayout() {
+      if (!this.ready || !this.boardRig) return
+      const sRect = stageEl.getBoundingClientRect()
+      const cRect = cv.getBoundingClientRect()
+      if (sRect.width < 10 || sRect.height < 10 || cRect.width < 10 || cRect.height < 10) return
+      const visH = 2 * this.camBaseZ * Math.tan((this.camera.fov * Math.PI / 180) * 0.5)
+      const visW = visH * (sRect.width / sRect.height)
+      const cxPx = (cRect.left - sRect.left) + cRect.width * 0.5
+      const cyPx = (cRect.top - sRect.top) + cRect.height * 0.5
+      const worldCx = ((cxPx / sRect.width) * 2 - 1) * (visW * 0.5)
+      const worldCy = (1 - (cyPx / sRect.height) * 2) * (visH * 0.5)
+      const cellScale = ((cRect.height / sRect.height) * visH) / 20
+      this._rigBaseX = worldCx
+      this._rigBaseY = worldCy
+      this._rigScale = cellScale
+    }
+
+    syncBoardInstances(dt, t, boardState) {
+      if (!this.ready || !this.outerBlockIM) return
+      const obj = this._tmpObj
+      const col = this._tmpCol
+      const prof = WORLD_MAT_PROFILES[this.worldIdx] || WORLD_MAT_PROFILES[0]
+      const { grid: g, cur: active, ghostOn, ghostRow, deathVal, deathDur, deathList, pendingList, danger } = boardState
+      const reduced = Boolean(api.reducedMotion && api.reducedMotion())
+      const beatScale = 0.92 + this.kick * 0.24 + this.smoothBass * 0.12
+      const dying = deathVal >= 0 && deathList && deathList.length > 0
+      const failElapsed = dying ? Math.max(0, (deathDur || 2.25) - deathVal) : 0
+      this.failAmt = dying ? Math.min(1, failElapsed < 0.35 ? failElapsed / 0.35 : Math.max(0, deathVal / 0.9)) : this.failAmt * Math.pow(0.05, dt)
+
+      // 頂部危險警戒線與井框緊急赤紅頻閃
+      if (dying) {
+        const strobe = 0.55 + 0.45 * Math.sin(t * 28)
+        const fade = Math.max(0.18, Math.min(1, deathVal / 1.1))
+        this.dangerMat.color.setHex(0xff3355)
+        this.dangerMat.opacity = (0.55 + strobe * 0.45) * fade
+        this.trimMat.color.setRGB(1.4 * strobe * fade + 0.2, 0.18 * fade, 0.25 * fade)
+      } else if (danger && !this.inZone) {
+        this.dangerMat.color.setHex(0xef4444)
+        this.dangerMat.opacity = 0.5 + 0.45 * Math.sin(t * 14)
+        this.trimMat.color.setHex(WORLDS[this.worldIdx].c1).multiplyScalar(1.25)
+      } else {
+        this.dangerMat.color.setHex(this.inZone ? 0xf8fafc : WORLDS[this.worldIdx].c1)
+        this.dangerMat.opacity = this.inZone ? 0.65 : 0.25
+        this.trimMat.color.setHex(WORLDS[this.worldIdx].c1).multiplyScalar(1.25)
+      }
+
+      // 寫入已鎖定／崩解方塊 + 當前活動方塊（無黑影墊片，無死黑內凹槽）
+      let bIdx = 0
+      const hotCol = new THREE.Color('#ff4d6d')
+      const emberCol = new THREE.Color('#7f1d1d')
+      const charCol = new THREE.Color('#273244')
+      const pushBlock = (gx, gy, cVal, scaleMul = 1.0, zOff = 0, rx = 0, ry = 0, rz = 0, colorOverride = null) => {
+        if (bIdx >= 240) return
+        const hex = TCOL[cVal - 1] || '#94a3b8'
+        obj.position.set(gx - 4.5, 9.5 - gy, zOff)
+        obj.rotation.set(rx, ry, rz)
+        obj.scale.setScalar(scaleMul)
+        obj.updateMatrix()
+        this.outerBlockIM.setMatrixAt(bIdx, obj.matrix)
+        if (colorOverride) {
+          col.copy(colorOverride)
+        } else {
+          col.set(hex)
+          if (cVal === 9) col.multiplyScalar(1.38)
+          else if (this.inZone) col.lerp(new THREE.Color(0xf8fafc), 0.22)
+        }
+        this.outerBlockIM.setColorAt(bIdx, col)
+        bIdx++
+      }
+
+      if (dying) {
+        // 三幕式剛體崩解：逐行短路傳導 -> 3D 翻滾拋出與底座反彈 -> 熔紅冷卻炭化消散
+        for (let i = 0; i < deathList.length; i++) {
+          const dc = deathList[i]
+          const localT = failElapsed - dc.delay
+          if (localT < 0) {
+            // 第一幕：待引爆微抖動與過載白紅預閃
+            const warn = localT > -0.14 ? (1 + localT / 0.14) : 0
+            const jx = reduced ? 0 : Math.sin(t * 70 + i) * 0.045 * (0.4 + warn)
+            const jy = reduced ? 0 : Math.cos(t * 63 + i * 1.3) * 0.045 * (0.4 + warn)
+            const cOver = warn > 0 ? this._tmpCol.set(TCOL[dc.c - 1] || '#fff').lerp(hotCol, warn * 0.85) : null
+            pushBlock(dc.x + jx, dc.y + jy, dc.c, 1.0 + warn * 0.06, warn * 0.12, 0, 0, 0, cOver)
+          } else {
+            // 第二／三幕：剛體拋射、撞擊底座彈跳、熔紅->暗紅->黑曜炭化
+            const sc = Math.max(0.01, localT > 1.05 ? 1 - (localT - 1.05) / 0.65 : 1)
+            if (sc <= 0.02) continue
+            const cOver = this._tmpCol.set(TCOL[dc.c - 1] || '#fff')
+            if (localT < 0.22) cOver.lerp(hotCol, 0.9 - localT * 1.5).multiplyScalar(1.35)
+            else if (localT < 0.72) cOver.copy(hotCol).lerp(emberCol, (localT - 0.22) / 0.5)
+            else cOver.copy(emberCol).lerp(charCol, Math.min(1, (localT - 0.72) / 0.55))
+            pushBlock(dc.x, dc.y, dc.c, sc, dc.z, dc.rx, dc.ry, dc.rz, cOver)
+          }
+        }
+      } else if (g) {
+        for (let y = 0; y < 20; y++) {
+          for (let x = 0; x < 10; x++) {
+            const v = g[y][x]
+            if (v > 0) pushBlock(x, y, v, 1.0, 0, 0, 0, 0, null)
+          }
+        }
+      }
+
+      if (active && boardState.running) {
+        active.m.forEach((row, dy) => row.forEach((v, dx) => {
+          if (v && active.y + dy >= 0 && active.y + dy < 20) {
+            pushBlock(active.x + dx, active.y + dy, active.c, 1.02, 0.06, 0, 0, 0, null)
+          }
+        }))
+      }
+      this.outerBlockIM.count = bIdx
+      this.outerBlockIM.instanceMatrix.needsUpdate = true
+      if (this.outerBlockIM.instanceColor) this.outerBlockIM.instanceColor.needsUpdate = true
+
+      // 3D 十二稜全息體積落點預示 + 半透明內體積 + 垂直導引光幕
+      let gIdx = 0
+      let gbIdx = 0
+      if (active && boardState.running && ghostOn) {
+        const gPulse = 0.95 + 0.045 * Math.sin(t * 6.5) + this.kick * 0.04
+        let minCol = 99
+        let maxCol = -99
+        let maxActRow = -99
+        let minGhostRow = 99
+        active.m.forEach((row, dy) => row.forEach((v, dx) => {
+          if (!v) return
+          const cx = active.x + dx
+          if (cx < minCol) minCol = cx
+          if (cx > maxCol) maxCol = cx
+          if (active.y + dy > maxActRow) maxActRow = active.y + dy
+          if (ghostRow + dy < minGhostRow) minGhostRow = ghostRow + dy
+          if (ghostRow + dy >= 0 && ghostRow + dy < 20 && gIdx < 8) {
+            obj.position.set(cx - 4.5, 9.5 - (ghostRow + dy), 0)
+            obj.rotation.set(0, 0, 0)
+            obj.scale.setScalar(gPulse)
+            obj.updateMatrix()
+            this.ghostBlockIM.setMatrixAt(gIdx, obj.matrix)
+            if (this.ghostFillIM) this.ghostFillIM.setMatrixAt(gIdx, obj.matrix)
+            col.set(TCOL[active.c - 1] || '#fff').multiplyScalar(1.18)
+            this.ghostBlockIM.setColorAt(gIdx, col)
+            if (this.ghostFillIM) this.ghostFillIM.setColorAt(gIdx, col)
+            gIdx++
+          }
+        }))
+        if (this.guideBeamIM && ghostRow - active.y >= 2 && minCol <= maxCol) {
+          const beamTop = maxActRow + 0.45
+          const beamBot = minGhostRow - 0.45
+          const beamH = beamBot - beamTop
+          if (beamH > 0.3) {
+            const beamMidY = (beamTop + beamBot) * 0.5
+            for (const edgeX of [minCol - 0.44, maxCol + 0.44]) {
+              if (gbIdx >= 4) break
+              obj.position.set(edgeX - 4.5, 9.5 - beamMidY, 0.34)
+              obj.rotation.set(0, 0, 0)
+              obj.scale.set(1, beamH, 1)
+              obj.updateMatrix()
+              this.guideBeamIM.setMatrixAt(gbIdx, obj.matrix)
+              col.set(TCOL[active.c - 1] || '#fff')
+              this.guideBeamIM.setColorAt(gbIdx, col)
+              gbIdx++
+            }
+          }
+        }
+      }
+      this.ghostBlockIM.count = gIdx
+      this.ghostBlockIM.instanceMatrix.needsUpdate = true
+      if (this.ghostBlockIM.instanceColor) this.ghostBlockIM.instanceColor.needsUpdate = true
+      if (this.ghostFillIM) {
+        this.ghostFillIM.count = gIdx
+        this.ghostFillIM.instanceMatrix.needsUpdate = true
+        if (this.ghostFillIM.instanceColor) this.ghostFillIM.instanceColor.needsUpdate = true
+      }
+      if (this.guideBeamIM) {
+        this.guideBeamIM.count = gbIdx
+        this.guideBeamIM.instanceMatrix.needsUpdate = true
+        if (this.guideBeamIM.instanceColor) this.guideBeamIM.instanceColor.needsUpdate = true
+      }
+
+      // 3D 左側垃圾行預警電漿柱
+      let pTotal = 0
+      let urgent = false
+      if (pendingList && pendingList.length) {
+        for (const p of pendingList) { pTotal += p.lines; if (p.timer < 0.9) urgent = true }
+      }
+      const gBars = Math.min(16, pTotal)
+      for (let i = 0; i < gBars; i++) {
+        const pulse = urgent ? (0.85 + 0.55 * Math.sin(t * 24 + i)) : 1.0
+        obj.position.set(-5.55, -9.5 + i, 0.05)
+        obj.rotation.set(0, 0, 0)
+        obj.scale.set(pulse, 1, 1)
+        obj.updateMatrix()
+        this.garbageIM.setMatrixAt(i, obj.matrix)
+        col.setHex(i >= 6 || urgent ? 0xef4444 : 0xf97316).multiplyScalar(1.35)
+        this.garbageIM.setColorAt(i, col)
+      }
+      this.garbageIM.count = gBars
+      this.garbageIM.instanceMatrix.needsUpdate = true
+      if (this.garbageIM.instanceColor) this.garbageIM.instanceColor.needsUpdate = true
+
+      // 3D Hard Drop 垂直光帶
+      let bmIdx = 0
+      for (let i = this.beams3d.length - 1; i >= 0; i--) {
+        const b = this.beams3d[i]
+        b.life -= dt
+        if (b.life <= 0) { this.beams3d.splice(i, 1); continue }
+        const h = Math.max(0.2, b.y2 - b.y1)
+        const midY = (b.y1 + b.y2) * 0.5
+        const frac = b.life / b.maxLife
+        obj.position.set(b.gx - 4.5, 9.5 - midY, -0.08)
+        obj.rotation.set(0, 0, 0)
+        obj.scale.set(frac, h, 1)
+        obj.updateMatrix()
+        this.beamIM.setMatrixAt(bmIdx, obj.matrix)
+        col.set(b.col).multiplyScalar(1.25 * frac)
+        this.beamIM.setColorAt(bmIdx, col)
+        bmIdx++
+      }
+      this.beamIM.count = bmIdx
+      this.beamIM.instanceMatrix.needsUpdate = true
+      if (this.beamIM.instanceColor) this.beamIM.instanceColor.needsUpdate = true
+
+      // 3D 消行水平雷射光刃
+      let swIdx = 0
+      for (let i = this.sweeps3d.length - 1; i >= 0; i--) {
+        const sw = this.sweeps3d[i]
+        sw.life -= dt
+        if (sw.life <= 0) { this.sweeps3d.splice(i, 1); continue }
+        const frac = sw.life / sw.maxLife
+        obj.position.set(0, 9.5 - sw.gy, 0.35)
+        obj.rotation.set(0, 0, 0)
+        obj.scale.set(1.0 + (1 - frac) * 0.25, frac * 1.4, frac)
+        obj.updateMatrix()
+        this.sweepIM.setMatrixAt(swIdx, obj.matrix)
+        col.set(sw.col).multiplyScalar(1.5 * frac)
+        this.sweepIM.setColorAt(swIdx, col)
+        swIdx++
+      }
+      this.sweepIM.count = swIdx
+      this.sweepIM.instanceMatrix.needsUpdate = true
+      if (this.sweepIM.instanceColor) this.sweepIM.instanceColor.needsUpdate = true
+
+      // 3D 爆裂碎塊
+      let shIdx = 0
+      for (let i = this.shatterPool.length - 1; i >= 0; i--) {
+        const s = this.shatterPool[i]
+        s.life -= dt
+        if (s.life <= 0) { this.shatterPool.splice(i, 1); continue }
+        s.x += s.vx * dt
+        s.y += s.vy * dt
+        s.z += s.vz * dt
+        s.vy -= 18 * dt
+        s.rx += s.vrx * dt
+        s.ry += s.vry * dt
+        const frac = Math.max(0.05, s.life / s.maxLife)
+        obj.position.set(s.x, s.y, s.z)
+        obj.rotation.set(s.rx, s.ry, 0)
+        obj.scale.setScalar(frac * 1.15)
+        obj.updateMatrix()
+        this.shatterIM.setMatrixAt(shIdx, obj.matrix)
+        col.set(s.col).multiplyScalar(1.35 * frac)
+        this.shatterIM.setColorAt(shIdx, col)
+        shIdx++
+      }
+      this.shatterIM.count = shIdx
+      this.shatterIM.instanceMatrix.needsUpdate = true
+      if (this.shatterIM.instanceColor) this.shatterIM.instanceColor.needsUpdate = true
+
+      // 3D 衝擊波光環更新
+      if (this.shockwaveMeshes) {
+        for (let i = 0; i < this.shockwaveMeshes.length; i++) this.shockwaveMeshes[i].visible = false
+        for (let i = this.shockwaves3d.length - 1; i >= 0; i--) {
+          const sw = this.shockwaves3d[i]
+          sw.age += dt
+          const lt = sw.age - sw.delay
+          if (lt >= sw.dur) { this.shockwaves3d.splice(i, 1); continue }
+          if (lt < 0 || i >= this.shockwaveMeshes.length) continue
+          const p = lt / sw.dur
+          const eased = 1 - Math.pow(1 - p, 3)
+          const mesh = this.shockwaveMeshes[i]
+          mesh.visible = true
+          mesh.position.set(sw.gx - 4.5, 9.5 - sw.gy, 0.45)
+          mesh.scale.setScalar(0.6 + eased * sw.maxScale)
+          mesh.material.color.set(sw.col).multiplyScalar(1.35)
+          mesh.material.opacity = (1 - p) * 0.85
+        }
+      }
+
+      // 二階阻尼彈簧鏡頭衝量積分（移塊側傾 / 旋轉扭力 / 重落點頭 / 大招推拉變焦）
+      const stiff = 68
+      const damp = 10.5
+      if (reduced) {
+        this.camKickYaw = 0; this.camVelYaw = 0
+        this.camKickPitch = 0; this.camVelPitch = 0
+        this.camKickRoll = 0; this.camVelRoll = 0
+        this.dollyZ = 0; this.dollyVel = 0
+      } else {
+        this.camVelYaw += (-stiff * this.camKickYaw - damp * this.camVelYaw) * dt
+        this.camKickYaw += this.camVelYaw * dt
+        this.camVelPitch += (-stiff * this.camKickPitch - damp * this.camVelPitch) * dt
+        this.camKickPitch += this.camVelPitch * dt
+        this.camVelRoll += (-stiff * this.camKickRoll - damp * this.camVelRoll) * dt
+        this.camKickRoll += this.camVelRoll * dt
+        this.dollyVel += (-55 * this.dollyZ - 9.2 * this.dollyVel) * dt
+        this.dollyZ += this.dollyVel * dt
+      }
+
+      // 8 字形錨定軌道呼吸（Lissajous）＋滑鼠微視差＋方塊追蹤
+      this.smoothPtrX += (this.ptrX - this.smoothPtrX) * Math.min(1, dt * 6)
+      this.smoothPtrY += (this.ptrY - this.smoothPtrY) * Math.min(1, dt * 6)
+      const orbitYaw = reduced ? 0 : (Math.sin(t * 0.82) * 0.088 + Math.sin(t * 0.35) * 0.036)
+      const orbitPitch = reduced ? 0.035 : (0.056 + Math.cos(t * 0.66) * 0.050 + Math.sin(t * 1.32) * 0.016)
+      const orbitRoll = reduced ? 0 : Math.sin(t * 0.51 + 0.7) * 0.015
+      const ptrYaw = reduced ? 0 : this.smoothPtrX * 0.065
+      const ptrPitch = reduced ? 0 : -this.smoothPtrY * 0.045
+      const pieceYaw = (active && !reduced) ? ((active.x + 1.5 - 4.5) / 4.5) * 0.085 : 0
+      const failTilt = dying ? -0.10 * this.failAmt : 0
+
+      const targetYaw = dying ? Math.sin(t * 3.5) * 0.06 : (orbitYaw + ptrYaw + pieceYaw)
+      const targetPitch = orbitPitch + ptrPitch + failTilt
+      const targetRoll = orbitRoll
+      this.boardYaw += (targetYaw - this.boardYaw) * Math.min(1, dt * 7)
+      this.boardPitch += (targetPitch - this.boardPitch) * Math.min(1, dt * 7)
+      this.boardRoll += (targetRoll - this.boardRoll) * Math.min(1, dt * 7)
+
+      this.recoilY += this.recoilVel * dt
+      this.recoilVel -= this.recoilY * 85 * dt
+      this.recoilVel *= Math.pow(0.004, dt)
+      if (Math.abs(this.recoilY) < 0.001 && Math.abs(this.recoilVel) < 0.01) { this.recoilY = 0; this.recoilVel = 0 }
+
+      this.syncBoardRigLayout()
+      const sx = reduced ? 0 : Math.sin(t * 48) * this.shake * 0.28
+      const sy = reduced ? 0 : Math.cos(t * 41) * this.shake * 0.24
+      const rigScale = this._rigScale || 0.36
+      const zBounce = reduced ? 0 : (this.dollyZ * 0.38 + this.smoothBass * 0.14 + this.kick * 0.10) * rigScale
+      this.boardRig.position.set((this._rigBaseX || 0) + sx, (this._rigBaseY || 0) + sy - this.recoilY * 0.12, zBounce)
+      this.boardRig.scale.setScalar(rigScale)
+      this.boardRig.rotation.set(
+        this.boardPitch + this.recoilY * 0.035 + this.camKickPitch,
+        this.boardYaw + this.camKickYaw,
+        this.boardRoll + this.camKickRoll
+      )
     }
 
     initBloom() {
@@ -1153,18 +2233,30 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       const quadGeo = new THREE.PlaneGeometry(2, 2)
 
       this.blurMat = new THREE.ShaderMaterial({
-        uniforms: { tDiffuse: { value: null }, uDir: { value: new THREE.Vector2(1, 0) }, uRes: { value: new THREE.Vector2(1, 1) } },
+        uniforms: {
+          tDiffuse: { value: null },
+          uDir: { value: new THREE.Vector2(1, 0) },
+          uRes: { value: new THREE.Vector2(1, 1) },
+          uThreshold: { value: 0.92 },
+        },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
         fragmentShader: [
-          'uniform sampler2D tDiffuse; uniform vec2 uDir; uniform vec2 uRes; varying vec2 vUv;',
+          'uniform sampler2D tDiffuse; uniform vec2 uDir; uniform vec2 uRes; uniform float uThreshold; varying vec2 vUv;',
+          'vec3 bright(vec3 c){',
+          '  vec3 s = clamp(c, vec3(0.0), vec3(12.0));',
+          '  if (uThreshold <= 0.01) return s;',
+          '  float l = max(s.r, max(s.g, s.b));',
+          '  float soft = smoothstep(uThreshold * 0.85, uThreshold * 1.25, l);',
+          '  return s * soft;',
+          '}',
           'void main(){',
           '  vec2 off = uDir / uRes;',
-          '  vec4 sum = texture2D(tDiffuse, vUv) * 0.227027;',
-          '  sum += texture2D(tDiffuse, vUv + off * 1.3846) * 0.316216;',
-          '  sum += texture2D(tDiffuse, vUv - off * 1.3846) * 0.316216;',
-          '  sum += texture2D(tDiffuse, vUv + off * 3.2307) * 0.070270;',
-          '  sum += texture2D(tDiffuse, vUv - off * 3.2307) * 0.070270;',
-          '  gl_FragColor = sum;',
+          '  vec3 sum = bright(texture2D(tDiffuse, vUv).rgb) * 0.227027;',
+          '  sum += bright(texture2D(tDiffuse, vUv + off * 1.3846).rgb) * 0.316216;',
+          '  sum += bright(texture2D(tDiffuse, vUv - off * 1.3846).rgb) * 0.316216;',
+          '  sum += bright(texture2D(tDiffuse, vUv + off * 3.2307).rgb) * 0.070270;',
+          '  sum += bright(texture2D(tDiffuse, vUv - off * 3.2307).rgb) * 0.070270;',
+          '  gl_FragColor = vec4(sum, 1.0);',
           '}',
         ].join('\n'),
         depthWrite: false,
@@ -1173,28 +2265,33 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         uniforms: {
           tBase: { value: null },
           tBloom: { value: null },
-          uBloomAmt: { value: 0.95 },
+          uBloomAmt: { value: 0.78 },
           uZone: { value: 0 },
           uPulse: { value: 0 },
+          uFail: { value: 0 },
         },
         vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
         fragmentShader: [
-          'uniform sampler2D tBase; uniform sampler2D tBloom; uniform float uBloomAmt; uniform float uZone; uniform float uPulse; varying vec2 vUv;',
+          'uniform sampler2D tBase; uniform sampler2D tBloom; uniform float uBloomAmt; uniform float uZone; uniform float uPulse; uniform float uFail; varying vec2 vUv;',
           'vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14), 0.0, 1.0); }',
           'void main(){',
           '  vec2 dir = vUv - vec2(0.5);',
-          '  float ca = uPulse * 0.0045;',
+          '  float dist = length(dir);',
+          '  float ca = (uPulse * 0.0038 + uZone * 0.0022 + uFail * 0.011) * dist;',
           '  float r = texture2D(tBase, vUv + dir * ca).r;',
           '  float g = texture2D(tBase, vUv).g;',
           '  float b = texture2D(tBase, vUv - dir * ca).b;',
-          '  vec3 col = vec3(r, g, b) + texture2D(tBloom, vUv).rgb * uBloomAmt;',
+          '  vec3 col = clamp(vec3(r, g, b), vec3(0.0), vec3(12.0)) + clamp(texture2D(tBloom, vUv).rgb, vec3(0.0), vec3(6.0)) * uBloomAmt;',
           '  if (uZone > 0.01) {',
-          '    float luma = dot(col, vec3(0.299, 0.587, 0.114));',
-          '    vec3 zc = vec3(luma * 0.85, luma * 1.10, luma * 1.32);',
-          '    col = mix(col, zc, uZone * 0.86);',
+          '    float rim = smoothstep(0.28, 0.75, dist);',
+          '    col = mix(col, col * vec3(0.82, 1.08, 1.38) + vec3(0.04, 0.14, 0.24), uZone * rim * 0.78);',
           '  }',
-          '  float vig = 1.0 - dot(dir, dir) * 0.65;',
-          '  col = aces(col * vig * 1.15);',
+          '  if (uFail > 0.01) {',
+          '    float fRim = smoothstep(0.18, 0.78, dist);',
+          '    col = mix(col, col * vec3(1.22, 0.62, 0.66) + vec3(0.22, 0.02, 0.04), uFail * fRim * 0.75);',
+          '  }',
+          '  float vig = 1.0 - dot(dir, dir) * 0.52;',
+          '  col = aces(col * vig * 1.12);',
           '  gl_FragColor = vec4(col, 1.0);',
           '}',
         ].join('\n'),
@@ -1219,12 +2316,14 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.rtBloomA.setSize(bw, bh)
       this.rtBloomB.setSize(bw, bh)
       this.blurMat.uniforms.uRes.value.set(bw, bh)
+      this.syncBoardRigLayout()
     }
 
     setWorld(idx) {
       this.worldIdx = ((idx % WORLDS.length) + WORLDS.length) % WORLDS.length
       if (!this.ready) return
       const w = WORLDS[this.worldIdx]
+      const prof = WORLD_MAT_PROFILES[this.worldIdx] || WORLD_MAT_PROFILES[0]
       this.scene.fog.color.setHex(w.bg)
       this.skyMat.uniforms.uCol1.value.setHex(w.c1)
       this.skyMat.uniforms.uCol2.value.setHex(w.c2)
@@ -1232,6 +2331,22 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.pMat.uniforms.uCol1.value.setHex(w.c1)
       this.pMat.uniforms.uCol2.value.setHex(w.c2)
       this.gridMat.color.setHex(w.c2)
+      this.rimLight.color.setHex(w.c1).lerp(new THREE.Color(0xfff7ed), 0.55)
+      if (this.wellBackMat) this.wellBackMat.color.setHex(prof.wellTint || 0x0c2d48)
+      this.wellGridMat.color.setHex(w.c1)
+      this.trimMat.color.setHex(w.c1).multiplyScalar(1.25)
+
+      // 切換 3D 方塊物理材質（MeshPhysicalMaterial 清漆／金屬／粗糙度／法線）
+      if (this.outerBlockMat && this.normalTex) {
+        this.outerBlockMat.normalMap = this.normalTex[prof.tex]
+        this.outerBlockMat.normalScale.set(prof.normalScale, prof.normalScale)
+        this.outerBlockMat.roughness = prof.roughness
+        this.outerBlockMat.metalness = prof.metalness
+        this.outerBlockMat.clearcoat = prof.clearcoat
+        this.outerBlockMat.clearcoatRoughness = prof.clearcoatRoughness
+        this.outerBlockMat.envMapIntensity = prof.envMapIntensity
+        this.outerBlockMat.needsUpdate = true
+      }
 
       this.biolumeGroup.visible = this.worldIdx === 0
       this.sunsetGroup.visible = this.worldIdx === 1
@@ -1244,7 +2359,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       this.shake = Math.min(0.45, this.shake + shake)
     }
 
-    render(t, dt, energy, inZone, waveSpeed = 1.0) {
+    render(t, dt, energy, inZone, waveSpeed = 1.0, boardState = null) {
       if (!this.ready) return
       this.inZone = inZone
       const speedScale = inZone ? 0.14 : waveSpeed
@@ -1257,11 +2372,9 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       const mid = this.smoothMid
       const beat = energy.beat || 0
       const flux = Math.min(1, (energy.flux || 0) * 1.1)
-      // 鼓點包絡：瞬間拉滿、快速衰減
       if (beat > 0.95) this.kick = 1
       else this.kick *= Math.pow(0.012, dt)
       const kick = this.kick * 0.66
-      // 水母用的慢包絡：緩升緩降，像隨水流呼吸而非被鼓打
       const swellTarget = Math.min(1, this.kick * 0.66 + flux * 0.4)
       this.swell = (this.swell || 0) + (swellTarget - (this.swell || 0)) * Math.min(1, dt * (swellTarget > (this.swell || 0) ? 2.2 : 0.7))
       const swell = this.swell
@@ -1270,6 +2383,12 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
 
       this.skyMat.uniforms.uTime.value = t
       this.skyMat.uniforms.uBass.value = bass * 0.7 + kick * 0.4
+      this.rimLight.intensity = 1.05 + bass * 0.55 + kick * 0.45
+      this.wellGridMat.opacity = 0.11 + bass * 0.09 + kick * 0.08
+      if (this.outerBlockMat) {
+        const prof = WORLD_MAT_PROFILES[this.worldIdx] || WORLD_MAT_PROFILES[0]
+        this.outerBlockMat.envMapIntensity = inZone ? 2.15 : prof.envMapIntensity + kick * 0.25
+      }
 
       // 散景粒子流動
       const pos = this.particles.geometry.attributes.position
@@ -1296,14 +2415,12 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         gArr[i + 1] = wave * (0.65 + bass * 1.3 + flux * 1.0 + kick * 0.5 + this.pulse * 0.9)
       }
       gPos.needsUpdate = true
-      this.gridMat.opacity = 0.16 + bass * 0.14 + kick * 0.3 + this.pulse * 0.2
+      this.gridMat.opacity = 0.14 + bass * 0.14 + kick * 0.28 + this.pulse * 0.18
 
       // 專屬世界動畫
       if (this.worldIdx === 0) {
         for (const j of this.jellies) {
           const bob = Math.sin(t * 0.72 * speedScale + j.phase)
-          // 鼓點時傘體急縮推水並上浮，之後慢慢放開
-          // 受激：鼓點時輕微一顫＋發光閃一下（快起、中速退），慢呼吸仍是主調
           j.twitch = Math.max((j.twitch || 0) * Math.pow(0.03, dt), this.kick)
           const tw = j.twitch
           j.group.position.y = j.baseY + bob * 0.4 + swell * 0.22 + tw * 0.14
@@ -1317,46 +2434,68 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
             tm.uniforms.uContract.value = contract
           }
         }
+        const obj = this._tmpObj
+        for (let i = 0; i < this.bubbles.length; i++) {
+          const b = this.bubbles[i]
+          b.y += b.spd * dt * speedScale
+          if (b.y > 7.8) b.y = -7.8
+          obj.position.set(b.x + Math.sin(t * 1.2 + b.ph) * 0.25, b.y, b.z)
+          obj.rotation.set(0, 0, 0)
+          obj.scale.setScalar(b.s)
+          obj.updateMatrix()
+          this.bubbleIM.setMatrixAt(i, obj.matrix)
+        }
+        this.bubbleIM.instanceMatrix.needsUpdate = true
+        this.godRayMat.opacity = 0.038 + bass * 0.025 + this.pulse * 0.02
       } else if (this.worldIdx === 1) {
         this.sunMat.uniforms.uTime.value = t
         this.sunMat.uniforms.uBass.value = bass
         for (let i = 0; i < this.bars.length; i++) {
           const bar = this.bars[i]
+          const cap = this.barCaps[i]
           const idx = i % 12
           const h = 0.9 + (idx % 2 === 0 ? bass : mid) * (5.2 - idx * 0.28) + kick * 1.6 + flux * 1.2 + this.pulse * 1.3
-          bar.scale.y = Math.max(0.4, h)
-          bar.position.y = -4.2 + h * 0.5
+          const ch = Math.max(0.4, h)
+          bar.scale.y = ch
+          bar.position.y = -4.6 + ch * 0.5
+          if (cap) cap.position.set(bar.position.x, -4.6 + ch + 0.08, bar.position.z)
         }
       } else if (this.worldIdx === 2) {
-        // 鼓點讓極光簾幕加速翻湧、亮度跳升
         this.auroraT += dt * (1 + kick * 1.0 + flux * 0.6) * speedScale
         for (const am of this.auroraMats) {
           am.uniforms.uTime.value = this.auroraT
           am.uniforms.uMid.value = mid * 0.6 + bass * 0.6 + kick * 1.1 + this.pulse * 0.5
         }
+        for (const c of this.iceCrystals) {
+          c.mesh.position.y = c.baseY + Math.sin(t * c.spd + c.ph) * 0.45
+          c.mesh.rotation.y += dt * (0.4 + kick * 0.8) * speedScale
+          c.mesh.rotation.x += dt * 0.2 * speedScale
+        }
       } else if (this.worldIdx === 3) {
         for (let i = 0; i < this.rings.length; i++) {
           const ring = this.rings[i]
-          const s = 1 + bass * 0.15 + flux * 0.35 + kick * (0.3 - i * 0.04) + this.pulse * 0.14 + Math.sin(t * 2 + i) * 0.04
+          const s = 1 + bass * 0.14 + flux * 0.28 + kick * (0.24 - i * 0.03) + this.pulse * 0.12 + Math.sin(t * 2 + i) * 0.03
           ring.scale.set(s, s, 1)
           ring.rotation.x = Math.sin(t * 0.4 + i) * 0.35
           ring.userData.spin = (ring.userData.spin || 0) + dt * (0.16 + i * 0.06 + kick * 0.6) * speedScale
           ring.rotation.z = ring.userData.spin * (i % 2 === 0 ? 1 : -1)
         }
-        this.coreMesh.rotation.x += dt * 0.3 * speedScale
-        this.coreMesh.rotation.y += dt * 0.45 * speedScale
-        const cs = 1 + bass * 0.2 + flux * 0.25 + kick * 0.4 + this.pulse * 0.22
-        this.coreMesh.scale.set(cs, cs, cs)
-        this.coreMat.opacity = Math.min(1, 0.22 + kick * 0.6 + flux * 0.2 + this.pulse * 0.2)
+        this.coreCage.rotation.x += dt * 0.3 * speedScale
+        this.coreCage.rotation.y += dt * 0.45 * speedScale
+        this.coreShell.rotation.y -= dt * 0.55 * speedScale
+        this.coreShell.rotation.z += dt * 0.28 * speedScale
+        const cs = 1 + bass * 0.18 + flux * 0.22 + kick * 0.32 + this.pulse * 0.18
+        this.coreMesh.scale.setScalar(cs)
+        this.coreMat.opacity = Math.min(1, 0.32 + kick * 0.45 + flux * 0.2 + this.pulse * 0.18)
       }
 
-      // 相機呼吸與平滑微震
-      const sx = Math.sin(t * 42.0) * this.shake * 0.45
-      const sy = Math.cos(t * 35.0) * this.shake * 0.45
-      this.camera.position.x = Math.sin(t * 0.42) * 0.55 + sx
-      this.camera.position.y = 1.4 + Math.cos(t * 0.33) * 0.32 + sy
-      this.camera.position.z = 13.5 - bass * 0.4 - kick * 0.2 - this.pulse * 0.45
-      this.camera.lookAt(0, 0.2, -5)
+      // 環境群組反向視差耦合（強化前景寶石 -> 厚方塊 -> 井底 -> 宇宙背景四層運動視差）
+      this.envGroup.position.x = -Math.sin(t * 0.42) * 0.48 - this.boardYaw * 3.4
+      this.envGroup.position.y = -Math.cos(t * 0.33) * 0.26 + (this.boardPitch - 0.056) * 2.6
+      this.envGroup.position.z = bass * 0.35 + kick * 0.22 + this.pulse * 0.35
+
+      // 同步 3D 實體方塊棋盤
+      if (boardState) this.syncBoardInstances(dt, t, boardState)
 
       if (this.highQuality) {
         this.renderer.setRenderTarget(this.rtScene)
@@ -1364,11 +2503,13 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
 
         this.quadMesh.material = this.blurMat
         this.blurMat.uniforms.tDiffuse.value = this.rtScene.texture
+        this.blurMat.uniforms.uThreshold.value = 0.92
         this.blurMat.uniforms.uDir.value.set(2.2, 0)
         this.renderer.setRenderTarget(this.rtBloomA)
         this.renderer.render(this.quadScene, this.quadCam)
 
         this.blurMat.uniforms.tDiffuse.value = this.rtBloomA.texture
+        this.blurMat.uniforms.uThreshold.value = 0.0
         this.blurMat.uniforms.uDir.value.set(0, 2.2)
         this.renderer.setRenderTarget(this.rtBloomB)
         this.renderer.render(this.quadScene, this.quadCam)
@@ -1376,9 +2517,10 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         this.quadMesh.material = this.compMat
         this.compMat.uniforms.tBase.value = this.rtScene.texture
         this.compMat.uniforms.tBloom.value = this.rtBloomB.texture
-        this.compMat.uniforms.uBloomAmt.value = 0.85 + bass * 0.55 + this.pulse * 0.45
+        this.compMat.uniforms.uBloomAmt.value = 0.72 + bass * 0.32 + this.pulse * 0.35 + this.failAmt * 0.25
         this.compMat.uniforms.uZone.value = inZone ? 1 : 0
         this.compMat.uniforms.uPulse.value = this.pulse
+        this.compMat.uniforms.uFail.value = this.failAmt
         this.renderer.setRenderTarget(null)
         this.renderer.render(this.quadScene, this.quadCam)
       } else {
@@ -1427,7 +2569,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   })
 
   const ctx = cv.getContext('2d')
-  const CELL = 26
+  const CELL = 27
   const COLS = 10
   const ROWS = 20
   const DPR = Math.min(window.devicePixelRatio || 1, 2)
@@ -1530,11 +2672,19 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     }
   }
   let combo = -1
+  let b2b = -1
+  let stats = { maxCombo: 0, tetrises: 0, tSpins: 0, maxB2b: 0, perfectClears: 0, maxSpd: 1 }
+  let lastClearLabel = ''
+  let lastCalloutSub = ''
+  let resultOpen = false
+  let pendingResultPayload = null
   let dropAcc = 0
   let lockAcc = 0
   let lockResets = 0
   let lastTs = 0
   let worldIdx = 0
+
+  const KICKS_180 = [[0, 0], [0, 1], [1, 1], [-1, 1], [1, 0], [-1, 0], [0, -1]]
 
   // ZONE 系統
   let zoneMeter = 0 // 0..100
@@ -1568,6 +2718,9 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   let boardShake = 0
   let clearFlash = 0
   let deathT = -1 // game over「崩解」演出剩餘秒數（-1 = 未在演出）
+  let deathDuration = 2.25
+  let deathCells = []
+  let failBanner = null
   let lastHudScore = -1
   let lastHudLines = -1
   let fpsWin = 0
@@ -1592,7 +2745,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
 
   function makePiece(i) {
     const m = SHAPES[i].map((r) => [...r])
-    return { i, m, c: i + 1, x: i === 1 ? 4 : 3, y: i === 0 ? -1 : 0, rot: 0 }
+    return { i, m, c: i + 1, x: i === 1 ? 4 : 3, y: i === 0 ? -1 : 0, rot: 0, lastRot: false, lastKick: 0 }
   }
 
   function collide(m, ox, oy) {
@@ -1633,9 +2786,75 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     }
   }
 
-  function showCallout(text) {
+  function showCallout(text, sub = '') {
     calloutText = text
-    calloutAlpha = 1.4
+    lastCalloutSub = sub
+    calloutAlpha = 1.45
+  }
+
+  function detectTSpin(p) {
+    if (!p || p.i !== 2 || !p.lastRot) return null
+    const cx = p.x + 1
+    const cy = p.y + 1
+    const occ = (tx, ty) => tx < 0 || tx >= COLS || ty >= ROWS || (ty >= 0 && grid[ty][tx] > 0)
+    const cTL = occ(cx - 1, cy - 1)
+    const cTR = occ(cx + 1, cy - 1)
+    const cBL = occ(cx - 1, cy + 1)
+    const cBR = occ(cx + 1, cy + 1)
+    const total = (cTL ? 1 : 0) + (cTR ? 1 : 0) + (cBL ? 1 : 0) + (cBR ? 1 : 0)
+    if (total < 3) return null
+    let front = 0
+    if (p.rot === 0) front = (cTL ? 1 : 0) + (cTR ? 1 : 0)
+    else if (p.rot === 1) front = (cTR ? 1 : 0) + (cBR ? 1 : 0)
+    else if (p.rot === 2) front = (cBL ? 1 : 0) + (cBR ? 1 : 0)
+    else front = (cTL ? 1 : 0) + (cBL ? 1 : 0)
+    return (front === 2 || p.lastKick === 4) ? 'full' : 'mini'
+  }
+
+  function isPerfectClear() {
+    if (!grid) return false
+    for (let y = 0; y < ROWS; y++) {
+      for (let x = 0; x < COLS; x++) {
+        if (grid[y][x] > 0 && grid[y][x] !== 9) return false
+      }
+    }
+    return true
+  }
+
+  function computeGarbageLines(cleared, tSpin, b2bActive, comboIdx, pc) {
+    let base = 0
+    if (tSpin === 'full') base = cleared === 1 ? 2 : cleared === 2 ? 4 : cleared >= 3 ? 6 : 0
+    else if (tSpin === 'mini') base = cleared >= 2 ? 1 : 0
+    else base = cleared === 2 ? 1 : cleared === 3 ? 2 : cleared >= 4 ? 4 : 0
+    if (b2bActive && base >= 0 && (cleared >= 4 || (tSpin && cleared > 0))) base += 1
+    const cTable = [0, 0, 1, 1, 2, 2, 3, 3, 4]
+    const cBonus = comboIdx > 0 ? cTable[Math.min(8, comboIdx)] : 0
+    return base + cBonus + (pc ? 6 : 0)
+  }
+
+  function openResultModal(title, isWin = false) {
+    resultOpen = true
+    pendingResultPayload = null
+    const el = $('tet-result')
+    if (!el) return
+    el.classList.remove('hidden')
+    const tEl = $('tet-res-title')
+    if (tEl) {
+      tEl.textContent = title
+      tEl.style.color = isWin ? '#fde047' : '#f8fafc'
+    }
+    const modeLbl = dailyMode ? ('每日挑戰 ' + todayLabel()) : goalMode ? '目標模式' : '自由聯覺'
+    if ($('tet-res-sub')) $('tet-res-sub').textContent = WORLDS[worldIdx].name + ' · ' + modeLbl
+    if ($('tet-res-sc')) $('tet-res-sc').textContent = score.toLocaleString()
+    if ($('tet-res-ln')) $('tet-res-ln').textContent = lines + ' · SPD ' + Math.max(level, stats.maxSpd)
+    if ($('tet-res-cmb')) $('tet-res-cmb').textContent = stats.maxCombo + ' · ×' + stats.maxB2b
+    if ($('tet-res-tech')) $('tet-res-tech').textContent = stats.tSpins + ' / ' + stats.tetrises + ' / ' + stats.perfectClears
+  }
+
+  function closeResultModal() {
+    resultOpen = false
+    pendingResultPayload = null
+    $('tet-result')?.classList.add('hidden')
   }
 
   function drawSmall(cvId, idx) {
@@ -1646,26 +2865,45 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     if (idx === null || idx === undefined) return
     const m = SHAPES[idx]
     const col = TCOL[idx]
-    // 計算非空邊界以置中顯示
     let minX = 9, maxX = -1, minY = 9, maxY = -1
     m.forEach((r, y) => r.forEach((v, x) => {
       if (v) { minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y) }
     }))
     const pw = maxX - minX + 1
     const ph = maxY - minY + 1
-    const sz = 11
+    const sz = cvId === 'tet-next' ? 16 : cvId === 'tet-hold' ? 15 : 13
     const ox = Math.floor((el.width - pw * sz) / 2)
     const oy = Math.floor((el.height - ph * sz) / 2)
     for (let y = minY; y <= maxY; y++) {
       for (let x = minX; x <= maxX; x++) {
         if (!m[y][x]) continue
+        const px = ox + (x - minX) * sz + 0.5
+        const py = oy + (y - minY) * sz + 0.5
+        const bs = sz - 1.5
+        const b = Math.max(2.5, bs * 0.24)
+        c.save()
+        // 主色底（無死黑底邊與黑坑，呈現清爽明亮的晶透立體感）
         c.fillStyle = col
-        c.shadowColor = col
-        c.shadowBlur = 6
-        c.fillRect(ox + (x - minX) * sz, oy + (y - minY) * sz, sz - 1.5, sz - 1.5)
+        c.fillRect(px, py, bs, bs)
+        // 四片明亮高彩斜角（頂亮面 / 左次亮面 / 右柔暗面 / 底溫潤暗面）
+        c.fillStyle = 'rgba(255,255,255,0.48)'
+        c.beginPath(); c.moveTo(px, py); c.lineTo(px + bs, py); c.lineTo(px + bs - b, py + b); c.lineTo(px + b, py + b); c.closePath(); c.fill()
+        c.fillStyle = 'rgba(255,255,255,0.18)'
+        c.beginPath(); c.moveTo(px, py); c.lineTo(px + b, py + b); c.lineTo(px + b, py + bs - b); c.lineTo(px, py + bs); c.closePath(); c.fill()
+        c.fillStyle = 'rgba(15,23,42,0.16)'
+        c.beginPath(); c.moveTo(px + bs, py); c.lineTo(px + bs, py + bs); c.lineTo(px + bs - b, py + bs - b); c.lineTo(px + bs - b, py + b); c.closePath(); c.fill()
+        c.fillStyle = 'rgba(15,23,42,0.26)'
+        c.beginPath(); c.moveTo(px, py + bs); c.lineTo(px + b, py + bs - b); c.lineTo(px + bs - b, py + bs - b); c.lineTo(px + bs, py + bs); c.closePath(); c.fill()
+        // 內嵌柔和發光晶核
+        const gb = Math.max(2, bs - b * 2.5)
+        c.fillStyle = 'rgba(255,255,255,0.34)'
+        c.fillRect(px + (bs - gb) * 0.5, py + (bs - gb) * 0.5, gb, gb)
+        c.strokeStyle = 'rgba(255,255,255,0.62)'
+        c.lineWidth = 0.75
+        c.strokeRect(px + 0.5, py + 0.5, bs - 1, bs - 1)
+        c.restore()
       }
     }
-    c.shadowBlur = 0
   }
 
   function drawNextQueue() {
@@ -1732,6 +2970,31 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     }
     const w = WORLDS[worldIdx]
     if ($('tet-world-lbl')) $('tet-world-lbl').textContent = w.name
+    if (level > stats.maxSpd) stats.maxSpd = level
+    const chainPill = $('tet-chain-pill')
+    if (chainPill) {
+      chainPill.textContent = combo >= 1 ? ('COMBO ' + (combo + 1) + 'x') : 'COMBO —'
+      chainPill.classList.toggle('hot', combo >= 1)
+    }
+    const b2bPill = $('tet-b2b-pill')
+    if (b2bPill) {
+      b2bPill.textContent = b2b >= 1 ? ('B2B ×' + b2b) : 'B2B —'
+      b2bPill.classList.toggle('hot', b2b >= 1)
+    }
+    const spinPill = $('tet-spin-pill')
+    if (spinPill) {
+      const pTotal = pendingGarbage.reduce((acc, g) => acc + g.lines, 0)
+      if (pTotal > 0) {
+        spinPill.textContent = '⚠️ 來襲 +' + pTotal + ' 行'
+        spinPill.className = 'tet-stat-pill warn'
+      } else if (lastClearLabel) {
+        spinPill.textContent = lastClearLabel
+        spinPill.className = 'tet-stat-pill ' + (/T-SPIN|PERFECT/.test(lastClearLabel) ? 'spin' : 'hot')
+      } else {
+        spinPill.textContent = bg3d.ready ? '✨ 3D 實體方塊 · ' + w.name : '2D 降級模式'
+        spinPill.className = 'tet-stat-pill'
+      }
+    }
     audio.updateMix(level, lines, Math.max(0, combo), inZone, wavePhase)
   }
 
@@ -1745,6 +3008,58 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     }
   }
 
+  function triggerFailureCollapse(modalTitle, bannerTitle, bannerSub, killerPiece = null) {
+    if (inZone) exitZone()
+    running = false
+    const cells = []
+    if (grid) {
+      for (let y = 0; y < ROWS; y++) {
+        for (let x = 0; x < COLS; x++) {
+          if (grid[y][x] > 0) cells.push({ gx: x, gy: y, c: grid[y][x] })
+        }
+      }
+    }
+    if (killerPiece && killerPiece.m) {
+      killerPiece.m.forEach((r, dy) => r.forEach((v, dx) => {
+        if (v && killerPiece.y + dy >= 0 && killerPiece.y + dy < ROWS) {
+          cells.push({ gx: killerPiece.x + dx, gy: killerPiece.y + dy, c: killerPiece.c })
+        }
+      }))
+    }
+    cur = null
+    deathCells = cells.map((cell) => ({
+      x: cell.gx,
+      y: cell.gy,
+      z: 0,
+      c: cell.c,
+      delay: (cell.gy / ROWS) * 0.45 + Math.abs(cell.gx - 4.5) * 0.018,
+      ignited: false,
+      bounced: false,
+      vx: (cell.gx - 4.5) * 0.85 + (Math.random() - 0.5) * 2.8,
+      vy: -(2.4 + Math.random() * 3.2), // 網格 y 往下為正，先負值向上微彈
+      vz: 2.2 + Math.random() * 4.6,
+      rx: 0,
+      ry: 0,
+      rz: 0,
+      vrx: (Math.random() - 0.5) * 8.5,
+      vry: (Math.random() - 0.5) * 9.5,
+      vrz: (Math.random() - 0.5) * 7.5,
+    }))
+    deathDuration = 2.25
+    deathT = deathDuration
+    failBanner = { title: bannerTitle, sub: bannerSub }
+    clearFlash = 0.55
+    if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, 0.55)
+    bg3d.triggerPulse(2.5, 0.58)
+    const epicY = killerPiece ? Math.max(1, killerPiece.y + 1) : 2.5
+    const epicX = killerPiece ? (killerPiece.x + 1.5) : 4.5
+    bg3d.triggerShockwave3D(epicX, epicY, '#ff4d6d', 7.8, 0)
+    bg3d.triggerShockwave3D(epicX, epicY, '#fb923c', 5.8, 0.14)
+    audio.playSfx('gameover')
+    audio.stopMusic(1.6)
+    pendingResultPayload = { title: modalTitle, isWin: false }
+  }
+
   function spawnPiece() {
     while (nextQueue.length < 4) nextQueue.push(takePieceIdx())
     const idx = nextQueue.shift()
@@ -1756,20 +3071,12 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     drawNextQueue()
     drawSmall('tet-hold', holdPiece)
     if (collide(cur.m, cur.x, cur.y)) {
-      if (inZone) exitZone()
-      running = false
-      cur = null
-      // game over 演出：白閃＋強震＋棋盤崩解＋舞台凝滯
-      deathT = 1.4
-      clearFlash = 0.5
-      if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, 0.5)
-      bg3d.triggerPulse(2.4, 0.55)
-      audio.playSfx('gameover')
-      audio.stopMusic(1.4)
+      const killer = cur
       if ($('tet-start')) {
         $('tet-start').textContent = '開始／重來'
         $('tet-start').classList.add('pri')
       }
+      triggerFailureCollapse('⚡ SYNESTHESIA OVER', 'MATRIX OVERLOAD', '聯覺崩解 // TOP-OUT', killer)
       api.toast('Game Over！分數 ' + score)
       api.post('tetris/score', { score, linesDelta: 0, mini: encodeMini(), alive: false })
     }
@@ -1782,7 +3089,9 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     zoneTimer = ZONE_DURATION
     zoneLines = 0
     audio.playSfx('zone_in')
-    bg3d.triggerPulse(1.4, 0.3)
+      bg3d.triggerPulse(1.4, 0.3)
+      bg3d.kickCamera({ dolly: 2.8, pitch: -0.14, roll: 0.18 })
+      bg3d.triggerShockwave3D(4.5, 10, '#38bdf8', 7.2, 0)
     clearFlash = 0.3
     if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, 0.3)
     showCallout('⚡ ZONE ACTIVATED')
@@ -1797,7 +3106,11 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     // 移除底部累積的銀色 ZONE 行（值為 9）
     for (let y = ROWS - 1; y >= 0; y--) {
       if (grid[y].every((v) => v === 9)) {
-        for (let x = 0; x < COLS; x++) spawnSparks(x, y, '#ffffff', 6)
+        for (let x = 0; x < COLS; x++) {
+          spawnSparks(x, y, '#ffffff', 6)
+          bg3d.spawnShatter3D(x, y, '#f8fafc', 3)
+        }
+        bg3d.spawnSweep3D(y, '#f8fafc')
         grid.splice(y, 1)
         grid.unshift(Array(COLS).fill(0))
         y++
@@ -1843,6 +3156,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
         $('tet-start').textContent = '開始／重來'
         $('tet-start').classList.add('pri')
       }
+      openResultModal('🏆 全目標達成！', true)
       api.post('tetris/score', { score, linesDelta: 0, mini: encodeMini(), alive: false })
     } else {
       goalStage++
@@ -1856,15 +3170,12 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
 
   function goalFail() {
     if (goalStage < 1) return
-    running = false
-    audio.playSfx('gameover')
-    audio.stopMusic(1.4)
-    showCallout('⏰ 時間到！目標未達成')
-    api.toast('目標 ' + goalStage + ' 未達成 — 按「重來」再挑戰這個目標')
     if ($('tet-start')) {
       $('tet-start').textContent = '↻ 重來目標 ' + goalStage
       $('tet-start').classList.add('pri')
     }
+    triggerFailureCollapse('⏰ 目標未達成', 'TIME EXPIRED', '目標 ' + goalStage + ' 逾時未達成', cur)
+    api.toast('目標 ' + goalStage + ' 未達成 — 按「重來」再挑戰這個目標')
     api.post('tetris/score', { score, linesDelta: 0, mini: encodeMini(), alive: false })
     updateHud()
   }
@@ -1964,6 +3275,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
 
   function lockPiece() {
     if (!cur) return
+    const tSpin = detectTSpin(cur)
     cur.m.forEach((r, dy) => r.forEach((v, dx) => {
       if (v && cur.y + dy >= 0 && cur.y + dy < ROWS) {
         grid[cur.y + dy][cur.x + dx] = cur.c
@@ -1974,10 +3286,14 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     let cleared = 0
     for (let y = ROWS - 1; y >= 0; y--) {
       if (grid[y].every((v) => v > 0 && v !== 9)) {
-        for (let x = 0; x < COLS; x++) spawnSparks(x, y, TCOL[grid[y][x] - 1] || '#fff', 7)
+        for (let x = 0; x < COLS; x++) {
+          const cellCol = TCOL[grid[y][x] - 1] || '#fff'
+          spawnSparks(x, y, cellCol, 7)
+          bg3d.spawnShatter3D(x, y, cellCol, 3)
+        }
+        bg3d.spawnSweep3D(y, tSpin ? '#e879f9' : cleared >= 3 ? '#facc15' : WORLDS[worldIdx].accent)
         grid.splice(y, 1)
         if (inZone) {
-          // ZONE 模式將消除的行暫存到底部成為銀色行
           grid.push(Array(COLS).fill(9))
           zoneLines++
         } else {
@@ -1990,16 +3306,43 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
 
     if (cleared > 0) {
       combo++
-      clearFlash = 0.28
-      audio.playSfx('clear', cleared)
-      bg3d.triggerPulse(0.45 + cleared * 0.28, 0.08 + cleared * 0.07)
-      if (cleared >= 4) {
-        // TETRIS 四連：白閃＋強烈震動，儀式感
-        clearFlash = Math.max(clearFlash, 0.42)
-        if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, 0.36)
+      if (combo > stats.maxCombo) stats.maxCombo = combo
+      if (cleared >= 4) stats.tetrises++
+      if (tSpin) stats.tSpins++
+
+      const isDifficult = cleared >= 4 || Boolean(tSpin)
+      if (isDifficult) {
+        b2b++
+        if (b2b > stats.maxB2b) stats.maxB2b = b2b
+      } else {
+        b2b = -1
+      }
+      const b2bActive = isDifficult && b2b >= 1
+      const pc = !inZone && isPerfectClear()
+      if (pc) stats.perfectClears++
+
+      clearFlash = pc ? 0.52 : (cleared >= 4 || tSpin) ? 0.38 : 0.24
+      if (pc) {
+        audio.playSfx('perfect')
+        bg3d.triggerShockwave3D(4.5, 10, '#fde047', 8.5, 0)
+        bg3d.triggerShockwave3D(4.5, 10, '#38bdf8', 6.5, 0.12)
+      }
+      else if (tSpin) audio.playSfx('tspin')
+      else audio.playSfx('clear', cleared)
+      if (b2bActive) audio.playSfx('b2b')
+
+      bg3d.triggerPulse(0.45 + cleared * 0.28 + (tSpin ? 0.35 : 0) + (pc ? 0.8 : 0), 0.08 + cleared * 0.07)
+      bg3d.kickCamera({
+        dolly: pc ? 3.8 : (cleared >= 4 || tSpin ? 2.4 : 0.9 + cleared * 0.35),
+        pitch: -0.10 - cleared * 0.025,
+        roll: tSpin ? 0.24 : (cleared >= 4 ? -0.18 : 0),
+      })
+      if (pc || cleared >= 4 || tSpin === 'full') {
+        if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.max(boardShake, pc ? 0.48 : 0.34)
       } else if (!(api.reducedMotion && api.reducedMotion())) {
         boardShake = Math.max(boardShake, 0.04 + cleared * 0.05)
       }
+
       if (!inZone) {
         lines += cleared
         let remainOffset = cleared
@@ -2012,25 +3355,53 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           offsetCount += cut
           if (head.lines <= 0) pendingGarbage.shift()
         }
-        const netCleared = Math.max(0, cleared - offsetCount)
-        const basePts = [0, 100, 300, 500, 800][cleared] || cleared * 250
+
+        let basePts = [0, 100, 300, 500, 800][cleared] || cleared * 250
+        if (tSpin === 'full') basePts = [400, 800, 1200, 1600][Math.min(3, cleared)]
+        else if (tSpin === 'mini') basePts = [100, 200, 400][Math.min(2, cleared)]
+        if (b2bActive) basePts = Math.round(basePts * 1.5)
         const comboBonus = combo > 0 ? combo * 50 * level : 0
-        score += basePts * level + comboBonus
-        zoneMeter = Math.min(100, zoneMeter + [0, 14, 28, 45, 68][cleared])
-        const names = ['', 'SINGLE', 'DOUBLE', 'TRIPLE', 'TETRIS!']
-        if (offsetCount > 0) {
-          showCallout('🛡 OFFSET -' + offsetCount)
-        } else if (cleared >= 2 || combo >= 2) {
-          showCallout((names[cleared] || cleared + ' LINES') + (combo > 0 ? ' · ' + (combo + 1) + 'x COMBO' : ''))
+        const pcBonus = pc ? 3000 * level : 0
+        score += basePts * level + comboBonus + pcBonus
+        zoneMeter = Math.min(100, zoneMeter + [0, 14, 28, 45, 68][Math.min(4, cleared)] + (tSpin ? 20 : 0) + (pc ? 50 : 0))
+
+        const clearNames = ['', 'SINGLE', 'DOUBLE', 'TRIPLE', 'TETRIS!']
+        let headline = clearNames[cleared] || (cleared + ' LINES')
+        if (tSpin === 'full') headline = 'T-SPIN ' + (clearNames[cleared] || '')
+        else if (tSpin === 'mini') headline = 'T-SPIN MINI ' + (clearNames[cleared] || '')
+        if (pc) headline = '🌟 PERFECT CLEAR!'
+        lastClearLabel = headline.trim()
+
+        const subParts = []
+        if (b2bActive) subParts.push('🔥 B2B ×' + b2b)
+        if (combo > 0) subParts.push((combo + 1) + 'x COMBO')
+        if (offsetCount > 0) subParts.push('🛡 OFFSET -' + offsetCount)
+        const subText = subParts.join(' · ')
+
+        if (offsetCount > 0 && !pc && !tSpin) {
+          showCallout('🛡 OFFSET -' + offsetCount, headline)
+        } else if (pc || tSpin || cleared >= 2 || combo >= 1 || b2bActive) {
+          showCallout(headline, subText)
         }
+
+        const rawGarbage = computeGarbageLines(cleared, tSpin, b2bActive, combo, pc)
+        const garbageSent = Math.max(0, rawGarbage - offsetCount)
         syncWaveProgression(true)
-        api.post('tetris/score', { score, linesDelta: cleared, attackLines: netCleared, mini: encodeMini(), alive: true })
+        api.post('tetris/score', { score, linesDelta: cleared, attackLines: Math.max(0, cleared - offsetCount), garbageSent, mini: encodeMini(), alive: true })
         bumpGoal(cleared)
       } else {
-        showCallout('ZONE +' + zoneLines + ' LINES')
+        showCallout('ZONE +' + zoneLines + ' LINES', tSpin ? 'T-SPIN!!' : '')
       }
     } else {
       combo = -1
+      if (tSpin) {
+        stats.tSpins++
+        const pts = (tSpin === 'full' ? 400 : 100) * level
+        score += pts
+        lastClearLabel = tSpin === 'full' ? 'T-SPIN' : 'T-SPIN MINI'
+        showCallout(lastClearLabel, '+' + pts)
+        audio.playSfx('tspin')
+      }
       api.post('tetris/score', { score, linesDelta: 0, mini: encodeMini(), alive: true })
     }
 
@@ -2043,10 +3414,12 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     if (!running || paused || !cur) return false
     if (!collide(cur.m, cur.x + dx, cur.y)) {
       cur.x += dx
+      cur.lastRot = false
       if (collide(cur.m, cur.x, cur.y + 1) && lockResets < 15) {
         lockAcc = 0
         lockResets++
       }
+      bg3d.kickCamera({ yaw: dx * 0.22, roll: -dx * 0.09 })
       audio.playSfx('move')
       return true
     }
@@ -2067,20 +3440,48 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
 
   function rotatePiece(dir = 1) {
     if (!running || paused || !cur || cur.i === 1) return // O 方塊不旋轉
+    if (dir === 2) {
+      // 180° 翻轉（含 7 組 Guideline 牆踢位移）
+      const nextRot = (cur.rot + 2) % 4
+      const rotM = rotateMatrix(rotateMatrix(cur.m, 1), 1)
+      for (let k = 0; k < KICKS_180.length; k++) {
+        const [kx, ky] = KICKS_180[k]
+        if (!collide(rotM, cur.x + kx, cur.y - ky)) {
+          cur.m = rotM
+          cur.x += kx
+          cur.y -= ky
+          cur.rot = nextRot
+          cur.lastRot = true
+          cur.lastKick = k
+          if (collide(cur.m, cur.x, cur.y + 1) && lockResets < 15) {
+            lockAcc = 0
+            lockResets++
+          }
+          bg3d.kickCamera({ roll: 0.24, dolly: 0.25 })
+          audio.playSfx('rotate', nextRot)
+          return
+        }
+      }
+      return
+    }
     const nextRot = (cur.rot + (dir > 0 ? 1 : 3)) % 4
     const key = cur.rot + '>' + nextRot
     const kicks = (cur.i === 0 ? KICKS_I : KICKS_JLSTZ)[key] || [[0, 0]]
     const rotM = rotateMatrix(cur.m, dir)
-    for (const [kx, ky] of kicks) {
+    for (let k = 0; k < kicks.length; k++) {
+      const [kx, ky] = kicks[k]
       if (!collide(rotM, cur.x + kx, cur.y - ky)) {
         cur.m = rotM
         cur.x += kx
         cur.y -= ky
         cur.rot = nextRot
+        cur.lastRot = true
+        cur.lastKick = k
         if (collide(cur.m, cur.x, cur.y + 1) && lockResets < 15) {
           lockAcc = 0
           lockResets++
         }
+        bg3d.kickCamera({ roll: dir * 0.14, dolly: 0.20 })
         audio.playSfx('rotate', nextRot)
         return
       }
@@ -2091,6 +3492,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     if (!running || paused || !cur) return
     if (!collide(cur.m, cur.x, cur.y + 1)) {
       cur.y++
+      cur.lastRot = false
       score += 1
       dropAcc = 0
       if ($('tet-sc')) $('tet-sc').textContent = String(score)
@@ -2103,11 +3505,14 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     const gy = ghostY()
     const dist = Math.max(0, gy - startY)
     cur.y = gy
+    if (dist > 0) cur.lastRot = false
     score += dist * 2
-    // 落地衝擊：hit-pause（落得越遠凍得越久）＋棋盤震動
+    // 落地衝擊：hit-pause（落得越遠凍得越久）＋棋盤震動＋3D 彈簧後座力
     hitPause = Math.min(0.09, 0.04 + dist * 0.004)
     if (!(api.reducedMotion && api.reducedMotion())) boardShake = Math.min(0.42, 0.14 + dist * 0.022)
-    // 新增光束拖尾特效
+    bg3d.triggerRecoil(dist)
+    bg3d.kickCamera({ pitch: 0.24 + Math.min(0.28, dist * 0.015), dolly: -(1.4 + Math.min(1.6, dist * 0.08)) })
+    // 新增光束拖尾特效（2D＋3D）
     cur.m.forEach((r, dy) => r.forEach((v, dx) => {
       if (v) {
         beams.push({
@@ -2117,6 +3522,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           col: TCOL[cur.c - 1],
           life: 0.24,
         })
+        bg3d.spawnBeam3D(cur.x + dx, startY + dy, gy + dy + 1, TCOL[cur.c - 1])
       }
     }))
     audio.playSfx('drop', dist)
@@ -2165,6 +3571,11 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     wavePhase = 0
     syncWaveProgression(false)
     combo = -1
+    b2b = -1
+    stats = { maxCombo: 0, tetrises: 0, tSpins: 0, maxB2b: 0, perfectClears: 0, maxSpd: 1 }
+    lastClearLabel = ''
+    lastCalloutSub = ''
+    closeResultModal()
     zoneMeter = 0
     inZone = false
     zoneTimer = 0
@@ -2186,6 +3597,8 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     hitPause = 0
     boardShake = 0
     deathT = -1
+    deathCells = []
+    failBanner = null
     lastHudScore = -1
     lastHudLines = -1
     bg3d.setWorld(worldIdx)
@@ -2248,87 +3661,104 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     ctx.scale(DPR, DPR)
     const W = COLS * CELL
     const H = ROWS * CELL
+    const use3D = bg3d.ready
 
-    // 棋盤級鏡頭震動（hard drop / TETRIS / ZONE 衝擊）
+    // 棋盤級鏡頭震動（僅 2D 降級模式套用於 Canvas）
     if (boardShake > 0.002) {
       boardShake *= Math.pow(0.008, dt)
-      const nowMs = performance.now()
-      ctx.translate(Math.sin(nowMs * 0.062) * boardShake * 11, Math.cos(nowMs * 0.055) * boardShake * 9)
+      if (!use3D) {
+        const nowMs = performance.now()
+        ctx.translate(Math.sin(nowMs * 0.062) * boardShake * 11, Math.cos(nowMs * 0.055) * boardShake * 9)
+      }
     } else {
       boardShake = 0
     }
 
-    // 半透明玻璃棋盤底，讓後方 3D 宇宙透出
     ctx.clearRect(0, 0, W, H)
-    ctx.fillStyle = inZone ? 'rgba(12, 18, 30, 0.82)' : 'rgba(5, 9, 18, 0.70)'
-    ctx.fillRect(0, 0, W, H)
 
-    // 隨節拍呼吸的格線
-    const gridAlpha = 0.06 + (energy.bass || 0) * 0.08
-    ctx.strokeStyle = inZone ? 'rgba(226, 232, 240, 0.16)' : ('rgba(148, 163, 184, ' + gridAlpha.toFixed(3) + ')')
-    ctx.lineWidth = 1
-    ctx.beginPath()
-    for (let x = 1; x < COLS; x++) { ctx.moveTo(x * CELL, 0); ctx.lineTo(x * CELL, H) }
-    for (let y = 1; y < ROWS; y++) { ctx.moveTo(0, y * CELL); ctx.lineTo(W, y * CELL) }
-    ctx.stroke()
+    if (!use3D) {
+      // 2D 降級模式：繪製半透明黑底、格線、光束與平面寶石方塊
+      ctx.fillStyle = inZone ? 'rgba(12, 18, 30, 0.82)' : 'rgba(5, 9, 18, 0.70)'
+      ctx.fillRect(0, 0, W, H)
+      const gridAlpha = 0.06 + (energy.bass || 0) * 0.08
+      ctx.strokeStyle = inZone ? 'rgba(226, 232, 240, 0.16)' : ('rgba(148, 163, 184, ' + gridAlpha.toFixed(3) + ')')
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      for (let x = 1; x < COLS; x++) { ctx.moveTo(x * CELL, 0); ctx.lineTo(x * CELL, H) }
+      for (let y = 1; y < ROWS; y++) { ctx.moveTo(0, y * CELL); ctx.lineTo(W, y * CELL) }
+      ctx.stroke()
 
-    // 落地光束拖尾
-    for (let i = beams.length - 1; i >= 0; i--) {
-      const b = beams[i]
-      b.life -= dt
-      if (b.life <= 0) { beams.splice(i, 1); continue }
-      const grad = ctx.createLinearGradient(0, b.y1, 0, b.y2)
-      grad.addColorStop(0, 'rgba(255,255,255,0)')
-      grad.addColorStop(1, b.col)
+      for (let i = beams.length - 1; i >= 0; i--) {
+        const b = beams[i]
+        b.life -= dt
+        if (b.life <= 0) { beams.splice(i, 1); continue }
+        const grad = ctx.createLinearGradient(0, b.y1, 0, b.y2)
+        grad.addColorStop(0, 'rgba(255,255,255,0)')
+        grad.addColorStop(1, b.col)
+        ctx.save()
+        ctx.globalAlpha = (b.life / 0.24) * 0.36
+        ctx.fillStyle = grad
+        ctx.fillRect(b.x + 2, b.y1, CELL - 4, Math.max(0, b.y2 - b.y1))
+        ctx.restore()
+      }
+
+      if (grid) {
+        const dying = deathT >= 0
+        const dt2 = dying ? 1.4 - deathT : 0
+        for (let y = 0; y < ROWS; y++) {
+          let fall = 0
+          let alpha = 1
+          if (dying) {
+            fall = 16 * dt2 * dt2 * (0.35 + ((ROWS - y) / ROWS) * 1.3) * CELL
+            alpha = Math.max(0, 1 - dt2 / 1.4)
+          }
+          if (fall > 0.5 || dying) {
+            ctx.save()
+            ctx.translate(0, fall)
+            for (let x = 0; x < COLS; x++) {
+              if (grid[y][x]) drawBlock(x, y, grid[y][x], alpha)
+            }
+            ctx.restore()
+          } else {
+            for (let x = 0; x < COLS; x++) {
+              if (grid[y][x]) drawBlock(x, y, grid[y][x])
+            }
+          }
+        }
+      }
+
+      if (cur && running) {
+        if (tetPrefs.ghost) {
+          const gy = ghostY()
+          cur.m.forEach((r, dy) => r.forEach((v, dx) => {
+            if (v && gy + dy >= 0) drawBlock(cur.x + dx, gy + dy, cur.c, 1, true)
+          }))
+        }
+        cur.m.forEach((r, dy) => r.forEach((v, dx) => {
+          if (v && cur.y + dy >= 0) drawBlock(cur.x + dx, cur.y + dy, cur.c, 1, false)
+        }))
+      }
+    } else {
+      // 3D 模式下仍遞減舊 beams 避免堆積
+      if (beams.length) beams.length = 0
+    }
+
+    // 接地 Lock-Delay 細光條與剩餘重置點數（3D / 2D 共用）
+    if (cur && running && !paused && collide(cur.m, cur.x, cur.y + 1)) {
+      const ratio = Math.max(0, 1 - lockAcc / Math.max(0.05, currentLockDelay))
       ctx.save()
-      ctx.globalAlpha = (b.life / 0.24) * 0.36
-      ctx.fillStyle = grad
-      ctx.fillRect(b.x + 2, b.y1, CELL - 4, Math.max(0, b.y2 - b.y1))
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.55)'
+      ctx.fillRect(10, H - 10, W - 20, 4)
+      ctx.fillStyle = ratio < 0.3 ? '#f87171' : '#38bdf8'
+      ctx.fillRect(10, H - 10, (W - 20) * ratio, 4)
+      const pipsLeft = Math.max(0, 15 - lockResets)
+      for (let i = 0; i < 15; i++) {
+        ctx.fillStyle = i < pipsLeft ? 'rgba(125,211,252,0.85)' : 'rgba(100,116,139,0.28)'
+        ctx.fillRect(10 + i * 7, H - 15, 4, 2.5)
+      }
       ctx.restore()
     }
 
-    // 已鎖定方塊（game over 時整盤崩解：逐行墜落＋變淡）
-    if (grid) {
-      const dying = deathT >= 0
-      const dt2 = dying ? 1.4 - deathT : 0
-      for (let y = 0; y < ROWS; y++) {
-        let fall = 0
-        let alpha = 1
-        if (dying) {
-          fall = 16 * dt2 * dt2 * (0.35 + ((ROWS - y) / ROWS) * 1.3) * CELL
-          alpha = Math.max(0, 1 - dt2 / 1.4)
-        }
-        if (fall > 0.5 || dying) {
-          ctx.save()
-          ctx.translate(0, fall)
-          for (let x = 0; x < COLS; x++) {
-            if (grid[y][x]) drawBlock(x, y, grid[y][x], alpha)
-          }
-          ctx.restore()
-        } else {
-          for (let x = 0; x < COLS; x++) {
-            if (grid[y][x]) drawBlock(x, y, grid[y][x])
-          }
-        }
-      }
-      if (dying) {
-        ctx.fillStyle = 'rgba(2, 4, 10, ' + Math.min(0.6, dt2 * 0.5).toFixed(3) + ')'
-        ctx.fillRect(0, 0, W, H)
-      }
-    }
-
-    // 影子與當前方塊
-    if (cur && running) {
-      if (tetPrefs.ghost) {
-        const gy = ghostY()
-        cur.m.forEach((r, dy) => r.forEach((v, dx) => {
-          if (v && gy + dy >= 0) drawBlock(cur.x + dx, gy + dy, cur.c, 1, true)
-        }))
-      }
-      cur.m.forEach((r, dy) => r.forEach((v, dx) => {
-        if (v && cur.y + dy >= 0) drawBlock(cur.x + dx, cur.y + dy, cur.c, 1, false)
-      }))
-    }
     // 目標模式：頂部目標橫幅＋倒數＋進度
     if (goalMode && goalStage >= 1 && goalStage <= GOALS.length) {
       const g = GOALS[goalStage - 1]
@@ -2356,17 +3786,19 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       ctx.restore()
     }
 
-    // 左側對戰垃圾行預告條（高度對應待落行數＋倒數秒數）
+    // 左側對戰垃圾行數值標籤（3D 電漿柱已在 boardRig 左側渲染）
     if (pendingGarbage.length > 0) {
       const totalG = pendingGarbage.reduce((acc, g) => acc + g.lines, 0)
       const minT = Math.max(0, Math.min(...pendingGarbage.map((g) => g.timer)))
       const barH = Math.min(H - 8, totalG * CELL)
       const pulse = minT < 0.9 ? (0.55 + 0.45 * Math.sin(performance.now() * 0.02)) : 0.85
       ctx.save()
-      ctx.fillStyle = 'rgba(239, 68, 68, ' + pulse.toFixed(2) + ')'
-      ctx.fillRect(0, H - barH, 6, barH)
+      if (!use3D) {
+        ctx.fillStyle = 'rgba(239, 68, 68, ' + pulse.toFixed(2) + ')'
+        ctx.fillRect(0, H - barH, 6, barH)
+      }
       ctx.fillStyle = 'rgba(15, 23, 42, 0.86)'
-      ctx.fillRect(8, H - Math.max(22, barH), 44, 18)
+      ctx.fillRect(8, H - Math.max(22, barH), 54, 18)
       ctx.fillStyle = '#fca5a5'
       ctx.font = 'bold 10px monospace'
       ctx.textAlign = 'left'
@@ -2378,7 +3810,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     if (clearFlash > 0) {
       clearFlash = Math.max(0, clearFlash - dt)
       if (!(api.reducedMotion && api.reducedMotion())) {
-        ctx.fillStyle = 'rgba(255,255,255,' + (clearFlash * 1.2).toFixed(3) + ')'
+        ctx.fillStyle = 'rgba(255,255,255,' + (clearFlash * (use3D ? 0.45 : 1.15)).toFixed(3) + ')'
         ctx.fillRect(0, 0, W, H)
       }
     }
@@ -2395,7 +3827,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       s.vy += 280 * dt
       const alpha = Math.max(0, s.life / s.maxLife)
       ctx.save()
-      ctx.globalAlpha = alpha * 0.9
+      ctx.globalAlpha = alpha * (use3D ? 0.65 : 0.9)
       ctx.strokeStyle = s.col
       ctx.fillStyle = '#ffffff'
       ctx.shadowColor = s.col
@@ -2412,33 +3844,73 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       ctx.restore()
     }
 
-    // Callout 橫幅（TETRIS / ZONE / STAGE）
+    // Callout 橫幅（T-SPIN / B2B / PERFECT CLEAR / TETRIS / ZONE / STAGE）
     if (calloutAlpha > 0) {
-      calloutAlpha = Math.max(0, calloutAlpha - dt * 0.9)
+      calloutAlpha = Math.max(0, calloutAlpha - dt * 0.85)
       ctx.save()
-      ctx.globalAlpha = Math.min(1, calloutAlpha)
+      const a = Math.min(1, calloutAlpha)
+      ctx.globalAlpha = a
+      const pop = calloutAlpha > 1.15 ? 1 + (calloutAlpha - 1.15) * 0.65 : 1
+      ctx.translate(W / 2, H * 0.34)
+      ctx.scale(pop, pop)
       ctx.font = '900 18px ui-sans-serif, system-ui, sans-serif'
       ctx.textAlign = 'center'
       ctx.shadowColor = WORLDS[worldIdx].accent
-      ctx.shadowBlur = 14
+      ctx.shadowBlur = 16
       ctx.fillStyle = '#ffffff'
-      ctx.fillText(calloutText, W / 2, H * 0.34)
+      ctx.fillText(calloutText, 0, 0)
+      if (lastCalloutSub) {
+        ctx.font = '800 11px ui-monospace, SFMono-Regular, Menlo, monospace'
+        ctx.fillStyle = '#fde047'
+        ctx.shadowBlur = 10
+        ctx.fillText(lastCalloutSub, 0, 18)
+      }
       ctx.restore()
     }
 
-    // 待機／暫停覆蓋層
-    if (!running) {
-      ctx.fillStyle = 'rgba(4, 7, 14, 0.55)'
+    // 待機／暫停／失敗警示橫幅（結算彈窗開啟時不重複遮擋）
+    if (deathT > 0 && failBanner) {
+      const elapsed = Math.max(0, deathDuration - deathT)
+      const alpha = elapsed < 0.12 ? elapsed / 0.12 : Math.min(1, deathT / 0.55)
+      const jx = (api.reducedMotion && api.reducedMotion()) ? 0 : Math.sin(performance.now() * 0.08) * (elapsed < 0.35 ? 3 : 0.6)
+      ctx.save()
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha))
+      ctx.translate(W / 2 + jx, H * 0.34)
+      ctx.fillStyle = 'rgba(24, 6, 12, 0.78)'
+      ctx.strokeStyle = 'rgba(255, 77, 109, 0.85)'
+      ctx.lineWidth = 1.5
+      ctx.fillRect(-W * 0.44, -26, W * 0.88, 54)
+      ctx.strokeRect(-W * 0.44, -26, W * 0.88, 54)
+      // 動態掃描線
+      ctx.fillStyle = 'rgba(255, 77, 109, 0.18)'
+      const scanY = -24 + ((performance.now() * 0.09) % 48)
+      ctx.fillRect(-W * 0.44, scanY, W * 0.88, 3)
+      ctx.font = '900 17px ui-monospace, SFMono-Regular, Menlo, monospace'
+      ctx.textAlign = 'center'
+      ctx.shadowColor = '#ff3355'
+      ctx.shadowBlur = 16
+      ctx.fillStyle = '#ffffff'
+      ctx.fillText('⚡ ' + failBanner.title, 0, -2)
+      ctx.font = '800 10.5px ui-monospace, SFMono-Regular, Menlo, monospace'
+      ctx.fillStyle = '#fda4af'
+      ctx.shadowBlur = 8
+      ctx.fillText(failBanner.sub, 0, 16)
+      ctx.restore()
+    } else if (!running && !resultOpen && deathT < 0) {
+      ctx.fillStyle = 'rgba(4, 7, 14, 0.45)'
       ctx.fillRect(0, 0, W, H)
       ctx.fillStyle = '#f8fafc'
-      ctx.font = '800 17px ui-sans-serif, system-ui, sans-serif'
+      ctx.font = '900 18px ui-sans-serif, system-ui, sans-serif'
       ctx.textAlign = 'center'
-      ctx.fillText('TETRIS SYNESTHESIA', W / 2, H * 0.45)
-      ctx.fillStyle = '#94a3b8'
+      ctx.fillText('TETRIS SYNESTHESIA', W / 2, H * 0.44)
+      ctx.fillStyle = '#7dd3fc'
+      ctx.font = '700 11px ui-sans-serif, system-ui, sans-serif'
+      ctx.fillText('3D 實體方塊 · 4 大聯覺舞台', W / 2, H * 0.49)
+      ctx.fillStyle = '#cbd5e1'
       ctx.font = '600 12px ui-sans-serif, system-ui, sans-serif'
-      ctx.fillText('按「開始／重來」啟用音樂與舞台', W / 2, H * 0.52)
+      ctx.fillText('按「開始／重來」啟用音樂與舞台', W / 2, H * 0.55)
     } else if (paused) {
-      ctx.fillStyle = 'rgba(4, 7, 14, 0.65)'
+      ctx.fillStyle = 'rgba(4, 7, 14, 0.58)'
       ctx.fillRect(0, 0, W, H)
       ctx.fillStyle = '#fff'
       ctx.font = '900 22px ui-sans-serif, system-ui, sans-serif'
@@ -2446,12 +3918,14 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       ctx.fillText('PAUSED', W / 2, H / 2)
     }
 
-    // 棋盤發光外框隨節拍閃耀
-    cv.style.boxShadow = inZone
-      ? '0 0 28px rgba(255,255,255,0.45)'
-      : wavePhase === 2
-        ? ('0 0 ' + Math.round(20 + (energy.bass || 0) * 24) + 'px rgba(250,204,21,0.55)')
-        : ('0 0 ' + Math.round(14 + (energy.bass || 0) * 20) + 'px ' + WORLDS[worldIdx].accent + '55')
+    // 2D 降級模式的發光外框
+    if (!use3D) {
+      cv.style.boxShadow = inZone
+        ? '0 0 28px rgba(255,255,255,0.45)'
+        : wavePhase === 2
+          ? ('0 0 ' + Math.round(20 + (energy.bass || 0) * 24) + 'px rgba(250,204,21,0.55)')
+          : ('0 0 ' + Math.round(14 + (energy.bass || 0) * 20) + 'px ' + WORLDS[worldIdx].accent + '55')
+    }
 
     ctx.restore()
   }
@@ -2464,6 +3938,17 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncBgSize) : null
   if (ro) ro.observe(stageEl)
   syncBgSize()
+  stageEl.addEventListener('pointermove', (e) => {
+    const r = stageEl.getBoundingClientRect()
+    if (r.width > 10 && r.height > 10) {
+      bg3d.ptrX = Math.max(-1, Math.min(1, ((e.clientX - r.left) / r.width) * 2 - 1))
+      bg3d.ptrY = Math.max(-1, Math.min(1, ((e.clientY - r.top) / r.height) * 2 - 1))
+    }
+  }, { passive: true })
+  stageEl.addEventListener('pointerleave', () => {
+    bg3d.ptrX = 0
+    bg3d.ptrY = 0
+  }, { passive: true })
 
   let gpTetPrev = { a: false, b: false, x: false, y: false, lb: false, rb: false, up: false, start: false, dir: 0 }
   let gpMoveNextAt = 0
@@ -2533,6 +4018,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
           dropAcc -= currentGrav
           if (!collide(cur.m, cur.x, cur.y + 1)) {
             cur.y++
+            cur.lastRot = false
             lockAcc = 0
           } else {
             break
@@ -2568,9 +4054,39 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       }
     }
 
-    // game over 崩解倒數（遊戲已停、演出繼續跑）
+    // game over 三幕式 3D 剛體崩解物理模擬（逐行短路 -> 拋射翻滾＆底座反彈 -> 結算彈窗）
     if (deathT > -1) {
       deathT -= dt
+      if (deathT >= 0 && deathCells.length > 0) {
+        const elapsed = Math.max(0, deathDuration - deathT)
+        for (let i = 0; i < deathCells.length; i++) {
+          const dc = deathCells[i]
+          const localT = elapsed - dc.delay
+          if (localT < 0) continue
+          if (!dc.ignited) {
+            dc.ignited = true
+            bg3d.spawnShatter3D(dc.x, dc.y, TCOL[dc.c - 1] || '#ff4d6d', 2)
+          }
+          dc.x += dc.vx * dt
+          dc.y += dc.vy * dt
+          dc.z += dc.vz * dt
+          dc.vy += 24 * dt // 重力向下（網格 y 往下為正）
+          if (!dc.bounced && dc.y >= 19.15 && Math.abs(dc.x - 4.5) < 5.3 && dc.vy > 0) {
+            dc.y = 19.15
+            dc.vy = -Math.abs(dc.vy) * 0.42
+            dc.vz += 2.0
+            dc.bounced = true
+            bg3d.spawnShatter3D(dc.x, 19.2, '#ff6b6b', 2)
+          }
+          dc.rx += dc.vrx * dt
+          dc.ry += dc.vry * dt
+          dc.rz += dc.vrz * dt
+        }
+      }
+      if (deathT < 0 && pendingResultPayload) {
+        failBanner = null
+        openResultModal(pendingResultPayload.title, pendingResultPayload.isWin)
+      }
       if (deathT < -1) deathT = -1
     }
 
@@ -2583,7 +4099,26 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       fpsCnt = 0
     }
 
-    bg3d.render(ts / 1000, dt, energy, inZone, deathT >= 0 ? 0.15 : bgWaveSpeed)
+    // 計算頂部危險警戒（最高堆疊 >= 15 行）
+    let topDanger = false
+    if (grid) {
+      for (let y = 0; y < 5; y++) {
+        if (grid[y].some((v) => v > 0 && v !== 9)) { topDanger = true; break }
+      }
+    }
+    const boardState = {
+      grid,
+      cur,
+      running,
+      ghostOn: tetPrefs.ghost && running && !paused,
+      ghostRow: cur ? ghostY() : 0,
+      deathVal: deathT,
+      deathDur: deathDuration,
+      deathList: deathCells,
+      pendingList: pendingGarbage,
+      danger: topDanger,
+    }
+    bg3d.render(ts / 1000, dt, energy, inZone, deathT >= 0 ? 0.15 : bgWaveSpeed, boardState)
     renderBoard(dt, energy)
   }
   requestAnimationFrame(loop)
@@ -2736,8 +4271,12 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
   bindTetButton('t-r', () => moveX(1), 85)
   bindTetButton('t-soft', softDrop, 55)
   bindTetButton('t-rot', () => rotatePiece(1), 0)
+  bindTetButton('t-ccw', () => rotatePiece(-1), 0)
+  bindTetButton('t-rot180', () => rotatePiece(2), 0)
   bindTetButton('t-hard', hardDrop, 0)
   bindTetButton('t-hold', holdSwap, 0)
+  if ($('tet-res-retry')) $('tet-res-retry').onclick = (e) => { e.currentTarget?.blur?.(); closeResultModal(); startGame() }
+  if ($('tet-res-close')) $('tet-res-close').onclick = (e) => { e.currentTarget?.blur?.(); closeResultModal() }
 
   // 棋盤手勢：左右拖曳、下滑慢落、上滑 Hard Drop、點擊旋轉
   ;(() => {
@@ -2872,6 +4411,7 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
       return
     } else if (e.key === 'ArrowUp' || e.key === 'x' || e.key === 'X') { e.preventDefault(); rotatePiece(1) }
     else if (e.key === 'z' || e.key === 'Z') { e.preventDefault(); rotatePiece(-1) }
+    else if (e.key === 'a' || e.key === 'A') { e.preventDefault(); rotatePiece(2) }
     else if (e.key === ' ') { e.preventDefault(); hardDrop() }
     else if (e.key === 'c' || e.key === 'C') holdSwap()
     else if (e.key === 'e' || e.key === 'E' || e.key === 'Shift') enterZone()
@@ -2906,7 +4446,19 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     zoneMeter,
     inZone,
     combo,
-    cur: cur ? { i: cur.i, x: cur.x, y: cur.y, rot: cur.rot } : null,
+    b2b,
+    tSpins: stats.tSpins,
+    tetrises: stats.tetrises,
+    perfectClears: stats.perfectClears,
+    lastClear: lastClearLabel,
+    board3d: bg3d.ready,
+    worldIdx,
+    worldId: WORLDS[worldIdx].id,
+    cameraFov: bg3d.camera ? bg3d.camera.fov : 0,
+    boardYaw: Math.round((bg3d.boardYaw || 0) * 1000) / 1000,
+    boardPitch: Math.round((bg3d.boardPitch || 0) * 1000) / 1000,
+    resultOpen,
+    cur: cur ? { i: cur.i, x: cur.x, y: cur.y, rot: cur.rot, lastRot: Boolean(cur.lastRot) } : null,
     stackRows: grid ? grid.filter((r) => r.some((v) => v > 0)).length : -1,
     das: tetPrefs.das,
     arr: tetPrefs.arr,
@@ -2920,6 +4472,69 @@ export const TETRIS_CLIENT_JS = String.raw`(async () => {
     deathT: Math.round(deathT * 100) / 100,
     highQuality: bg3d.highQuality,
   })
+
+  // QA 用 3D / T-Spin / 結算確定性輔助
+  window.__TETRIS_QA__ = {
+    setWorld: (idx) => {
+      worldIdx = ((Number(idx) || 0) % WORLDS.length + WORLDS.length) % WORLDS.length
+      bg3d.setWorld(worldIdx)
+      updateHud()
+      return WORLDS[worldIdx].id
+    },
+    seedDemoStack: () => {
+      if (!running) startGame()
+      grid = Array.from({ length: ROWS }, () => Array(COLS).fill(0))
+      const rows = [
+        [6,6,5,5,4,4,0,3,3,2],
+        [6,1,1,1,1,4,0,3,2,2],
+        [7,7,5,0,0,0,0,3,3,4],
+        [7,6,5,5,2,2,0,1,1,1],
+        [7,6,6,3,3,2,2,0,5,5],
+        [4,4,3,3,7,7,6,6,0,5],
+        [0,4,4,2,2,7,6,6,5,5],
+        [2,2,0,0,0,1,1,1,1,3],
+      ]
+      for (let i = 0; i < rows.length; i++) grid[ROWS - 1 - i] = rows[i].slice()
+      zoneMeter = 100
+      lines = Math.max(lines, 14)
+      score = Math.max(score, 4850)
+      combo = 2
+      b2b = 1
+      syncWaveProgression(false)
+      updateHud()
+      return 'seeded'
+    },
+    triggerTSpinDouble: () => {
+      if (!running) startGame()
+      grid = Array.from({ length: ROWS }, () => Array(COLS).fill(0))
+      grid[19] = [6,6,6,0,7,7,5,5,4,4]
+      grid[18] = [6,2,0,0,0,7,5,5,4,4]
+      grid[17] = [3,3,0,0,7,7,2,2,1,1]
+      // 放一個 T 方塊準備旋轉卡入
+      cur = { i: 2, m: rotateMatrix(SHAPES[2], 1), c: 3, x: 2, y: 17, rot: 1, lastRot: true, lastKick: 0 }
+      rotatePiece(1) // 轉成 2 (朝下卡入 3-corner)
+      cur.lastRot = true
+      cur.lastKick = 0
+      lockPiece()
+      return { tSpins: stats.tSpins, b2b, lastClear: lastClearLabel }
+    },
+    triggerZone: () => {
+      zoneMeter = 100
+      enterZone()
+      return inZone
+    },
+    triggerGameOver: (remainSec = 2.25) => {
+      if (!running) {
+        startGame()
+        window.__TETRIS_QA__.seedDemoStack()
+      }
+      triggerFailureCollapse('⚡ SYNESTHESIA OVER', 'MATRIX OVERLOAD', '聯覺崩解 // TOP-OUT', cur)
+      if (typeof remainSec === 'number' && remainSec >= 0 && remainSec < deathDuration) {
+        deathT = remainSec
+      }
+      return 'collapsing'
+    },
+  }
 
   // QA 用目標模式測試輔助（跳過實際消行直接驗收/倒數歸零）
   window.__TETRIS_GOAL_TEST__ = {
