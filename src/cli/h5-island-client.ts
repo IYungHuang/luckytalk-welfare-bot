@@ -42,6 +42,9 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
   let THREE
   try {
     THREE = await import('/api/arcade/assets/three.module.js?v=1')
+    if (window.__ARCADE_VEIL__ && typeof window.__ARCADE_VEIL__.set === 'function') {
+      window.__ARCADE_VEIL__.set('isl-loading', 42, '正在建置 3D 浮空群島與海面…', '42% · 雕刻地形與建築中')
+    }
   } catch (err) {
     showLoadingError('⚠️ 3D 島嶼載入失敗', String(err && err.message ? err.message : err))
     return
@@ -5530,7 +5533,11 @@ const ISLAND_CLIENT_BODY = String.raw`
     renderActionBar()
   }
 
-  if (loadingEl) loadingEl.style.display = 'none'
+  if (window.__ARCADE_VEIL__ && typeof window.__ARCADE_VEIL__.done === 'function') {
+    window.__ARCADE_VEIL__.done('isl-loading', '歡迎來到幸運群島！')
+  } else if (loadingEl) {
+    loadingEl.style.display = 'none'
+  }
   requestAnimationFrame(tick)
 })()`
 

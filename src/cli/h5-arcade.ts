@@ -1505,6 +1505,29 @@ const ARCADE_HTML = `<!doctype html>
   #aq-ld-meta { font-size: 11px; color: #cbd5e1; letter-spacing: 0.02em; min-height: 16px; }
   .aq-portal-label { border-color: rgba(253,224,71,0.85); background: rgba(20,38,52,0.92); transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease; }
   .aq-portal-label:hover, .aq-portal-label.near { background: rgba(14,88,112,0.96); box-shadow: 0 0 18px rgba(103,232,249,0.65), 0 0 6px rgba(253,224,71,0.55); }
+  /* ── 統一多媒體載入過場（全遊戲／島嶼與水族館同級視覺）── */
+  .arcade-veil { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--av-bg, radial-gradient(ellipse at 50% 18%, #0f3a56 0%, #091d2f 48%, #040c14 100%)); color: #f6ead4; z-index: 25; font-size: 14px; overflow: hidden; opacity: 1; transform: scale(1); transition: opacity 0.55s ease, transform 0.55s ease; }
+  .arcade-veil.av-done { opacity: 0; transform: scale(1.03); pointer-events: none; }
+  .av-rays { position: absolute; inset: -20%; background: conic-gradient(from 180deg at 50% 0%, transparent 0deg, var(--av-ray1, rgba(125,211,252,0.12)) 12deg, transparent 26deg, var(--av-ray2, rgba(253,230,138,0.10)) 40deg, transparent 58deg, var(--av-ray1, rgba(56,189,248,0.11)) 76deg, transparent 98deg); animation: aqRayDrift 9s ease-in-out infinite alternate; pointer-events: none; filter: blur(12px); }
+  .av-bubbles { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .av-bubbles span { position: absolute; bottom: -20px; width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.72), var(--av-ray1, rgba(125,211,252,0.16))); border: 1px solid rgba(255,255,255,0.28); animation: aqBubbleRise 6s linear infinite; }
+  .av-bubbles span:nth-child(1) { left: 14%; width: 12px; height: 12px; animation-duration: 5.8s; animation-delay: -1.1s; }
+  .av-bubbles span:nth-child(2) { left: 28%; width: 8px; height: 8px; animation-duration: 4.9s; animation-delay: -3.2s; }
+  .av-bubbles span:nth-child(3) { left: 46%; width: 14px; height: 14px; animation-duration: 7.2s; animation-delay: -0.4s; }
+  .av-bubbles span:nth-child(4) { left: 64%; width: 9px; height: 9px; animation-duration: 5.4s; animation-delay: -2.6s; }
+  .av-bubbles span:nth-child(5) { left: 79%; width: 13px; height: 13px; animation-duration: 6.5s; animation-delay: -4.1s; }
+  .av-bubbles span:nth-child(6) { left: 90%; width: 7px; height: 7px; animation-duration: 4.6s; animation-delay: -1.8s; }
+  .av-card { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px 32px; border-radius: 18px; background: rgba(6,16,28,0.62); border: 1px solid var(--av-border, rgba(212,169,74,0.48)); box-shadow: 0 20px 60px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,245,214,0.16); backdrop-filter: blur(8px); width: min(360px, 86%); text-align: center; }
+  .av-crest { width: 58px; height: 58px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 28px; background: radial-gradient(circle at 35% 30%, var(--av-ray2, rgba(253,230,138,0.28)), var(--av-ray1, rgba(14,116,144,0.22))); border: 2px solid var(--av-border, rgba(212,169,74,0.72)); box-shadow: 0 0 26px var(--av-glow, rgba(56,189,248,0.32)); animation: aqCrestPulse 2.4s ease-in-out infinite; }
+  .av-title { font-size: 16px; font-weight: 800; letter-spacing: 0.06em; color: var(--av-title, #fde68a); text-shadow: 0 2px 10px rgba(0,0,0,0.45); }
+  .av-status { font-size: 12px; color: #dbeafe; opacity: 0.92; min-height: 18px; }
+  .av-bar { width: 100%; height: 8px; border-radius: 999px; background: rgba(15,23,42,0.85); border: 1px solid var(--av-border, rgba(212,169,74,0.42)); overflow: hidden; box-shadow: inset 0 1px 4px rgba(0,0,0,0.6); }
+  .av-fill { width: 8%; height: 100%; border-radius: 999px; background: var(--av-bar, linear-gradient(90deg, #0ea5e9 0%, #67e8f9 55%, #fde68a 100%)); box-shadow: 0 0 12px var(--av-glow, rgba(103,232,249,0.55)); transition: width 0.28s ease; }
+  .av-meta { font-size: 11px; color: #cbd5e1; letter-spacing: 0.02em; min-height: 16px; }
+  .av-island { --av-bg: radial-gradient(ellipse at 50% 18%, #134e4a 0%, #0b2633 50%, #051118 100%); --av-ray1: rgba(52,211,153,0.13); --av-ray2: rgba(253,224,71,0.12); --av-border: rgba(234,179,8,0.52); --av-title: #fef08a; --av-bar: linear-gradient(90deg, #10b981 0%, #34d399 50%, #fde047 100%); --av-glow: rgba(52,211,153,0.42); }
+  .av-race { --av-bg: radial-gradient(ellipse at 50% 18%, #3b1116 0%, #161822 52%, #07090f 100%); --av-ray1: rgba(248,113,113,0.14); --av-ray2: rgba(251,191,36,0.11); --av-border: rgba(248,113,113,0.52); --av-title: #fde68a; --av-bar: linear-gradient(90deg, #dc2626 0%, #f97316 55%, #facc15 100%); --av-glow: rgba(248,113,113,0.45); }
+  .av-tetris { --av-bg: radial-gradient(ellipse at 50% 18%, #1e1b4b 0%, #0c1428 50%, #040711 100%); --av-ray1: rgba(34,211,238,0.14); --av-ray2: rgba(192,132,252,0.12); --av-border: rgba(56,189,248,0.52); --av-title: #bae6fd; --av-bar: linear-gradient(90deg, #2563eb 0%, #22d3ee 52%, #c084fc 100%); --av-glow: rgba(34,211,238,0.48); }
+  .av-metal { --av-bg: radial-gradient(ellipse at 50% 18%, #3b2f16 0%, #191d24 52%, #090b10 100%); --av-ray1: rgba(251,191,36,0.14); --av-ray2: rgba(249,115,22,0.11); --av-border: rgba(245,158,11,0.56); --av-title: #fde047; --av-bar: linear-gradient(90deg, #b45309 0%, #f59e0b 55%, #fef08a 100%); --av-glow: rgba(245,158,11,0.45); }
   .aq-hud-top { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; z-index: 10; pointer-events: none; flex-wrap: wrap; }
   .aq-pill { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; background: rgba(7,16,23,0.72); border: 1px solid rgba(125,211,252,0.28); color: #e0f2fe; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; }
   .aq-hud-bot { position: absolute; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; padding: 5px 8px; background: rgba(7,16,23,0.82); border: 1px solid rgba(125,211,252,0.28); border-radius: 999px; z-index: 10; max-width: calc(100% - 16px); flex-wrap: nowrap; overflow-x: auto; justify-content: center; }
@@ -1681,7 +1704,7 @@ const ARCADE_HTML = `<!doctype html>
   .isl-shop-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;font-size:13px;color:#fde68a}
   .isl-shop-item{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;border-radius:10px;background:rgba(52,41,33,.82);border:1px solid rgba(244,230,204,.16);margin-bottom:6px;font-size:12px}
   .isl-shop-desc{font-size:10px;color:#d6c6b2;margin-top:2px}
-  #isl-loading{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(32,26,22,.90);color:#fdf6e9;font-size:14px;font-weight:700;z-index:8;text-align:center}
+  /* #isl-loading 使用統一 .arcade-veil.av-island 樣式 */
   /* ── 第一人稱垂釣 HUD（張力條＋進度條＋換邊／視角／戰利品卡） ── */
   #isl-fish-hud{position:absolute;inset:0;display:none;flex-direction:column;justify-content:space-between;padding:52px 12px 12px;pointer-events:none;z-index:5}
   #isl-fish-hud.open{display:flex}
@@ -1805,7 +1828,17 @@ const ARCADE_HTML = `<!doctype html>
         <div class="isl-shop-hdr"><b>🛠️ 島嶼建設商店</b><button class="btn sm" id="isl-shop-close">✕</button></div>
         <div id="isl-shop-list"></div>
       </div>
-      <div id="isl-loading"><div>🏝️ 正在建置 3D 幸運島…</div></div>
+      <div id="isl-loading" class="arcade-veil av-island">
+        <div class="av-rays"></div>
+        <div class="av-bubbles"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="av-card">
+          <div class="av-crest">🏝️</div>
+          <div class="av-title">幸運群島 3D 世界</div>
+          <div class="av-status">正在啟動 3D 浮空群島引擎…</div>
+          <div class="av-bar"><div class="av-fill"></div></div>
+          <div class="av-meta">10% · 初始化中</div>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -2007,6 +2040,17 @@ const ARCADE_HTML = `<!doctype html>
           </div>
         </aside>
       </div>
+      <div id="tet-loading" class="arcade-veil av-tetris">
+        <div class="av-rays"></div>
+        <div class="av-bubbles"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="av-card">
+          <div class="av-crest">✨</div>
+          <div class="av-title">方塊 Effect · Synesthesia</div>
+          <div class="av-status">正在載入 3D 聯覺引擎與光影舞台…</div>
+          <div class="av-bar"><div class="av-fill"></div></div>
+          <div class="av-meta">8% · 初始化中</div>
+        </div>
+      </div>
       <!-- 賽後毛玻璃結算彈窗 -->
       <div id="tet-result" class="tet-result hidden">
         <div class="tet-result-card">
@@ -2089,6 +2133,17 @@ const ARCADE_HTML = `<!doctype html>
           <div id="rh-center-sub" class="rh-center-sub">點擊下方「🏁 3-2-1 開跑！」立即發車</div>
         </div>
       </div>
+      <div id="race-loading" class="arcade-veil av-race">
+        <div class="av-rays"></div>
+        <div class="av-bubbles"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="av-card">
+          <div class="av-crest">🏎️</div>
+          <div class="av-title">城市競速 GT3</div>
+          <div class="av-status">正在載入 3D 賽道與物理引擎…</div>
+          <div class="av-bar"><div class="av-fill"></div></div>
+          <div class="av-meta">8% · 初始化中</div>
+        </div>
+      </div>
     </div>
     <div id="race-touch" class="race-touch">
       <div id="rt-steer" class="rt-steer" aria-label="左右拖曳轉向">
@@ -2150,6 +2205,17 @@ const ARCADE_HTML = `<!doctype html>
         </div>
       </div>
       <div id="metal-result" class="metal-result hidden" role="dialog" aria-label="任務結算"></div>
+      <div id="metal-loading" class="arcade-veil av-metal">
+        <div class="av-rays"></div>
+        <div class="av-bubbles"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="av-card">
+          <div class="av-crest">🪖</div>
+          <div class="av-title">鋼鐵突擊 IRON SQUAD</div>
+          <div class="av-status">正在空投戰場資源與像素精靈…</div>
+          <div class="av-bar"><div class="av-fill"></div></div>
+          <div class="av-meta">8% · 初始化中</div>
+        </div>
+      </div>
     </div>
     <div id="metal-touch" class="metal-touch">
       <div id="mp-stick" class="mm-stick" aria-label="移動與瞄準搖桿">
@@ -2733,17 +2799,79 @@ function ensureArcadeBridge() {
     },
   }
 }
+const veilTimers = {}
+const veilDoneMap = {}
+const veilPctMap = {}
+function veilSet(id, pct, status, meta) {
+  if (veilDoneMap[id]) return
+  const el = $(id)
+  if (!el) return
+  const clamped = Math.max(4, Math.min(100, Math.round(pct)))
+  veilPctMap[id] = clamped
+  const fill = el.querySelector('.av-fill')
+  const st = el.querySelector('.av-status')
+  const mt = el.querySelector('.av-meta')
+  if (fill) fill.style.width = clamped + '%'
+  if (status && st) st.textContent = status
+  if (meta && mt) mt.textContent = meta
+}
+function veilDone(id, status) {
+  if (veilDoneMap[id]) return
+  veilDoneMap[id] = true
+  if (veilTimers[id]) { clearInterval(veilTimers[id]); delete veilTimers[id] }
+  const el = $(id)
+  if (!el) return
+  const fill = el.querySelector('.av-fill')
+  const st = el.querySelector('.av-status')
+  const mt = el.querySelector('.av-meta')
+  if (fill) fill.style.width = '100%'
+  if (status && st) st.textContent = status
+  if (mt) mt.textContent = '100% · 已就緒'
+  el.classList.add('av-done')
+  setTimeout(() => { el.style.display = 'none' }, 580)
+}
+function veilError(id, msg, meta) {
+  if (veilTimers[id]) { clearInterval(veilTimers[id]); delete veilTimers[id] }
+  veilDoneMap[id] = false
+  const el = $(id)
+  if (!el) return
+  el.classList.remove('av-done')
+  el.style.display = 'flex'
+  const st = el.querySelector('.av-status')
+  const mt = el.querySelector('.av-meta')
+  if (st) st.textContent = msg
+  if (mt) mt.textContent = meta || '請重新整理頁面或切換分頁重試'
+}
+function veilStart(id, status, meta) {
+  veilDoneMap[id] = false
+  const el = $(id)
+  if (el) {
+    el.classList.remove('av-done')
+    el.style.display = 'flex'
+  }
+  veilSet(id, 12, status, meta || '12% · 載入引擎中')
+  if (veilTimers[id]) clearInterval(veilTimers[id])
+  veilTimers[id] = setInterval(() => {
+    const cur = veilPctMap[id] || 12
+    if (cur >= 86) return
+    const next = cur + Math.max(1.2, (86 - cur) * 0.14)
+    veilSet(id, next, null, Math.round(next) + '% · 載入資源中…')
+  }, 140)
+  setTimeout(() => { if (!veilDoneMap[id]) veilDone(id) }, 10000)
+}
+window.__ARCADE_VEIL__ = { start: veilStart, set: veilSet, done: veilDone, error: veilError }
+
 let islandScriptLoaded = false
 function ensureIslandScript() {
   if (islandScriptLoaded) return
   islandScriptLoaded = true
   ensureArcadeBridge()
+  veilStart('isl-loading', '正在啟動 3D 浮空群島引擎…', '12% · 載入島嶼模組中')
   const sc = document.createElement('script')
   sc.src = '/api/arcade/assets/island.js?v=__ISLAND_VER__'
   sc.onerror = () => {
     islandScriptLoaded = false
-    const ld = $('isl-loading')
-    if (ld) ld.innerHTML = '<div>⚠️ 3D 島嶼載入失敗，請重新整理或改用上方「📋 選單」</div>'
+    veilError('isl-loading', '⚠️ 3D 島嶼載入失敗', '請重新整理或改用上方「📋 選單」')
   }
   document.body.appendChild(sc)
 }
@@ -2752,21 +2880,16 @@ function ensureRaceScript() {
   if (raceScriptLoaded) return
   raceScriptLoaded = true
   ensureArcadeBridge()
-  const c = $('rh-center'), ct = $('rh-center-title'), cs = $('rh-center-sub')
-  if (c && ct && cs) {
-    c.classList.remove('hidden')
-    ct.textContent = '⏳ 載入 3D 賽道中…'
-    cs.textContent = '首次進入需載入引擎與材質，請稍候'
-  }
+  veilStart('race-loading', '正在載入 3D 賽道與物理引擎…', '12% · 下載引擎與貼圖中')
   const sc = document.createElement('script')
   sc.src = '/api/arcade/assets/racing.js?v=__RACING_VER__'
+  sc.onload = () => {
+    veilSet('race-loading', 92, '正在組裝 GT3 賽車與光影…', '92% · 準備發車')
+    requestAnimationFrame(() => requestAnimationFrame(() => veilDone('race-loading', '賽道已就緒！')))
+  }
   sc.onerror = () => {
     raceScriptLoaded = false
-    if (c && ct && cs) {
-      c.classList.remove('hidden')
-      ct.textContent = '⚠️ 3D 賽道載入失敗'
-      cs.textContent = '請重新整理或切換分頁重試'
-    }
+    veilError('race-loading', '⚠️ 3D 賽道載入失敗', '請重新整理或切換分頁重試')
   }
   document.body.appendChild(sc)
 }
@@ -2775,8 +2898,17 @@ function ensureMetalScript() {
   if (metalScriptLoaded) return
   metalScriptLoaded = true
   ensureArcadeBridge()
+  veilStart('metal-loading', '正在空投戰場資源與像素精靈…', '12% · 下載關卡資料中')
   const sc = document.createElement('script')
   sc.src = '/api/arcade/assets/metalslug.js?v=__METALSLUG_VER__'
+  sc.onload = () => {
+    veilSet('metal-loading', 92, '正在整備小隊與載具…', '92% · 準備出擊')
+    requestAnimationFrame(() => requestAnimationFrame(() => veilDone('metal-loading', '任務已就緒！')))
+  }
+  sc.onerror = () => {
+    metalScriptLoaded = false
+    veilError('metal-loading', '⚠️ 鋼鐵突擊載入失敗', '請重新整理或切換分頁重試')
+  }
   document.body.appendChild(sc)
 }
 let tetrisScriptLoaded = false
@@ -2784,8 +2916,17 @@ function ensureTetrisScript() {
   if (tetrisScriptLoaded) return
   tetrisScriptLoaded = true
   ensureArcadeBridge()
+  veilStart('tet-loading', '正在載入 3D 聯覺引擎與光影舞台…', '12% · 初始化著色器中')
   const sc = document.createElement('script')
   sc.src = '/api/arcade/assets/tetris.js?v=__TETRIS_VER__'
+  sc.onload = () => {
+    veilSet('tet-loading', 92, '正在校正音畫聯覺頻譜…', '92% · 準備開始')
+    requestAnimationFrame(() => requestAnimationFrame(() => veilDone('tet-loading', '舞台已就緒！')))
+  }
+  sc.onerror = () => {
+    tetrisScriptLoaded = false
+    veilError('tet-loading', '⚠️ 方塊遊戲載入失敗', '請重新整理或切換分頁重試')
+  }
   document.body.appendChild(sc)
 }
 let aquariumScriptLoaded = false

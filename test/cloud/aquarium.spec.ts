@@ -652,6 +652,12 @@ describe('aquarium client bundle', () => {
 		const html = renderArcadeHtml()
 		expect(html).toContain('aq-ld-fill')
 		expect(html).toContain('aq-hall-exit-btn')
+		expect(html).toContain('arcade-veil')
+		expect(html).toContain('isl-loading')
+		expect(html).toContain('race-loading')
+		expect(html).toContain('tet-loading')
+		expect(html).toContain('metal-loading')
+		expect(html).toContain('__ARCADE_VEIL__')
 		expect(AQUARIUM_HALL_JS).toContain('hallNpcs')
 	})
 
