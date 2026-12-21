@@ -64,6 +64,8 @@ import {
 } from '../cloud/welfare.js'
 import { verifyInitData } from './h5-demo.js'
 import { createStaticAsset, sendStaticAsset, type StaticAsset } from './httpAssets.js'
+import { aquariumStore, type AquariumAction } from '../cloud/aquarium.js'
+import { AQUARIUM_CLIENT_JS } from './h5-aquarium-client.js'
 import { ISLAND_CLIENT_JS } from './h5-island-client.js'
 import { METALSLUG_CLIENT_JS } from './h5-metalslug-client.js'
 import { RACING_CLIENT_JS } from './h5-racing-client.js'
@@ -388,7 +390,7 @@ export async function flushArcadePersistence(): Promise<void> {
 	while (pendingArcadeWrites.size > 0) {
 		await Promise.allSettled([...pendingArcadeWrites])
 	}
-	await leaderboard.flush()
+	await Promise.all([leaderboard.flush(), aquariumStore.flush()])
 }
 
 export function closeAllArcadeWs(): void {
@@ -426,6 +428,7 @@ export async function initArcadePersistence(backend: KvBackend): Promise<number>
 	const [docs] = await Promise.all([
 		backend.list<Record<string, unknown>>(ARCADE_COL),
 		leaderboard.init(backend),
+		aquariumStore.init(backend),
 	])
 	for (const { data } of docs) {
 		if (typeof data.id !== 'string') continue
@@ -1454,6 +1457,40 @@ const ARCADE_HTML = `<!doctype html>
   .rt-pedal.brake{grid-column:1;grid-row:2;border-color:#dc2626;background:rgba(220,38,38,.22);color:#fecaca}
   .rt-pedal.nitro{grid-column:1;grid-row:1;border-color:#0284c7;background:rgba(14,165,233,.2);color:#bae6fd}
   .rt-pedal.held,.rt-pedal:active{filter:brightness(1.3);transform:scale(.95);box-shadow:0 1px 0 rgba(0,0,0,.45)}
+  /* ── 精品 3D 水族箱（Aquarium）樣式 ── */
+  #p-aquarium.active { padding: 0; overflow: hidden; background: #071017; }
+  #aq-wrap { position: relative; width: 100%; height: min(72vh, calc(100vh - 180px)); min-height: 440px; overflow: hidden; border-radius: 14px; background: #071017; user-select: none; }
+  body.race-wide #p-aquarium.active #aq-wrap { height: min(76vh, calc(100vh - 155px)); border-radius: 12px; }
+  #aq-stage { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #aq-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #071017; color: #dbeafe; z-index: 20; font-size: 14px; }
+  .aq-hud-top { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; z-index: 10; pointer-events: none; flex-wrap: wrap; }
+  .aq-pill { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; background: rgba(7,16,23,0.72); border: 1px solid rgba(125,211,252,0.28); color: #e0f2fe; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .aq-hud-bot { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; padding: 5px 8px; background: rgba(7,16,23,0.82); border: 1px solid rgba(125,211,252,0.28); border-radius: 999px; z-index: 10; max-width: calc(100% - 16px); flex-wrap: nowrap; overflow-x: auto; justify-content: center; }
+  .aq-hud-bot .btn.sm { white-space: nowrap; padding: 5px 9px; font-size: 12px; }
+  .aq-pulse { box-shadow: 0 0 0 2px rgba(253,224,71,0.55); }
+  #aq-drawer { position: absolute; top: 52px; right: 10px; bottom: 62px; width: min(330px, calc(100% - 20px)); background: rgba(8,18,28,0.94); border: 1px solid rgba(125,211,252,0.3); border-radius: 14px; z-index: 15; display: flex; flex-direction: column; overflow: hidden; color: #e2e8f0; }
+  #aq-drawer.hidden { display: none; }
+  .aq-drawer-hd { display: flex; align-items: center; gap: 4px; padding: 8px; border-bottom: 1px solid rgba(148,163,184,0.2); flex-wrap: wrap; }
+  #aq-drawer-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
+  .aq-sec-title { font-size: 11px; font-weight: 700; color: #7dd3fc; margin-bottom: 4px; }
+  .aq-list { display: flex; flex-direction: column; gap: 6px; }
+  .aq-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; border-radius: 10px; background: rgba(255,255,255,0.05); border: 1px solid rgba(148,163,184,0.16); font-size: 12px; }
+  .aq-row-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .aq-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+  .aq-card { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 6px; border-radius: 10px; background: rgba(255,255,255,0.06); border: 1px solid rgba(125,211,252,0.2); color: #f8fafc; cursor: pointer; font-size: 12px; }
+  .aq-card:hover { background: rgba(56,189,248,0.16); }
+  .aq-card.locked { opacity: 0.45; cursor: default; }
+  #aq-wrap.aq-zen .aq-hud-top, #aq-wrap.aq-zen .aq-hud-bot .aq-nonzen { display: none; }
+  #aq-wrap.aq-zen .aq-hud-bot { background: rgba(7,16,23,0.42); border-color: rgba(255,255,255,0.16); }
+  #aq-hall-bar { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 12; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 14px; background: rgba(7,16,23,0.82); border: 1px solid rgba(125,211,252,0.28); color: #e2e8f0; }
+  #aq-hall-bar.hidden, .aq-hud-bot.hidden, #aq-back-hall-btn.hidden, #aq-hall-feed-btn.hidden { display: none; }
+  .aq-hall-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; font-weight: 700; color: #bae6fd; }
+  .aq-hall-cards { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
+  .aq-tank-card { flex: 0 0 auto; min-width: 176px; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,0.06); border: 1px solid rgba(125,211,252,0.25); color: #f8fafc; cursor: pointer; text-align: left; font-size: 12px; }
+  .aq-tank-card:hover { background: rgba(56,189,248,0.18); border-color: rgba(125,211,252,0.65); }
+  .aq-tank-card.me { border-color: rgba(253,224,71,0.75); background: rgba(250,204,21,0.12); }
+  .aq-tank-card .aq-tc-sub { font-size: 11px; color: #94a3b8; }
+  #aq-wrap.aq-readonly .aq-owner-only { display: none; }
   /* ── 鋼鐵突擊 IRON SQUAD 樣式（桌機寬版＋手機多點觸控） ── */
   #p-metal.card{background:#0b0f17;color:#e2e8f0;border-color:#1e293b}
   #p-metal .btn{background:#151c28;color:#e2e8f0;border-color:#263142}
@@ -1660,6 +1697,7 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-t="tetris">🧱 方塊Effect</button>
       <button class="btn sm" data-t="race">🏎️ 城市競速</button>
       <button class="btn sm" data-t="metal">🪖 鋼鐵突擊</button>
+      <button class="btn sm" data-t="aquarium">🐠 水族箱</button>
     </div>
   </div>
 
@@ -1675,7 +1713,11 @@ const ARCADE_HTML = `<!doctype html>
         <span class="isl-stat" id="isl-feed-pill" style="cursor:pointer" title="飼料（可餵雞與餵魚）">🌾 <b id="isl-feed">0</b></span>
         <button class="btn sm" id="isl-time-btn">☀️ 日間</button>
       </div>
-      <div class="isl-hud-tr">
+      <div class="isl-hud-tr" style="flex-wrap:wrap;justify-content:flex-end;gap:4px">
+        <button class="btn sm" data-warp="main" title="前往中央主島">🏝️ 主島</button>
+        <button class="btn sm" data-warp="gaming" title="前往遊樂衛星島">🎮 遊樂島</button>
+        <button class="btn sm" data-warp="aquarium_isle" title="前往水岸生態島">🐠 水族島</button>
+        <button class="btn sm" data-warp="homestead" title="前往家園建設島">🏡 家園島</button>
         <button class="btn sm" id="isl-shop-btn">🛠️ 建設</button>
         <button class="btn sm" id="isl-emote-btn">💬 打招呼</button>
         <button class="btn sm" id="isl-reset-btn" title="重置視角">🎯</button>
@@ -2105,6 +2147,55 @@ const ARCADE_HTML = `<!doctype html>
     <div id="metal-roster" class="hist muted">目前尚無隊員，點「🙋 加入小隊」或直接「🚀 開始任務！」即可出擊（最多 4 人線上合作）！</div>
     <div class="muted hint-desk"><kbd>WASD</kbd>/<kbd>方向鍵</kbd> 移動瞄準・<kbd>J</kbd><kbd>Z</kbd><kbd>Space</kbd> 射擊・<kbd>K</kbd><kbd>X</kbd> 跳躍・<kbd>F</kbd><kbd>V</kbd> 小刀・<kbd>L</kbd><kbd>C</kbd> 手雷・<kbd>E</kbd><kbd>Shift</kbd> 戰車（<kbd>↓</kbd>+<kbd>E</kbd> 自爆）・<kbd>P</kbd>/<kbd>Esc</kbd> 暫停</div>
     <div class="muted hint-touch">手機：左側搖桿移動／斜上瞄準・右側按住射擊、跳躍、小刀（解救戰俘）、手雷、戰車（橫放或全螢幕更順手）</div>
+  </section>
+
+  <!-- 12. 🐠 精品 3D 水族箱（個人雲端存檔＋島嶼星幣／釣魚連動） -->
+  <section class="panel card" id="p-aquarium">
+    <div id="aq-wrap">
+      <div id="aq-stage"></div>
+      <div id="aq-loading">🐠 正在注水與建立 3D 水草生態缸…</div>
+      <div class="aq-hud-top">
+        <div class="aq-pill">
+          <button class="btn sm hidden" id="aq-back-hall-btn" style="padding:3px 8px;font-size:11px">← 大廳</button>
+          <span id="aq-name" style="color:#fff">🏛️ 群組超大生態展示缸</span>
+          <span>⭐ <b id="aq-coins">45</b></span>
+        </div>
+        <div class="aq-pill" id="aq-stats">
+          <span>💧 清澈 96%</span><span>🐋 群組巨缸展廳</span>
+        </div>
+      </div>
+      <div id="aq-hall-bar">
+        <div class="aq-hall-hd">
+          <span>🏛️ 水族館大廳 — 點擊任一座個人小魚缸進入參觀或管理</span>
+          <div style="display:flex;gap:6px">
+            <button class="btn sm pri" id="aq-hall-feed-btn">🌾 餵食群組大缸</button>
+            <button class="btn sm" id="aq-hall-light-btn">💡 切換燈光</button>
+          </div>
+        </div>
+        <div class="aq-hall-cards" id="aq-hall-cards"></div>
+      </div>
+      <div id="aq-drawer" class="hidden">
+        <div class="aq-drawer-hd">
+          <button class="btn sm pri aq-dtab" data-dt="fish">🐠 魚群</button>
+          <button class="btn sm aq-dtab" data-dt="decor">🌿 造景</button>
+          <button class="btn sm aq-dtab" data-dt="book">📖 圖鑑</button>
+          <button class="btn sm aq-dtab" data-dt="island">🏝️ 島嶼魚獲</button>
+          <button class="btn sm" id="aq-drawer-close" style="margin-left:auto">✕</button>
+        </div>
+        <div id="aq-drawer-body"></div>
+      </div>
+      <div class="aq-hud-bot hidden" id="aq-tank-bar">
+        <button class="btn sm pri aq-nonzen" id="aq-feed-btn">🌾 餵食</button>
+        <button class="btn sm aq-nonzen aq-owner-only" id="aq-scrub-btn">🧽 刮青苔</button>
+        <button class="btn sm aq-nonzen aq-owner-only" id="aq-wc-btn">💧 換水</button>
+        <button class="btn sm aq-nonzen aq-owner-only" id="aq-breed-btn">🥚 繁殖</button>
+        <button class="btn sm aq-nonzen aq-owner-only" id="aq-pearl-btn">🦪 珍珠</button>
+        <button class="btn sm aq-nonzen aq-owner-only" id="aq-light-btn">💡 日光</button>
+        <button class="btn sm aq-nonzen aq-owner-only" id="aq-shop-btn">🛍️ 商店/圖鑑</button>
+        <button class="btn sm" id="aq-timelapse-btn">⏱ 縮時</button>
+        <button class="btn sm" id="aq-zen-btn">🧘 觀賞</button>
+      </div>
+    </div>
   </section>
 
   <!-- 5. 群組投票與活動報名（福委會完整版） -->
@@ -2639,10 +2730,19 @@ function ensureTetrisScript() {
   sc.src = '/api/arcade/assets/tetris.js?v=__TETRIS_VER__'
   document.body.appendChild(sc)
 }
+let aquariumScriptLoaded = false
+function ensureAquariumScript() {
+  if (aquariumScriptLoaded) return
+  aquariumScriptLoaded = true
+  ensureArcadeBridge()
+  const sc = document.createElement('script')
+  sc.src = '/api/arcade/assets/aquarium.js?v=__AQUARIUM_VER__'
+  document.body.appendChild(sc)
+}
 function updateHeaderPill() {
   if (!state) return
   const name = me.name || '訪客'
-  const isGameTab = ['ttt', 'oth', 'rps', 'tetris', 'race', 'metal'].includes(currentTab)
+  const isGameTab = ['ttt', 'oth', 'rps', 'tetris', 'race', 'metal', 'aquarium'].includes(currentTab)
   if (state.gameShared) {
     if (isGameTab) {
       $('me-pill').textContent = name + ' · 群組同房 ' + (state.gameOnline ?? state.online) + ' 人'
@@ -2675,7 +2775,7 @@ function switchTab(t) {
   currentTab = t
   document.querySelectorAll('button[data-t]').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
-  document.body.classList.toggle('race-wide', t === 'island' || t === 'race' || t === 'metal' || t === 'tetris')
+  document.body.classList.toggle('race-wide', t === 'island' || t === 'race' || t === 'metal' || t === 'tetris' || t === 'aquarium')
   document.body.classList.remove('landscape-off', 'landscape-force')
   if (t !== 'race' && t !== 'metal') document.body.classList.remove('in-play')
   const navEl = $('nav')
@@ -2686,6 +2786,8 @@ function switchTab(t) {
   if (t === 'race') ensureRaceScript()
   if (t === 'metal') ensureMetalScript()
   if (t === 'tetris') ensureTetrisScript()
+  if (t === 'aquarium') ensureAquariumScript()
+  if (window.__AQUARIUM_CTRL__) window.__AQUARIUM_CTRL__.setActive(t === 'aquarium')
   if (state && initialRenderDone) renderAll(state)
 }
 let lastLeaderboard = null
@@ -3369,6 +3471,7 @@ const CLIENT_ASSETS = {
 	racing: createStaticAsset(RACING_CLIENT_JS),
 	metalslug: createStaticAsset(METALSLUG_CLIENT_JS),
 	tetris: createStaticAsset(TETRIS_CLIENT_JS),
+	aquarium: createStaticAsset(AQUARIUM_CLIENT_JS),
 }
 
 // ── 開發環境熱重載：鋼鐵突擊 client 源碼一改，dev server 下次請求自動讀取最新 JS ──
@@ -3520,6 +3623,7 @@ export function renderArcadeHtml(metalJs?: string): string {
 		.replace(/__RACING_VER__/g, ver(CLIENT_ASSETS.racing))
 		.replace(/__METALSLUG_VER__/g, ver(metalAsset))
 		.replace(/__TETRIS_VER__/g, ver(CLIENT_ASSETS.tetris))
+		.replace(/__AQUARIUM_VER__/g, ver(CLIENT_ASSETS.aquarium))
 }
 
 export async function handleArcadeRequest(
@@ -3597,6 +3701,158 @@ export async function handleArcadeRequest(
 			cacheControl: staticAssetCacheControl(u),
 			compress: true,
 		})
+		return true
+	}
+
+	if (isGetOrHead && u.pathname === '/api/arcade/assets/aquarium.js') {
+		sendStaticAsset(req, res, CLIENT_ASSETS.aquarium, {
+			contentType: 'application/javascript; charset=utf-8',
+			cacheControl: staticAssetCacheControl(u),
+			compress: true,
+		})
+		return true
+	}
+
+	if (req.method === 'GET' && u.pathname === '/api/arcade/aquarium/hall') {
+		const initData = String(req.headers['x-lt-init-data'] ?? '')
+		let uid = ''
+		let name = '館長'
+		if (initData) {
+			const v = verifyInitData(initData, ctx.token)
+			if (v.hashOk && v.fresh && v.fields.user) {
+				try {
+					const userObj = JSON.parse(v.fields.user) as { id?: string | number; name?: string }
+					if (userObj.id !== undefined) uid = String(userObj.id)
+					if (userObj.name) name = String(userObj.name)
+				} catch {
+					// ignore
+				}
+			}
+		}
+		if (!uid && !isProdEnv) {
+			uid = (u.searchParams.get('uid') || 'dev').trim().slice(0, 64)
+			name = (u.searchParams.get('name') || '館長').trim().slice(0, 24)
+		}
+		if (!uid) {
+			ctx.json(res, 401, { ok: false, error: 'UNAUTHORIZED' })
+			return true
+		}
+		const hall = aquariumStore.getHallView(uid, name)
+		const meState = aquariumStore.getProfile(uid, name)
+		ctx.json(res, 200, { ok: true, hall, coins: meState.profile.coins })
+		return true
+	}
+
+	if (req.method === 'POST' && u.pathname === '/api/arcade/aquarium/hall/feed') {
+		const raw = (await ctx.readBody(req)).toString('utf8')
+		let body: { uid?: string; name?: string } = {}
+		try {
+			body = JSON.parse(raw) as typeof body
+		} catch {
+			// ignore
+		}
+		const initData = String(req.headers['x-lt-init-data'] ?? '')
+		let uid = ''
+		let name = '館長'
+		if (initData) {
+			const v = verifyInitData(initData, ctx.token)
+			if (v.hashOk && v.fresh && v.fields.user) {
+				try {
+					const userObj = JSON.parse(v.fields.user) as { id?: string | number; name?: string }
+					if (userObj.id !== undefined) uid = String(userObj.id)
+					if (userObj.name) name = String(userObj.name)
+				} catch {
+					// ignore
+				}
+			}
+		}
+		if (!uid && !isProdEnv) {
+			uid = String(body.uid || 'dev')
+				.trim()
+				.slice(0, 64)
+			name = String(body.name || '館長')
+				.trim()
+				.slice(0, 24)
+		}
+		if (!uid) {
+			ctx.json(res, 401, { ok: false, error: 'UNAUTHORIZED' })
+			return true
+		}
+		const hall = aquariumStore.feedGroupTank(uid, name)
+		ctx.json(res, 200, { ok: true, hall, message: '已撒下飼料，群組大魚缸的魚群正在同樂爭食！' })
+		return true
+	}
+
+	if (req.method === 'GET' && u.pathname === '/api/arcade/aquarium') {
+		const initData = String(req.headers['x-lt-init-data'] ?? '')
+		let uid = ''
+		let name = '館長'
+		if (initData) {
+			const v = verifyInitData(initData, ctx.token)
+			if (v.hashOk && v.fresh && v.fields.user) {
+				try {
+					const userObj = JSON.parse(v.fields.user) as { id?: string | number; name?: string }
+					if (userObj.id !== undefined) uid = String(userObj.id)
+					if (userObj.name) name = String(userObj.name)
+				} catch {
+					// ignore malformed user JSON
+				}
+			}
+		}
+		if (!uid && !isProdEnv) {
+			uid = (u.searchParams.get('uid') || 'dev').trim().slice(0, 64)
+			name = (u.searchParams.get('name') || '館長').trim().slice(0, 24)
+		}
+		if (!uid) {
+			ctx.json(res, 401, { ok: false, error: 'UNAUTHORIZED' })
+			return true
+		}
+		const targetUid = (u.searchParams.get('targetUid') || '').trim().slice(0, 64)
+		const viewUid = targetUid || uid
+		const readOnly = Boolean(targetUid && targetUid !== uid)
+		const state = aquariumStore.getProfile(viewUid, readOnly ? '成員' : name)
+		ctx.json(res, 200, { ok: true, readOnly, ...state })
+		return true
+	}
+
+	if (req.method === 'POST' && u.pathname === '/api/arcade/aquarium/action') {
+		const raw = (await ctx.readBody(req)).toString('utf8')
+		let body: { uid?: string; name?: string; action?: AquariumAction } = {}
+		try {
+			body = JSON.parse(raw) as typeof body
+		} catch {
+			ctx.json(res, 400, { ok: false, error: 'INVALID_JSON' })
+			return true
+		}
+		const initData = String(req.headers['x-lt-init-data'] ?? '')
+		let uid = ''
+		let name = '館長'
+		if (initData) {
+			const v = verifyInitData(initData, ctx.token)
+			if (v.hashOk && v.fresh && v.fields.user) {
+				try {
+					const userObj = JSON.parse(v.fields.user) as { id?: string | number; name?: string }
+					if (userObj.id !== undefined) uid = String(userObj.id)
+					if (userObj.name) name = String(userObj.name)
+				} catch {
+					// ignore malformed user JSON
+				}
+			}
+		}
+		if (!uid && !isProdEnv) {
+			uid = String(body.uid || 'dev')
+				.trim()
+				.slice(0, 64)
+			name = String(body.name || '館長')
+				.trim()
+				.slice(0, 24)
+		}
+		if (!uid || !body.action || typeof body.action !== 'object') {
+			ctx.json(res, !uid ? 401 : 400, { ok: false, error: !uid ? 'UNAUTHORIZED' : 'BAD_ACTION' })
+			return true
+		}
+		const result = aquariumStore.applyAction(uid, name, body.action)
+		ctx.json(res, result.ok ? 200 : 400, result)
 		return true
 	}
 

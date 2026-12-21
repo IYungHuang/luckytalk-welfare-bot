@@ -318,6 +318,73 @@ describe('lucky island 3D client & contracts', () => {
 		expect(ISLAND_CLIENT_JS).toContain('nightGalaxyGroup')
 	})
 
+	it('wires floating archipelago satellite islands, themed sky bridges, and construction plots', () => {
+		expect(ISLAND_CLIENT_JS).toContain('SATELLITE_ISLANDS')
+		expect(ISLAND_CLIENT_JS).toContain('SKY_BRIDGES')
+		expect(ISLAND_CLIENT_JS).toContain('CONSTRUCTION_PLOTS')
+		for (const style of ["style: 'arcade'", "style: 'aqua'", "style: 'cottage'"]) {
+			expect(ISLAND_CLIENT_JS).toContain(style)
+		}
+		for (const id of ['gaming', 'aquarium_isle', 'homestead']) {
+			expect(ISLAND_CLIENT_JS).toContain(`id: '${id}'`)
+		}
+		const match = ISLAND_CLIENT_JS.match(
+			/const ISLAND_R = [\d.]+\s+const POND_X = [\d.]+, POND_Z = [\d.]+, POND_R = [\d.]+[\s\S]*?function isWalkable\(x, z\) \{[\s\S]*?\n  \}/,
+		)
+		expect(match).toBeTruthy()
+		const getHelpers = new Function(
+			`function smoothstep(e0, e1, x) { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t) }
+			 function fbm() { return 0.5 }
+			 ${match![0]}; return { ISLAND_R, SATELLITE_ISLANDS, SKY_BRIDGES, isWalkable, heightAt, planArchipelagoRoute }`,
+		)
+		const { ISLAND_R, SATELLITE_ISLANDS, SKY_BRIDGES, isWalkable, heightAt, planArchipelagoRoute } =
+			getHelpers() as {
+				ISLAND_R: number
+				SATELLITE_ISLANDS: Array<{
+					id: string
+					cx: number
+					cz: number
+					spawnX: number
+					spawnZ: number
+				}>
+				SKY_BRIDGES: Array<{
+					id: string
+					style: string
+					ax: number
+					az: number
+					bx: number
+					bz: number
+				}>
+				isWalkable: (x: number, z: number) => boolean
+				heightAt: (x: number, z: number) => number
+				planArchipelagoRoute: (
+					fx: number,
+					fz: number,
+					tx: number,
+					tz: number,
+				) => Array<{ x: number; z: number }>
+			}
+		expect(ISLAND_R).toBeGreaterThanOrEqual(15.5)
+		expect(SATELLITE_ISLANDS.length).toBe(3)
+		expect(SKY_BRIDGES.length).toBe(3)
+		for (const b of SKY_BRIDGES) {
+			const mx = (b.ax + b.bx) * 0.5
+			const mz = (b.az + b.bz) * 0.5
+			expect(isWalkable(mx, mz), `sky bridge ${b.id} midpoint must be walkable`).toBe(true)
+			expect(heightAt(mx, mz)).toBeGreaterThan(0.9)
+		}
+		for (const s of SATELLITE_ISLANDS) {
+			expect(
+				isWalkable(s.spawnX, s.spawnZ),
+				`satellite island ${s.id} spawn must be walkable`,
+			).toBe(true)
+		}
+		const mainToGaming = planArchipelagoRoute(0, 3.6, -23.4, -3.0)
+		expect(mainToGaming.length).toBe(2)
+		const gamingToAqua = planArchipelagoRoute(-23.4, -3.0, 19.2, 11.4)
+		expect(gamingToAqua.length).toBe(4)
+	})
+
 	it('advances timeState by a single stage per click across multiple full Day/Dusk/Night cycles', () => {
 		const tsMatch = ISLAND_CLIENT_JS.match(/const timeState = \{[^}]+\}/)
 		const advMatch = ISLAND_CLIENT_JS.match(/function advanceTimeStage\(\) \{[\s\S]*?\n  \}/)

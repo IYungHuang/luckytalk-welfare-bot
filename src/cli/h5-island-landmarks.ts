@@ -454,8 +454,8 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     id: 'race',
     name: '🏎️ 城市競速工坊',
     tab: 'race',
-    x: -7.4,
-    z: 0.9,
+    x: -30.3,
+    z: 0.0,
     r: 3.1,
     labelH: 2.9,
     action: { label: '🏎️ 進入城市競速', tab: 'race', pri: true },
@@ -614,8 +614,8 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     id: 'metal',
     name: '🪖 鋼鐵突擊哨站',
     tab: 'metal',
-    x: -6.1,
-    z: -5.3,
+    x: -31.7,
+    z: -7.0,
     r: 2.9,
     labelH: 2.9,
     action: { label: '🪖 進入鋼鐵突擊', tab: 'metal', pri: true },
@@ -746,8 +746,8 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     id: 'tetris',
     name: '🧱 方塊魔法小屋',
     tab: 'tetris',
-    x: 6.3,
-    z: -5.1,
+    x: -25.7,
+    z: -8.4,
     r: 2.9,
     labelH: 4.0,
     action: { label: '🧱 進入方塊Effect', tab: 'tetris', pri: true },
@@ -1136,6 +1136,118 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       if (ref.hoverGroup) {
         ref.hoverGroup.position.y = 2.36 + ref.hoverAmt * 0.18 + Math.sin(t * 2.4) * 0.04
         ref.hoverGroup.rotation.y = Math.sin(t * 1.4) * 0.15
+      }
+    },
+  })
+
+  // ── 7. 島嶼水族館（圓拱玻璃溫室 × 粉藍紙雕肋條 × 小鯨魚風向標）──
+  registerLandmark({
+    id: 'aquarium',
+    name: '🐠 島嶼水族館',
+    tab: 'aquarium',
+    x: 22.5,
+    z: 13.8,
+    r: 2.5,
+    labelH: 3.1,
+    action: { label: '🐠 進入我的水族箱', tab: 'aquarium', pri: true },
+    actions: [{ label: '🐠 進入我的水族箱', tab: 'aquarium', pri: true }],
+    build(ctx, g) {
+      const THREE = ctx.THREE
+      const h = makeLandmarkHelpers(ctx)
+      const ly = h.makeYard()
+      // 奶油石材八角基座
+      ly.cyl([0, 0.16, 0], 1.55, 1.48, 0.34, 12, '#ede4d3', null, 0.24)
+      ly.cyl([0, 0.36, 0], 1.42, 1.38, 0.12, 12, '#d5c7b2', null, 0.22)
+      // 主牆體（海鹽奶油白 + 珊瑚粉藍腰帶）
+      ly.cyl([0, 0.88, 0], 1.18, 1.22, 0.98, 16, '#f2efe9', null, 0.2)
+      ly.cyl([0, 0.56, 0], 1.22, 1.24, 0.16, 16, '#7dd3fc', null, 0.18)
+      // 拱門入口朝向島心
+      ly.bevelBox([0.88, 0.72, 0], [0.42, 0.78, 0.64], '#38bdf8', 0.08, [0, 0.48, 0], 0.14)
+      ly.bevelBox([0.96, 0.66, 0], [0.34, 0.64, 0.46], '#0c4a6e', 0.06, [0, 0.48, 0], 0.12)
+      // 戶外迷你展示缸
+      ly.bevelBox([0.65, 0.52, 0.92], [0.78, 0.34, 0.46], '#cbd5e1', 0.06, null, 0.12)
+      const miniTankMat = new THREE.MeshStandardMaterial({
+        color: '#38bdf8',
+        roughness: 0.15,
+        metalness: 0.1,
+        emissive: '#0284c7',
+        emissiveIntensity: 0.38,
+        transparent: true,
+        opacity: 0.85,
+      })
+      h.regGlow(miniTankMat, 1.45, 0.35, 0.95)
+      const miniTank = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.48, 0.38), miniTankMat)
+      miniTank.position.set(0.65, 0.92, 0.92)
+      g.add(miniTank)
+      // 圓拱玻璃溫室屋頂
+      const domeMat = new THREE.MeshStandardMaterial({
+        color: '#bae6fd',
+        roughness: 0.18,
+        metalness: 0.12,
+        emissive: '#0369a1',
+        emissiveIntensity: 0.25,
+        transparent: true,
+        opacity: 0.74,
+      })
+      h.regGlow(domeMat, 1.35, 0.25, 0.78)
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(1.18, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+        domeMat,
+      )
+      dome.position.set(0, 1.34, 0)
+      g.add(dome)
+      // 粉藍紙雕肋條拱環
+      const ribMat = new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.62 })
+      for (let i = 0; i < 4; i++) {
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(1.19, 0.045, 8, 24, Math.PI), ribMat)
+        rib.position.set(0, 1.34, 0)
+        rib.rotation.y = (i * Math.PI) / 4
+        g.add(rib)
+      }
+      // 夜間發光圓舷窗
+      const portMat = new THREE.MeshStandardMaterial({
+        color: '#e0f2fe',
+        emissive: '#38bdf8',
+        emissiveIntensity: 0.95,
+        roughness: 0.2,
+      })
+      h.regGlow(portMat, 2.2, 0.28, 1.2)
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2 + 0.5
+        const frame = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.038, 8, 16), ribMat)
+        frame.position.set(Math.cos(ang) * 1.2, 0.98, Math.sin(ang) * 1.2)
+        frame.lookAt(Math.cos(ang) * 3, 0.98, Math.sin(ang) * 3)
+        g.add(frame)
+        const glass = new THREE.Mesh(new THREE.CircleGeometry(0.17, 14), portMat)
+        glass.position.set(Math.cos(ang) * 1.19, 0.98, Math.sin(ang) * 1.19)
+        glass.lookAt(Math.cos(ang) * 3, 0.98, Math.sin(ang) * 3)
+        g.add(glass)
+      }
+      // 屋頂黏土小鯨魚風向標
+      const whaleGrp = new THREE.Group()
+      whaleGrp.position.set(0, 2.72, 0)
+      const wMat = new THREE.MeshStandardMaterial({ color: '#0369a1', roughness: 0.55 })
+      const wBody = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), wMat)
+      wBody.scale.set(1.45, 0.85, 0.82)
+      whaleGrp.add(wBody)
+      const wTail = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.28, 8), wMat)
+      wTail.rotation.z = Math.PI * 0.5
+      wTail.position.set(-0.38, 0.06, 0)
+      whaleGrp.add(wTail)
+      g.add(whaleGrp)
+      const lmMesh = new THREE.Mesh(ly.finish(), ctx.vertexClayMat)
+      lmMesh.castShadow = true
+      lmMesh.receiveShadow = true
+      g.add(lmMesh)
+      return { whaleGrp, hoverAmt: 0 }
+    },
+    animate(ref, t, dt, state) {
+      if (!ref) return
+      const target = state && state.hovered ? 1 : 0
+      ref.hoverAmt += (target - ref.hoverAmt) * Math.min(1, dt * 8)
+      if (ref.whaleGrp) {
+        ref.whaleGrp.position.y = 2.72 + Math.sin(t * 2.1) * 0.06 + ref.hoverAmt * 0.14
+        ref.whaleGrp.rotation.y = t * (0.45 + ref.hoverAmt * 1.2)
       }
     },
   })

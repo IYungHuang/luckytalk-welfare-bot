@@ -115,8 +115,8 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     ;[523.25, 659.25, 783.99, 1046.5].forEach((f, i) => setTimeout(() => playChime(f, 0.22, 'triangle', 0.08), i * 70))
   }
 
-  // ── 島嶼地形高度與可行走範圍（半徑 13.45 m，放大 +20% 8 字型大＋小雙池與貫通拱橋＋飼料攤）──
-  const ISLAND_R = 13.45
+  // ── 浮空群島地形高度與可行走範圍（主島半徑 15.6 m + 3 座衛星島 + 3 座主題天橋）──
+  const ISLAND_R = 15.6
   const POND_X = 2.6, POND_Z = 7.55, POND_R = 2.69
   const POND_B_X = 6.42, POND_B_Z = 6.02, POND_B_R = 1.71
   const POND_N_X = 4.80, POND_N_Z = 6.66, POND_N_R = 1.23
@@ -125,6 +125,77 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
   const PIER_Z_MIN = POND_Z - POND_R - 0.65
   const PIER_Z_MAX = POND_Z + POND_R + 0.65
   const POND_BLOCK_R = POND_R + 0.34
+  const SATELLITE_ISLANDS = [
+    { id: 'gaming', name: '🎮 遊樂衛星島', cx: -28.2, cz: -4.0, r: 9.2, baseY: 1.05, spawnX: -23.4, spawnZ: -3.0 },
+    { id: 'aquarium_isle', name: '🐠 水岸生態島', cx: 21.8, cz: 13.6, r: 6.6, baseY: 0.78, spawnX: 19.2, spawnZ: 11.4 },
+    { id: 'homestead', name: '🏡 家園建設島', cx: 22.0, cz: -17.2, r: 8.6, baseY: 1.18, spawnX: 18.6, spawnZ: -14.5 },
+  ]
+  const SKY_BRIDGES = [
+    { id: 'main_to_gaming', style: 'arcade', islandId: 'gaming', ax: -14.1, az: -2.0, bx: -20.2, bz: -2.9, halfW: 1.35, archH: 0.55, startY: 0.84, endY: 1.02 },
+    { id: 'main_to_aquarium', style: 'aqua', islandId: 'aquarium_isle', ax: 12.1, az: 7.5, bx: 17.2, bz: 10.7, halfW: 1.25, archH: 0.45, startY: 0.84, endY: 0.78 },
+    { id: 'main_to_homestead', style: 'cottage', islandId: 'homestead', ax: 11.2, az: -8.8, bx: 16.2, bz: -12.7, halfW: 1.3, archH: 0.52, startY: 0.86, endY: 1.16 },
+  ]
+  const CONSTRUCTION_PLOTS = [
+    { id: 'my_home', islandId: 'homestead', x: 24.0, z: -19.7, w: 4.0, d: 3.4, label: '🏡 我的家（即將開放）', msg: '🏡 預留給未來的「我的家」！屆時可自由擺設多個水族箱與家具' },
+    { id: 'plot_a', islandId: 'homestead', x: 18.4, z: -20.1, w: 3.2, d: 2.8, label: '🔨 建設空地 A', msg: '🔨 預留建設空地 A，未來可解鎖專屬設施或花園' },
+    { id: 'plot_b', islandId: 'homestead', x: 25.4, z: -14.1, w: 3.2, d: 2.8, label: '🌱 建設空地 B', msg: '🌱 預留建設空地 B，未來可解鎖農場／溫室互動' },
+    { id: 'game_plot', islandId: 'gaming', x: -25.0, z: 0.4, w: 3.6, d: 3.0, label: '🎮 未來遊戲預留地', msg: '🎮 未來新遊戲館預留地！' },
+  ]
+  function getRegionId(x, z) {
+    if (Math.hypot(x, z) <= ISLAND_R - 0.65) return 'main'
+    for (let i = 0; i < SATELLITE_ISLANDS.length; i++) {
+      const s = SATELLITE_ISLANDS[i]
+      if (Math.hypot(x - s.cx, z - s.cz) <= s.r - 0.55) return s.id
+    }
+    return 'bridge'
+  }
+  function planArchipelagoRoute(fromX, fromZ, toX, toZ) {
+    const rFrom = getRegionId(fromX, fromZ)
+    const rTo = getRegionId(toX, toZ)
+    if (rFrom === rTo || rFrom === 'bridge' || rTo === 'bridge') return []
+    const pts = []
+    if (rFrom !== 'main') {
+      const bOut = SKY_BRIDGES.find((b) => b.islandId === rFrom)
+      if (bOut) {
+        pts.push({ x: bOut.bx, z: bOut.bz })
+        pts.push({ x: bOut.ax, z: bOut.az })
+      }
+    }
+    if (rTo !== 'main') {
+      const bIn = SKY_BRIDGES.find((b) => b.islandId === rTo)
+      if (bIn) {
+        pts.push({ x: bIn.ax, z: bIn.az })
+        pts.push({ x: bIn.bx, z: bIn.bz })
+      }
+    }
+    return pts
+  }
+  function skyBridgeSample(x, z, pad) {
+    const extra = pad || 0
+    for (let i = 0; i < SKY_BRIDGES.length; i++) {
+      const b = SKY_BRIDGES[i]
+      const vx = b.bx - b.ax, vz = b.bz - b.az
+      const lenSq = vx * vx + vz * vz
+      const len = Math.sqrt(lenSq) || 1
+      const t = ((x - b.ax) * vx + (z - b.az) * vz) / lenSq
+      if (t < -0.18 || t > 1.18) continue
+      const px = b.ax + vx * t, pz = b.az + vz * t
+      const perp = Math.hypot(x - px, z - pz)
+      if (perp <= b.halfW + extra) {
+        const u = Math.max(0, Math.min(1, t))
+        const y = b.startY * (1 - u) + b.endY * u + Math.sin(u * Math.PI) * b.archH
+        return { bridge: b, u, perp, y, px, pz }
+      }
+    }
+    return null
+  }
+  function findSatelliteIsland(x, z) {
+    for (let i = 0; i < SATELLITE_ISLANDS.length; i++) {
+      const s = SATELLITE_ISLANDS[i]
+      if (Math.hypot(x - s.cx, z - s.cz) <= s.r + 0.4) return s
+    }
+    return null
+  }
   function _smin(a, b, k) {
     const h = Math.max(k - Math.abs(a - b), 0.0) / k
     return Math.min(a, b) - h * h * k * 0.25
@@ -142,6 +213,15 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
   }
   function heightAt(x, z) {
     if (Math.abs(x - POND_X) <= 0.96 && z >= PIER_Z_MIN && z <= PIER_Z_MAX) return bridgeDeckY(z)
+    const sb = skyBridgeSample(x, z, 0.05)
+    if (sb) return sb.y
+    const sat = findSatelliteIsland(x, z)
+    if (sat) {
+      const dr = Math.hypot(x - sat.cx, z - sat.cz)
+      const rim = smoothstep(sat.r - 1.6, sat.r - 0.1, dr)
+      const mound = (fbm(x * 0.24 + 1.7, z * 0.24 - 3.3, 3) - 0.5) * 0.22
+      return sat.baseY + mound * (1.0 - rim * 0.8)
+    }
     const r = Math.hypot(x, z)
     const plazaFlat = 1.0 - smoothstep(2.1, 4.4, r)
     const hillD = Math.hypot(x * 0.88, z + 7.8)
@@ -156,14 +236,9 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
   }
   // 靜態圓形碰撞體 [x, z, radius]：防止玩家、NPC、小動物與星幣穿模噴泉／地標／樹幹／路燈
   const STATIC_OBSTACLES = [
+    // 主島：噴泉、鐘樓排行、茶屋、烘焙坊、飼料攤、樹與路燈
     [0.0, 0.0, 2.12],
     [0.0, -7.95, 1.75],
-    [-6.88, 0.9, 1.68],
-    [-9.14, 0.9, 0.86],
-    [-6.1, -5.64, 1.24],
-    [-7.02, -4.14, 0.62],
-    [-5.28, -4.20, 0.68],
-    [6.3, -5.1, 1.35],
     [7.5, 1.3, 1.46],
     [-4.3, 6.3, 1.34],
     [-2.38, 6.66, 0.60],
@@ -179,6 +254,15 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     [-2.7, -2.9, 0.28],
     [2.8, -2.6, 0.28],
     [-2.4, 3.6, 0.28],
+    // 遊樂衛星島：賽車工坊、鋼鐵哨站、方塊魔法小屋
+    [-29.78, 0.0, 1.68],
+    [-32.04, 0.0, 0.86],
+    [-31.7, -7.34, 1.24],
+    [-32.62, -5.84, 0.62],
+    [-30.88, -5.90, 0.68],
+    [-25.7, -8.4, 1.35],
+    // 水岸生態島：島嶼水族館
+    [22.5, 13.8, 1.55],
   ]
   function isWalkable(x, z) {
     for (let i = 0; i < STATIC_OBSTACLES.length; i++) {
@@ -192,6 +276,13 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
       }
     }
     if (Math.abs(x - POND_X) <= PIER_HALF_W && z >= PIER_Z_MIN && z <= PIER_Z_MAX) return true
+    if (typeof skyBridgeSample !== 'undefined' && skyBridgeSample(x, z, -0.05)) return true
+    if (typeof SATELLITE_ISLANDS !== 'undefined') {
+      for (let i = 0; i < SATELLITE_ISLANDS.length; i++) {
+        const s = SATELLITE_ISLANDS[i]
+        if (Math.hypot(x - s.cx, z - s.cz) <= s.r - 0.9) return true
+      }
+    }
     if (pondSignedDist(x, z) < 0.34) return false
     return Math.hypot(x, z) <= ISLAND_R - 0.98
   }
@@ -461,7 +552,7 @@ const ISLAND_CLIENT_BODY = String.raw`
       steppingStones.push([px, pz, sRad, sTopY])
     }
   }
-  ;[[-7.4, 0.9, 7], [-6.1, -5.3, 6], [6.3, -5.1, 6], [7.5, 1.3, 7], [-4.3, 6.3, 6], [0, -7.8, 7], [POND_X, PIER_Z_MIN - 0.25, 4]].forEach(([x, z, c]) => addSteppingPath(x, z, c))
+  ;[[-11.8, -1.7, 7], [9.8, 6.2, 7], [9.4, -7.2, 7], [7.5, 1.3, 7], [-4.3, 6.3, 6], [0, -7.8, 7], [POND_X, PIER_Z_MIN - 0.25, 4]].forEach(([x, z, c]) => addSteppingPath(x, z, c))
 
   // 8 字型雙池塘鵝卵石岸邊（自動略過交界連通腰部與南北兩側木橋口）
   for (let i = 0; i < 32; i++) {
@@ -554,6 +645,333 @@ const ISLAND_CLIENT_BODY = String.raw`
   islandMesh.receiveShadow = true
   islandMesh.castShadow = true
   scene.add(islandMesh)
+
+  // ── 浮空群島：3 座衛星島 ＋ 3 座依主題客製材質的天橋 ＋ 4 塊預留建設空地 ──
+  const archipelagoGroup = new THREE.Group()
+  scene.add(archipelagoGroup)
+  const plotHitMeshes = []
+  const plotLabelEntries = []
+
+  // 建置衛星浮空島（沿用黏土岩碗＋紙雕扇貝飾帶＋黃銅鉚釘＋垂墜草唇）
+  const satRockCols = ['#6c513e', '#594232', '#7e604b', '#4d3a2c']
+  const satTurfCols = ['#587c2f', '#668c39', '#496a25']
+  for (let si = 0; si < SATELLITE_ISLANDS.length; si++) {
+    const sat = SATELLITE_ISLANDS[si]
+    const sy = createClayYard(THREE)
+    const spy = createPaperYard(THREE)
+    const sr = sat.r
+    const by = sat.baseY
+    // 核心岩碗
+    sy.cyl([sat.cx, by - 1.9, sat.cz], sr * 0.88, sr * 0.22, 3.6, 20, '#30241d', null, 0.52)
+    const ringCnt = Math.max(14, Math.round(sr * 1.9))
+    for (let i = 0; i < ringCnt; i++) {
+      const a = (i / ringCnt) * Math.PI * 2 + si * 0.4
+      const rr = sr * (0.94 + (hash2(i, si + 3) - 0.5) * 0.08)
+      sy.rock(
+        [sat.cx + Math.cos(a) * rr, by - 0.62 + (hash2(si, i) - 0.5) * 0.14, sat.cz + Math.sin(a) * rr],
+        0.78,
+        satRockCols[(i + si) % satRockCols.length],
+        [1.35, 1.05, 1.2],
+        [0.12, -a, 0.08],
+        0.44
+      )
+    }
+    const lowerCnt = Math.max(10, Math.round(sr * 1.3))
+    for (let i = 0; i < lowerCnt; i++) {
+      const a = (i / lowerCnt) * Math.PI * 2 + 0.22
+      const rr = sr * 0.66
+      sy.rock(
+        [sat.cx + Math.cos(a) * rr, by - 1.85, sat.cz + Math.sin(a) * rr],
+        0.72,
+        satRockCols[(i + 2) % satRockCols.length],
+        [1.25, 1.35, 1.1],
+        [0.2, -a, 0.1],
+        0.48
+      )
+    }
+    // 紙藝飾帶＋黃銅鉚釘
+    const ribbonCol = sat.id === 'aquarium_isle' ? '#3f768c' : sat.id === 'gaming' ? '#6b4c7a' : '#4e6a32'
+    spy.addRibbon(sr - 0.25, sr + 0.42, 26, 0.20, 0.11, ribbonCol, [sat.cx, by - 0.45, sat.cz], null, 96, { layerIdx: 1, ao: 0.18 })
+    const rivetCnt = Math.max(16, Math.round(sr * 2.5))
+    for (let i = 0; i < rivetCnt; i++) {
+      const a = (i / rivetCnt) * Math.PI * 2
+      sy.sphere([sat.cx + Math.cos(a) * (sr + 0.36), by - 0.54, sat.cz + Math.sin(a) * (sr + 0.36)], 0.065, '#c9943d', [1, 0.75, 1], null, 0.14)
+    }
+    // 苔綠垂墜草唇
+    const lipCnt = Math.max(30, Math.round(sr * 4.5))
+    for (let i = 0; i < lipCnt; i++) {
+      const a = (i / lipCnt) * Math.PI * 2
+      const rr = sr - 0.18 + (hash2(i, 41 + si) - 0.5) * 0.16
+      const sc = 0.8 + hash2(i, 19 + si) * 0.28
+      sy.sphere([sat.cx + Math.cos(a) * rr, by - 0.16, sat.cz + Math.sin(a) * rr], 0.58, satTurfCols[i % 3], [1.14 * sc, 0.64 * sc, 1.02 * sc], null, 0.36)
+    }
+    const baseSatMesh = new THREE.Mesh(sy.finish(), vertexClayMat)
+    baseSatMesh.castShadow = true; baseSatMesh.receiveShadow = true
+    archipelagoGroup.add(baseSatMesh)
+    const paperSatMesh = new THREE.Mesh(spy.finish(), vertexPaperMat)
+    paperSatMesh.castShadow = true; paperSatMesh.receiveShadow = true
+    archipelagoGroup.add(paperSatMesh)
+
+    // 衛星島頂面草坪網格（依主題調色：水族島偏清新薄荷草、遊樂島暖翠草、家園島溫馨草皮）
+    const sg = new THREE.PlaneGeometry(sr * 2.02, sr * 2.02, 32, 32)
+    sg.rotateX(-Math.PI * 0.5)
+    const sp = sg.attributes.position, scArr = new Float32Array(sp.count * 3)
+    const satC1 = new THREE.Color(sat.id === 'aquarium_isle' ? '#58946e' : sat.id === 'gaming' ? '#628a38' : '#6b943a')
+    const satC2 = new THREE.Color(sat.id === 'aquarium_isle' ? '#3d6e58' : sat.id === 'gaming' ? '#466927' : '#4a6e28')
+    const tmpC = new THREE.Color()
+    for (let i = 0; i < sp.count; i++) {
+      let lx = sp.getX(i), lz = sp.getZ(i)
+      const lr = Math.hypot(lx, lz)
+      if (lr > sr - 0.12) { lx = (lx / lr) * (sr - 0.12); lz = (lz / lr) * (sr - 0.12); sp.setX(i, lx); sp.setZ(i, lz) }
+      const wx = sat.cx + lx, wz = sat.cz + lz
+      sp.setY(i, heightAt(wx, wz))
+      tmpC.copy(satC1).lerp(satC2, fbm(wx * 0.35, wz * 0.35, 3) * 0.85)
+      scArr[i * 3] = tmpC.r; scArr[i * 3 + 1] = tmpC.g; scArr[i * 3 + 2] = tmpC.b
+    }
+    sg.setAttribute('color', new THREE.BufferAttribute(scArr, 3))
+    sg.computeVertexNormals()
+    const topSatMesh = new THREE.Mesh(sg, vertexClayMat)
+    topSatMesh.position.set(sat.cx, 0, sat.cz)
+    topSatMesh.receiveShadow = true; topSatMesh.castShadow = true
+    archipelagoGroup.add(topSatMesh)
+  }
+
+  // 建置 3 座依島嶼主題區分材質的天橋（arcade 彩虹嘉年華／aqua 晶藍玻璃石拱／cottage 原木鵝卵石花園）
+  const arcadePlankCols = ['#e05a47', '#eab308', '#38bdf8', '#4ade80']
+  const pennantCols = ['#f43f5e', '#facc15', '#38bdf8', '#a855f7']
+  for (let bi = 0; bi < SKY_BRIDGES.length; bi++) {
+    const b = SKY_BRIDGES[bi]
+    const bg = new THREE.Group()
+    const dx = b.bx - b.ax, dz = b.bz - b.az
+    const len = Math.hypot(dx, dz)
+    const dirX = dx / len, dirZ = dz / len
+    const nx = -dirZ, nz = dirX
+    const yaw = Math.atan2(dx, dz)
+    const steps = 11
+
+    if (b.style === 'arcade') {
+      // 🌈 彩虹嘉年華木棧吊橋：跳色木板＋奶油白木樁＋垂墜繩索＋紙藝三角彩旗＋暖黃燈球
+      const ropeMat = new THREE.MeshStandardMaterial({ color: '#c9a66b', roughness: 0.85 })
+      const postMat = new THREE.MeshStandardMaterial({ color: '#f4efe6', roughness: 0.65 })
+      const globeMat = new THREE.MeshStandardMaterial({ color: '#fff7d6', emissive: '#fbbf24', emissiveIntensity: 0.9, roughness: 0.25 })
+      if (typeof regNightGlow === 'function') regNightGlow(globeMat, 2.2, 0.35, 1.3)
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps
+        const px = b.ax + dx * u, pz = b.az + dz * u
+        const py = b.startY * (1 - u) + b.endY * u + Math.sin(u * Math.PI) * b.archH
+        const plank = new THREE.Mesh(
+          new THREE.BoxGeometry(b.halfW * 2.02, 0.14, (len / steps) * 0.86),
+          new THREE.MeshStandardMaterial({ color: arcadePlankCols[i % arcadePlankCols.length], roughness: 0.62 })
+        )
+        plank.position.set(px, py - 0.06, pz)
+        plank.rotation.y = yaw
+        plank.castShadow = true; plank.receiveShadow = true
+        bg.add(plank)
+        if (i === 0 || i === 3 || i === 8 || i === steps) {
+          for (const side of [-1, 1]) {
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.88, 8), postMat)
+            post.position.set(px + nx * side * (b.halfW + 0.04), py + 0.38, pz + nz * side * (b.halfW + 0.04))
+            bg.add(post)
+            if (i === 0 || i === steps) {
+              const globe = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 10), globeMat)
+              globe.position.set(px + nx * side * (b.halfW + 0.04), py + 0.9, pz + nz * side * (b.halfW + 0.04))
+              bg.add(globe)
+            }
+          }
+        }
+      }
+      for (const side of [-1, 1]) {
+        const pts = []
+        for (let s = 0; s <= 10; s++) {
+          const u = s / 10
+          const px = b.ax + dx * u + nx * side * (b.halfW + 0.04)
+          const pz = b.az + dz * u + nz * side * (b.halfW + 0.04)
+          const py = b.startY * (1 - u) + b.endY * u + Math.sin(u * Math.PI) * b.archH + 0.72 - Math.sin(u * Math.PI) * 0.14
+          pts.push(new THREE.Vector3(px, py, pz))
+        }
+        const curve = new THREE.CatmullRomCurve3(pts)
+        bg.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 0.038, 6, false), ropeMat))
+        for (let k = 1; k <= 7; k++) {
+          const p = curve.getPoint(k / 8)
+          const flag = new THREE.Mesh(
+            new THREE.ConeGeometry(0.13, 0.24, 3),
+            new THREE.MeshStandardMaterial({ color: pennantCols[(k + (side > 0 ? 1 : 0)) % pennantCols.length], roughness: 0.7 })
+          )
+          flag.position.set(p.x, p.y - 0.13, p.z)
+          flag.rotation.x = Math.PI
+          flag.rotation.y = yaw
+          bg.add(flag)
+        }
+      }
+    } else if (b.style === 'aqua') {
+      // 💎 晶藍玻璃×白珊瑚石拱橋：珊瑚白石肋＋半透明水藍玻璃橋面＋珍珠發光球燈
+      const stoneMat = new THREE.MeshStandardMaterial({ color: '#efeae0', roughness: 0.72 })
+      const glassDeckMat = new THREE.MeshPhysicalMaterial({ color: '#7dd3fc', roughness: 0.12, metalness: 0.08, transparent: true, opacity: 0.68 })
+      const railMat = new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.42 })
+      const pearlMat = new THREE.MeshStandardMaterial({ color: '#e0f2fe', emissive: '#38bdf8', emissiveIntensity: 0.95, roughness: 0.18 })
+      if (typeof regNightGlow === 'function') regNightGlow(pearlMat, 2.3, 0.4, 1.35)
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps
+        const px = b.ax + dx * u, pz = b.az + dz * u
+        const py = b.startY * (1 - u) + b.endY * u + Math.sin(u * Math.PI) * b.archH
+        const panel = new THREE.Mesh(new THREE.BoxGeometry(b.halfW * 1.9, 0.10, (len / steps) * 0.96), glassDeckMat)
+        panel.position.set(px, py - 0.05, pz)
+        panel.rotation.y = yaw
+        panel.receiveShadow = true
+        bg.add(panel)
+        for (const side of [-1, 1]) {
+          const curb = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, (len / steps) * 1.02), stoneMat)
+          curb.position.set(px + nx * side * b.halfW, py - 0.01, pz + nz * side * b.halfW)
+          curb.rotation.y = yaw
+          bg.add(curb)
+          if (i % 3 === 0 || i === steps) {
+            const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 0.76, 10), stoneMat)
+            pillar.position.set(px + nx * side * (b.halfW + 0.04), py + 0.36, pz + nz * side * (b.halfW + 0.04))
+            bg.add(pillar)
+            if (i === 0 || i === steps) {
+              const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), pearlMat)
+              pearl.position.set(px + nx * side * (b.halfW + 0.04), py + 0.84, pz + nz * side * (b.halfW + 0.04))
+              bg.add(pearl)
+            }
+          }
+        }
+      }
+      for (const side of [-1, 1]) {
+        const topPts = []
+        const archPts = []
+        for (let s = 0; s <= 12; s++) {
+          const u = s / 12
+          const px = b.ax + dx * u + nx * side * (b.halfW + 0.04)
+          const pz = b.az + dz * u + nz * side * (b.halfW + 0.04)
+          const py = b.startY * (1 - u) + b.endY * u + Math.sin(u * Math.PI) * b.archH
+          topPts.push(new THREE.Vector3(px, py + 0.68, pz))
+          archPts.push(new THREE.Vector3(px, py - 0.18 - Math.sin(u * Math.PI) * 0.48, pz))
+        }
+        bg.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(topPts), 18, 0.048, 8, false), railMat))
+        bg.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(archPts), 18, 0.095, 8, false), stoneMat))
+      }
+    } else {
+      // 🏡 溫潤原木×鵝卵石花園拱橋：砂岩鵝卵石鋪面＋胡桃原木弧欄＋迷你花槽小花＋琥珀庭園燈
+      const cobbleCols = ['#d7c9b0', '#c4b195', '#e2d7c2']
+      const woodMat = new THREE.MeshStandardMaterial({ color: '#6b4730', roughness: 0.78 })
+      const planterMat = new THREE.MeshStandardMaterial({ color: '#b4744f', roughness: 0.75 })
+      const lanternMat = new THREE.MeshStandardMaterial({ color: '#fef3c7', emissive: '#f59e0b', emissiveIntensity: 0.92, roughness: 0.25 })
+      if (typeof regNightGlow === 'function') regNightGlow(lanternMat, 2.3, 0.35, 1.35)
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps
+        const px = b.ax + dx * u, pz = b.az + dz * u
+        const py = b.startY * (1 - u) + b.endY * u + Math.sin(u * Math.PI) * b.archH
+        const slab = new THREE.Mesh(
+          new THREE.BoxGeometry(b.halfW * 2.02, 0.18, (len / steps) * 0.96),
+          new THREE.MeshStandardMaterial({ color: cobbleCols[i % 3], roughness: 0.88 })
+        )
+        slab.position.set(px, py - 0.08, pz)
+        slab.rotation.y = yaw
+        slab.castShadow = true; slab.receiveShadow = true
+        bg.add(slab)
+        for (const side of [-1, 1]) {
+          if (i % 3 === 0 || i === steps) {
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.82, 0.14), woodMat)
+            post.position.set(px + nx * side * (b.halfW + 0.04), py + 0.38, pz + nz * side * (b.halfW + 0.04))
+            post.rotation.y = yaw
+            bg.add(post)
+            if (i === 0 || i === steps) {
+              const lnt = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.26, 0.22), lanternMat)
+              lnt.position.set(px + nx * side * (b.halfW + 0.04), py + 0.88, pz + nz * side * (b.halfW + 0.04))
+              bg.add(lnt)
+            }
+          }
+          if (i === 2 || i === 5 || i === 8) {
+            const box = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.42), planterMat)
+            box.position.set(px + nx * side * (b.halfW + 0.14), py + 0.22, pz + nz * side * (b.halfW + 0.14))
+            box.rotation.y = yaw
+            bg.add(box)
+            const bloom = new THREE.Mesh(
+              new THREE.SphereGeometry(0.11, 8, 6),
+              new THREE.MeshStandardMaterial({ color: i === 5 ? '#f472b6' : '#facc15', roughness: 0.6 })
+            )
+            bloom.position.set(px + nx * side * (b.halfW + 0.14), py + 0.36, pz + nz * side * (b.halfW + 0.14))
+            bg.add(bloom)
+          }
+        }
+      }
+      for (const side of [-1, 1]) {
+        const railPts = []
+        for (let s = 0; s <= 12; s++) {
+          const u = s / 12
+          const px = b.ax + dx * u + nx * side * (b.halfW + 0.04)
+          const pz = b.az + dz * u + nz * side * (b.halfW + 0.04)
+          const py = b.startY * (1 - u) + b.endY * u + Math.sin(u * Math.PI) * b.archH + 0.66
+          railPts.push(new THREE.Vector3(px, py, pz))
+        }
+        bg.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(railPts), 18, 0.055, 8, false), woodMat))
+      }
+    }
+    archipelagoGroup.add(bg)
+  }
+
+  // 建置 4 塊預留建設空地（木圍欄＋平整地基＋告示牌＋標籤＋點擊說明）
+  const plotFenceMat = new THREE.MeshStandardMaterial({ color: '#c4a47c', roughness: 0.78 })
+  const plotBaseMat = new THREE.MeshStandardMaterial({ color: '#e6dcc8', roughness: 0.88 })
+  const plotSignMat = new THREE.MeshStandardMaterial({ color: '#fef3c7', roughness: 0.65 })
+  for (let pi = 0; pi < CONSTRUCTION_PLOTS.length; pi++) {
+    const pl = CONSTRUCTION_PLOTS[pi]
+    const pg = new THREE.Group()
+    const py = heightAt(pl.x, pl.z)
+    pg.position.set(pl.x, py, pl.z)
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(pl.w, 0.10, pl.d), plotBaseMat)
+    pad.position.y = 0.03
+    pad.receiveShadow = true
+    pad.userData.plotId = pl.id
+    pg.add(pad)
+    plotHitMeshes.push(pad)
+    // 四角木樁與圍欄
+    const hw = pl.w * 0.5 - 0.08, hd = pl.d * 0.5 - 0.08
+    for (const sx of [-hw, hw]) {
+      for (const sz of [-hd, hd]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.52, 0.14), plotFenceMat)
+        post.position.set(sx, 0.26, sz)
+        pg.add(post)
+      }
+    }
+    for (const sz of [-hd, hd]) {
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(pl.w - 0.16, 0.08, 0.08), plotFenceMat)
+      rail.position.set(0, 0.36, sz)
+      pg.add(rail)
+    }
+    // 小告示牌
+    const signPost = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.86, 6), plotFenceMat)
+    signPost.position.set(0, 0.43, hd - 0.25)
+    pg.add(signPost)
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.52, 0.06), plotSignMat)
+    board.position.set(0, 0.82, hd - 0.25)
+    board.userData.plotId = pl.id
+    pg.add(board)
+    plotHitMeshes.push(board)
+    if (pl.id === 'my_home') {
+      // 我的家預留地加上白色小信箱
+      const mbPost = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.72, 6), plotFenceMat)
+      mbPost.position.set(-hw + 0.35, 0.36, hd + 0.22)
+      pg.add(mbPost)
+      const mbBox = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.2, 0.36), new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.4 }))
+      mbBox.position.set(-hw + 0.35, 0.76, hd + 0.22)
+      pg.add(mbBox)
+    }
+    archipelagoGroup.add(pg)
+    if (labelsEl) {
+      const btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'isl-label'
+      btn.textContent = pl.label
+      btn.onclick = (e) => {
+        e.stopPropagation()
+        api.toast(pl.msg)
+        playChime(587.3, 0.1, 'sine', 0.05)
+      }
+      labelsEl.appendChild(btn)
+      plotLabelEntries.push({ el: btn, x: pl.x, y: py + 1.55, z: pl.z })
+    }
+  }
 
   // ── 360° 雕塑感黏土樹群＋復古鍛鐵街燈 ──
   const animatedFoliage = []
@@ -745,7 +1163,53 @@ const ISLAND_CLIENT_BODY = String.raw`
         }
       }
       const rr = Math.hypot(x, z)
-      if (rr > maxR) {
+      if (customMaxR !== undefined) {
+        if (rr > maxR) {
+          x = (x / rr) * maxR
+          z = (z / rr) * maxR
+        }
+      } else if (typeof SATELLITE_ISLANDS !== 'undefined' && typeof SKY_BRIDGES !== 'undefined') {
+        const onMain = rr <= ISLAND_R - 1.02
+        let onSat = false
+        for (let si = 0; si < SATELLITE_ISLANDS.length; si++) {
+          const sat = SATELLITE_ISLANDS[si]
+          if (Math.hypot(x - sat.cx, z - sat.cz) <= sat.r - 0.92) { onSat = true; break }
+        }
+        const onSky = typeof skyBridgeSample !== 'undefined' && Boolean(skyBridgeSample(x, z, -0.05))
+        if (!onMain && !onSat && !onSky) {
+          // 優先將位置拉回原本所在島或橋面，避免跳島或滑出雲海
+          const prevSky = typeof skyBridgeSample !== 'undefined' ? skyBridgeSample(curX, curZ, 0.35) : null
+          if (prevSky) {
+            const b = prevSky.bridge
+            const vx = b.bx - b.ax, vz = b.bz - b.az
+            const lenSq = vx * vx + vz * vz
+            const t = Math.max(-0.14, Math.min(1.14, ((x - b.ax) * vx + (z - b.az) * vz) / lenSq))
+            const px = b.ax + vx * t, pz = b.az + vz * t
+            const dx = x - px, dz = z - pz
+            const d = Math.hypot(dx, dz) || 1
+            const clampW = Math.max(0.1, b.halfW - 0.14)
+            x = d > clampW ? px + (dx / d) * clampW : x
+            z = d > clampW ? pz + (dz / d) * clampW : z
+          } else {
+            let clamped = false
+            for (let si = 0; si < SATELLITE_ISLANDS.length; si++) {
+              const sat = SATELLITE_ISLANDS[si]
+              if (Math.hypot(curX - sat.cx, curZ - sat.cz) <= sat.r + 0.1) {
+                const dx = x - sat.cx, dz = z - sat.cz
+                const d = Math.hypot(dx, dz) || 1
+                x = sat.cx + (dx / d) * (sat.r - 0.92)
+                z = sat.cz + (dz / d) * (sat.r - 0.92)
+                clamped = true
+                break
+              }
+            }
+            if (!clamped && rr > ISLAND_R - 1.02) {
+              x = (x / rr) * (ISLAND_R - 1.02)
+              z = (z / rr) * (ISLAND_R - 1.02)
+            }
+          }
+        }
+      } else if (rr > maxR) {
         x = (x / rr) * maxR
         z = (z / rr) * maxR
       }
@@ -3050,7 +3514,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   }
 
   // ── 攝影機軌道控制、Hover 與統一點擊派發 ──
-  const orbit = { theta: 0.22, phi: 0.44, dist: 35.5, targetTheta: 0.22, targetPhi: 0.44, targetDist: 35.5 }
+  const orbit = { theta: 0.22, phi: 0.44, dist: 38.5, targetTheta: 0.22, targetPhi: 0.44, targetDist: 38.5, focusX: 0, focusZ: 0.25, targetFocusX: 0, targetFocusZ: 0.25 }
   let dragStart = null, movedDist = 0, hoveredLandmarkId = null, lastHoverCheck = 0
   const raycaster = new THREE.Raycaster(), pointer = new THREE.Vector2()
 
@@ -3152,7 +3616,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   })
   cv.addEventListener('wheel', (e) => {
     e.preventDefault()
-    orbit.targetDist = Math.max(16.0, Math.min(52.0, orbit.targetDist + e.deltaY * 0.018))
+    orbit.targetDist = Math.max(16.0, Math.min(86.0, orbit.targetDist + e.deltaY * 0.022))
   }, { passive: false })
 
   function triggerPlayerEmote() {
@@ -3177,7 +3641,9 @@ const ISLAND_CLIENT_BODY = String.raw`
     const appR = Math.max(2.1, lm.radius * 0.78)
     const rawX = lm.x + Math.cos(ang) * appR
     const rawZ = lm.z + Math.sin(ang) * appR
-    const safe = resolveWalkStep(pState.x, pState.z, rawX, rawZ, 0.28, false)
+    const safe = resolveWalkStep(rawX, rawZ, rawX, rawZ, 0.28, false)
+    pState.waypoints = planArchipelagoRoute(pState.x, pState.z, safe.x, safe.z)
+    pState.via = pState.waypoints.length ? pState.waypoints.shift() : null
     pState.target = { x: safe.x, z: safe.z, enterLm: lm }
     ripple.position.set(pState.target.x, heightAt(pState.target.x, pState.target.z) + 0.08, pState.target.z)
     ripple.visible = true
@@ -3208,6 +3674,11 @@ const ISLAND_CLIENT_BODY = String.raw`
       const lm = LANDMARKS.find((item) => item.id === lmHits[0].object.userData.landmarkId)
       if (lm) { focusOrEnterLandmark(lm); return }
     }
+    const plHits = raycaster.intersectObjects(plotHitMeshes, false)
+    if (plHits.length > 0) {
+      const pl = CONSTRUCTION_PLOTS.find((item) => item.id === plHits[0].object.userData.plotId)
+      if (pl) { api.toast(pl.msg); playChime(587.3, 0.1, 'sine', 0.05); return }
+    }
     const waterHits = raycaster.intersectObjects([pondCtrl.pondWater], true)
     if (waterHits.length > 0 && pondCtrl.pondSim) {
       const wp = waterHits[0].point
@@ -3215,7 +3686,7 @@ const ISLAND_CLIENT_BODY = String.raw`
       playSplashSfx()
       spawnBurst(wp.x, 0.85, wp.z, '#bae6fd', 6, 2.2)
     }
-    const gHits = raycaster.intersectObjects([islandMesh, pierGroup], true)
+    const gHits = raycaster.intersectObjects([islandMesh, pierGroup, archipelagoGroup], true)
     if (gHits.length > 0) {
       const hit = gHits[0]
       const pt = hit.point
@@ -3237,17 +3708,24 @@ const ISLAND_CLIENT_BODY = String.raw`
         pState.target = { x: dx, z: dz }
         ripple.position.set(dx, bridgeDeckY(dz) + 0.08, dz)
       } else {
-        const safe = resolveWalkStep(pState.x, pState.z, pt.x, pt.z, 0.28, false)
-        const playerSouth = pState.z > POND_Z + POND_R + 0.15 && Math.abs(pState.x - POND_X) < 3.6
-        const targetSouth = safe.z > POND_Z + POND_R + 0.15 && Math.abs(safe.x - POND_X) < 3.6
-        if (playerSouth && !targetSouth && safe.z < POND_Z) {
-          pState.via = southMouth
-        } else if (!playerSouth && targetSouth) {
-          pState.via = northMouth
-        } else if (currentlyOnPier) {
-          pState.via = safe.z > POND_Z ? southMouth : northMouth
+        const safe = resolveWalkStep(pt.x, pt.z, pt.x, pt.z, 0.28, false)
+        const crossRoute = planArchipelagoRoute(pState.x, pState.z, safe.x, safe.z)
+        if (crossRoute.length > 0) {
+          pState.waypoints = crossRoute
+          pState.via = pState.waypoints.shift()
         } else {
-          pState.via = null
+          pState.waypoints = []
+          const playerSouth = pState.z > POND_Z + POND_R + 0.15 && Math.abs(pState.x - POND_X) < 3.6
+          const targetSouth = safe.z > POND_Z + POND_R + 0.15 && Math.abs(safe.x - POND_X) < 3.6
+          if (playerSouth && !targetSouth && safe.z < POND_Z) {
+            pState.via = southMouth
+          } else if (!playerSouth && targetSouth) {
+            pState.via = northMouth
+          } else if (currentlyOnPier) {
+            pState.via = safe.z > POND_Z ? southMouth : northMouth
+          } else {
+            pState.via = null
+          }
         }
         pState.target = { x: safe.x, z: safe.z }
         ripple.position.set(safe.x, heightAt(safe.x, safe.z) + 0.08, safe.z)
@@ -3376,10 +3854,29 @@ const ISLAND_CLIENT_BODY = String.raw`
   const resetBtn = $('isl-reset-btn')
   if (resetBtn) {
     resetBtn.onclick = () => {
-      orbit.targetTheta = 0.22; orbit.targetPhi = 0.44; orbit.targetDist = 35.5
+      orbit.targetTheta = 0.22; orbit.targetPhi = 0.44; orbit.targetDist = 38.5
+      orbit.targetFocusX = 0; orbit.targetFocusZ = 0.25
       playChime(440, 0.08, 'sine', 0.04)
     }
   }
+  function warpToIsland(id) {
+    if (id === 'main') {
+      pState.x = 0; pState.z = 3.8; pState.target = null; pState.via = null
+      orbit.targetFocusX = 0; orbit.targetFocusZ = 0.25; orbit.targetDist = 36.5
+      api.toast('🏝️ 歡迎回到中央主島！')
+      playChime(523.25, 0.12, 'triangle', 0.06)
+      return
+    }
+    const sat = SATELLITE_ISLANDS.find((s) => s.id === id)
+    if (!sat) return
+    pState.x = sat.spawnX; pState.z = sat.spawnZ; pState.target = null; pState.via = null
+    orbit.targetFocusX = sat.cx; orbit.targetFocusZ = sat.cz; orbit.targetDist = Math.max(24, sat.r * 3.1)
+    api.toast('已抵達 ' + sat.name + '！')
+    playChime(659.25, 0.12, 'triangle', 0.06)
+  }
+  document.querySelectorAll('[data-warp]').forEach((btn) => {
+    btn.onclick = () => warpToIsland(btn.dataset.warp || 'main')
+  })
 
   let lastActionKey = ''
   function renderActionBar() {
@@ -3581,6 +4078,16 @@ const ISLAND_CLIENT_BODY = String.raw`
         pushLabelCandidate(feedStandLabelEl, FEED_STAND_X, heightAt(FEED_STAND_X, FEED_STAND_Z) + 1.95, FEED_STAND_Z, 0, 152, 26, hoveredFeedStand ? 3 : 2)
       }
     }
+    if (typeof plotLabelEntries !== 'undefined') {
+      for (let pi = 0; pi < plotLabelEntries.length; pi++) {
+        const ple = plotLabelEntries[pi]
+        const nearPlot = Math.hypot(pState.x - ple.x, pState.z - ple.z) < 9.5 || Math.hypot(orbit.focusX - ple.x, orbit.focusZ - ple.z) < 10.5
+        ple.el.classList.toggle('show', nearPlot && !fishCam.active)
+        if (nearPlot && !fishCam.active) {
+          pushLabelCandidate(ple.el, ple.x, ple.y, ple.z, 0, 140, 26, 2)
+        }
+      }
+    }
 
     if (player.bubbleEl && player.bubbleEl.style.display !== 'none') {
       if (now > player.bubbleUntil) player.bubbleEl.style.display = 'none'
@@ -3691,11 +4198,13 @@ const ISLAND_CLIENT_BODY = String.raw`
     orbit.theta += (orbit.targetTheta - orbit.theta) * damp
     orbit.phi += (orbit.targetPhi - orbit.phi) * damp
     orbit.dist += (orbit.targetDist - orbit.dist) * damp
-    const orbPosX = Math.sin(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
+    orbit.focusX += (orbit.targetFocusX - orbit.focusX) * damp
+    orbit.focusZ += (orbit.targetFocusZ - orbit.focusZ) * damp
+    const orbPosX = orbit.focusX + Math.sin(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
     const orbPosY = Math.sin(orbit.phi) * orbit.dist + 1.8
-    const orbPosZ = Math.cos(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
+    const orbPosZ = orbit.focusZ + Math.cos(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
     camera.position.set(orbPosX, orbPosY, orbPosZ)
-    camera.lookAt(0, 1.35, 0.25)
+    camera.lookAt(orbit.focusX, 1.35, orbit.focusZ)
 
     const targetBlend = fishCam.active ? 1.0 : 0.0
     fishCam.blend += (targetBlend - fishCam.blend) * (1 - Math.exp(-dt * 5.2))
@@ -3736,6 +4245,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     if (ix !== 0 || iz !== 0) {
       pState.target = null
       pState.via = null
+      pState.waypoints = []
       pState.chaseCritter = null
       camera.getWorldDirection(forwardVec); forwardVec.y = 0; forwardVec.normalize()
       rightVec.crossVectors(forwardVec, upVec).normalize()
@@ -3760,13 +4270,14 @@ const ISLAND_CLIENT_BODY = String.raw`
     } else if (pState.via || pState.target) {
       const dest = pState.via || pState.target
       const dx = dest.x - pState.x, dz = dest.z - pState.z, d = Math.hypot(dx, dz)
-      if (d < 0.28) {
+      if (d < 0.34) {
         if (pState.via) {
-          pState.via = null
+          pState.via = (pState.waypoints && pState.waypoints.length) ? pState.waypoints.shift() : null
         } else {
           const enter = pState.target.enterLm
           const buyFeed = pState.target.buyFeedOnArrive
           pState.target = null
+          pState.waypoints = []
           if (buyFeed && Math.hypot(pState.x - FEED_STAND_X, pState.z - FEED_STAND_Z) <= FEED_STAND_R + 0.8) {
             buyFeedPack()
           } else if (enter && Math.hypot(pState.x - enter.x, pState.z - enter.z) <= enter.radius + 0.8) {
@@ -3775,14 +4286,26 @@ const ISLAND_CLIENT_BODY = String.raw`
           }
         }
       } else {
-        const step = Math.min(d, 5.2 * dt)
+        const step = Math.min(d, 5.4 * dt)
         const nx = pState.x + (dx / d) * step, nz = pState.z + (dz / d) * step
         const safe = resolveWalkStep(pState.x, pState.z, nx, nz, 0.24, true)
         const moved = Math.hypot(safe.x - pState.x, safe.z - pState.z)
         pState.x = safe.x; pState.z = safe.z
         pState.rot = Math.atan2(dx, dz)
         moving = moved > 0.002
-        if (!moving) { pState.via = null; pState.target = null }
+        if (!moving) { pState.via = null; pState.waypoints = []; pState.target = null }
+      }
+    }
+    // 玩家自行跨島行走時，鏡頭焦點柔和跟隨所在島嶼
+    if (moving && typeof getRegionId === 'function' && !fishCam.active) {
+      const reg = getRegionId(pState.x, pState.z)
+      if (reg === 'main') {
+        orbit.targetFocusX = 0; orbit.targetFocusZ = 0.25
+      } else if (reg === 'bridge') {
+        orbit.targetFocusX = pState.x; orbit.targetFocusZ = pState.z
+      } else {
+        const satNow = SATELLITE_ISLANDS.find((s) => s.id === reg)
+        if (satNow) { orbit.targetFocusX = satNow.cx; orbit.targetFocusZ = satNow.cz }
       }
     }
 
@@ -4118,6 +4641,9 @@ const ISLAND_CLIENT_BODY = String.raw`
       } else if (fishState.progress >= 1.0) {
         const loot = tf ? { tier: tf.tier, species: tf.species, name: tf.name, coins: tf.coins, col: tf.col, stripe: tf.stripe, scale: tf.scale } : FISH_LOOT[0]
         const cm = Math.round(26 + loot.scale * 22 + Math.random() * 14)
+        if (!Array.isArray(save.caughtFish)) save.caughtFish = []
+        save.caughtFish.push({ species: loot.species, name: loot.name, cm, at: Date.now() })
+        if (save.caughtFish.length > 30) save.caughtFish.shift()
         save.coins += loot.coins; save.fish += 1; persistSave()
         spawnBurst(fx, 1.15, fz, '#fde047', 16, 4.0)
         pondCtrl.emitRipple(fx, fz, '#fde047')
