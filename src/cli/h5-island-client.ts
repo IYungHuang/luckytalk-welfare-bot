@@ -303,20 +303,44 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     return best ? best.map((p) => ({ x: p.x, z: p.z })) : []
   }
   function planIslandWalkRoute(fromX, fromZ, toX, toZ) {
-    const northMouth = { x: POND_X, z: PIER_Z_MIN - 0.36 }
-    const southMouth = { x: POND_X, z: PIER_Z_MAX + 0.36 }
+    const northMouth = { x: POND_X, z: PIER_Z_MIN - 0.34 }
+    const southMouth = { x: POND_X, z: PIER_Z_MAX + 0.34 }
+    const northDeckIn = { x: POND_X, z: PIER_Z_MIN + 0.14 }
+    const southDeckIn = { x: POND_X, z: PIER_Z_MAX - 0.14 }
+    const polyLen = (ax, az, wps, bx, bz) => {
+      let len = 0, px = ax, pz = az
+      for (let i = 0; i < wps.length; i++) {
+        len += Math.hypot(wps[i].x - px, wps[i].z - pz)
+        px = wps[i].x; pz = wps[i].z
+      }
+      return len + Math.hypot(bx - px, bz - pz)
+    }
+    const pickBestPierMouth = (ax, az, tx, tz) => {
+      const nDet = routeMainSegmentAroundPond(ax, az, northMouth.x, northMouth.z)
+      const sDet = routeMainSegmentAroundPond(ax, az, southMouth.x, southMouth.z)
+      const nLen = polyLen(ax, az, nDet, northMouth.x, northMouth.z) + Math.hypot(tx - northMouth.x, tz - northMouth.z)
+      const sLen = polyLen(ax, az, sDet, southMouth.x, southMouth.z) + Math.hypot(tx - southMouth.x, tz - southMouth.z)
+      if (sLen < nLen) return { detour: sDet, mouth: southMouth, deckIn: southDeckIn }
+      return { detour: nDet, mouth: northMouth, deckIn: northDeckIn }
+    }
     const pts = []
     let curX = fromX, curZ = fromZ
     const rTo = getRegionId(toX, toZ)
-    // 1. 若出發點正在池塘拱橋上且終點不在橋上：先順著橋面中心線離開橋頭，避免橫向撞上欄杆卡死
-    if (isOnPondPier(curX, curZ) && !isOnPondPier(toX, toZ)) {
-      const goSouth = rTo === 'main' && toZ > POND_Z + 0.6 && Math.abs(toX - POND_X) < 4.2
+    const startOnPier = isOnPondPier(curX, curZ)
+    const endOnPier = isOnPondPier(toX, toZ)
+    // 1. 若出發點正在池塘拱橋上且終點不在橋上：依後續目標距離選最近橋頭離開，避免橫撞欄杆
+    if (startOnPier && !endOnPier) {
+      const crossProbe = planArchipelagoRoute(curX, curZ, toX, toZ)
+      const aim = crossProbe.length > 0 ? crossProbe[0] : { x: toX, z: toZ }
+      const nD = Math.hypot(aim.x - northMouth.x, aim.z - northMouth.z)
+      const sD = Math.hypot(aim.x - southMouth.x, aim.z - southMouth.z)
+      const goSouth = rTo === 'main' ? (sD < nD) : (sD + 0.35 < nD)
       const exitPt = goSouth ? southMouth : northMouth
       pts.push({ x: exitPt.x, z: exitPt.z })
       curX = exitPt.x
       curZ = exitPt.z
     }
-    // 2. 跨島或點在天橋上：若出發於主島，必須先繞開 8 字池塘與木橋護欄，再走向第一個天橋口
+    // 2. 跨島或點在天橋上：主島段都必須繞開 8 字池塘與橋護欄（含出發段與抵達主島後的終點段）
     const cross = planArchipelagoRoute(curX, curZ, toX, toZ)
     if (cross.length > 0) {
       if (getRegionId(curX, curZ) === 'main') {
@@ -324,10 +348,22 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
         for (let i = 0; i < detour.length; i++) pts.push(detour[i])
       }
       for (let i = 0; i < cross.length; i++) pts.push(cross[i])
+      curX = cross[cross.length - 1].x
+      curZ = cross[cross.length - 1].z
+      if (rTo !== 'main') return pts
+    }
+    // 3. 主島終點段：若終點在池塘拱橋上，先繞過池塘抵達最近橋頭再沿橋面中線走上橋
+    if (rTo === 'main' && endOnPier) {
+      if (!startOnPier || cross.length > 0) {
+        const entry = pickBestPierMouth(curX, curZ, toX, toZ)
+        for (let i = 0; i < entry.detour.length; i++) pts.push(entry.detour[i])
+        pts.push({ x: entry.mouth.x, z: entry.mouth.z })
+        pts.push({ x: entry.deckIn.x, z: entry.deckIn.z })
+      }
       return pts
     }
-    // 3. 主島同島移動：檢查直線是否切入池塘或池塘拱橋護欄，並選最短安全繞行路徑
-    if (getRegionId(curX, curZ) === 'main' && rTo === 'main' && !isOnPondPier(toX, toZ)) {
+    // 4. 主島一般地面移動：檢查直線是否切入池塘或拱橋護欄，選最短安全繞行路徑
+    if (getRegionId(curX, curZ) === 'main' && rTo === 'main') {
       const detour = routeMainSegmentAroundPond(curX, curZ, toX, toZ)
       for (let i = 0; i < detour.length; i++) pts.push(detour[i])
     }
@@ -1328,9 +1364,9 @@ const ISLAND_CLIENT_BODY = String.raw`
     const p = pad !== undefined ? pad : 0.24
     let x = nextX, z = nextZ
     const maxR = customMaxR !== undefined ? customMaxR : (ISLAND_R - 1.15)
-    const wasOnBridge = Math.abs(curX - POND_X) <= PIER_HALF_W + 0.05 && curZ >= PIER_Z_MIN - 0.14 && curZ <= PIER_Z_MAX + 0.14
-    const enteringNorth = curZ <= PIER_Z_MIN + 0.06 && Math.abs(curX - POND_X) <= PIER_HALF_W + 0.08 && Math.abs(x - POND_X) <= PIER_HALF_W + 0.08 && z >= PIER_Z_MIN - 0.12
-    const enteringSouth = curZ >= PIER_Z_MAX - 0.06 && Math.abs(curX - POND_X) <= PIER_HALF_W + 0.08 && Math.abs(x - POND_X) <= PIER_HALF_W + 0.08 && z <= PIER_Z_MAX + 0.12
+    const wasOnBridge = Math.abs(curX - POND_X) <= PIER_HALF_W + 0.08 && curZ >= PIER_Z_MIN - 0.16 && curZ <= PIER_Z_MAX + 0.16
+    const enteringNorth = curZ <= PIER_Z_MIN + 0.12 && Math.abs(curX - POND_X) <= PIER_HALF_W + 0.16 && Math.abs(x - POND_X) <= PIER_HALF_W + 0.16 && z >= PIER_Z_MIN - 0.18
+    const enteringSouth = curZ >= PIER_Z_MAX - 0.12 && Math.abs(curX - POND_X) <= PIER_HALF_W + 0.16 && Math.abs(x - POND_X) <= PIER_HALF_W + 0.16 && z <= PIER_Z_MAX + 0.18
     const onBridgeZone = wasOnBridge || enteringNorth || enteringSouth
     for (let iter = 0; iter < 3; iter++) {
       for (let i = 0; i < STATIC_OBSTACLES.length; i++) {
