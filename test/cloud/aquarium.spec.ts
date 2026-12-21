@@ -644,6 +644,15 @@ describe('aquarium client bundle', () => {
 		expect(AQUARIUM_HALL_JS).toContain('columnShaftMat')
 		expect(AQUARIUM_HALL_JS).toContain('hallColumns')
 		expect(AQUARIUM_HALL_JS).toContain('makeColFadeMat')
+		expect(AQUARIUM_SHADERS_JS).toContain('fetchCachedAquariumAsset')
+		expect(AQUARIUM_SHADERS_JS).toContain('lt-aquarium-assets-v2')
+		expect(AQUARIUM_HALL_JS).toContain('portalHitMesh')
+		expect(AQUARIUM_HALL_JS).toContain('onExitToIsland')
+		expect(AQUARIUM_HALL_JS).toContain('poseidonRevealT')
+		const html = renderArcadeHtml()
+		expect(html).toContain('aq-ld-fill')
+		expect(html).toContain('aq-hall-exit-btn')
+		expect(AQUARIUM_HALL_JS).toContain('hallNpcs')
 	})
 
 	it('registers every aquarium client assetId in h5-arcade.ts, ships non-empty files, and documents CC0 licenses', () => {

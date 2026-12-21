@@ -17,6 +17,36 @@ const AQUARIUM_BODY_JS = String.raw`
   const $ = (id) => document.getElementById(id)
 
   const loadingEl = $('aq-loading')
+  const ldStatusEl = $('aq-ld-status')
+  const ldFillEl = $('aq-ld-fill')
+  const ldMetaEl = $('aq-ld-meta')
+  let loadingFinished = false
+  function setLoadingProgress(pct, statusText, metaText) {
+    if (loadingFinished) return
+    const clamped = Math.max(4, Math.min(100, Math.round(pct)))
+    if (ldFillEl) ldFillEl.style.width = clamped + '%'
+    if (statusText && ldStatusEl) ldStatusEl.textContent = statusText
+    if (metaText && ldMetaEl) ldMetaEl.textContent = metaText
+  }
+  function finishLoadingVeil() {
+    if (loadingFinished) return
+    loadingFinished = true
+    if (ldFillEl) ldFillEl.style.width = '100%'
+    if (ldStatusEl) ldStatusEl.textContent = '歡迎蒞臨波塞頓海洋博物館'
+    if (!loadingEl) return
+    loadingEl.classList.add('aq-ld-done')
+    setTimeout(() => {
+      loadingEl.style.display = 'none'
+    }, 580)
+  }
+  function exitToIsland() {
+    if (window.__ARCADE_API__ && typeof window.__ARCADE_API__.switchTab === 'function') {
+      window.__ARCADE_API__.switchTab('island')
+      return
+    }
+    const islBtn = document.querySelector('button[data-t="island"]')
+    if (islBtn && typeof islBtn.click === 'function') islBtn.click()
+  }
   let THREE = null
   try {
     THREE = await import('/api/arcade/assets/three.module.js?v=1')
@@ -3580,6 +3610,24 @@ const AQUARIUM_BODY_JS = String.raw`
       isHallMode: () => viewMode === 'hall' && isActive,
       onOpenPersonalTank: (mt) => openPersonalTank(mt.uid, Boolean(mt.isMe), Boolean(mt.isDemo), mt.ownerName || '成員'),
       onFeedGroupTank: () => triggerHallGroupFeed(),
+      onExitToIsland: exitToIsland,
+      onAssetProgress: (p) => {
+        if (!p) return
+        const pct = Math.round((p.ratio || 0) * 100)
+        if (p.done) {
+          setLoadingProgress(100, '館藏已就緒，正在揭幕大廳…', p.fromCache ? '⚡ 已從本機快取極速載入' : '✅ 已完成載入並寫入本機快取')
+          finishLoadingVeil()
+        } else if (p.stage === 'poseidon') {
+          const mbLoaded = p.loaded ? (p.loaded / 1048576).toFixed(1) : '0.0'
+          const mbTotal = p.total ? (p.total / 1048576).toFixed(1) : ''
+          const meta = p.fromCache
+            ? '⚡ 命中本機快取・極速讀取中…'
+            : (mbTotal ? pct + '% · ' + mbLoaded + ' / ' + mbTotal + ' MB（首次載入後將快取於本機）' : pct + '% · 正在下載海神雕塑…')
+          setLoadingProgress(pct, '正在喚醒海神波塞頓大理石巨像…', meta)
+        } else if (p.stage === 'parse') {
+          setLoadingProgress(96, '正在組裝雕塑 PBR 材質與水下焦散…', p.fromCache ? '⚡ 本機快取命中・解析模型中' : '96% · 解析 3D 模型中')
+        }
+      },
       onSyncState: (st) => {
         if (api && typeof api.sendWs === 'function' && api.isWsOpen && api.isWsOpen()) {
           api.sendWs('aquarium/sync', { x: Number(st.x.toFixed(2)), z: Number(st.z.toFixed(2)), rot: Number(st.rot.toFixed(2)), bubble: st.bubble || '' })
@@ -3899,6 +3947,8 @@ const AQUARIUM_BODY_JS = String.raw`
     if (hallMineBtn) hallMineBtn.onclick = () => {
       openPersonalTank(profile ? profile.uid : 'local', true, false, profile ? profile.name : '我')
     }
+    const hallExitBtn = $('aq-hall-exit-btn')
+    if (hallExitBtn) hallExitBtn.onclick = () => exitToIsland()
     const hallResetBtn = $('aq-hall-reset-btn')
     if (hallResetBtn) hallResetBtn.onclick = () => { if (hallCtrl) hallCtrl.resetCamera() }
 
@@ -4660,12 +4710,15 @@ const AQUARIUM_BODY_JS = String.raw`
   }
 
   bindUi()
+  setLoadingProgress(10, '正在讀取館藏與成員魚缸資料…', '10% · 初始化中')
   await loadProfile()
+  setLoadingProgress(16, '正在建置巴洛克波塞頓大廳…', '16% · 準備載入雕塑與 PBR 材質')
   await enterHallMode()
   rebuildDecor()
   rebuildPearlsAndEggs()
-  if (loadingEl) loadingEl.style.display = 'none'
   rafId = requestAnimationFrame(animate)
+  // 安全兜底：避免網路異常時載入遮罩卡住
+  setTimeout(() => { finishLoadingVeil() }, 10000)
 })()
 `
 

@@ -1482,7 +1482,29 @@ const ARCADE_HTML = `<!doctype html>
   #aq-wrap { position: relative; width: 100%; height: min(72vh, calc(100vh - 180px)); min-height: 440px; overflow: hidden; border-radius: 14px; background: #071017; user-select: none; }
   body.race-wide #p-aquarium.active #aq-wrap { height: min(76vh, calc(100vh - 155px)); border-radius: 12px; }
   #aq-stage { position: absolute; inset: 0; width: 100%; height: 100%; }
-  #aq-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #071017; color: #dbeafe; z-index: 20; font-size: 14px; }
+  #aq-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: radial-gradient(ellipse at 50% 18%, #0f3a56 0%, #091d2f 48%, #040c14 100%); color: #f6ead4; z-index: 20; font-size: 14px; overflow: hidden; opacity: 1; transform: scale(1); transition: opacity 0.55s ease, transform 0.55s ease; }
+  #aq-loading.aq-ld-done { opacity: 0; transform: scale(1.03); pointer-events: none; }
+  .aq-ld-rays { position: absolute; inset: -20%; background: conic-gradient(from 180deg at 50% 0%, transparent 0deg, rgba(125,211,252,0.12) 12deg, transparent 26deg, rgba(253,230,138,0.10) 40deg, transparent 58deg, rgba(56,189,248,0.11) 76deg, transparent 98deg); animation: aqRayDrift 9s ease-in-out infinite alternate; pointer-events: none; filter: blur(12px); }
+  @keyframes aqRayDrift { 0% { transform: rotate(-6deg) scale(1); opacity: 0.72; } 100% { transform: rotate(6deg) scale(1.08); opacity: 1; } }
+  .aq-ld-bubbles { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .aq-ld-bubbles span { position: absolute; bottom: -20px; width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.72), rgba(125,211,252,0.16)); border: 1px solid rgba(224,242,254,0.35); animation: aqBubbleRise 6s linear infinite; }
+  .aq-ld-bubbles span:nth-child(1) { left: 14%; width: 12px; height: 12px; animation-duration: 5.8s; animation-delay: -1.1s; }
+  .aq-ld-bubbles span:nth-child(2) { left: 28%; width: 8px; height: 8px; animation-duration: 4.9s; animation-delay: -3.2s; }
+  .aq-ld-bubbles span:nth-child(3) { left: 46%; width: 14px; height: 14px; animation-duration: 7.2s; animation-delay: -0.4s; }
+  .aq-ld-bubbles span:nth-child(4) { left: 64%; width: 9px; height: 9px; animation-duration: 5.4s; animation-delay: -2.6s; }
+  .aq-ld-bubbles span:nth-child(5) { left: 79%; width: 13px; height: 13px; animation-duration: 6.5s; animation-delay: -4.1s; }
+  .aq-ld-bubbles span:nth-child(6) { left: 90%; width: 7px; height: 7px; animation-duration: 4.6s; animation-delay: -1.8s; }
+  @keyframes aqBubbleRise { 0% { transform: translateY(0) translateX(0); opacity: 0; } 12% { opacity: 0.78; } 82% { opacity: 0.55; } 100% { transform: translateY(-76vh) translateX(18px); opacity: 0; } }
+  .aq-ld-card { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px 32px; border-radius: 18px; background: rgba(6,16,28,0.62); border: 1px solid rgba(212,169,74,0.48); box-shadow: 0 20px 60px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,245,214,0.18); backdrop-filter: blur(8px); width: min(360px, 86%); text-align: center; }
+  .aq-ld-crest { width: 58px; height: 58px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 28px; background: radial-gradient(circle at 35% 30%, rgba(253,230,138,0.28), rgba(14,116,144,0.22)); border: 2px solid rgba(212,169,74,0.72); box-shadow: 0 0 26px rgba(56,189,248,0.32), 0 0 14px rgba(250,204,21,0.22); animation: aqCrestPulse 2.4s ease-in-out infinite; }
+  @keyframes aqCrestPulse { 0%, 100% { transform: scale(1); box-shadow: 0 0 20px rgba(56,189,248,0.28), 0 0 10px rgba(250,204,21,0.18); } 50% { transform: scale(1.06); box-shadow: 0 0 34px rgba(125,211,252,0.52), 0 0 18px rgba(250,204,21,0.38); } }
+  .aq-ld-title { font-size: 16px; font-weight: 800; letter-spacing: 0.06em; color: #fde68a; text-shadow: 0 2px 10px rgba(0,0,0,0.45); }
+  #aq-ld-status { font-size: 12px; color: #dbeafe; opacity: 0.92; min-height: 18px; }
+  .aq-ld-bar { width: 100%; height: 8px; border-radius: 999px; background: rgba(15,23,42,0.85); border: 1px solid rgba(212,169,74,0.42); overflow: hidden; box-shadow: inset 0 1px 4px rgba(0,0,0,0.6); }
+  #aq-ld-fill { width: 6%; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #0ea5e9 0%, #67e8f9 55%, #fde68a 100%); box-shadow: 0 0 12px rgba(103,232,249,0.55); transition: width 0.28s ease; }
+  #aq-ld-meta { font-size: 11px; color: #cbd5e1; letter-spacing: 0.02em; min-height: 16px; }
+  .aq-portal-label { border-color: rgba(253,224,71,0.85); background: rgba(20,38,52,0.92); transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease; }
+  .aq-portal-label:hover, .aq-portal-label.near { background: rgba(14,88,112,0.96); box-shadow: 0 0 18px rgba(103,232,249,0.65), 0 0 6px rgba(253,224,71,0.55); }
   .aq-hud-top { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; z-index: 10; pointer-events: none; flex-wrap: wrap; }
   .aq-pill { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; background: rgba(7,16,23,0.72); border: 1px solid rgba(125,211,252,0.28); color: #e0f2fe; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; }
   .aq-hud-bot { position: absolute; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; padding: 5px 8px; background: rgba(7,16,23,0.82); border: 1px solid rgba(125,211,252,0.28); border-radius: 999px; z-index: 10; max-width: calc(100% - 16px); flex-wrap: nowrap; overflow-x: auto; justify-content: center; }
@@ -2180,7 +2202,17 @@ const ARCADE_HTML = `<!doctype html>
     <div id="aq-wrap">
       <div id="aq-stage"></div>
       <div id="aq-hall-labels"></div>
-      <div id="aq-loading">🏛️ 正在開啟巴洛克波塞頓海洋博物館…</div>
+      <div id="aq-loading">
+        <div class="aq-ld-rays"></div>
+        <div class="aq-ld-bubbles"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="aq-ld-card">
+          <div class="aq-ld-crest">🔱</div>
+          <div class="aq-ld-title">波塞頓巴洛克海洋博物館</div>
+          <div id="aq-ld-status">正在啟動 3D 光影引擎與環狀生態缸…</div>
+          <div class="aq-ld-bar"><div id="aq-ld-fill"></div></div>
+          <div id="aq-ld-meta">準備載入館藏資產…</div>
+        </div>
+      </div>
       <div class="aq-hud-top">
         <div class="aq-pill">
           <button class="btn sm hidden" id="aq-back-hall-btn" style="padding:3px 8px;font-size:11px">← 大廳</button>
@@ -2197,6 +2229,7 @@ const ARCADE_HTML = `<!doctype html>
         <button class="btn sm" id="aq-hall-feed-btn">🌾 餵食大缸</button>
         <button class="btn sm" id="aq-hall-emote-btn">💬 打招呼</button>
         <button class="btn sm" id="aq-hall-mine-btn">✨ 我的魚缸</button>
+        <button class="btn sm" id="aq-hall-exit-btn" title="離開水族館返回幸運島">🏝️ 返回島嶼</button>
         <button class="btn sm" id="aq-hall-reset-btn" title="重置視角">🎯</button>
       </div>
       <div id="aq-drawer" class="hidden">
@@ -5088,7 +5121,17 @@ export async function handleArcadeRequest(
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}
 	if (action === 'race/start') {
-		startRace(gh.race, player)
+		const started = startRace(gh.race, player)
+		if (!started) {
+			return (
+				ctx.json(res, 409, {
+					ok: false,
+					error: '比賽進行中，無法重新開賽',
+					state: publicHub(h),
+				}),
+				true
+			)
+		}
 		broadcastGameHub(gh, false)
 		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
 	}

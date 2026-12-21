@@ -235,4 +235,30 @@ describe('racing room engine', () => {
 			expect(b! / g!).toBeCloseTo(1.3 / 1.06, 2)
 		}
 	})
+
+	it('locks startRace during active races and queues mid-race joiners for the next round', () => {
+		const room = newRaceRoom()
+		joinRaceRoom(room, { uid: 'u1', name: '先鋒' }, 1000)
+		expect(startRace(room, { uid: 'u1', name: '先鋒' }, 1000)).toBe(true)
+		expect(room.status).toBe('countdown')
+		const round1 = room.round
+
+		// 比賽倒數或進行中不得重新開賽覆蓋
+		expect(startRace(room, { uid: 'u2', name: '晚來' }, 1500)).toBe(false)
+		expect(room.round).toBe(round1)
+
+		// 中途加入自動預約下一局，不插進當下比賽名單
+		expect(joinRaceRoom(room, { uid: 'u2', name: '晚來' }, 2000)).toBe(true)
+		expect(room.players.u2).toBeUndefined()
+		expect(room.queuedPlayers?.u2?.name).toBe('晚來')
+
+		advanceRaceClock(room, room.startedAt + 100)
+		expect(room.status).toBe('racing')
+		expect(startRace(room, { uid: 'u2', name: '晚來' }, room.startedAt + 200)).toBe(false)
+
+		// 回到大廳後，預約玩家自動升格進入下一局
+		resetRaceToLobby(room)
+		expect(room.players.u2?.name).toBe('晚來')
+		expect(Object.keys(room.queuedPlayers ?? {})).toHaveLength(0)
+	})
 })

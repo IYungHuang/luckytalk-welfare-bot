@@ -15,6 +15,8 @@ export const AQUARIUM_HALL_JS = String.raw`
     const timeSync = opts && opts.timeSync ? opts.timeSync : null
     const onOpenPersonalTank = opts.onOpenPersonalTank || (() => {})
     const onFeedGroupTank = opts.onFeedGroupTank || (() => {})
+    const onExitToIsland = opts.onExitToIsland || (() => {})
+    const onAssetProgress = opts.onAssetProgress || null
     const onToast = opts.toast || (() => {})
     const labelsHost = opts.labelsHost || null
     const domCanvas = opts.domCanvas || null
@@ -708,11 +710,139 @@ export const AQUARIUM_HALL_JS = String.raw`
     const nicheMoldingGeo = markShared(new THREE.BoxGeometry(2.04, 3.85, 0.07))
     const nicheMoldingInnerGeo = markShared(new THREE.BoxGeometry(1.82, 3.62, 0.09))
 
+    // ── 大廳實體巴洛克拱門出入口（南側壁龕 i === 3，z = +14.42，附雙扇半開銅門與海島天光背景）──
+    const PORTAL_BAY_INDEX = 3
+    let portalHitMesh = null
+    let portalVistaMat = null
+    let portalLabelEl = null
+    const portalWorldPos = { x: 0, y: 2.8, z: HALL_R - 0.55 }
+    if (labelsHost && typeof document !== 'undefined') {
+      portalLabelEl = document.createElement('button')
+      portalLabelEl.type = 'button'
+      portalLabelEl.className = 'aq-hall-label aq-portal-label'
+      portalLabelEl.innerHTML = '<b>🚪 水族館出入口</b><span>點擊返回幸運島</span>'
+      portalLabelEl.addEventListener('click', (ev) => {
+        ev.stopPropagation()
+        onExitToIsland()
+      })
+      labelsHost.appendChild(portalLabelEl)
+    }
+
     for (let i = 0; i < COL_COUNT; i++) {
       const a = (i / COL_COUNT) * Math.PI * 2
       const bay = new THREE.Group()
       bay.position.set(Math.cos(a) * (HALL_R - 0.18), 0, Math.sin(a) * (HALL_R - 0.18))
       bay.lookAt(0, 0, 0)
+
+      if (i === PORTAL_BAY_INDEX) {
+        // 宏偉雙柱拱門門框
+        for (const side of [-1, 1]) {
+          const jamb = new THREE.Mesh(markShared(new THREE.BoxGeometry(0.56, 4.9, 0.72)), carraraMat)
+          jamb.position.set(side * 1.78, 2.45, 0.24)
+          jamb.castShadow = true; jamb.receiveShadow = true
+          bay.add(jamb)
+          const pCol = new THREE.Mesh(markShared(new THREE.CylinderGeometry(0.20, 0.23, 4.45, 16)), carraraMat)
+          pCol.position.set(side * 1.96, 2.52, 0.58)
+          pCol.castShadow = true
+          bay.add(pCol)
+          const pBase = new THREE.Mesh(markShared(new THREE.BoxGeometry(0.56, 0.34, 0.56)), portoroMat)
+          pBase.position.set(side * 1.96, 0.17, 0.58)
+          bay.add(pBase)
+          const pCap = new THREE.Mesh(markShared(new THREE.BoxGeometry(0.54, 0.26, 0.54)), goldMat)
+          pCap.position.set(side * 1.96, 4.86, 0.58)
+          bay.add(pCap)
+          // 門廊兩側暖金歡迎落地燈（僅使用 emissive 發光，不新增動態光源）
+          const lPost = new THREE.Mesh(markShared(new THREE.CylinderGeometry(0.06, 0.11, 1.35, 10)), bronzeGoldMat)
+          lPost.position.set(side * 2.32, 0.675, 0.92)
+          bay.add(lPost)
+          const lBase = new THREE.Mesh(markShared(new THREE.CylinderGeometry(0.18, 0.22, 0.16, 12)), portoroMat)
+          lBase.position.set(side * 2.32, 0.08, 0.92)
+          bay.add(lBase)
+          const lGlobe = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.16, 12, 10)), lampMat)
+          lGlobe.position.set(side * 2.32, 1.48, 0.92)
+          bay.add(lGlobe)
+          const lCap = new THREE.Mesh(markShared(new THREE.ConeGeometry(0.15, 0.16, 10)), goldMat)
+          lCap.position.set(side * 2.32, 1.66, 0.92)
+          bay.add(lCap)
+        }
+        // 半圓拱門楣與巴洛克鎏金拱心石
+        const pArch = new THREE.Mesh(markShared(new THREE.TorusGeometry(1.78, 0.24, 10, 28, Math.PI)), goldMat)
+        pArch.position.set(0, 4.78, 0.34)
+        bay.add(pArch)
+        const pArchTrim = new THREE.Mesh(markShared(new THREE.TorusGeometry(1.98, 0.10, 8, 28, Math.PI)), carraraMat)
+        pArchTrim.position.set(0, 4.78, 0.42)
+        bay.add(pArchTrim)
+        const pCornice = new THREE.Mesh(markShared(new THREE.BoxGeometry(4.85, 0.28, 0.92)), carraraMat)
+        pCornice.position.set(0, 5.12, 0.48)
+        bay.add(pCornice)
+        const pKey = new THREE.Mesh(markShared(new THREE.BoxGeometry(0.46, 0.62, 0.42)), goldMat)
+        pKey.position.set(0, 6.56, 0.40)
+        bay.add(pKey)
+        const pCrest = new THREE.Mesh(markShared(new THREE.OctahedronGeometry(0.28, 1)), goldMat)
+        pCrest.position.set(0, 7.06, 0.44)
+        bay.add(pCrest)
+
+        // 門外海島天光景深（隨 applyTimeLighting 日／黃昏／夜即時連動）
+        portalVistaMat = new THREE.ShaderMaterial({
+          uniforms: {
+            uTop: { value: new THREE.Color(0x3a82d6) },
+            uHoriz: { value: new THREE.Color(0xcce6ff) },
+            uSea: { value: new THREE.Color(0x1f8fa8) },
+          },
+          vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+          fragmentShader: [
+            'uniform vec3 uTop, uHoriz, uSea; varying vec2 vUv;',
+            'void main(){',
+            '  vec3 col = vUv.y < 0.36 ? mix(uSea * 0.72, uHoriz, smoothstep(0.0, 0.36, vUv.y)) : mix(uHoriz, uTop, pow(clamp((vUv.y - 0.36) / 0.64, 0.0, 1.0), 0.75));',
+            '  float glow = smoothstep(0.18, 0.85, 1.0 - abs(vUv.x - 0.5) * 1.9);',
+            '  col += vec3(0.10, 0.14, 0.16) * glow * 0.55;',
+            '  gl_FragColor = vec4(col, 1.0);',
+            '}',
+          ].join('\n'),
+          side: THREE.FrontSide,
+        })
+        const vistaPlane = new THREE.Mesh(markShared(new THREE.PlaneGeometry(3.25, 6.25)), portalVistaMat)
+        vistaPlane.position.set(0, 3.12, 0.04)
+        bay.add(vistaPlane)
+
+        // 雙扇半開鎏金玻璃大門
+        for (const side of [-1, 1]) {
+          const doorPivot = new THREE.Group()
+          doorPivot.position.set(side * 1.50, 0, 0.24)
+          doorPivot.rotation.y = side > 0 ? 0.86 : -0.86
+          const frame = new THREE.Mesh(markShared(new THREE.BoxGeometry(1.42, 4.72, 0.10)), bronzeGoldMat)
+          frame.position.set(-side * 0.71, 2.36, 0)
+          doorPivot.add(frame)
+          const glass = new THREE.Mesh(markShared(new THREE.BoxGeometry(1.12, 3.92, 0.06)), crystalMat)
+          glass.position.set(-side * 0.71, 2.42, 0)
+          doorPivot.add(glass)
+          const handle = new THREE.Mesh(markShared(new THREE.CylinderGeometry(0.032, 0.032, 0.62, 8)), goldMat)
+          handle.position.set(-side * 1.24, 1.35, 0.09)
+          doorPivot.add(handle)
+          bay.add(doorPivot)
+        }
+
+        // 門檻金邊大理石地毯
+        const runnerBorder = new THREE.Mesh(markShared(new THREE.BoxGeometry(3.38, 0.03, 3.2)), goldMat)
+        runnerBorder.position.set(0, 0.015, 1.85)
+        bay.add(runnerBorder)
+        const runnerInner = new THREE.Mesh(markShared(new THREE.BoxGeometry(3.04, 0.036, 2.95)), portoroMat)
+        runnerInner.position.set(0, 0.018, 1.85)
+        runnerInner.receiveShadow = true
+        bay.add(runnerInner)
+
+        // 隱藏點擊感應區
+        portalHitMesh = new THREE.Mesh(
+          markShared(new THREE.BoxGeometry(3.4, 5.8, 0.9)),
+          markShared(new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }))
+        )
+        portalHitMesh.position.set(0, 2.9, 0.35)
+        portalHitMesh.userData.isExitPortal = true
+        bay.add(portalHitMesh)
+
+        hallScene.add(bay)
+        continue
+      }
 
       // 護牆板鑲金框線
       const dadoFrame = new THREE.Mesh(dadoFrameGeo, goldMat)
@@ -2717,77 +2847,99 @@ export const AQUARIUM_HALL_JS = String.raw`
       return out
     }
 
+    let poseidonRevealT = 1
+    let poseidonRevealActive = false
     const poseidonGlbHolder = new THREE.Group()
     poseidonCenterGroup.add(poseidonGlbHolder)
     ;(async () => {
+      const reportProgress = (payload) => {
+        if (onAssetProgress) {
+          try { onAssetProgress(payload) } catch {}
+        }
+      }
       try {
+        reportProgress({ stage: 'loader', ratio: 0.12, fromCache: false, done: false })
         const mod = await import('/api/arcade/assets/jsm/loaders/GLTFLoader.js')
         const GLTFLoader = mod.GLTFLoader || mod.default
         if (!GLTFLoader) {
           poseidon.visible = true
+          reportProgress({ stage: 'error', ratio: 1, fromCache: false, done: true })
           return
         }
         const loader = new GLTFLoader()
-        loader.load(
-          '/api/arcade/assets/aquarium/poseidon',
-          (gltf) => {
-            const root = gltf.scene || (gltf.scenes && gltf.scenes[0])
-            if (!root) {
-              poseidon.visible = true
-              return
-            }
-            const pedNode = root.getObjectByName && root.getObjectByName('MarblePedestal')
-            if (pedNode && pedNode.parent) pedNode.parent.remove(pedNode)
-            const box = new THREE.Box3().setFromObject(root)
-            const size = new THREE.Vector3()
-            box.getSize(size)
-            const targetH = 7.45
-            const s = size.y > 0.01 ? targetH / size.y : 1.0
-            root.scale.setScalar(s)
-            box.setFromObject(root)
-            const center = new THREE.Vector3()
-            box.getCenter(center)
-            root.position.x -= center.x
-            root.position.z -= center.z
-            // 底部海浪與海豚基座貼入環狀魚缸水底，讓小腿至腳底真實浸沒水中
-            root.position.y += (TANK_Y_BOT + 0.02) - box.min.y
-            let matPatchIdx = 0
-            root.traverse((obj) => {
-              if (obj.isMesh) {
-                obj.castShadow = true
-                obj.receiveShadow = true
-                if (obj.material) {
-                  const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
-                  for (let mi = 0; mi < mats.length; mi++) {
-                    const mt = mats[mi]
-                    if (mt.isMeshStandardMaterial) {
-                      mt.envMapIntensity = 1.05
-                      mt.roughness = Math.min(0.68, Math.max(0.32, mt.roughness || 0.48))
-                      if (patches && typeof patches.addSubmergedStatuePatch === 'function') {
-                        patches.addSubmergedStatuePatch(mt, 'meshy_poseidon_wet_' + (matPatchIdx++), sharedCaustics, { waterLineY: 2.64 })
-                      }
-                      mt.needsUpdate = true
+        const onParsed = (gltf) => {
+          const root = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]))
+          if (!root) {
+            poseidon.visible = true
+            reportProgress({ stage: 'error', ratio: 1, fromCache: false, done: true })
+            return
+          }
+          const pedNode = root.getObjectByName && root.getObjectByName('MarblePedestal')
+          if (pedNode && pedNode.parent) pedNode.parent.remove(pedNode)
+          const box = new THREE.Box3().setFromObject(root)
+          const size = new THREE.Vector3()
+          box.getSize(size)
+          const targetH = 7.45
+          const s = size.y > 0.01 ? targetH / size.y : 1.0
+          root.scale.setScalar(s)
+          box.setFromObject(root)
+          const center = new THREE.Vector3()
+          box.getCenter(center)
+          root.position.x -= center.x
+          root.position.z -= center.z
+          // 底部海浪與海豚基座貼入環狀魚缸水底，讓小腿至腳底真實浸沒水中
+          root.position.y += (TANK_Y_BOT + 0.02) - box.min.y
+          let matPatchIdx = 0
+          root.traverse((obj) => {
+            if (obj.isMesh) {
+              obj.castShadow = true
+              obj.receiveShadow = true
+              if (obj.material) {
+                const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+                for (let mi = 0; mi < mats.length; mi++) {
+                  const mt = mats[mi]
+                  if (mt.isMeshStandardMaterial) {
+                    mt.envMapIntensity = 1.05
+                    mt.roughness = Math.min(0.68, Math.max(0.32, mt.roughness || 0.48))
+                    if (patches && typeof patches.addSubmergedStatuePatch === 'function') {
+                      patches.addSubmergedStatuePatch(mt, 'meshy_poseidon_wet_' + (matPatchIdx++), sharedCaustics, { waterLineY: 2.64 })
                     }
+                    mt.needsUpdate = true
                   }
                 }
               }
-            })
-            poseidonGlbHolder.add(root)
-            poseidon.visible = false
-            const extracted = extractPoseidonGlbColliders(root)
-            if (extracted.length > 0) {
-              poseidonGlbObstacles.length = 0
-              for (let ei = 0; ei < extracted.length; ei++) poseidonGlbObstacles.push(extracted[ei])
             }
-          },
-          undefined,
-          () => {
-            // 載入失敗自動顯示程序化 fallback 雕塑
-            poseidon.visible = true
+          })
+          poseidonGlbHolder.position.y = -0.24
+          poseidonRevealT = 0
+          poseidonRevealActive = true
+          poseidonGlbHolder.add(root)
+          poseidon.visible = false
+          const extracted = extractPoseidonGlbColliders(root)
+          if (extracted.length > 0) {
+            poseidonGlbObstacles.length = 0
+            for (let ei = 0; ei < extracted.length; ei++) poseidonGlbObstacles.push(extracted[ei])
           }
-        )
+          reportProgress({ stage: 'ready', ratio: 1, fromCache: Boolean(usedLocalCache), done: true })
+        }
+        const onLoadErr = () => {
+          poseidon.visible = true
+          reportProgress({ stage: 'error', ratio: 1, fromCache: false, done: true })
+        }
+        let usedLocalCache = false
+        if (shaders && typeof shaders.fetchCachedAquariumAsset === 'function' && typeof loader.parse === 'function') {
+          const assetRes = await shaders.fetchCachedAquariumAsset('poseidon', (ratio, fromCache, loaded, total) => {
+            usedLocalCache = Boolean(fromCache)
+            reportProgress({ stage: 'poseidon', ratio: 0.15 + ratio * 0.78, fromCache: Boolean(fromCache), loaded: loaded || 0, total: total || 0, done: false })
+          })
+          reportProgress({ stage: 'parse', ratio: 0.96, fromCache: usedLocalCache, done: false })
+          loader.parse(assetRes.buffer, '/api/arcade/assets/aquarium/', onParsed, onLoadErr)
+        } else {
+          loader.load('/api/arcade/assets/aquarium/poseidon', onParsed, undefined, onLoadErr)
+        }
       } catch {
         poseidon.visible = true
+        reportProgress({ stage: 'error', ratio: 1, fromCache: false, done: true })
       }
     })()
 
@@ -3400,7 +3552,10 @@ export const AQUARIUM_HALL_JS = String.raw`
       pedHitMeshes.length = 0
       miniFishRuntimes.length = 0
       pedObstacles.length = 0
-      if (labelsHost) labelsHost.innerHTML = ''
+      for (let i = 0; i < pedLabels.length; i++) {
+        const oldEl = pedLabels[i].el
+        if (oldEl && oldEl.parentNode) oldEl.parentNode.removeChild(oldEl)
+      }
       pedLabels.length = 0
 
       const members = Array.isArray(memberTanks) ? memberTanks : []
@@ -3698,6 +3853,38 @@ export const AQUARIUM_HALL_JS = String.raw`
       onToast('💬 ' + msg)
     }
 
+    // ── 常駐示範訪客（與幸運島一致：小橘、阿藍、米粒於大廳環道漫步賞魚，不影響真實群友連線）──
+    const HALL_NPC_SPECS = [
+      { name: '小橘', shirt: '#e07a5f', hair: '#4a3324', acc: '#fde68a', ang: 0.65, rad: 6.7 },
+      { name: '阿藍', shirt: '#3b6998', hair: '#2a221b', acc: '#7dd3fc', ang: 2.35, rad: 7.6 },
+      { name: '米粒', shirt: '#7f5539', hair: '#3d2817', acc: '#fbcfe8', ang: 4.15, rad: 7.1 },
+    ]
+    const HALL_NPC_LINES = ['這隻神仙魚好優雅～', '波塞頓三叉戟氣勢滿分！', '水下焦散光影好療癒', '等一下去看看我的魚缸', '一起來餵群組大缸吧！']
+    const hallNpcs = []
+    for (let i = 0; i < HALL_NPC_SPECS.length; i++) {
+      const sp = HALL_NPC_SPECS[i]
+      const av = createMuseumAvatar(sp.shirt, sp.hair, sp.acc, sp.name, false)
+      const nx = Math.cos(sp.ang) * sp.rad
+      const nz = Math.sin(sp.ang) * sp.rad
+      av.group.position.set(nx, 0, nz)
+      av.group.rotation.y = Math.atan2(-nx, -nz)
+      hallScene.add(av.group)
+      hallNpcs.push({
+        av,
+        x: nx,
+        z: nz,
+        rot: Math.atan2(-nx, -nz),
+        ang: sp.ang,
+        rad: sp.rad,
+        targetAng: sp.ang + 0.55,
+        targetRad: sp.rad,
+        pauseTimer: 1.8 + i * 1.4,
+        bubbleTimer: 4.5 + i * 3.8,
+        walkPhase: i * 1.7,
+        dir: i % 2 === 0 ? 1 : -1,
+      })
+    }
+
     const hallMoteCount = 280
     const motePos = new Float32Array(hallMoteCount * 3)
     const moteSeed = new Float32Array(hallMoteCount * 4)
@@ -3949,9 +4136,15 @@ export const AQUARIUM_HALL_JS = String.raw`
       hallNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1
       hallRay.setFromCamera(hallNdc, hallCam)
       const pHits = hallRay.intersectObjects(pedHitMeshes, false)
+      const portalHits = portalHitMesh ? hallRay.intersectObject(portalHitMesh, false) : []
       const tankHits = hallRay.intersectObject(waterWall, false)
       const pHit = pHits.length && pHits[0].object.userData.memberTank ? pHits[0] : null
+      const exitHit = portalHits.length ? portalHits[0] : null
       const tHit = tankHits.length ? tankHits[0] : null
+      if (exitHit && (!pHit || exitHit.distance <= pHit.distance) && (!tHit || exitHit.distance <= tHit.distance)) {
+        onExitToIsland()
+        return
+      }
       if (pHit && (!tHit || pHit.distance <= tHit.distance)) {
         onOpenPersonalTank(pHit.object.userData.memberTank)
         return
@@ -4063,14 +4256,29 @@ export const AQUARIUM_HALL_JS = String.raw`
         skyDomeMat.uniforms.uTop.value.setRGB(0.04, 0.08, 0.22)
         skyDomeMat.uniforms.uHoriz.value.setRGB(0.14, 0.20, 0.36)
         skyDomeMat.uniforms.uNight.value = 1.0
+        if (portalVistaMat) {
+          portalVistaMat.uniforms.uTop.value.setRGB(0.04, 0.08, 0.22)
+          portalVistaMat.uniforms.uHoriz.value.setRGB(0.14, 0.20, 0.36)
+          portalVistaMat.uniforms.uSea.value.setRGB(0.04, 0.14, 0.26)
+        }
       } else if (dominant === 'dusk') {
         skyDomeMat.uniforms.uTop.value.setRGB(0.28, 0.34, 0.62)
         skyDomeMat.uniforms.uHoriz.value.setRGB(0.95, 0.62, 0.42)
         skyDomeMat.uniforms.uNight.value = 0.15
+        if (portalVistaMat) {
+          portalVistaMat.uniforms.uTop.value.setRGB(0.28, 0.34, 0.62)
+          portalVistaMat.uniforms.uHoriz.value.setRGB(0.95, 0.62, 0.42)
+          portalVistaMat.uniforms.uSea.value.setRGB(0.18, 0.42, 0.56)
+        }
       } else {
         skyDomeMat.uniforms.uTop.value.setRGB(0.23, 0.51, 0.84)
         skyDomeMat.uniforms.uHoriz.value.setRGB(0.82, 0.91, 1.0)
         skyDomeMat.uniforms.uNight.value = 0.0
+        if (portalVistaMat) {
+          portalVistaMat.uniforms.uTop.value.setRGB(0.23, 0.51, 0.84)
+          portalVistaMat.uniforms.uHoriz.value.setRGB(0.82, 0.91, 1.0)
+          portalVistaMat.uniforms.uSea.value.setRGB(0.12, 0.56, 0.66)
+        }
       }
 
       applyArrColor(shaftMat.uniforms.uColor.value, hl.shaftCol)
@@ -4681,6 +4889,13 @@ export const AQUARIUM_HALL_JS = String.raw`
         }
       }
 
+      if (poseidonRevealActive) {
+        poseidonRevealT = Math.min(1, poseidonRevealT + dt * 1.55)
+        const easeOut = 1 - Math.pow(1 - poseidonRevealT, 3)
+        poseidonGlbHolder.position.y = -0.24 * (1 - easeOut)
+        if (poseidonRevealT >= 1) poseidonRevealActive = false
+      }
+
       ringWaterUniforms.uCamPos.value.copy(hallCam.position)
       skyDomeMat.uniforms.uTime.value = wrappedTime
 
@@ -4736,6 +4951,84 @@ export const AQUARIUM_HALL_JS = String.raw`
         }
       }
 
+      // 常駐示範訪客繞行環缸漫步與賞魚氣泡
+      const npcCamX = hallCam.position.x
+      const npcCamZ = hallCam.position.z
+      const npcCamDist = Math.hypot(npcCamX, npcCamZ)
+      for (let i = 0; i < hallNpcs.length; i++) {
+        const n = hallNpcs[i]
+        if (n.pauseTimer > 0) {
+          n.pauseTimer -= dt
+          n.av.legL.rotation.x *= 0.85
+          n.av.legR.rotation.x *= 0.85
+          const lookRot = Math.atan2(-n.x, -n.z)
+          let dRot = lookRot - n.rot
+          while (dRot > Math.PI) dRot -= Math.PI * 2
+          while (dRot < -Math.PI) dRot += Math.PI * 2
+          n.rot += dRot * Math.min(1, dt * 4)
+          if (n.pauseTimer <= 0) {
+            n.targetAng = n.ang + n.dir * (0.45 + Math.random() * 0.75)
+            n.targetRad = 5.9 + Math.random() * 2.8
+          }
+        } else {
+          const tx = Math.cos(n.targetAng) * n.targetRad
+          const tz = Math.sin(n.targetAng) * n.targetRad
+          const ndx = tx - n.x
+          const ndz = tz - n.z
+          const nd = Math.hypot(ndx, ndz)
+          if (nd < 0.25) {
+            n.pauseTimer = 3.2 + Math.random() * 3.0
+          } else {
+            const step = Math.min(nd, 1.55 * dt)
+            const safe = clampHallPos(n.x + (ndx / nd) * step, n.z + (ndz / nd) * step)
+            n.x = safe.x
+            n.z = safe.z
+            n.ang = Math.atan2(n.z, n.x)
+            n.rot = Math.atan2(ndx, ndz)
+            n.walkPhase += dt * 7.5
+            n.av.legL.rotation.x = Math.sin(n.walkPhase) * 0.36
+            n.av.legR.rotation.x = -Math.sin(n.walkPhase) * 0.36
+          }
+        }
+        n.bubbleTimer -= dt
+        if (n.bubbleTimer <= 0) {
+          n.bubbleTimer = 9 + Math.random() * 8
+          showAvatarBubble(n.av, HALL_NPC_LINES[Math.floor(Math.random() * HALL_NPC_LINES.length)], 3200)
+        }
+        if (n.av.waveTimer > 0) {
+          n.av.waveTimer = Math.max(0, n.av.waveTimer - dt)
+          n.av.armR.rotation.z = -2.1 + Math.sin(nowPerf * 0.018) * 0.4
+        } else {
+          n.av.armR.rotation.z *= 0.85
+        }
+        n.av.group.position.set(n.x, 0, n.z)
+        n.av.group.rotation.y = n.rot
+
+        const sDx = n.x - npcCamX
+        const sDz = n.z - npcCamZ
+        const sSq = sDx * sDx + sDz * sDz
+        let nT = sSq > 1e-6 ? -(npcCamX * sDx + npcCamZ * sDz) / sSq : 0
+        nT = Math.max(0, Math.min(1, nT))
+        const nLine = Math.hypot(npcCamX + sDx * nT, npcCamZ + sDz * nT)
+        const nOccl = nT > 0.05 && nT < 0.95 && nLine < 3.9 && Math.hypot(sDx, sDz) > npcCamDist
+        if (n.av.tagEl) {
+          tmpProj.set(n.x, 1.62, n.z).project(hallCam)
+          if (!nOccl && tmpProj.z <= 1 && tmpProj.z >= -1) {
+            n.av.tagEl.style.display = 'block'
+            n.av.tagEl.style.transform = 'translate(-50%, -100%) translate(' + ((tmpProj.x * 0.5 + 0.5) * w).toFixed(1) + 'px,' + ((-tmpProj.y * 0.5 + 0.5) * h).toFixed(1) + 'px)'
+          } else n.av.tagEl.style.display = 'none'
+        }
+        if (n.av.bubbleEl) {
+          if (!nOccl && nowPerf < n.av.bubbleUntil) {
+            tmpProj.set(n.x, 1.92, n.z).project(hallCam)
+            if (tmpProj.z <= 1 && tmpProj.z >= -1) {
+              n.av.bubbleEl.style.display = 'block'
+              n.av.bubbleEl.style.transform = 'translate(-50%, -100%) translate(' + ((tmpProj.x * 0.5 + 0.5) * w).toFixed(1) + 'px,' + ((-tmpProj.y * 0.5 + 0.5) * h).toFixed(1) + 'px)'
+            } else n.av.bubbleEl.style.display = 'none'
+          } else n.av.bubbleEl.style.display = 'none'
+        }
+      }
+
       if (shaders && shaders.hdrPipeline && typeof shaders.hdrPipeline.render === 'function') {
         shaders.hdrPipeline.render(hallScene, hallCam, wrappedTime, currentGrade)
       } else {
@@ -4776,6 +5069,27 @@ export const AQUARIUM_HALL_JS = String.raw`
         pl.el.style.display = 'flex'
         pl.el.style.transform = 'translate(-50%, -100%) translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px)'
       }
+
+      if (portalLabelEl) {
+        const pdx = portalWorldPos.x - camX
+        const pdz = portalWorldPos.z - camZ
+        const pSegSq = pdx * pdx + pdz * pdz
+        let ptClose = pSegSq > 1e-6 ? -(camX * pdx + camZ * pdz) / pSegSq : 0
+        ptClose = Math.max(0, Math.min(1, ptClose))
+        const pLineDist = Math.hypot(camX + pdx * ptClose, camZ + pdz * ptClose)
+        const pOccluded = ptClose > 0.05 && ptClose < 0.95 && pLineDist < R_OCCLUDE && Math.hypot(pdx, pdz) > camDistToCenter
+        tmpProj.set(portalWorldPos.x, portalWorldPos.y, portalWorldPos.z).project(hallCam)
+        if (pOccluded || tmpProj.z > 1 || tmpProj.z < -1) {
+          portalLabelEl.style.display = 'none'
+        } else {
+          const psx = (tmpProj.x * 0.5 + 0.5) * w
+          const psy = (-tmpProj.y * 0.5 + 0.5) * h
+          portalLabelEl.style.display = 'flex'
+          portalLabelEl.style.transform = 'translate(-50%, -100%) translate(' + psx.toFixed(1) + 'px,' + psy.toFixed(1) + 'px)'
+          const nearPortal = Math.hypot(pState.x, pState.z - 12.6) < 2.2
+          portalLabelEl.classList.toggle('near', nearPortal)
+        }
+      }
     }
 
     function dispose() {
@@ -4801,7 +5115,13 @@ export const AQUARIUM_HALL_JS = String.raw`
         }
       }
       hallColumns.length = 0
-      if (labelsHost) labelsHost.innerHTML = ''
+      hallNpcs.length = 0
+      portalHitMesh = null
+      portalLabelEl = null
+      if (labelsHost) {
+        labelsHost.innerHTML = ''
+        if (portalLabelEl) labelsHost.appendChild(portalLabelEl)
+      }
       pedHitMeshes.length = 0
       pedLabels.length = 0
       clamRuntimes.length = 0

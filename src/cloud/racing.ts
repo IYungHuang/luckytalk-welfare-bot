@@ -132,6 +132,7 @@ export interface RaceRoomState {
 	finishedAt: number
 	recordedRound: number
 	players: Record<string, RaceRacer>
+	queuedPlayers?: Record<string, { uid: string; name: string }>
 	finalStandings: RaceStanding[]
 }
 
@@ -148,7 +149,42 @@ export function newRaceRoom(round = 1): RaceRoomState {
 		finishedAt: 0,
 		recordedRound: 0,
 		players: {},
+		queuedPlayers: {},
 		finalStandings: [],
+	}
+}
+
+function promoteQueuedPlayers(room: RaceRoomState, now = Date.now()): void {
+	const queue = room.queuedPlayers
+	if (!queue) return
+	const entries = Object.values(queue)
+	room.queuedPlayers = {}
+	for (const p of entries) {
+		if (!room.players[p.uid] && Object.keys(room.players).length < RACE_MAX_PLAYERS) {
+			const usedColors = new Set(Object.values(room.players).map((r) => r.colorIdx))
+			let colorIdx = 0
+			for (let i = 0; i < RACE_MAX_PLAYERS; i++) {
+				if (!usedColors.has(i)) {
+					colorIdx = i
+					break
+				}
+			}
+			room.players[p.uid] = {
+				uid: p.uid,
+				name: p.name,
+				colorIdx,
+				totalZ: 0,
+				x: 0,
+				speed: 0,
+				steer: 0,
+				nitro: false,
+				lap: 1,
+				finished: false,
+				finishMs: null,
+				updatedAt: now,
+			}
+			if (!room.hostUid) room.hostUid = p.uid
+		}
 	}
 }
 
@@ -162,14 +198,28 @@ export function joinRaceRoom(
 	player: { uid: string; name: string },
 	now = Date.now(),
 ): boolean {
+	room.queuedPlayers ??= {}
 	const existing = room.players[player.uid]
 	if (existing) {
 		existing.name = player.name
 		existing.updatedAt = now
 		if (!room.hostUid) room.hostUid = player.uid
+		delete room.queuedPlayers[player.uid]
+		return true
+	}
+	if (room.status === 'countdown' || room.status === 'racing') {
+		const queuedNewCount = Object.keys(room.queuedPlayers).filter((u) => !room.players[u]).length
+		if (
+			!room.queuedPlayers[player.uid] &&
+			Object.keys(room.players).length + queuedNewCount >= RACE_MAX_PLAYERS
+		) {
+			return false
+		}
+		room.queuedPlayers[player.uid] = { uid: player.uid, name: player.name }
 		return true
 	}
 	if (Object.keys(room.players).length >= RACE_MAX_PLAYERS) return false
+	delete room.queuedPlayers[player.uid]
 	const usedColors = new Set(Object.values(room.players).map((p) => p.colorIdx))
 	let colorIdx = 0
 	for (let i = 0; i < RACE_MAX_PLAYERS; i++) {
@@ -198,6 +248,7 @@ export function joinRaceRoom(
 
 export function leaveRaceRoom(room: RaceRoomState, uid: string): void {
 	delete room.players[uid]
+	if (room.queuedPlayers) delete room.queuedPlayers[uid]
 	const remaining = Object.keys(room.players)
 	if (room.hostUid === uid) {
 		room.hostUid = remaining[0] ?? null
@@ -227,7 +278,9 @@ export function startRace(
 	room: RaceRoomState,
 	starter: { uid: string; name: string },
 	now = Date.now(),
-): void {
+): boolean {
+	if (room.status === 'countdown' || room.status === 'racing') return false
+	promoteQueuedPlayers(room, now)
 	if (!room.players[starter.uid]) {
 		joinRaceRoom(room, starter, now)
 	}
@@ -251,6 +304,7 @@ export function startRace(
 	room.startedAt = room.countdownEndAt
 	room.finishedAt = 0
 	room.finalStandings = []
+	return true
 }
 
 export function advanceRaceClock(room: RaceRoomState, now = Date.now()): void {
@@ -382,6 +436,7 @@ export function resetRaceToLobby(room: RaceRoomState): void {
 		r.finished = false
 		r.finishMs = null
 	}
+	promoteQueuedPlayers(room)
 }
 
 export function formatRaceTime(ms: number | null | undefined): string {

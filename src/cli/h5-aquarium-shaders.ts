@@ -999,9 +999,109 @@ export const AQUARIUM_SHADERS_JS = String.raw`
       return mat
     }
 
+    const AQ_ASSET_CACHE_NAME = 'lt-aquarium-assets-v2'
+    const aqAssetInflight = new Map()
+
+    function fetchCachedAquariumAsset(assetId, onProgress) {
+      const url = '/api/arcade/assets/aquarium/' + assetId
+      if (typeof fetch !== 'function') {
+        return Promise.reject(new Error('fetch unavailable'))
+      }
+      const existing = aqAssetInflight.get(url)
+      if (existing) return existing
+      const hasCache = typeof caches !== 'undefined' && caches && typeof caches.open === 'function'
+
+      const fetchAndCache = (cacheObj) => {
+        return fetch(url).then((resp) => {
+          if (!resp || !resp.ok) throw new Error('asset fetch failed: ' + assetId)
+          const ct = (resp.headers && resp.headers.get && resp.headers.get('content-type')) || 'application/octet-stream'
+          const etag = (resp.headers && resp.headers.get && resp.headers.get('etag')) || ''
+          const clRaw = (resp.headers && resp.headers.get && resp.headers.get('content-length')) || ''
+          const total = parseInt(clRaw, 10) || 0
+
+          const storeAndReturn = (buf) => {
+            if (cacheObj && typeof Response !== 'undefined') {
+              try {
+                const hdrs = { 'Content-Type': ct }
+                if (etag) hdrs['ETag'] = etag
+                Promise.resolve(cacheObj.put(url, new Response(buf.slice(0), { status: 200, headers: hdrs }))).catch(() => {})
+              } catch {}
+            }
+            if (onProgress) onProgress(1, false, buf.byteLength, total || buf.byteLength)
+            return { buffer: buf, fromCache: false, contentType: ct }
+          }
+
+          if (onProgress && resp.body && typeof resp.body.getReader === 'function') {
+            const reader = resp.body.getReader()
+            const chunks = []
+            let loaded = 0
+            const pump = () =>
+              reader.read().then((step) => {
+                if (step.done) {
+                  const out = new Uint8Array(loaded)
+                  let off = 0
+                  for (let i = 0; i < chunks.length; i++) {
+                    out.set(chunks[i], off)
+                    off += chunks[i].byteLength
+                  }
+                  return storeAndReturn(out.buffer)
+                }
+                const val = step.value
+                if (val && val.byteLength) {
+                  chunks.push(val)
+                  loaded += val.byteLength
+                  const ratio = total > 0 ? Math.min(0.99, loaded / total) : 0.5
+                  onProgress(ratio, false, loaded, total)
+                }
+                return pump()
+              })
+            return pump()
+          }
+
+          return resp.arrayBuffer().then((buf) => storeAndReturn(buf))
+        })
+      }
+
+      const task = (hasCache
+        ? Promise.resolve(caches.open(AQ_ASSET_CACHE_NAME)).catch(() => null)
+        : Promise.resolve(null)
+      )
+        .then((cacheObj) => {
+          if (!cacheObj) return fetchAndCache(null)
+          return Promise.resolve(cacheObj.match(url))
+            .catch(() => null)
+            .then((hit) => {
+              if (!hit) return fetchAndCache(cacheObj)
+              const ct = (hit.headers && hit.headers.get && hit.headers.get('content-type')) || 'application/octet-stream'
+              const cachedEtag = (hit.headers && hit.headers.get && hit.headers.get('etag')) || ''
+              return hit.arrayBuffer().then((buf) => {
+                if (onProgress) onProgress(1, true, buf.byteLength, buf.byteLength)
+                // 背景非阻塞 ETag 驗證：版本更新時靜默刷新本機快取供下次使用
+                Promise.resolve(fetch(url, { method: 'HEAD' }))
+                  .then((headResp) => {
+                    if (!headResp || !headResp.ok) return
+                    const srvEtag = (headResp.headers && headResp.headers.get && headResp.headers.get('etag')) || ''
+                    if (srvEtag && cachedEtag && srvEtag !== cachedEtag) {
+                      fetchAndCache(cacheObj).catch(() => {})
+                    }
+                  })
+                  .catch(() => {})
+                return { buffer: buf, fromCache: true, contentType: ct }
+              })
+            })
+        })
+        .finally(() => {
+          aqAssetInflight.delete(url)
+        })
+
+      aqAssetInflight.set(url, task)
+      return task
+    }
+
     const canHydrateCc0 =
       typeof fetch === 'function' &&
       typeof Image !== 'undefined' &&
+      typeof Blob !== 'undefined' &&
       typeof URL !== 'undefined' &&
       typeof URL.createObjectURL === 'function'
 
@@ -1009,10 +1109,10 @@ export const AQUARIUM_SHADERS_JS = String.raw`
       if (!canHydrateCc0 || disposed) return
       const texSet = textures[texKey]
       if (!texSet) return
-      Promise.resolve(fetch('/api/arcade/assets/aquarium/' + assetId))
+      fetchCachedAquariumAsset(assetId)
         .then((res) => {
-          if (disposed || !res || !res.ok) return null
-          return res.blob()
+          if (disposed || !res || !res.buffer) return null
+          return new Blob([res.buffer], { type: res.contentType || 'application/octet-stream' })
         })
         .then((blob) => {
           if (disposed || !blob) return
@@ -2295,6 +2395,7 @@ export const AQUARIUM_SHADERS_JS = String.raw`
       patches,
       causticUniforms,
       bindPbrMaps,
+      fetchCachedAquariumAsset,
       disposeGroup: disposeAquariumGroup,
       dispose() {
         disposed = true

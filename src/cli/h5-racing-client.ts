@@ -12786,7 +12786,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     wxLobbyUi() // LIGHT-WX
     const me = getDriver()
     const players = Object.values(roomState.players || {})
+    const queuedList = Object.values(roomState.queuedPlayers || {})
     const joined = Boolean(roomState.players && roomState.players[me.uid])
+    const queued = Boolean(roomState.queuedPlayers && roomState.queuedPlayers[me.uid])
     const baseTheme = TRACK_THEMES[venueOf(roomState.trackId)] || TRACK_THEMES.macau
     const theme = /_pro$/.test(roomState.trackId || '') ? { ...baseTheme, name: baseTheme.name + '・困難' } : baseTheme
 
@@ -12806,7 +12808,11 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     } else if (roomState.status === 'countdown') {
       stEl.textContent = '🚦 準備發車！紅燈全滅後全油門衝刺！'
     } else if (roomState.status === 'racing') {
-      stEl.textContent = joined ? ('🏁 競速中！' + theme.name + '・方向鍵/觸控轉向，空白鍵/🔥 氮氣') : '👀 觀戰模式（等待本局結束即可加入）'
+      stEl.textContent = joined
+        ? ('🏁 競速中！' + theme.name + '・方向鍵/觸控轉向，空白鍵/🔥 氮氣')
+        : (queued
+          ? '👀 觀戰中・已預約下局起跑（本局結束自動排上發車格）'
+          : '👀 觀戰模式（點「預約下局起跑」即可自動參加下一局）')
     } else {
       const allStandings = getAllRacersForStandings()
       const myRank = Math.max(1, allStandings.findIndex((r) => r.uid === me.uid) + 1)
@@ -12827,9 +12833,15 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     }
     const joinBtn = $('race-join')
     if (activeRace) {
-      joinBtn.textContent = joined ? '✅ 比賽中' : '👀 觀戰中'
-      joinBtn.classList.remove('pri')
-      joinBtn.disabled = true
+      if (joined) {
+        joinBtn.textContent = '✅ 比賽中'
+        joinBtn.classList.remove('pri')
+        joinBtn.disabled = true
+      } else {
+        joinBtn.disabled = false
+        joinBtn.textContent = queued ? '✅ 已預約下局（點取消）' : '🙋 預約下局起跑'
+        joinBtn.classList.toggle('pri', !queued)
+      }
     } else {
       joinBtn.disabled = false
       joinBtn.textContent = joined ? '✅ 已就位（點退出）' : '🙋 加入起跑線 (' + players.length + '/6)'
@@ -12880,7 +12892,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
         return '<span style="display:inline-flex;align-items:center;gap:3px;margin-right:8px">' +
           '<span style="width:10px;height:10px;border-radius:50%;background:' + c.hex + ';display:inline-block"></span>' +
           '<b>' + esc(p.name) + (p.uid === me.uid ? ' (你)' : '') + '</b></span>'
-      }).join('')
+      }).join('') + (queuedList.length
+        ? ' ｜ 下局預約：' + queuedList.map((q) => '<b>' + esc(q.name) + (q.uid === me.uid ? ' (你)' : '') + '</b>').join('、')
+        : '')
     } else {
       rosterEl.textContent = '目前尚無車手，直接點「🏁 3-2-1 開跑！」即可單人開戰或揪團競速！'
     }
@@ -15718,8 +15732,9 @@ export const RACING_CLIENT_JS = String.raw`(async () => {
     if (standaloneSolo) { api.toast('單機試玩模式已就緒，直接按開跑！'); return }
     const me = getDriver()
     const joined = Boolean(roomState && roomState.players && roomState.players[me.uid])
-    const res = await api.post(joined ? 'race/leave' : 'race/join')
-    if (!res || !res.ok) api.toast('目前為單機試玩模式（未驗簽）')
+    const queued = Boolean(roomState && roomState.queuedPlayers && roomState.queuedPlayers[me.uid])
+    const res = await api.post((joined || queued) ? 'race/leave' : 'race/join')
+    if (!res || !res.ok) api.toast((res && res.error) ? res.error : '目前為單機試玩模式（未驗簽）')
   }
   $('race-start').onclick = async (e) => {
     e.currentTarget.blur()
