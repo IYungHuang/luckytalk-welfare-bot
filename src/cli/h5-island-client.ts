@@ -120,9 +120,9 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
 
   // ── 浮空群島地形高度與可行走範圍（主島半徑 15.6 m + 3 座衛星島 + 3 座主題天橋）──
   const ISLAND_R = 15.6
-  const POND_X = 2.6, POND_Z = 7.55, POND_R = 2.69
-  const POND_B_X = 6.42, POND_B_Z = 6.02, POND_B_R = 1.71
-  const POND_N_X = 4.80, POND_N_Z = 6.66, POND_N_R = 1.23
+  const POND_X = 3.65, POND_Z = 9.20, POND_R = 2.69
+  const POND_B_X = 7.47, POND_B_Z = 7.67, POND_B_R = 1.71
+  const POND_N_X = 5.85, POND_N_Z = 8.31, POND_N_R = 1.23
   const FEED_STAND_X = -3.85, FEED_STAND_Z = 8.85, FEED_STAND_R = 2.35
   const PIER_HALF_W = 0.72
   const PIER_Z_MIN = POND_Z - POND_R - 0.65
@@ -134,9 +134,9 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     { id: 'homestead', name: '🏡 家園建設島', cx: 22.0, cz: -17.2, r: 8.6, baseY: 1.18, spawnX: 18.6, spawnZ: -14.5 },
   ]
   const SKY_BRIDGES = [
-    { id: 'main_to_gaming', style: 'arcade', islandId: 'gaming', ax: -14.1, az: -2.0, bx: -20.2, bz: -2.9, halfW: 1.35, archH: 0.55, startY: 0.84, endY: 1.02 },
-    { id: 'main_to_aquarium', style: 'aqua', islandId: 'aquarium_isle', ax: 12.1, az: 7.5, bx: 17.2, bz: 10.7, halfW: 1.25, archH: 0.45, startY: 0.84, endY: 0.78 },
-    { id: 'main_to_homestead', style: 'cottage', islandId: 'homestead', ax: 11.2, az: -8.8, bx: 16.2, bz: -12.7, halfW: 1.3, archH: 0.52, startY: 0.86, endY: 1.16 },
+    { id: 'main_to_gaming', style: 'arcade', islandId: 'gaming', ax: -14.77, az: -2.09, bx: -19.71, bz: -2.80, halfW: 1.35, archH: 0.52, startY: 0.82, endY: 1.05 },
+    { id: 'main_to_aquarium', style: 'aqua', islandId: 'aquarium_isle', ax: 12.66, az: 7.90, bx: 16.73, bz: 10.43, halfW: 1.25, archH: 0.44, startY: 0.82, endY: 0.78 },
+    { id: 'main_to_homestead', style: 'cottage', islandId: 'homestead', ax: 11.75, az: -9.19, bx: 15.71, bz: -12.28, halfW: 1.30, archH: 0.50, startY: 0.83, endY: 1.18 },
   ]
   const CONSTRUCTION_PLOTS = [
     { id: 'my_home', islandId: 'homestead', x: 24.0, z: -19.7, w: 4.0, d: 3.4, label: '🏡 我的家（即將開放）', msg: '🏡 預留給未來的「我的家」！屆時可自由擺設多個水族箱與家具' },
@@ -145,31 +145,188 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     { id: 'game_plot', islandId: 'gaming', x: -25.0, z: 0.4, w: 3.6, d: 3.0, label: '🎮 未來遊戲預留地', msg: '🎮 未來新遊戲館預留地！' },
   ]
   function getRegionId(x, z) {
-    if (Math.hypot(x, z) <= ISLAND_R - 0.65) return 'main'
+    if (Math.hypot(x, z) <= ISLAND_R - 0.72) return 'main'
     for (let i = 0; i < SATELLITE_ISLANDS.length; i++) {
       const s = SATELLITE_ISLANDS[i]
-      if (Math.hypot(x - s.cx, z - s.cz) <= s.r - 0.55) return s.id
+      if (Math.hypot(x - s.cx, z - s.cz) <= s.r - 0.65) return s.id
     }
     return 'bridge'
+  }
+  function bridgeThresholdPts(b) {
+    const vx = b.bx - b.ax, vz = b.bz - b.az
+    const len = Math.hypot(vx, vz) || 1
+    const ux = vx / len, uz = vz / len
+    return {
+      main: { x: b.ax - ux * 0.55, z: b.az - uz * 0.55 },
+      sat: { x: b.bx + ux * 0.55, z: b.bz + uz * 0.55 },
+    }
+  }
+  function isNearSkyBridgeMouth(x, z, pad) {
+    const extra = pad !== undefined ? pad : 0.62
+    for (let i = 0; i < SKY_BRIDGES.length; i++) {
+      const b = SKY_BRIDGES[i]
+      const vx = b.bx - b.ax, vz = b.bz - b.az
+      const lenSq = vx * vx + vz * vz || 1
+      const t = ((x - b.ax) * vx + (z - b.az) * vz) / lenSq
+      if (t < -0.26 || t > 1.26) continue
+      const px = b.ax + vx * t, pz = b.az + vz * t
+      if (Math.hypot(x - px, z - pz) <= b.halfW + extra) return true
+    }
+    return false
+  }
+  function isOnPondPier(x, z) {
+    return Math.abs(x - POND_X) <= PIER_HALF_W + 0.18 && z >= PIER_Z_MIN - 0.12 && z <= PIER_Z_MAX + 0.12
   }
   function planArchipelagoRoute(fromX, fromZ, toX, toZ) {
     const rFrom = getRegionId(fromX, fromZ)
     const rTo = getRegionId(toX, toZ)
-    if (rFrom === rTo || rFrom === 'bridge' || rTo === 'bridge') return []
+    if (rTo === 'bridge') {
+      const toSb = skyBridgeSample(toX, toZ, 0.9)
+      if (!toSb) return []
+      const toTh = bridgeThresholdPts(toSb.bridge)
+      if (rFrom === 'bridge') {
+        const curSb = skyBridgeSample(fromX, fromZ, 0.9)
+        if (!curSb || curSb.bridge.id === toSb.bridge.id) return []
+        return [bridgeThresholdPts(curSb.bridge).main, toTh.main]
+      }
+      if (rFrom === 'main') return [toTh.main]
+      if (rFrom === toSb.bridge.islandId) return [toTh.sat]
+      const bOut = SKY_BRIDGES.find((b) => b.islandId === rFrom)
+      if (bOut) {
+        const outTh = bridgeThresholdPts(bOut)
+        return [outTh.sat, outTh.main, toTh.main]
+      }
+      return [toTh.main]
+    }
+    if (rFrom === rTo) return []
     const pts = []
+    if (rFrom === 'bridge') {
+      const curSb = skyBridgeSample(fromX, fromZ, 0.9)
+      const curB = curSb ? curSb.bridge : SKY_BRIDGES[0]
+      const curTh = bridgeThresholdPts(curB)
+      if (rTo === curB.islandId) {
+        pts.push(curTh.sat)
+        return pts
+      }
+      pts.push(curTh.main)
+      if (rTo !== 'main') {
+        const bIn = SKY_BRIDGES.find((b) => b.islandId === rTo)
+        if (bIn) {
+          const inTh = bridgeThresholdPts(bIn)
+          pts.push(inTh.main, inTh.sat)
+        }
+      }
+      return pts
+    }
     if (rFrom !== 'main') {
       const bOut = SKY_BRIDGES.find((b) => b.islandId === rFrom)
       if (bOut) {
-        pts.push({ x: bOut.bx, z: bOut.bz })
-        pts.push({ x: bOut.ax, z: bOut.az })
+        const outTh = bridgeThresholdPts(bOut)
+        pts.push(outTh.sat, outTh.main)
       }
     }
     if (rTo !== 'main') {
       const bIn = SKY_BRIDGES.find((b) => b.islandId === rTo)
       if (bIn) {
-        pts.push({ x: bIn.ax, z: bIn.az })
-        pts.push({ x: bIn.bx, z: bIn.bz })
+        const inTh = bridgeThresholdPts(bIn)
+        pts.push(inTh.main, inTh.sat)
       }
+    }
+    return pts
+  }
+  function routeMainSegmentAroundPond(ax, az, bx, bz) {
+    const northMouth = { x: POND_X, z: PIER_Z_MIN - 0.36 }
+    const southMouth = { x: POND_X, z: PIER_Z_MAX + 0.36 }
+    const nwCorner = { x: POND_X - POND_R - 0.68, z: PIER_Z_MIN - 0.48 }
+    const neCorner = { x: POND_B_X + 0.85, z: POND_B_Z - POND_B_R - 0.68 }
+    const swCorner = { x: POND_X - POND_R - 0.68, z: POND_Z + POND_R + 0.55 }
+    const southEastMid = { x: POND_N_X + 0.45, z: POND_Z + POND_R + 0.45 }
+    const seCorner = { x: POND_B_X + POND_B_R + 0.72, z: POND_B_Z + POND_B_R + 0.42 }
+    const eastClear = { x: POND_B_X + POND_B_R + 0.78, z: POND_B_Z - 0.25 }
+    const segClear = (x0, z0, x1, z1) => {
+      if (Math.abs(x0 - POND_X) < 0.28 && Math.abs(x1 - POND_X) < 0.28) return true
+      for (let k = 1; k < 16; k++) {
+        const uu = k / 16
+        const sx = x0 + (x1 - x0) * uu
+        const sz = z0 + (z1 - z0) * uu
+        if (pondSignedDist(sx, sz) < 0.32) return false
+        if (Math.abs(sx - POND_X) < PIER_HALF_W + 0.24 && sz > PIER_Z_MIN - 0.12 && sz < PIER_Z_MAX + 0.12) return false
+      }
+      return true
+    }
+    let cutsPond = false
+    for (let s = 1; s < 16; s++) {
+      const u = s / 16
+      const sx = ax + (bx - ax) * u
+      const sz = az + (bz - az) * u
+      if (pondSignedDist(sx, sz) < 0.32) { cutsPond = true; break }
+      if (Math.abs(sx - POND_X) < PIER_HALF_W + 0.24 && sz > PIER_Z_MIN - 0.12 && sz < PIER_Z_MAX + 0.12) { cutsPond = true; break }
+    }
+    if (!cutsPond) return []
+    const cands = [
+      [northMouth, southMouth],
+      [southMouth, northMouth],
+      [nwCorner],
+      [neCorner],
+      [eastClear],
+      [seCorner],
+      [nwCorner, neCorner],
+      [neCorner, nwCorner],
+      [nwCorner, swCorner],
+      [swCorner, nwCorner],
+      [neCorner, eastClear],
+      [eastClear, neCorner],
+      [southEastMid, seCorner],
+      [seCorner, southEastMid],
+      [swCorner, southEastMid, seCorner],
+      [seCorner, southEastMid, swCorner],
+    ]
+    let best = null, bestLen = Infinity
+    for (let ci = 0; ci < cands.length; ci++) {
+      const wp = cands[ci]
+      let ok = true, len = 0, px = ax, pz = az
+      for (let wi = 0; wi < wp.length; wi++) {
+        const p = wp[wi]
+        if (Math.hypot(p.x, p.z) > ISLAND_R - 0.85) { ok = false; break }
+        if (!segClear(px, pz, p.x, p.z)) { ok = false; break }
+        len += Math.hypot(p.x - px, p.z - pz)
+        px = p.x; pz = p.z
+      }
+      if (ok && segClear(px, pz, bx, bz)) {
+        len += Math.hypot(bx - px, bz - pz)
+        if (len < bestLen) { bestLen = len; best = wp }
+      }
+    }
+    return best ? best.map((p) => ({ x: p.x, z: p.z })) : []
+  }
+  function planIslandWalkRoute(fromX, fromZ, toX, toZ) {
+    const northMouth = { x: POND_X, z: PIER_Z_MIN - 0.36 }
+    const southMouth = { x: POND_X, z: PIER_Z_MAX + 0.36 }
+    const pts = []
+    let curX = fromX, curZ = fromZ
+    const rTo = getRegionId(toX, toZ)
+    // 1. 若出發點正在池塘拱橋上且終點不在橋上：先順著橋面中心線離開橋頭，避免橫向撞上欄杆卡死
+    if (isOnPondPier(curX, curZ) && !isOnPondPier(toX, toZ)) {
+      const goSouth = rTo === 'main' && toZ > POND_Z + 0.6 && Math.abs(toX - POND_X) < 4.2
+      const exitPt = goSouth ? southMouth : northMouth
+      pts.push({ x: exitPt.x, z: exitPt.z })
+      curX = exitPt.x
+      curZ = exitPt.z
+    }
+    // 2. 跨島或點在天橋上：若出發於主島，必須先繞開 8 字池塘與木橋護欄，再走向第一個天橋口
+    const cross = planArchipelagoRoute(curX, curZ, toX, toZ)
+    if (cross.length > 0) {
+      if (getRegionId(curX, curZ) === 'main') {
+        const detour = routeMainSegmentAroundPond(curX, curZ, cross[0].x, cross[0].z)
+        for (let i = 0; i < detour.length; i++) pts.push(detour[i])
+      }
+      for (let i = 0; i < cross.length; i++) pts.push(cross[i])
+      return pts
+    }
+    // 3. 主島同島移動：檢查直線是否切入池塘或池塘拱橋護欄，並選最短安全繞行路徑
+    if (getRegionId(curX, curZ) === 'main' && rTo === 'main' && !isOnPondPier(toX, toZ)) {
+      const detour = routeMainSegmentAroundPond(curX, curZ, toX, toZ)
+      for (let i = 0; i < detour.length; i++) pts.push(detour[i])
     }
     return pts
   }
@@ -179,15 +336,19 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
       const b = SKY_BRIDGES[i]
       const vx = b.bx - b.ax, vz = b.bz - b.az
       const lenSq = vx * vx + vz * vz
-      const len = Math.sqrt(lenSq) || 1
       const t = ((x - b.ax) * vx + (z - b.az) * vz) / lenSq
-      if (t < -0.18 || t > 1.18) continue
+      if (t < -0.28 || t > 1.28) continue
       const px = b.ax + vx * t, pz = b.az + vz * t
       const perp = Math.hypot(x - px, z - pz)
-      if (perp <= b.halfW + extra) {
+      const flare = (t < 0.14 ? smoothstep(0.14, -0.20, t) : t > 0.86 ? smoothstep(0.86, 1.20, t) : 0) * 1.15
+      if (perp <= b.halfW + flare + extra) {
         const u = Math.max(0, Math.min(1, t))
-        const y = b.startY * (1 - u) + b.endY * u + Math.sin(u * Math.PI) * b.archH
-        return { bridge: b, u, perp, y, px, pz }
+        const deckY = b.startY * (1 - u) + b.endY * u + Math.sin(u * Math.PI) * b.archH
+        const rampIn = t < 0 ? Math.max(0, 1 + t / 0.24) : t > 1 ? Math.max(0, 1 - (t - 1) / 0.24) : 1
+        const flareFade = perp > b.halfW ? Math.max(0, 1 - (perp - b.halfW) / Math.max(0.01, flare + Math.max(0, extra))) : 1
+        const w = rampIn * flareFade
+        const y = w >= 0.999 ? deckY : terrainHeightAt(x, z) * (1 - w) + deckY * w
+        return { bridge: b, t, u, perp, flare, y, px, pz }
       }
     }
     return null
@@ -214,10 +375,7 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     const base = 0.88 * (1 - u) + 0.84 * u
     return base + Math.sin(u * Math.PI) * 0.38
   }
-  function heightAt(x, z) {
-    if (Math.abs(x - POND_X) <= 0.96 && z >= PIER_Z_MIN && z <= PIER_Z_MAX) return bridgeDeckY(z)
-    const sb = skyBridgeSample(x, z, 0.05)
-    if (sb) return sb.y
+  function terrainHeightAt(x, z) {
     const sat = findSatelliteIsland(x, z)
     if (sat) {
       const dr = Math.hypot(x - sat.cx, z - sat.cz)
@@ -236,6 +394,17 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     h = h * (1.0 - plazaFlat * 0.85) + 0.96 * (plazaFlat * 0.85)
     h = h * (1.0 - rimBlend) + 0.80 * rimBlend
     return h
+  }
+  for (let _bi = 0; _bi < SKY_BRIDGES.length; _bi++) {
+    const _b = SKY_BRIDGES[_bi]
+    _b.startY = terrainHeightAt(_b.ax, _b.az) + 0.03
+    _b.endY = terrainHeightAt(_b.bx, _b.bz) + 0.03
+  }
+  function heightAt(x, z) {
+    if (Math.abs(x - POND_X) <= 0.96 && z >= PIER_Z_MIN && z <= PIER_Z_MAX) return bridgeDeckY(z)
+    const sb = skyBridgeSample(x, z, 0.05)
+    if (sb) return sb.y
+    return terrainHeightAt(x, z)
   }
   // 靜態圓形碰撞體 [x, z, radius]：防止玩家、NPC、小動物與星幣穿模噴泉／地標／樹幹／路燈
   const STATIC_OBSTACLES = [
@@ -283,11 +452,11 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     if (typeof SATELLITE_ISLANDS !== 'undefined') {
       for (let i = 0; i < SATELLITE_ISLANDS.length; i++) {
         const s = SATELLITE_ISLANDS[i]
-        if (Math.hypot(x - s.cx, z - s.cz) <= s.r - 0.9) return true
+        if (Math.hypot(x - s.cx, z - s.cz) <= s.r - 0.65) return true
       }
     }
     if (pondSignedDist(x, z) < 0.34) return false
-    return Math.hypot(x, z) <= ISLAND_R - 0.98
+    return Math.hypot(x, z) <= ISLAND_R - 0.72
   }
 `
 
@@ -453,14 +622,17 @@ const ISLAND_CLIENT_BODY = String.raw`
     baseYard.sphere([Math.cos(a) * (ISLAND_R + 0.50), 0.27, Math.sin(a) * (ISLAND_R + 0.50)], 0.072, '#c9943d', [1, 0.75, 1], null, 0.14)
   }
 
-  // 76 瓣垂墜圓潤苔綠草皮唇緣
+  // 76 瓣垂墜圓潤苔綠草皮唇緣（避開 3 座跨島天橋橋口，絕不穿模橋面）
   const turfCols = ['#587c2f', '#668c39', '#496a25']
   for (let i = 0; i < 76; i++) {
     const a = (i / 76) * Math.PI * 2
     const rr = ISLAND_R - 0.22 + (hash2(i, 41) - 0.5) * 0.22
+    const wx = Math.cos(a) * rr
+    const wz = Math.sin(a) * rr
+    if (isNearSkyBridgeMouth(wx, wz, 0.65)) continue
     const sc = 0.85 + hash2(i, 19) * 0.35
     baseYard.sphere(
-      [Math.cos(a) * rr, 0.68 + (hash2(i, 23) - 0.5) * 0.10, Math.sin(a) * rr],
+      [wx, 0.68 + (hash2(i, 23) - 0.5) * 0.10, wz],
       0.68,
       turfCols[i % 3],
       [1.18 * sc, 0.68 * sc, 1.05 * sc],
@@ -548,14 +720,14 @@ const ISLAND_CLIENT_BODY = String.raw`
     for (let i = 1; i <= count; i++) {
       const u = i / (count + 1)
       const px = tx * u + Math.sin(u * 5.0) * 0.25, pz = tz * u
-      if (Math.hypot(px - POND_X, pz - POND_Z) < POND_R + 0.4) continue
+      if (pondSignedDist(px, pz) < 0.45) continue
       const sRad = 0.46 + (i % 2) * 0.1
       const sTopY = heightAt(px, pz) + 0.10
       baseYard.cyl([px, heightAt(px, pz) + 0.03, pz], 0.42 + (i % 2) * 0.1, sRad, 0.14, 9, stoneCols[i % 3], [0, i * 1.2, 0], 0.32)
       steppingStones.push([px, pz, sRad, sTopY])
     }
   }
-  ;[[-11.8, -1.7, 7], [9.8, 6.2, 7], [9.4, -7.2, 7], [7.5, 1.3, 7], [-4.3, 6.3, 6], [0, -7.8, 7], [POND_X, PIER_Z_MIN - 0.25, 4]].forEach(([x, z, c]) => addSteppingPath(x, z, c))
+  ;[[-14.1, -2.0, 8], [12.0, 7.5, 8], [11.1, -8.7, 8], [7.5, 1.3, 7], [-4.3, 6.3, 6], [0, -7.8, 7], [POND_X, PIER_Z_MIN - 0.35, 5]].forEach(([x, z, c]) => addSteppingPath(x, z, c))
 
   // 8 字型雙池塘鵝卵石岸邊（自動略過交界連通腰部與南北兩側木橋口）
   for (let i = 0; i < 32; i++) {
@@ -574,6 +746,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     baseYard.rock([px, heightAt(px, pz) + 0.08, pz], 0.32, stoneCols[i % 3], [1.12, 0.62, 0.92], [0.2, -a, 0.1], 0.38)
   }
   for (const [mx, mz] of [[-2.9, 5.0], [2.2, 4.1], [-4.9, -2.5], [5.3, -2.1], [-2.2, -5.4], [2.3, -5.6]]) {
+    if (pondSignedDist(mx, mz) < 0.48) continue
     const my = heightAt(mx, mz)
     baseYard.cyl([mx, my + 0.12, mz], 0.06, 0.08, 0.24, 7, '#e8dcc6', null, 0.3)
     baseYard.sphere([mx, my + 0.26, mz], 0.18, '#c94c38', [1.1, 0.72, 1.1], null, 0.25)
@@ -588,6 +761,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   ]
   const wfColors = ['#e5989b', '#e8c468', '#ece2cf', '#8db8d9']
   flowerSpots.forEach(([fx, fz], idx) => {
+    if (pondSignedDist(fx, fz) < 0.48) return
     const fy = heightAt(fx, fz) + 0.02
     for (let f = 0; f < 4; f++) {
       const fa = (f / 4) * Math.PI * 2 + idx * 0.5
@@ -634,7 +808,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     let x = tPos.getX(i), z = tPos.getZ(i)
     const r = Math.hypot(x, z)
     if (r > ISLAND_R - 0.15) { x = (x / r) * (ISLAND_R - 0.15); z = (z / r) * (ISLAND_R - 0.15); tPos.setX(i, x); tPos.setZ(i, z) }
-    tPos.setY(i, heightAt(x, z))
+    tPos.setY(i, terrainHeightAt(x, z))
     const n = fbm(x * 0.35, z * 0.35, 3)
     cTmp.copy(mCol1).lerp(mCol2, n * 0.85)
     if (r < 3.15) cTmp.lerp(plazaCol, (1.0 - smoothstep(2.2, 3.15, r)) * 0.90)
@@ -671,10 +845,10 @@ const ISLAND_CLIENT_BODY = String.raw`
       const a = (i / ringCnt) * Math.PI * 2 + si * 0.4
       const rr = sr * (0.94 + (hash2(i, si + 3) - 0.5) * 0.08)
       sy.rock(
-        [sat.cx + Math.cos(a) * rr, by - 0.62 + (hash2(si, i) - 0.5) * 0.14, sat.cz + Math.sin(a) * rr],
+        [sat.cx + Math.cos(a) * rr, by - 0.88 + (hash2(si, i) - 0.5) * 0.12, sat.cz + Math.sin(a) * rr],
         0.78,
         satRockCols[(i + si) % satRockCols.length],
-        [1.35, 1.05, 1.2],
+        [1.32, 0.88, 1.16],
         [0.12, -a, 0.08],
         0.44
       )
@@ -700,13 +874,16 @@ const ISLAND_CLIENT_BODY = String.raw`
       const a = (i / rivetCnt) * Math.PI * 2
       sy.sphere([sat.cx + Math.cos(a) * (sr + 0.36), by - 0.54, sat.cz + Math.sin(a) * (sr + 0.36)], 0.065, '#c9943d', [1, 0.75, 1], null, 0.14)
     }
-    // 苔綠垂墜草唇
+    // 苔綠垂墜草唇（避開跨島天橋橋口，絕不穿模橋面）
     const lipCnt = Math.max(30, Math.round(sr * 4.5))
     for (let i = 0; i < lipCnt; i++) {
       const a = (i / lipCnt) * Math.PI * 2
       const rr = sr - 0.18 + (hash2(i, 41 + si) - 0.5) * 0.16
+      const wx = sat.cx + Math.cos(a) * rr
+      const wz = sat.cz + Math.sin(a) * rr
+      if (isNearSkyBridgeMouth(wx, wz, 0.65)) continue
       const sc = 0.8 + hash2(i, 19 + si) * 0.28
-      sy.sphere([sat.cx + Math.cos(a) * rr, by - 0.16, sat.cz + Math.sin(a) * rr], 0.58, satTurfCols[i % 3], [1.14 * sc, 0.64 * sc, 1.02 * sc], null, 0.36)
+      sy.sphere([wx, by - 0.24, wz], 0.58, satTurfCols[i % 3], [1.14 * sc, 0.64 * sc, 1.02 * sc], null, 0.36)
     }
     const baseSatMesh = new THREE.Mesh(sy.finish(), vertexClayMat)
     baseSatMesh.castShadow = true; baseSatMesh.receiveShadow = true
@@ -727,7 +904,7 @@ const ISLAND_CLIENT_BODY = String.raw`
       const lr = Math.hypot(lx, lz)
       if (lr > sr - 0.12) { lx = (lx / lr) * (sr - 0.12); lz = (lz / lr) * (sr - 0.12); sp.setX(i, lx); sp.setZ(i, lz) }
       const wx = sat.cx + lx, wz = sat.cz + lz
-      sp.setY(i, heightAt(wx, wz))
+      sp.setY(i, terrainHeightAt(wx, wz))
       tmpC.copy(satC1).lerp(satC2, fbm(wx * 0.35, wz * 0.35, 3) * 0.85)
       scArr[i * 3] = tmpC.r; scArr[i * 3 + 1] = tmpC.g; scArr[i * 3 + 2] = tmpC.b
     }
@@ -753,23 +930,36 @@ const ISLAND_CLIENT_BODY = String.raw`
     const steps = 11
 
     if (b.style === 'arcade') {
-      // 🌈 彩虹嘉年華木棧吊橋：跳色木板＋奶油白木樁＋垂墜繩索＋紙藝三角彩旗＋暖黃燈球
+      // 🌈 彩虹嘉年華木棧吊橋：主題橋台踏階＋跳色木板＋奶油白木樁＋垂墜繩索＋紙藝三角彩旗＋暖黃燈球
       const ropeMat = new THREE.MeshStandardMaterial({ color: '#c9a66b', roughness: 0.85 })
       const postMat = new THREE.MeshStandardMaterial({ color: '#f4efe6', roughness: 0.65 })
       const globeMat = new THREE.MeshStandardMaterial({ color: '#fff7d6', emissive: '#fbbf24', emissiveIntensity: 0.9, roughness: 0.25 })
+      const abutMat = new THREE.MeshStandardMaterial({ color: '#e6dcc8', roughness: 0.78 })
       if (typeof regNightGlow === 'function') regNightGlow(globeMat, 2.2, 0.35, 1.3)
+      for (const endU of [0, 1]) {
+        const ex = b.ax + dx * endU, ez = b.az + dz * endU
+        const ey = endU === 0 ? b.startY : b.endY
+        const sill = new THREE.Mesh(new THREE.BoxGeometry(b.halfW * 2.18, 0.16, 0.62), abutMat)
+        sill.position.set(ex, ey - 0.08, ez); sill.rotation.y = yaw; sill.castShadow = true; sill.receiveShadow = true
+        const corbel = new THREE.Mesh(new THREE.BoxGeometry(b.halfW * 1.92, 0.38, 0.54), postMat)
+        const cu = endU === 0 ? 0.06 : 0.94
+        corbel.position.set(b.ax + dx * cu, ey - 0.34, b.az + dz * cu); corbel.rotation.y = yaw
+        bg.add(sill, corbel)
+      }
       for (let i = 0; i <= steps; i++) {
         const u = i / steps
         const px = b.ax + dx * u, pz = b.az + dz * u
         const py = b.startY * (1 - u) + b.endY * u + Math.sin(u * Math.PI) * b.archH
-        const plank = new THREE.Mesh(
-          new THREE.BoxGeometry(b.halfW * 2.02, 0.14, (len / steps) * 0.86),
-          new THREE.MeshStandardMaterial({ color: arcadePlankCols[i % arcadePlankCols.length], roughness: 0.62 })
-        )
-        plank.position.set(px, py - 0.06, pz)
-        plank.rotation.y = yaw
-        plank.castShadow = true; plank.receiveShadow = true
-        bg.add(plank)
+        if (i >= 1 && i <= steps - 1) {
+          const plank = new THREE.Mesh(
+            new THREE.BoxGeometry(b.halfW * 2.02, 0.14, (len / steps) * 0.86),
+            new THREE.MeshStandardMaterial({ color: arcadePlankCols[i % arcadePlankCols.length], roughness: 0.62 })
+          )
+          plank.position.set(px, py - 0.06, pz)
+          plank.rotation.y = yaw
+          plank.castShadow = true; plank.receiveShadow = true
+          bg.add(plank)
+        }
         if (i === 0 || i === 3 || i === 8 || i === steps) {
           for (const side of [-1, 1]) {
             const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.88, 8), postMat)
@@ -807,26 +997,40 @@ const ISLAND_CLIENT_BODY = String.raw`
         }
       }
     } else if (b.style === 'aqua') {
-      // 💎 晶藍玻璃×白珊瑚石拱橋：珊瑚白石肋＋半透明水藍玻璃橋面＋珍珠發光球燈
+      // 💎 晶藍玻璃×白珊瑚石拱橋：主題橋台踏階＋珊瑚白石肋＋半透明水藍玻璃橋面＋珍珠發光球燈
       const stoneMat = new THREE.MeshStandardMaterial({ color: '#efeae0', roughness: 0.72 })
       const glassDeckMat = new THREE.MeshPhysicalMaterial({ color: '#7dd3fc', roughness: 0.12, metalness: 0.08, transparent: true, opacity: 0.68 })
       const railMat = new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.42 })
       const pearlMat = new THREE.MeshStandardMaterial({ color: '#e0f2fe', emissive: '#38bdf8', emissiveIntensity: 0.95, roughness: 0.18 })
       if (typeof regNightGlow === 'function') regNightGlow(pearlMat, 2.3, 0.4, 1.35)
+      for (const endU of [0, 1]) {
+        const ex = b.ax + dx * endU, ez = b.az + dz * endU
+        const ey = endU === 0 ? b.startY : b.endY
+        const sill = new THREE.Mesh(new THREE.BoxGeometry(b.halfW * 2.18, 0.16, 0.62), stoneMat)
+        sill.position.set(ex, ey - 0.08, ez); sill.rotation.y = yaw; sill.castShadow = true; sill.receiveShadow = true
+        const corbel = new THREE.Mesh(new THREE.BoxGeometry(b.halfW * 1.92, 0.38, 0.54), stoneMat)
+        const cu = endU === 0 ? 0.06 : 0.94
+        corbel.position.set(b.ax + dx * cu, ey - 0.34, b.az + dz * cu); corbel.rotation.y = yaw
+        bg.add(sill, corbel)
+      }
       for (let i = 0; i <= steps; i++) {
         const u = i / steps
         const px = b.ax + dx * u, pz = b.az + dz * u
         const py = b.startY * (1 - u) + b.endY * u + Math.sin(u * Math.PI) * b.archH
-        const panel = new THREE.Mesh(new THREE.BoxGeometry(b.halfW * 1.9, 0.10, (len / steps) * 0.96), glassDeckMat)
-        panel.position.set(px, py - 0.05, pz)
-        panel.rotation.y = yaw
-        panel.receiveShadow = true
-        bg.add(panel)
+        if (i >= 1 && i <= steps - 1) {
+          const panel = new THREE.Mesh(new THREE.BoxGeometry(b.halfW * 1.9, 0.10, (len / steps) * 0.96), glassDeckMat)
+          panel.position.set(px, py - 0.05, pz)
+          panel.rotation.y = yaw
+          panel.receiveShadow = true
+          bg.add(panel)
+        }
         for (const side of [-1, 1]) {
-          const curb = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, (len / steps) * 1.02), stoneMat)
-          curb.position.set(px + nx * side * b.halfW, py - 0.01, pz + nz * side * b.halfW)
-          curb.rotation.y = yaw
-          bg.add(curb)
+          if (i >= 1 && i <= steps - 1) {
+            const curb = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, (len / steps) * 1.02), stoneMat)
+            curb.position.set(px + nx * side * b.halfW, py - 0.01, pz + nz * side * b.halfW)
+            curb.rotation.y = yaw
+            bg.add(curb)
+          }
           if (i % 3 === 0 || i === steps) {
             const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.105, 0.76, 10), stoneMat)
             pillar.position.set(px + nx * side * (b.halfW + 0.04), py + 0.36, pz + nz * side * (b.halfW + 0.04))
@@ -848,30 +1052,43 @@ const ISLAND_CLIENT_BODY = String.raw`
           const pz = b.az + dz * u + nz * side * (b.halfW + 0.04)
           const py = b.startY * (1 - u) + b.endY * u + Math.sin(u * Math.PI) * b.archH
           topPts.push(new THREE.Vector3(px, py + 0.68, pz))
-          archPts.push(new THREE.Vector3(px, py - 0.18 - Math.sin(u * Math.PI) * 0.48, pz))
+          archPts.push(new THREE.Vector3(px, py - 0.26 - Math.sin(u * Math.PI) * 0.42, pz))
         }
         bg.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(topPts), 18, 0.048, 8, false), railMat))
         bg.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(archPts), 18, 0.095, 8, false), stoneMat))
       }
     } else {
-      // 🏡 溫潤原木×鵝卵石花園拱橋：砂岩鵝卵石鋪面＋胡桃原木弧欄＋迷你花槽小花＋琥珀庭園燈
+      // 🏡 溫潤原木×鵝卵石花園拱橋：主題橋台踏階＋砂岩鵝卵石鋪面＋胡桃原木弧欄＋迷你花槽小花＋琥珀庭園燈
       const cobbleCols = ['#d7c9b0', '#c4b195', '#e2d7c2']
       const woodMat = new THREE.MeshStandardMaterial({ color: '#6b4730', roughness: 0.78 })
       const planterMat = new THREE.MeshStandardMaterial({ color: '#b4744f', roughness: 0.75 })
       const lanternMat = new THREE.MeshStandardMaterial({ color: '#fef3c7', emissive: '#f59e0b', emissiveIntensity: 0.92, roughness: 0.25 })
+      const sillMat = new THREE.MeshStandardMaterial({ color: '#c4b195', roughness: 0.86 })
       if (typeof regNightGlow === 'function') regNightGlow(lanternMat, 2.3, 0.35, 1.35)
+      for (const endU of [0, 1]) {
+        const ex = b.ax + dx * endU, ez = b.az + dz * endU
+        const ey = endU === 0 ? b.startY : b.endY
+        const sill = new THREE.Mesh(new THREE.BoxGeometry(b.halfW * 2.18, 0.16, 0.62), sillMat)
+        sill.position.set(ex, ey - 0.08, ez); sill.rotation.y = yaw; sill.castShadow = true; sill.receiveShadow = true
+        const corbel = new THREE.Mesh(new THREE.BoxGeometry(b.halfW * 1.92, 0.38, 0.54), woodMat)
+        const cu = endU === 0 ? 0.06 : 0.94
+        corbel.position.set(b.ax + dx * cu, ey - 0.34, b.az + dz * cu); corbel.rotation.y = yaw
+        bg.add(sill, corbel)
+      }
       for (let i = 0; i <= steps; i++) {
         const u = i / steps
         const px = b.ax + dx * u, pz = b.az + dz * u
         const py = b.startY * (1 - u) + b.endY * u + Math.sin(u * Math.PI) * b.archH
-        const slab = new THREE.Mesh(
-          new THREE.BoxGeometry(b.halfW * 2.02, 0.18, (len / steps) * 0.96),
-          new THREE.MeshStandardMaterial({ color: cobbleCols[i % 3], roughness: 0.88 })
-        )
-        slab.position.set(px, py - 0.08, pz)
-        slab.rotation.y = yaw
-        slab.castShadow = true; slab.receiveShadow = true
-        bg.add(slab)
+        if (i >= 1 && i <= steps - 1) {
+          const slab = new THREE.Mesh(
+            new THREE.BoxGeometry(b.halfW * 2.02, 0.18, (len / steps) * 0.96),
+            new THREE.MeshStandardMaterial({ color: cobbleCols[i % 3], roughness: 0.88 })
+          )
+          slab.position.set(px, py - 0.08, pz)
+          slab.rotation.y = yaw
+          slab.castShadow = true; slab.receiveShadow = true
+          bg.add(slab)
+        }
         for (const side of [-1, 1]) {
           if (i % 3 === 0 || i === steps) {
             const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.82, 0.14), woodMat)
@@ -1100,17 +1317,17 @@ const ISLAND_CLIENT_BODY = String.raw`
   // ── 動態建設障礙物與平滑繞障滑行解算（嚴密防護噴泉／地標／8字池塘／貫通拱橋護欄）──
   const dynamicObstacles = [
     { x: 9.9, z: -1.8, r: 1.15, active: () => Boolean(save.upgrades && save.upgrades.ferris) },
-    { x: -0.85, z: 7.55, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
-    { x: 8.68, z: 5.75, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
-    { x: -0.55, z: 10.28, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
+    { x: POND_X - 3.45, z: POND_Z, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
+    { x: POND_B_X + 2.26, z: POND_B_Z - 0.27, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
+    { x: POND_X - 3.15, z: POND_Z + 2.40, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
   ]
   function resolveWalkStep(curX, curZ, nextX, nextZ, pad, steerAround, customMaxR) {
     const p = pad !== undefined ? pad : 0.24
     let x = nextX, z = nextZ
     const maxR = customMaxR !== undefined ? customMaxR : (ISLAND_R - 1.15)
-    const wasOnBridge = Math.abs(curX - POND_X) <= PIER_HALF_W + 0.10 && curZ >= PIER_Z_MIN - 0.15 && curZ <= PIER_Z_MAX + 0.15
-    const enteringNorth = curZ <= PIER_Z_MIN + 0.35 && Math.abs(x - POND_X) <= PIER_HALF_W && z >= PIER_Z_MIN
-    const enteringSouth = curZ >= PIER_Z_MAX - 0.35 && Math.abs(x - POND_X) <= PIER_HALF_W && z <= PIER_Z_MAX
+    const wasOnBridge = Math.abs(curX - POND_X) <= PIER_HALF_W + 0.05 && curZ >= PIER_Z_MIN - 0.14 && curZ <= PIER_Z_MAX + 0.14
+    const enteringNorth = curZ <= PIER_Z_MIN + 0.06 && Math.abs(curX - POND_X) <= PIER_HALF_W + 0.08 && Math.abs(x - POND_X) <= PIER_HALF_W + 0.08 && z >= PIER_Z_MIN - 0.12
+    const enteringSouth = curZ >= PIER_Z_MAX - 0.06 && Math.abs(curX - POND_X) <= PIER_HALF_W + 0.08 && Math.abs(x - POND_X) <= PIER_HALF_W + 0.08 && z <= PIER_Z_MAX + 0.12
     const onBridgeZone = wasOnBridge || enteringNorth || enteringSouth
     for (let iter = 0; iter < 3; iter++) {
       for (let i = 0; i < STATIC_OBSTACLES.length; i++) {
@@ -1149,10 +1366,16 @@ const ISLAND_CLIENT_BODY = String.raw`
           z = dob.z + ((d < 0.001 ? 0 : dz) / cd) * minR
         }
       }
-      if (onBridgeZone && z > PIER_Z_MIN + 0.25 && z < PIER_Z_MAX - 0.25) {
-        if (x < POND_X - PIER_HALF_W) x = POND_X - PIER_HALF_W
-        if (x > POND_X + PIER_HALF_W) x = POND_X + PIER_HALF_W
+      if (onBridgeZone && Math.abs(x - POND_X) <= PIER_HALF_W + 0.08 && z >= PIER_Z_MIN - 0.22 && z <= PIER_Z_MAX + 0.22) {
+        if (z > PIER_Z_MIN + 0.18 && z < PIER_Z_MAX - 0.18) {
+          if (x < POND_X - (PIER_HALF_W - 0.04)) x = POND_X - (PIER_HALF_W - 0.04)
+          if (x > POND_X + (PIER_HALF_W - 0.04)) x = POND_X + (PIER_HALF_W - 0.04)
+        }
       } else {
+        if (z > PIER_Z_MIN + 0.16 && z < PIER_Z_MAX - 0.16 && Math.abs(x - POND_X) < PIER_HALF_W + p * 0.6) {
+          const pushX = PIER_HALF_W + p * 0.6
+          x = curX < POND_X ? POND_X - pushX : POND_X + pushX
+        }
         const minD = 0.34 + p * 0.25
         const pd = pondSignedDist(x, z)
         if (pd < minD) {
@@ -1163,6 +1386,13 @@ const ISLAND_CLIENT_BODY = String.raw`
           const push = minD - pd
           x += (gx / gl) * push
           z += (gz / gl) * push
+          if (steerAround && iter === 0) {
+            const tx = -gz / gl, tz = gx / gl
+            const vx = nextX - curX, vz = nextZ - curZ
+            const sgn = vx * tx + vz * tz >= 0 ? 1 : -1
+            x += tx * sgn * 0.15
+            z += tz * sgn * 0.15
+          }
         }
       }
       const rr = Math.hypot(x, z)
@@ -1172,43 +1402,72 @@ const ISLAND_CLIENT_BODY = String.raw`
           z = (z / rr) * maxR
         }
       } else if (typeof SATELLITE_ISLANDS !== 'undefined' && typeof SKY_BRIDGES !== 'undefined') {
-        const onMain = rr <= ISLAND_R - 1.02
+        const mainLim = ISLAND_R - 0.72
+        const satPad = 0.65
+        const onMain = rr <= mainLim
         let onSat = false
         for (let si = 0; si < SATELLITE_ISLANDS.length; si++) {
           const sat = SATELLITE_ISLANDS[si]
-          if (Math.hypot(x - sat.cx, z - sat.cz) <= sat.r - 0.92) { onSat = true; break }
+          if (Math.hypot(x - sat.cx, z - sat.cz) <= sat.r - satPad) { onSat = true; break }
         }
-        const onSky = typeof skyBridgeSample !== 'undefined' && Boolean(skyBridgeSample(x, z, -0.05))
+        const onSky = typeof skyBridgeSample !== 'undefined' && Boolean(skyBridgeSample(x, z, -0.02))
         if (!onMain && !onSat && !onSky) {
-          // 優先將位置拉回原本所在島或橋面，避免跳島或滑出雲海
-          const prevSky = typeof skyBridgeSample !== 'undefined' ? skyBridgeSample(curX, curZ, 0.35) : null
+          const curOnMain = Math.hypot(curX, curZ) <= mainLim + 0.05
+          let curSat = null
+          for (let si = 0; si < SATELLITE_ISLANDS.length; si++) {
+            const sat = SATELLITE_ISLANDS[si]
+            if (Math.hypot(curX - sat.cx, curZ - sat.cz) <= sat.r - satPad + 0.05) { curSat = sat; break }
+          }
+          const prevSky = (!curOnMain && !curSat && typeof skyBridgeSample !== 'undefined') ? skyBridgeSample(curX, curZ, 0.30) : null
           if (prevSky) {
             const b = prevSky.bridge
             const vx = b.bx - b.ax, vz = b.bz - b.az
             const lenSq = vx * vx + vz * vz
-            const t = Math.max(-0.14, Math.min(1.14, ((x - b.ax) * vx + (z - b.az) * vz) / lenSq))
+            const t = Math.max(-0.26, Math.min(1.26, ((x - b.ax) * vx + (z - b.az) * vz) / lenSq))
             const px = b.ax + vx * t, pz = b.az + vz * t
             const dx = x - px, dz = z - pz
             const d = Math.hypot(dx, dz) || 1
-            const clampW = Math.max(0.1, b.halfW - 0.14)
+            const clampW = Math.max(0.1, b.halfW + (prevSky.flare || 0) - 0.10)
             x = d > clampW ? px + (dx / d) * clampW : x
             z = d > clampW ? pz + (dz / d) * clampW : z
           } else {
-            let clamped = false
-            for (let si = 0; si < SATELLITE_ISLANDS.length; si++) {
-              const sat = SATELLITE_ISLANDS[si]
-              if (Math.hypot(curX - sat.cx, curZ - sat.cz) <= sat.r + 0.1) {
-                const dx = x - sat.cx, dz = z - sat.cz
-                const d = Math.hypot(dx, dz) || 1
-                x = sat.cx + (dx / d) * (sat.r - 0.92)
-                z = sat.cz + (dz / d) * (sat.r - 0.92)
-                clamped = true
-                break
+            let targetSat = curSat
+            if (!targetSat) {
+              for (let si = 0; si < SATELLITE_ISLANDS.length; si++) {
+                const sat = SATELLITE_ISLANDS[si]
+                if (Math.hypot(curX - sat.cx, curZ - sat.cz) <= sat.r + 0.25) { targetSat = sat; break }
               }
             }
-            if (!clamped && rr > ISLAND_R - 1.02) {
-              x = (x / rr) * (ISLAND_R - 1.02)
-              z = (z / rr) * (ISLAND_R - 1.02)
+            if (targetSat) {
+              const satLim = targetSat.r - satPad
+              let dx = x - targetSat.cx, dz = z - targetSat.cz
+              let d = Math.hypot(dx, dz) || 1
+              x = targetSat.cx + (dx / d) * satLim
+              z = targetSat.cz + (dz / d) * satLim
+              if (steerAround && iter === 0) {
+                const tx = -dz / d, tz = dx / d
+                const vx = nextX - curX, vz = nextZ - curZ
+                const sgn = vx * tx + vz * tz >= 0 ? 1 : -1
+                x += tx * sgn * 0.12
+                z += tz * sgn * 0.12
+                dx = x - targetSat.cx; dz = z - targetSat.cz
+                d = Math.hypot(dx, dz) || 1
+                x = targetSat.cx + (dx / d) * satLim
+                z = targetSat.cz + (dz / d) * satLim
+              }
+            } else if (rr > mainLim) {
+              x = (x / rr) * mainLim
+              z = (z / rr) * mainLim
+              if (steerAround && iter === 0) {
+                const tx = -z / mainLim, tz = x / mainLim
+                const vx = nextX - curX, vz = nextZ - curZ
+                const sgn = vx * tx + vz * tz >= 0 ? 1 : -1
+                x += tx * sgn * 0.12
+                z += tz * sgn * 0.12
+                const nr = Math.hypot(x, z) || 1
+                x = (x / nr) * mainLim
+                z = (z / nr) * mainLim
+              }
             }
           }
         }
@@ -2751,7 +3010,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   bottleGroup.traverse((ch) => { if (ch.isMesh) ch.userData.isBottle = true })
   scene.add(bottleGroup)
   const BOTTLE_POCKETS = [
-    [0.98, 8.38], [4.22, 8.20], [5.42, 6.38], [5.85, 5.42],
+    [POND_X - 1.62, POND_Z + 0.83], [POND_X + 1.62, POND_Z + 0.65], [POND_N_X + 0.62, POND_N_Z - 0.28], [POND_B_X - 0.57, POND_B_Z - 0.60],
   ]
   let bottleTimer = 6.0, bottlePos = { x: BOTTLE_POCKETS[0][0], z: BOTTLE_POCKETS[0][1] }
   const FORTUNES = ['🍀 今日運勢：大吉！競速過彎特別順', '🧋 漂流瓶紙條：該揪一波下午茶團購了！', '⭐ 幸運祝福：下一局抽獎歐氣爆棚', '🎣 漁夫秘辛：金色鮪魚最愛傍晚現身', '🏆 勇者格言：與群友同場競技才是樂趣']
@@ -2817,26 +3076,26 @@ const ISLAND_CLIENT_BODY = String.raw`
     west: {
       label: '🌊 大池西側',
       standX: POND_X - 0.36,
-      standZ: 7.80,
+      standZ: POND_Z + 0.25,
       eyeX: POND_X - 0.92,
       eyeY: 2.08,
-      eyeZ: 7.85,
+      eyeZ: POND_Z + 0.30,
       baseYaw: Math.PI * 0.45,
       basePitch: -0.78,
-      defAimX: 0.65,
-      defAimZ: 7.68,
+      defAimX: POND_X - 1.95,
+      defAimZ: POND_Z + 0.13,
     },
     east: {
       label: '🪷 東側小池',
       standX: POND_X + 0.36,
-      standZ: 7.45,
+      standZ: POND_Z - 0.10,
       eyeX: POND_X + 0.88,
       eyeY: 2.66,
-      eyeZ: 7.35,
+      eyeZ: POND_Z - 0.20,
       baseYaw: -Math.PI * 0.40,
       basePitch: -0.44,
-      defAimX: 5.20,
-      defAimZ: 6.50,
+      defAimX: POND_N_X + 0.40,
+      defAimZ: POND_N_Z - 0.16,
     },
   }
   const fishCam = {
@@ -2855,12 +3114,12 @@ const ISLAND_CLIENT_BODY = String.raw`
     biteWindow: 0,
     castT: 0,
     rippleTimer: 0,
-    aimX: 0.72,
-    aimZ: 7.75,
+    aimX: POND_X - 1.88,
+    aimZ: POND_Z + 0.20,
     aimHasFish: false,
-    castFromX: 1.9,
+    castFromX: POND_X - 0.70,
     castFromY: 1.8,
-    castFromZ: 7.55,
+    castFromZ: POND_Z,
     targetFish: null,
     nibbleLeft: 0,
     nibblePhase: 0,
@@ -3666,14 +3925,20 @@ const ISLAND_CLIENT_BODY = String.raw`
       api.switchTab(lm.actions[0].tab)
       return
     }
-    const ang = Math.atan2(-lm.z, -lm.x)
+    const satForLm = findSatelliteIsland(lm.x, lm.z)
+    const refX = satForLm ? satForLm.cx : 0
+    const refZ = satForLm ? satForLm.cz : 0
+    const ang = typeof lm.entryYaw === 'number'
+      ? (Math.PI * 0.5 - lm.entryYaw)
+      : Math.atan2(refZ - lm.z, refX - lm.x)
     const appR = Math.max(2.1, lm.radius * 0.78)
     const rawX = lm.x + Math.cos(ang) * appR
     const rawZ = lm.z + Math.sin(ang) * appR
     const safe = resolveWalkStep(rawX, rawZ, rawX, rawZ, 0.28, false)
-    pState.waypoints = planArchipelagoRoute(pState.x, pState.z, safe.x, safe.z)
+    pState.waypoints = planIslandWalkRoute(pState.x, pState.z, safe.x, safe.z)
     pState.via = pState.waypoints.length ? pState.waypoints.shift() : null
     pState.target = { x: safe.x, z: safe.z, enterLm: lm }
+    pState.stuckT = 0
     ripple.position.set(pState.target.x, heightAt(pState.target.x, pState.target.z) + 0.08, pState.target.z)
     ripple.visible = true
     rippleAge = 0
@@ -3717,46 +3982,33 @@ const ISLAND_CLIENT_BODY = String.raw`
     }
     const gHits = raycaster.intersectObjects([islandMesh, pierGroup, archipelagoGroup], true)
     if (gHits.length > 0) {
-      const hit = gHits[0]
+      const firstHit = gHits[0]
+      const isDescendantOf = (obj, anc) => {
+        let cur = obj
+        while (cur) { if (cur === anc) return true; cur = cur.parent }
+        return false
+      }
+      const pierHit = gHits.find((h) => isDescendantOf(h.object, pierGroup))
+      const groundHit = gHits.find((h) => !isDescendantOf(h.object, pierGroup))
+      const hitOnDeck = pierHit && firstHit === pierHit && Math.abs(pierHit.point.x - POND_X) <= PIER_HALF_W + 0.16 && pierHit.point.y <= bridgeDeckY(pierHit.point.z) + 0.26
+      const hit = hitOnDeck ? pierHit : (groundHit || firstHit)
       const pt = hit.point
       pState.chaseCritter = null
-      const clickedPier = hit.object === pierGroup || hit.object.parent === pierGroup || (Math.abs(pt.x - POND_X) <= 1.05 && pt.z >= PIER_Z_MIN - 0.15 && pt.z <= PIER_Z_MAX + 0.15)
-      const currentlyOnPier = Math.abs(pState.x - POND_X) <= PIER_HALF_W + 0.12 && pState.z >= PIER_Z_MIN - 0.10 && pState.z <= PIER_Z_MAX + 0.10
-      const northMouth = { x: POND_X, z: PIER_Z_MIN - 0.15 }
-      const southMouth = { x: POND_X, z: PIER_Z_MAX + 0.15 }
+      const clickedPier = Boolean(hitOnDeck) || (Math.abs(pt.x - POND_X) <= PIER_HALF_W + 0.12 && pt.z >= PIER_Z_MIN - 0.10 && pt.z <= PIER_Z_MAX + 0.10 && pt.y >= bridgeDeckY(pt.z) - 0.25)
       if (clickedPier) {
         const dx = Math.max(POND_X - 0.55, Math.min(POND_X + 0.55, pt.x))
         const dz = Math.max(PIER_Z_MIN + 0.25, Math.min(PIER_Z_MAX - 0.25, pt.z))
-        if (!currentlyOnPier) {
-          const dN = Math.hypot(pState.x - northMouth.x, pState.z - northMouth.z)
-          const dS = Math.hypot(pState.x - southMouth.x, pState.z - southMouth.z)
-          pState.via = dS < dN ? southMouth : northMouth
-        } else {
-          pState.via = null
-        }
+        pState.waypoints = planIslandWalkRoute(pState.x, pState.z, dx, dz)
+        pState.via = pState.waypoints.length ? pState.waypoints.shift() : null
         pState.target = { x: dx, z: dz }
+        pState.stuckT = 0
         ripple.position.set(dx, bridgeDeckY(dz) + 0.08, dz)
       } else {
         const safe = resolveWalkStep(pt.x, pt.z, pt.x, pt.z, 0.28, false)
-        const crossRoute = planArchipelagoRoute(pState.x, pState.z, safe.x, safe.z)
-        if (crossRoute.length > 0) {
-          pState.waypoints = crossRoute
-          pState.via = pState.waypoints.shift()
-        } else {
-          pState.waypoints = []
-          const playerSouth = pState.z > POND_Z + POND_R + 0.15 && Math.abs(pState.x - POND_X) < 3.6
-          const targetSouth = safe.z > POND_Z + POND_R + 0.15 && Math.abs(safe.x - POND_X) < 3.6
-          if (playerSouth && !targetSouth && safe.z < POND_Z) {
-            pState.via = southMouth
-          } else if (!playerSouth && targetSouth) {
-            pState.via = northMouth
-          } else if (currentlyOnPier) {
-            pState.via = safe.z > POND_Z ? southMouth : northMouth
-          } else {
-            pState.via = null
-          }
-        }
+        pState.waypoints = planIslandWalkRoute(pState.x, pState.z, safe.x, safe.z)
+        pState.via = pState.waypoints.length ? pState.waypoints.shift() : null
         pState.target = { x: safe.x, z: safe.z }
+        pState.stuckT = 0
         ripple.position.set(safe.x, heightAt(safe.x, safe.z) + 0.08, safe.z)
       }
       ripple.visible = true
@@ -4299,7 +4551,8 @@ const ISLAND_CLIENT_BODY = String.raw`
     } else if (pState.via || pState.target) {
       const dest = pState.via || pState.target
       const dx = dest.x - pState.x, dz = dest.z - pState.z, d = Math.hypot(dx, dz)
-      if (d < 0.34) {
+      const reachR = pState.via ? 0.22 : 0.34
+      if (d < reachR) {
         if (pState.via) {
           pState.via = (pState.waypoints && pState.waypoints.length) ? pState.waypoints.shift() : null
         } else {
@@ -4321,8 +4574,22 @@ const ISLAND_CLIENT_BODY = String.raw`
         const moved = Math.hypot(safe.x - pState.x, safe.z - pState.z)
         pState.x = safe.x; pState.z = safe.z
         pState.rot = Math.atan2(dx, dz)
-        moving = moved > 0.002
-        if (!moving) { pState.via = null; pState.waypoints = []; pState.target = null }
+        const minProgress = Math.min(0.0015, step * 0.08)
+        if (moved <= minProgress) {
+          pState.stuckT = (pState.stuckT || 0) + dt
+          if (pState.stuckT > 0.04) {
+            const tx = -dz / d, tz = dx / d
+            const alt = resolveWalkStep(pState.x, pState.z, pState.x + (dx / d) * step * 0.6 + tx * step * 0.8, pState.z + (dz / d) * step * 0.6 + tz * step * 0.8, 0.24, true)
+            if (Math.hypot(alt.x - pState.x, alt.z - pState.z) > minProgress) {
+              pState.x = alt.x; pState.z = alt.z
+            }
+          }
+          moving = pState.stuckT < 0.35
+          if (!moving) { pState.via = null; pState.waypoints = []; pState.target = null; pState.stuckT = 0 }
+        } else {
+          pState.stuckT = 0
+          moving = true
+        }
       }
     }
     // 玩家自行跨島行走時，鏡頭焦點柔和跟隨所在島嶼

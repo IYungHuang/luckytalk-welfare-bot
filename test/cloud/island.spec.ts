@@ -153,13 +153,17 @@ describe('lucky island 3D client & contracts', () => {
 			'ISLAND_CLIENT_JS must define ISLAND_R, POND_*, and isWalkable',
 		).toBeTruthy()
 		const getHelpers = new Function(
-			`${isWalkableMatch![0]}; return { ISLAND_R, POND_X, POND_Z, POND_R, isWalkable }`,
+			`function smoothstep(e0, e1, x) { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t) }
+			 function fbm() { return 0.5 }
+			 ${isWalkableMatch![0]}; return { ISLAND_R, POND_X, POND_Z, POND_R, POND_B_X, POND_B_Z, isWalkable }`,
 		)
-		const { ISLAND_R, POND_X, POND_Z, POND_R, isWalkable } = getHelpers() as {
+		const { ISLAND_R, POND_X, POND_Z, POND_R, POND_B_X, POND_B_Z, isWalkable } = getHelpers() as {
 			ISLAND_R: number
 			POND_X: number
 			POND_Z: number
 			POND_R: number
+			POND_B_X: number
+			POND_B_Z: number
 			isWalkable: (x: number, z: number) => boolean
 		}
 		expect(ISLAND_R).toBeGreaterThanOrEqual(13.4)
@@ -172,7 +176,7 @@ describe('lucky island 3D client & contracts', () => {
 			).toBe(true)
 		}
 		expect(isWalkable(POND_X - 1.5, POND_Z), 'big pond west water must be blocked').toBe(false)
-		expect(isWalkable(6.42, 6.02), 'small figure-8 pond water must be blocked').toBe(false)
+		expect(isWalkable(POND_B_X, POND_B_Z), 'small figure-8 pond water must be blocked').toBe(false)
 	})
 
 	it('blocks walking through the central fountain and landmark footprints while keeping plaza walkable', () => {
@@ -180,7 +184,11 @@ describe('lucky island 3D client & contracts', () => {
 			/const ISLAND_R = [\d.]+\s+const POND_X = [\d.]+, POND_Z = [\d.]+, POND_R = [\d.]+[\s\S]*?function isWalkable\(x, z\) \{[\s\S]*?\n  \}/,
 		)
 		expect(isWalkableMatch).toBeTruthy()
-		const getHelpers = new Function(`${isWalkableMatch![0]}; return { POND_X, POND_Z, isWalkable }`)
+		const getHelpers = new Function(
+			`function smoothstep(e0, e1, x) { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t) }
+			 function fbm() { return 0.5 }
+			 ${isWalkableMatch![0]}; return { POND_X, POND_Z, isWalkable }`,
+		)
 		const { isWalkable } = getHelpers() as {
 			isWalkable: (x: number, z: number) => boolean
 		}
@@ -335,35 +343,60 @@ describe('lucky island 3D client & contracts', () => {
 		const getHelpers = new Function(
 			`function smoothstep(e0, e1, x) { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t) }
 			 function fbm() { return 0.5 }
-			 ${match![0]}; return { ISLAND_R, SATELLITE_ISLANDS, SKY_BRIDGES, isWalkable, heightAt, planArchipelagoRoute }`,
+			 ${match![0]}; return { ISLAND_R, POND_X, POND_Z, POND_R, PIER_Z_MIN, PIER_Z_MAX, SATELLITE_ISLANDS, SKY_BRIDGES, isWalkable, heightAt, planArchipelagoRoute, planIslandWalkRoute }`,
 		)
-		const { ISLAND_R, SATELLITE_ISLANDS, SKY_BRIDGES, isWalkable, heightAt, planArchipelagoRoute } =
-			getHelpers() as {
-				ISLAND_R: number
-				SATELLITE_ISLANDS: Array<{
-					id: string
-					cx: number
-					cz: number
-					spawnX: number
-					spawnZ: number
-				}>
-				SKY_BRIDGES: Array<{
-					id: string
-					style: string
-					ax: number
-					az: number
-					bx: number
-					bz: number
-				}>
-				isWalkable: (x: number, z: number) => boolean
-				heightAt: (x: number, z: number) => number
-				planArchipelagoRoute: (
-					fx: number,
-					fz: number,
-					tx: number,
-					tz: number,
-				) => Array<{ x: number; z: number }>
-			}
+		const {
+			ISLAND_R,
+			POND_X,
+			POND_Z,
+			POND_R,
+			PIER_Z_MIN,
+			PIER_Z_MAX,
+			SATELLITE_ISLANDS,
+			SKY_BRIDGES,
+			isWalkable,
+			heightAt,
+			planArchipelagoRoute,
+			planIslandWalkRoute,
+		} = getHelpers() as {
+			ISLAND_R: number
+			POND_X: number
+			POND_Z: number
+			POND_R: number
+			PIER_Z_MIN: number
+			PIER_Z_MAX: number
+			SATELLITE_ISLANDS: Array<{
+				id: string
+				cx: number
+				cz: number
+				r: number
+				spawnX: number
+				spawnZ: number
+			}>
+			SKY_BRIDGES: Array<{
+				id: string
+				style: string
+				islandId: string
+				ax: number
+				az: number
+				bx: number
+				bz: number
+			}>
+			isWalkable: (x: number, z: number) => boolean
+			heightAt: (x: number, z: number) => number
+			planArchipelagoRoute: (
+				fx: number,
+				fz: number,
+				tx: number,
+				tz: number,
+			) => Array<{ x: number; z: number }>
+			planIslandWalkRoute: (
+				fx: number,
+				fz: number,
+				tx: number,
+				tz: number,
+			) => Array<{ x: number; z: number }>
+		}
 		expect(ISLAND_R).toBeGreaterThanOrEqual(15.5)
 		expect(SATELLITE_ISLANDS.length).toBe(3)
 		expect(SKY_BRIDGES.length).toBe(3)
@@ -371,6 +404,11 @@ describe('lucky island 3D client & contracts', () => {
 			const mx = (b.ax + b.bx) * 0.5
 			const mz = (b.az + b.bz) * 0.5
 			expect(isWalkable(mx, mz), `sky bridge ${b.id} midpoint must be walkable`).toBe(true)
+			expect(isWalkable(b.ax, b.az), `sky bridge ${b.id} main mouth must be walkable`).toBe(true)
+			expect(isWalkable(b.bx, b.bz), `sky bridge ${b.id} sat mouth must be walkable`).toBe(true)
+			expect(Math.hypot(b.ax, b.az)).toBeGreaterThanOrEqual(ISLAND_R - 0.9)
+			const sat = SATELLITE_ISLANDS.find((s) => s.id === b.islandId)!
+			expect(Math.hypot(b.bx - sat.cx, b.bz - sat.cz)).toBeGreaterThanOrEqual(sat.r - 0.9)
 			expect(heightAt(mx, mz)).toBeGreaterThan(0.9)
 		}
 		for (const s of SATELLITE_ISLANDS) {
@@ -383,6 +421,20 @@ describe('lucky island 3D client & contracts', () => {
 		expect(mainToGaming.length).toBe(2)
 		const gamingToAqua = planArchipelagoRoute(-23.4, -3.0, 19.2, 11.4)
 		expect(gamingToAqua.length).toBe(4)
+		const exitBridgeToBakery = planIslandWalkRoute(POND_X, POND_Z, -4.3, 6.3)
+		expect(exitBridgeToBakery.length).toBeGreaterThanOrEqual(1)
+		expect(exitBridgeToBakery[0]!.x).toBeCloseTo(POND_X, 3)
+		expect(exitBridgeToBakery[0]!.z).toBeLessThan(PIER_Z_MIN)
+		const exitBridgeToSat = planIslandWalkRoute(POND_X, POND_Z, -23.4, -3.0)
+		expect(exitBridgeToSat[0]!.x).toBeCloseTo(POND_X, 3)
+		expect(exitBridgeToSat.length).toBeGreaterThanOrEqual(3)
+		const crossPond = planIslandWalkRoute(POND_X, PIER_Z_MIN - 1.2, POND_X, PIER_Z_MAX + 1.0)
+		expect(crossPond.length).toBe(2)
+		expect(crossPond[0]!.x).toBeCloseTo(POND_X, 3)
+		expect(crossPond[1]!.x).toBeCloseTo(POND_X, 3)
+		expect(crossPond[0]!.z).toBeLessThan(PIER_Z_MIN)
+		expect(crossPond[1]!.z).toBeGreaterThan(PIER_Z_MAX)
+		expect(POND_R).toBeGreaterThan(2.5)
 	})
 
 	it('advances timeState by a single stage per click across multiple full Day/Dusk/Night cycles', () => {
@@ -437,5 +489,180 @@ describe('lucky island 3D client & contracts', () => {
 			).toBeCloseTo(1, 5)
 			sim.stepToEnd()
 		}
+	})
+
+	it('walks smoothly from any Main Island region across the aqua bridge to the Aquarium without pond-bridge or outer-ring stalls', () => {
+		const terrainMatch = ISLAND_CLIENT_JS.match(
+			/const ISLAND_R = [\d.]+\s+const POND_X = [\d.]+, POND_Z = [\d.]+, POND_R = [\d.]+[\s\S]*?function isWalkable\(x, z\) \{[\s\S]*?\n  \}/,
+		)
+		const resolveMatch = ISLAND_CLIENT_JS.match(
+			/function resolveWalkStep\(curX, curZ, nextX, nextZ, pad, steerAround, customMaxR\) \{[\s\S]*?\n  \}/,
+		)
+		expect(terrainMatch && resolveMatch).toBeTruthy()
+		const factory = new Function(`
+			function smoothstep(e0, e1, x) { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t) }
+			function fbm() { return 0.5 }
+			const dynamicObstacles = []
+			${terrainMatch![0]}
+			${resolveMatch![0]}
+			return { POND_X, POND_Z, SKY_BRIDGES, isOnPondPier, planIslandWalkRoute, resolveWalkStep }
+		`)
+		const h = factory() as {
+			POND_X: number
+			POND_Z: number
+			SKY_BRIDGES: Array<{ id: string; ax: number; az: number; bx: number; bz: number }>
+			isOnPondPier: (x: number, z: number) => boolean
+			planIslandWalkRoute: (
+				fx: number,
+				fz: number,
+				tx: number,
+				tz: number,
+			) => Array<{ x: number; z: number }>
+			resolveWalkStep: (
+				cx: number,
+				cz: number,
+				nx: number,
+				nz: number,
+				pad?: number,
+				steerAround?: boolean,
+			) => { x: number; z: number }
+		}
+		const aquaBridge = h.SKY_BRIDGES.find((b) => b.id === 'main_to_aquarium')!
+		const aquaMid = {
+			x: (aquaBridge.ax + aquaBridge.bx) * 0.5,
+			z: (aquaBridge.az + aquaBridge.bz) * 0.5,
+		}
+
+		const simulateWalk = (
+			sx: number,
+			sz: number,
+			tx: number,
+			tz: number,
+			dt: number,
+			maxSteps: number,
+		) => {
+			const waypoints = h.planIslandWalkRoute(sx, sz, tx, tz)
+			let via = waypoints.length ? waypoints.shift()! : null
+			let x = sx,
+				z = sz,
+				stuckT = 0,
+				touchedPondPier = false
+			for (let i = 0; i < maxSteps; i++) {
+				if (h.isOnPondPier(x, z)) touchedPondPier = true
+				const dest = via || { x: tx, z: tz }
+				const dx = dest.x - x,
+					dz = dest.z - z,
+					d = Math.hypot(dx, dz)
+				const reachR = via ? 0.22 : 0.34
+				if (d < reachR) {
+					if (via) {
+						via = waypoints.length ? waypoints.shift()! : null
+						continue
+					}
+					return {
+						arrived: true,
+						dist: Math.hypot(tx - x, tz - z),
+						x,
+						z,
+						touchedPondPier,
+						steps: i,
+					}
+				}
+				const step = Math.min(d, 5.4 * dt)
+				const nx = x + (dx / d) * step,
+					nz = z + (dz / d) * step
+				const safe = h.resolveWalkStep(x, z, nx, nz, 0.24, true)
+				const moved = Math.hypot(safe.x - x, safe.z - z)
+				x = safe.x
+				z = safe.z
+				const minProgress = Math.min(0.0015, step * 0.08)
+				if (moved <= minProgress) {
+					stuckT += dt
+					if (stuckT > 0.04) {
+						const txv = -dz / d,
+							tzv = dx / d
+						const alt = h.resolveWalkStep(
+							x,
+							z,
+							x + (dx / d) * step * 0.6 + txv * step * 0.8,
+							z + (dz / d) * step * 0.6 + tzv * step * 0.8,
+							0.24,
+							true,
+						)
+						if (Math.hypot(alt.x - x, alt.z - z) > minProgress) {
+							x = alt.x
+							z = alt.z
+						}
+					}
+					if (stuckT >= 0.35) {
+						return {
+							arrived: false,
+							dist: Math.hypot(tx - x, tz - z),
+							x,
+							z,
+							touchedPondPier,
+							steps: i,
+						}
+					}
+				} else {
+					stuckT = 0
+				}
+			}
+			return {
+				arrived: false,
+				dist: Math.hypot(tx - x, tz - z),
+				x,
+				z,
+				touchedPondPier,
+				steps: maxSteps,
+			}
+		}
+
+		const aquaTarget = { x: 20.48, z: 13.22 }
+		// 1. Fountain plaza -> Aquarium
+		expect(simulateWalk(0, 3.6, aquaTarget.x, aquaTarget.z, 0.016, 900).arrived).toBe(true)
+		// 2. Feed Stand & West of Pond -> Aquarium (must NOT hit pond pier)
+		const fromFeedStand = simulateWalk(-3.85, 8.85, aquaTarget.x, aquaTarget.z, 0.016, 900)
+		expect(fromFeedStand.arrived).toBe(true)
+		expect(fromFeedStand.touchedPondPier).toBe(false)
+		const fromWestPond = simulateWalk(0.35, 9.2, aquaTarget.x, aquaTarget.z, 0.016, 900)
+		expect(fromWestPond.arrived).toBe(true)
+		expect(fromWestPond.touchedPondPier).toBe(false)
+		// 3. South of Pond -> Aquarium
+		expect(simulateWalk(3.65, 13.4, aquaTarget.x, aquaTarget.z, 0.016, 900).arrived).toBe(true)
+		// 4. Pond bridge center -> Aquarium
+		expect(simulateWalk(h.POND_X, h.POND_Z, aquaTarget.x, aquaTarget.z, 0.016, 900).arrived).toBe(
+			true,
+		)
+		// 5. Direct click on aqua bridge midpoint from plaza & feed stand
+		expect(simulateWalk(0, 3.6, aquaMid.x, aquaMid.z, 0.016, 900).arrived).toBe(true)
+		const toBridgeFromFeed = simulateWalk(-3.85, 8.85, aquaMid.x, aquaMid.z, 0.016, 900)
+		expect(toBridgeFromFeed.arrived).toBe(true)
+		expect(toBridgeFromFeed.touchedPondPier).toBe(false)
+		// 6. Walking off aqua bridge diagonally onto satellite island outer grass
+		expect(simulateWalk(aquaMid.x, aquaMid.z, 18.6, 15.8, 0.016, 900).arrived).toBe(true)
+		// 7. High-Hz micro-frame stability (dt = 0.001)
+		expect(
+			simulateWalk(
+				aquaBridge.ax - 0.5,
+				aquaBridge.az - 0.3,
+				aquaTarget.x,
+				aquaTarget.z,
+				0.001,
+				3000,
+			).arrived,
+		).toBe(true)
+		// 8. Front portico approach point for rotated Aquarium landmark (rotY = -0.68)
+		const porticoAng = Math.PI * 0.5 - -0.68
+		const porticoX = 22.5 + Math.cos(porticoAng) * 2.1
+		const porticoZ = 13.8 + Math.sin(porticoAng) * 2.1
+		expect(simulateWalk(0, 3.6, porticoX, porticoZ, 0.016, 900).arrived).toBe(true)
+		const fromFeedToPortico = simulateWalk(-3.85, 8.85, porticoX, porticoZ, 0.016, 900)
+		expect(fromFeedToPortico.arrived).toBe(true)
+		expect(fromFeedToPortico.touchedPondPier).toBe(false)
+		expect(ISLAND_CLIENT_JS).toContain('rotY: -0.68')
+		expect(ISLAND_CLIENT_JS).toContain('entryYaw: -0.68')
+		expect(ISLAND_CLIENT_JS).toContain('whaleGrp')
+		expect(ISLAND_CLIENT_JS).toContain('innerFishGroup')
 	})
 })

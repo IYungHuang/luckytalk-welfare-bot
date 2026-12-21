@@ -1140,114 +1140,434 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     },
   })
 
-  // ── 7. 島嶼水族館（圓拱玻璃溫室 × 粉藍紙雕肋條 × 小鯨魚風向標）──
+  // ── 7. 島嶼水族館（巴洛克水晶穹頂溫室 × 古銅拱肋 × 內見微縮波塞頓環缸 × 皇冠小鯨魚風向標）──
   registerLandmark({
     id: 'aquarium',
     name: '🐠 島嶼水族館',
     tab: 'aquarium',
     x: 22.5,
     z: 13.8,
-    r: 2.5,
-    labelH: 3.1,
+    r: 2.6,
+    labelH: 3.65,
+    rotY: -0.68,
+    entryYaw: -0.68,
     action: { label: '🐠 進入我的水族箱', tab: 'aquarium', pri: true },
     actions: [{ label: '🐠 進入我的水族箱', tab: 'aquarium', pri: true }],
     build(ctx, g) {
       const THREE = ctx.THREE
       const h = makeLandmarkHelpers(ctx)
       const ly = h.makeYard()
-      // 奶油石材八角基座
-      ly.cyl([0, 0.16, 0], 1.55, 1.48, 0.34, 12, '#ede4d3', null, 0.24)
-      ly.cyl([0, 0.36, 0], 1.42, 1.38, 0.12, 12, '#d5c7b2', null, 0.22)
-      // 主牆體（海鹽奶油白 + 珊瑚粉藍腰帶）
-      ly.cyl([0, 0.88, 0], 1.18, 1.22, 0.98, 16, '#f2efe9', null, 0.2)
-      ly.cyl([0, 0.56, 0], 1.22, 1.24, 0.16, 16, '#7dd3fc', null, 0.18)
-      // 拱門入口朝向島心
-      ly.bevelBox([0.88, 0.72, 0], [0.42, 0.78, 0.64], '#38bdf8', 0.08, [0, 0.48, 0], 0.14)
-      ly.bevelBox([0.96, 0.66, 0], [0.34, 0.64, 0.46], '#0c4a6e', 0.06, [0, 0.48, 0], 0.12)
-      // 戶外迷你展示缸
-      ly.bevelBox([0.65, 0.52, 0.92], [0.78, 0.34, 0.46], '#cbd5e1', 0.06, null, 0.12)
-      const miniTankMat = new THREE.MeshStandardMaterial({
-        color: '#38bdf8',
-        roughness: 0.15,
-        metalness: 0.1,
-        emissive: '#0284c7',
-        emissiveIntensity: 0.38,
-        transparent: true,
-        opacity: 0.85,
-      })
-      h.regGlow(miniTankMat, 1.45, 0.35, 0.95)
-      const miniTank = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.48, 0.38), miniTankMat)
-      miniTank.position.set(0.65, 0.92, 0.92)
-      g.add(miniTank)
-      // 圓拱玻璃溫室屋頂
-      const domeMat = new THREE.MeshStandardMaterial({
-        color: '#bae6fd',
-        roughness: 0.18,
-        metalness: 0.12,
-        emissive: '#0369a1',
-        emissiveIntensity: 0.25,
-        transparent: true,
-        opacity: 0.74,
-      })
-      h.regGlow(domeMat, 1.35, 0.25, 0.78)
-      const dome = new THREE.Mesh(
-        new THREE.SphereGeometry(1.18, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
-        domeMat,
+
+      // 16 塊倒角暖石灰岩基座圈＋內層露台＋3 階正面迎賓台階
+      const stonePal = ['#d8cab2', '#cfc0a6', '#ded2bc']
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2
+        ly.bevelBox(
+          [Math.cos(a) * 1.50, 0.14, Math.sin(a) * 1.50],
+          [0.34, 0.28, 0.62],
+          stonePal[i % 3],
+          0.05,
+          [0, -a, 0],
+          0.32
+        )
+      }
+      ly.cyl([0, 0.19, 0], 1.42, 1.46, 0.38, 28, '#ded0b8', null, 0.28)
+      ly.cyl([0, 0.36, 0], 1.32, 1.35, 0.10, 28, '#d5c6ad', null, 0.24)
+      for (let s = 0; s < 3; s++) {
+        ly.bevelBox(
+          [0, 0.10 + s * 0.11, 1.76 - s * 0.19],
+          [1.00 + (2 - s) * 0.18, 0.12, 0.34],
+          stonePal[(s + 1) % 3],
+          0.035,
+          null,
+          0.30
+        )
+      }
+
+      // 開放正面拱門的 28 段石灰岩圓塔牆體＋深海青石材腰線（無鋸齒破圖）
+      const drumMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.22, 1.25, 0.96, 28, 1, false, 0.48, Math.PI * 2 - 0.96),
+        ctx.clayMat('#ded0b8', { roughness: 0.84, side: THREE.DoubleSide })
       )
-      dome.position.set(0, 1.34, 0)
+      drumMesh.position.set(0, 0.88, 0)
+      drumMesh.castShadow = true
+      drumMesh.receiveShadow = true
+      g.add(drumMesh)
+
+      const dadoMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.265, 1.285, 0.22, 28, 1, false, 0.48, Math.PI * 2 - 0.96),
+        ctx.clayMat('#3b6d85', { roughness: 0.78, side: THREE.DoubleSide })
+      )
+      dadoMesh.position.set(0, 0.48, 0)
+      dadoMesh.castShadow = true
+      dadoMesh.receiveShadow = true
+      g.add(dadoMesh)
+
+      // 6 根對稱石灰岩壁柱（避開正面 +Z 門廊）＋古銅柱礎柱頭
+      const baySpan = Math.PI * 2 - 1.24
+      for (let p = 0; p < 6; p++) {
+        const ang = 0.62 + (p / 5) * baySpan
+        const px = Math.sin(ang) * 1.24
+        const pz = Math.cos(ang) * 1.24
+        ly.cyl([px, 0.88, pz], 0.092, 0.105, 0.96, 10, '#cbbba0', null, 0.26)
+        const baseRing = new THREE.Mesh(new THREE.CylinderGeometry(0.118, 0.128, 0.07, 10), ctx.brassMat)
+        baseRing.position.set(px, 0.43, pz)
+        const capRing = new THREE.Mesh(new THREE.CylinderGeometry(0.126, 0.104, 0.07, 10), ctx.brassMat)
+        capRing.position.set(px, 1.33, pz)
+        g.add(baseRing, capRing)
+      }
+
+      // 挑簷線腳＋古銅穹頂壓環（完全隔開牆面與水晶穹頂，徹底消除鋸齒接縫）
+      ly.cyl([0, 1.39, 0], 1.30, 1.25, 0.12, 28, '#e2d5be', null, 0.24)
+      const drumBrassRing = new THREE.Mesh(new THREE.TorusGeometry(1.23, 0.046, 10, 36), ctx.brassMat)
+      drumBrassRing.rotation.x = Math.PI * 0.5
+      drumBrassRing.position.set(0, 1.45, 0)
+      drumBrassRing.castShadow = true
+      g.add(drumBrassRing)
+
+      // 5 扇對稱古銅鉚釘海事圓舷窗（置於壁柱間距正中央）
+      const portGlassMat = h.regGlow(
+        h.clayMat('#7dd3fc', { roughness: 0.18, emissive: '#0ea5e9', emissiveIntensity: 0.72 }),
+        2.3,
+        0.35,
+        1.35
+      )
+      const portRecessMat = ctx.clayMat('#0c2233', { roughness: 0.92 })
+      for (let i = 0; i < 5; i++) {
+        const ang = 0.62 + ((i + 0.5) / 5) * baySpan
+        const nx = Math.sin(ang)
+        const nz = Math.cos(ang)
+        const pf = new THREE.Group()
+        pf.position.set(nx * 1.24, 0.92, nz * 1.24)
+        pf.lookAt(nx * 3.0, 0.92, nz * 3.0)
+        const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.175, 0.034, 8, 20), ctx.brassMat)
+        const backDisc = new THREE.Mesh(new THREE.CircleGeometry(0.165, 16), portRecessMat)
+        backDisc.position.z = -0.02
+        const glass = new THREE.Mesh(new THREE.CircleGeometry(0.155, 16), portGlassMat)
+        glass.position.z = 0.008
+        pf.add(bezel, backDisc, glass)
+        for (let b = 0; b < 4; b++) {
+          const ba = (b / 4) * Math.PI * 2 + Math.PI * 0.25
+          const bolt = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 6), ctx.brassMat)
+          bolt.position.set(Math.cos(ba) * 0.175, Math.sin(ba) * 0.175, 0.026)
+          pf.add(bolt)
+        }
+        g.add(pf)
+      }
+
+      // 深邃暗海藍內凹前廳＋正面 +Z 對稱雙柱巴洛克拱門門廊
+      const darkHallMat = ctx.clayMat('#0d1f30', { roughness: 0.92, side: THREE.DoubleSide })
+      const alcoveShell = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.06, 1.06, 0.98, 20, 1, false, 0.50, Math.PI * 2 - 1.00),
+        darkHallMat
+      )
+      alcoveShell.position.set(0, 0.88, 0)
+      const alcoveFloor = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.08, 1.08, 0.08, 24),
+        ctx.clayMat('#10263a', { roughness: 0.88 })
+      )
+      alcoveFloor.position.set(0, 0.40, 0)
+      g.add(alcoveShell, alcoveFloor)
+
+      const archWallSh = new THREE.Shape()
+      archWallSh.moveTo(-0.74, 0)
+      archWallSh.lineTo(-0.46, 0)
+      archWallSh.lineTo(-0.46, 0.58)
+      archWallSh.absarc(0, 0.58, 0.46, Math.PI, 0, true)
+      archWallSh.lineTo(0.46, 0)
+      archWallSh.lineTo(0.74, 0)
+      archWallSh.lineTo(0.74, 1.04)
+      archWallSh.lineTo(-0.74, 1.04)
+      archWallSh.closePath()
+      const archWallGeo = new THREE.ExtrudeGeometry(archWallSh, {
+        depth: 0.22,
+        bevelEnabled: true,
+        bevelThickness: 0.025,
+        bevelSize: 0.025,
+        bevelSegments: 2,
+        curveSegments: 16,
+      })
+      const archWall = new THREE.Mesh(archWallGeo, ctx.clayMat('#ded0b8', { roughness: 0.84 }))
+      archWall.position.set(0, 0.36, 1.08)
+      archWall.castShadow = true
+      archWall.receiveShadow = true
+      g.add(archWall)
+
+      // 拱門雙側古典石柱＋古銅柱礎柱頭＋9 塊楔石（正中黃金拱心石）
+      for (const sx of [-0.58, 0.58]) {
+        ly.cyl([sx, 0.88, 1.30], 0.085, 0.098, 0.94, 10, '#d8cab2', null, 0.24)
+        const cBase = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.128, 0.08, 10), ctx.brassMat)
+        cBase.position.set(sx, 0.42, 1.30)
+        const cCap = new THREE.Mesh(new THREE.CylinderGeometry(0.126, 0.100, 0.08, 10), ctx.brassMat)
+        cCap.position.set(sx, 1.34, 1.30)
+        g.add(cBase, cCap)
+      }
+      for (let i = 0; i <= 8; i++) {
+        const a = (i / 8) * Math.PI
+        ly.bevelBox(
+          [Math.cos(a) * 0.49, 0.94 + Math.sin(a) * 0.49, 1.24],
+          [0.14, 0.14, 0.22],
+          i === 4 ? '#dfa444' : '#d8cab2',
+          0.03,
+          [0, 0, a - Math.PI * 0.5],
+          0.26
+        )
+      }
+      // 門楣水平線腳＋巴洛克三角形山牆＋層次紙雕海藍扇貝徽章
+      ly.bevelBox([0, 1.38, 1.28], [1.46, 0.12, 0.32], '#e2d5be', 0.03, null, 0.24)
+      ly.bevelBox([-0.36, 1.54, 1.28], [0.80, 0.10, 0.28], '#dfd2ba', 0.025, [0, 0, 0.34], 0.22)
+      ly.bevelBox([0.36, 1.54, 1.28], [0.80, 0.10, 0.28], '#dfd2ba', 0.025, [0, 0, -0.34], 0.22)
+      const crestShell = new THREE.Mesh(h.makeScallopedGeo(0.52, 0.18, 0.03, 5), h.paperMat('#2b6e8c'))
+      crestShell.position.set(0, 1.53, 1.41)
+      const crestPearl = new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), ctx.brassMat)
+      crestPearl.position.set(0, 1.53, 1.445)
+      g.add(crestShell, crestPearl)
+
+      // 雙側古銅暖光海事壁燈
+      const sconceGlowMat = h.regGlow(
+        h.paperMat('#ffe4a3', { backlit: true, emissive: '#ff9d2e', emissiveIntensity: 0.82 }),
+        3.0,
+        0.55,
+        1.9
+      )
+      for (const sx of [-0.80, 0.80]) {
+        const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 0.14), ctx.brassMat)
+        bracket.position.set(sx, 1.08, 1.20)
+        const globe = new THREE.Mesh(new THREE.SphereGeometry(0.078, 10, 8), sconceGlowMat)
+        globe.position.set(sx, 1.04, 1.27)
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(0.105, 0.08, 8), ctx.brassMat)
+        cap.position.set(sx, 1.13, 1.27)
+        g.add(bracket, globe, cap)
+      }
+
+      // 穹頂內景：微縮波塞頓環形水族缸＋大理石海神＋金色三叉戟＋3 隻環游迷你珊瑚魚
+      const ringTankMat = h.regGlow(
+        new THREE.MeshStandardMaterial({
+          color: '#38bdf8',
+          emissive: '#0284c7',
+          emissiveIntensity: 0.45,
+          roughness: 0.16,
+          metalness: 0.08,
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false,
+        }),
+        1.85,
+        0.42,
+        1.15
+      )
+      const ringTank = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.76, 24), ringTankMat)
+      ringTank.position.set(0, 0.82, 0)
+      ringTank.renderOrder = 1
+      const ringRail = new THREE.Mesh(new THREE.TorusGeometry(0.65, 0.03, 8, 28), ctx.brassMat)
+      ringRail.rotation.x = Math.PI * 0.5
+      ringRail.position.set(0, 1.21, 0)
+      const miniMarbleMat = h.clayMat('#e6dfd3', { roughness: 0.45 })
+      const miniPoseidon = new THREE.Mesh(
+        h.lathe(
+          [
+            [0.01, 0],
+            [0.24, 0],
+            [0.20, 0.22],
+            [0.14, 0.48],
+            [0.18, 0.72],
+            [0.15, 0.88],
+            [0.09, 0.96],
+            [0.11, 1.08],
+            [0.01, 1.16],
+          ],
+          16
+        ),
+        miniMarbleMat
+      )
+      miniPoseidon.position.set(0, 0.82, 0)
+      const tridentShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.82, 8), ctx.brassMat)
+      tridentShaft.position.set(0.20, 1.66, 0.06)
+      tridentShaft.rotation.z = -0.10
+      const tridentCross = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.025, 0.025), ctx.brassMat)
+      tridentCross.position.set(0.24, 2.02, 0.06)
+      const tridentTipC = new THREE.Mesh(new THREE.ConeGeometry(0.022, 0.16, 6), ctx.brassMat)
+      tridentTipC.position.set(0.25, 2.12, 0.06)
+      const tridentTipL = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.12, 6), ctx.brassMat)
+      tridentTipL.position.set(0.17, 2.09, 0.06)
+      const tridentTipR = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.12, 6), ctx.brassMat)
+      tridentTipR.position.set(0.32, 2.09, 0.06)
+      g.add(ringTank, ringRail, miniPoseidon, tridentShaft, tridentCross, tridentTipC, tridentTipL, tridentTipR)
+
+      const innerFishGroup = new THREE.Group()
+      innerFishGroup.position.set(0, 0.86, 0)
+      const fishCols = ['#fb7185', '#facc15', '#a78bfa']
+      for (let f = 0; f < 3; f++) {
+        const fa = (f / 3) * Math.PI * 2
+        const fGrp = new THREE.Group()
+        fGrp.position.set(Math.cos(fa) * 0.48, (f - 1) * 0.14, Math.sin(fa) * 0.48)
+        fGrp.rotation.y = -fa + Math.PI * 0.5
+        const fMat = h.clayMat(fishCols[f], { roughness: 0.42, emissive: fishCols[f], emissiveIntensity: 0.18 })
+        const fBody = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8), fMat)
+        fBody.scale.set(0.65, 0.90, 1.55)
+        const fTail = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.08, 6), fMat)
+        fTail.rotation.x = Math.PI * 0.5
+        fTail.position.set(0, 0, -0.095)
+        fGrp.add(fBody, fTail)
+        innerFishGroup.add(fGrp)
+      }
+      g.add(innerFishGroup)
+
+      // 通透水晶玻璃穹頂（y = 1.46 起算，與牆頂古銅環完美密合）
+      const domeMat = h.regGlow(
+        new THREE.MeshStandardMaterial({
+          color: '#dff4ff',
+          roughness: 0.08,
+          metalness: 0.14,
+          emissive: '#0c4a6e',
+          emissiveIntensity: 0.16,
+          transparent: true,
+          opacity: 0.42,
+          depthWrite: false,
+        }),
+        0.85,
+        0.14,
+        0.48
+      )
+      const dome = new THREE.Mesh(
+        new THREE.SphereGeometry(1.18, 32, 18, 0, Math.PI * 2, 0, Math.PI * 0.50),
+        domeMat
+      )
+      dome.position.set(0, 1.46, 0)
+      dome.renderOrder = 2
       g.add(dome)
-      // 粉藍紙雕肋條拱環
-      const ribMat = new THREE.MeshStandardMaterial({ color: '#0284c7', roughness: 0.62 })
-      for (let i = 0; i < 4; i++) {
-        const rib = new THREE.Mesh(new THREE.TorusGeometry(1.19, 0.045, 8, 24, Math.PI), ribMat)
-        rib.position.set(0, 1.34, 0)
-        rib.rotation.y = (i * Math.PI) / 4
+
+      // 6 道纖細古銅經線拱肋＋2 道古銅緯線環
+      for (let i = 0; i < 6; i++) {
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(1.195, 0.026, 8, 32, Math.PI), ctx.brassMat)
+        rib.position.set(0, 1.46, 0)
+        rib.rotation.y = (i * Math.PI) / 6
         g.add(rib)
       }
-      // 夜間發光圓舷窗
-      const portMat = new THREE.MeshStandardMaterial({
-        color: '#e0f2fe',
-        emissive: '#38bdf8',
-        emissiveIntensity: 0.95,
-        roughness: 0.2,
-      })
-      h.regGlow(portMat, 2.2, 0.28, 1.2)
-      for (let i = 0; i < 5; i++) {
-        const ang = (i / 5) * Math.PI * 2 + 0.5
-        const frame = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.038, 8, 16), ribMat)
-        frame.position.set(Math.cos(ang) * 1.2, 0.98, Math.sin(ang) * 1.2)
-        frame.lookAt(Math.cos(ang) * 3, 0.98, Math.sin(ang) * 3)
-        g.add(frame)
-        const glass = new THREE.Mesh(new THREE.CircleGeometry(0.17, 14), portMat)
-        glass.position.set(Math.cos(ang) * 1.19, 0.98, Math.sin(ang) * 1.19)
-        glass.lookAt(Math.cos(ang) * 3, 0.98, Math.sin(ang) * 3)
-        g.add(glass)
+      const purlinLow = new THREE.Mesh(new THREE.TorusGeometry(1.02, 0.018, 6, 32), ctx.brassMat)
+      purlinLow.rotation.x = Math.PI * 0.5
+      purlinLow.position.set(0, 2.05, 0)
+      const purlinHigh = new THREE.Mesh(new THREE.TorusGeometry(0.66, 0.018, 6, 28), ctx.brassMat)
+      purlinHigh.rotation.x = Math.PI * 0.5
+      purlinHigh.position.set(0, 2.46, 0)
+      g.add(purlinLow, purlinHigh)
+
+      // 屋頂古銅圓頂燈塔基座＋十字方位風向軸
+      const oculusRing = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.032, 8, 24), ctx.brassMat)
+      oculusRing.rotation.x = Math.PI * 0.5
+      oculusRing.position.set(0, 2.63, 0)
+      const cupolaBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.27, 0.12, 16),
+        h.clayMat('#2f7485', { roughness: 0.62 })
+      )
+      cupolaBase.position.set(0, 2.66, 0)
+      const cupolaGlowMat = h.regGlow(
+        h.paperMat('#c8f0ff', { backlit: true, emissive: '#38bdf8', emissiveIntensity: 0.78 }),
+        2.6,
+        0.38,
+        1.55
+      )
+      const cupolaLantern = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 0.16, 14), cupolaGlowMat)
+      cupolaLantern.position.set(0, 2.75, 0)
+      const cupolaCap = new THREE.Mesh(
+        h.lathe(
+          [
+            [0.24, 0],
+            [0.21, 0.05],
+            [0.12, 0.11],
+            [0.04, 0.15],
+            [0.01, 0.18],
+          ],
+          16
+        ),
+        ctx.brassMat
+      )
+      cupolaCap.position.set(0, 2.81, 0)
+      const vaneMast = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.026, 0.44, 8), ctx.brassMat)
+      vaneMast.position.set(0, 3.00, 0)
+      const rodNS = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.46, 6), ctx.brassMat)
+      rodNS.rotation.x = Math.PI * 0.5
+      rodNS.position.set(0, 2.91, 0)
+      const rodEW = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.46, 6), ctx.brassMat)
+      rodEW.rotation.z = Math.PI * 0.5
+      rodEW.position.set(0, 2.91, 0)
+      g.add(oculusRing, cupolaBase, cupolaLantern, cupolaCap, vaneMast, rodNS, rodEW)
+      for (const [bx, bz] of [[0.23, 0], [-0.23, 0], [0, 0.23], [0, -0.23]]) {
+        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), ctx.brassMat)
+        orb.position.set(bx, 2.91, bz)
+        g.add(orb)
       }
-      // 屋頂黏土小鯨魚風向標
+
+      // 精雕皇冠小鯨魚海神風向標（雙色身軀＋新月雙尾鰭＋雙胸鰭＋背鰭＋黑亮珠眼＋金冠＋水珠）
       const whaleGrp = new THREE.Group()
-      whaleGrp.position.set(0, 2.72, 0)
-      const wMat = new THREE.MeshStandardMaterial({ color: '#0369a1', roughness: 0.55 })
-      const wBody = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), wMat)
-      wBody.scale.set(1.45, 0.85, 0.82)
-      whaleGrp.add(wBody)
-      const wTail = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.28, 8), wMat)
-      wTail.rotation.z = Math.PI * 0.5
-      wTail.position.set(-0.38, 0.06, 0)
-      whaleGrp.add(wTail)
+      whaleGrp.position.set(0, 3.16, 0)
+      const wBlueMat = h.clayMat('#1e6fa0', { roughness: 0.52 })
+      const wCreamMat = h.clayMat('#e8dec8', { roughness: 0.68 })
+      const wEyeMat = new THREE.MeshStandardMaterial({ color: '#161821', roughness: 0.06, metalness: 0.14 })
+      const wShineMat = new THREE.MeshBasicMaterial({ color: '#ffffff' })
+      const wSpoutMat = h.clayMat('#e0f2fe', { roughness: 0.14, emissive: '#7dd3fc', emissiveIntensity: 0.35 })
+
+      const wBody = new THREE.Mesh(new THREE.SphereGeometry(0.20, 16, 12), wBlueMat)
+      wBody.scale.set(1.42, 0.86, 0.84)
+      wBody.position.set(0.04, 0, 0)
+      const wBelly = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 10), wCreamMat)
+      wBelly.scale.set(1.26, 0.58, 0.72)
+      wBelly.position.set(0.06, -0.068, 0)
+      const wTailStem = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.105, 0.24, 10), wBlueMat)
+      wTailStem.rotation.z = Math.PI * 0.5 - 0.36
+      wTailStem.position.set(-0.22, 0.035, 0)
+      const wCollar = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.015, 6, 18), ctx.brassMat)
+      wCollar.rotation.y = Math.PI * 0.5
+      wCollar.position.set(-0.08, 0.005, 0)
+      whaleGrp.add(wBody, wBelly, wTailStem, wCollar)
+
+      for (const sz of [-1, 1]) {
+        const fluke = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), wBlueMat)
+        fluke.scale.set(0.85, 0.22, 1.35)
+        fluke.position.set(-0.34, 0.09, sz * 0.105)
+        fluke.rotation.set(sz * 0.16, sz * -0.45, 0.24)
+        const fin = new THREE.Mesh(new THREE.SphereGeometry(0.082, 10, 8), wBlueMat)
+        fin.scale.set(1.18, 0.22, 0.68)
+        fin.position.set(0.04, -0.055, sz * 0.15)
+        fin.rotation.set(sz * 0.28, sz * -0.35, -0.18)
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), wEyeMat)
+        eye.position.set(0.18, 0.032, sz * 0.132)
+        const shine = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 6), wShineMat)
+        shine.position.set(0.194, 0.044, sz * 0.152)
+        whaleGrp.add(fluke, fin, eye, shine)
+      }
+      const dorsal = new THREE.Mesh(new THREE.ConeGeometry(0.062, 0.12, 8), wBlueMat)
+      dorsal.scale.set(1.25, 1.0, 0.45)
+      dorsal.position.set(-0.06, 0.14, 0)
+      dorsal.rotation.z = 0.36
+      const crownBase = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.054, 0.045, 8), ctx.brassMat)
+      crownBase.position.set(0.11, 0.148, 0)
+      const crownTip = new THREE.Mesh(new THREE.ConeGeometry(0.058, 0.055, 6), ctx.brassMat)
+      crownTip.position.set(0.11, 0.188, 0)
+      const spoutA = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), wSpoutMat)
+      spoutA.position.set(0.15, 0.23, 0.042)
+      const spoutB = new THREE.Mesh(new THREE.SphereGeometry(0.020, 8, 8), wSpoutMat)
+      spoutB.position.set(0.15, 0.275, -0.042)
+      whaleGrp.add(dorsal, crownBase, crownTip, spoutA, spoutB)
       g.add(whaleGrp)
+
       const lmMesh = new THREE.Mesh(ly.finish(), ctx.vertexClayMat)
       lmMesh.castShadow = true
       lmMesh.receiveShadow = true
       g.add(lmMesh)
-      return { whaleGrp, hoverAmt: 0 }
+      return { whaleGrp, innerFishGroup, hoverAmt: 0 }
     },
     animate(ref, t, dt, state) {
       if (!ref) return
       const target = state && state.hovered ? 1 : 0
       ref.hoverAmt += (target - ref.hoverAmt) * Math.min(1, dt * 8)
       if (ref.whaleGrp) {
-        ref.whaleGrp.position.y = 2.72 + Math.sin(t * 2.1) * 0.06 + ref.hoverAmt * 0.14
-        ref.whaleGrp.rotation.y = t * (0.45 + ref.hoverAmt * 1.2)
+        ref.whaleGrp.position.y = 3.16 + Math.sin(t * 2.1) * 0.035 + ref.hoverAmt * 0.10
+        ref.whaleGrp.rotation.y = t * (0.48 + ref.hoverAmt * 1.15)
+        ref.whaleGrp.rotation.z = Math.sin(t * 2.4) * 0.06
+      }
+      if (ref.innerFishGroup) {
+        ref.innerFishGroup.rotation.y = -t * 0.65
       }
     },
   })
@@ -1267,6 +1587,7 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     LANDMARK_REGISTRY.forEach((lm) => {
       const g = new THREE.Group()
       g.position.set(lm.x, heightAt ? heightAt(lm.x, lm.z) : 0.9, lm.z)
+      if (typeof lm.rotY === 'number') g.rotation.y = lm.rotY
       g.userData.landmarkId = lm.id
 
       const ringMat = new THREE.MeshBasicMaterial({
@@ -1489,19 +1810,23 @@ export const ISLAND_LANDMARKS_JS = String.raw`
   function buildIslandPondAndDock(ctx) {
     const THREE = ctx.THREE
     const h = makeLandmarkHelpers(ctx)
-    const POND_X = ctx.POND_X !== undefined ? ctx.POND_X : 2.6
-    const POND_Z = ctx.POND_Z !== undefined ? ctx.POND_Z : 7.55
+    const POND_X = ctx.POND_X !== undefined ? ctx.POND_X : 3.65
+    const POND_Z = ctx.POND_Z !== undefined ? ctx.POND_Z : 9.20
     const POND_R = ctx.POND_R !== undefined ? ctx.POND_R : 2.69
-    const POND_B_X = ctx.POND_B_X !== undefined ? ctx.POND_B_X : 6.42
-    const POND_B_Z = ctx.POND_B_Z !== undefined ? ctx.POND_B_Z : 6.02
+    const POND_B_X = ctx.POND_B_X !== undefined ? ctx.POND_B_X : 7.47
+    const POND_B_Z = ctx.POND_B_Z !== undefined ? ctx.POND_B_Z : 7.67
     const POND_B_R = ctx.POND_B_R !== undefined ? ctx.POND_B_R : 1.71
-    const POND_N_X = ctx.POND_N_X !== undefined ? ctx.POND_N_X : 4.80
-    const POND_N_Z = ctx.POND_N_Z !== undefined ? ctx.POND_N_Z : 6.66
+    const POND_N_X = ctx.POND_N_X !== undefined ? ctx.POND_N_X : 5.85
+    const POND_N_Z = ctx.POND_N_Z !== undefined ? ctx.POND_N_Z : 8.31
     const POND_N_R = ctx.POND_N_R !== undefined ? ctx.POND_N_R : 1.23
     const PIER_Z_MIN = ctx.PIER_Z_MIN !== undefined ? ctx.PIER_Z_MIN : POND_Z - POND_R - 0.65
     const PIER_Z_MAX = ctx.PIER_Z_MAX !== undefined ? ctx.PIER_Z_MAX : POND_Z + POND_R + 0.65
     const pondDistFn = ctx.pondSignedDist || ((x, z) => Math.hypot(x - POND_X, z - POND_Z) - POND_R)
     const bridgeYFn = ctx.bridgeDeckY || (() => 0.98)
+    const pondMinX = Math.min(POND_X - POND_R, POND_B_X - POND_B_R) - 0.42
+    const pondMaxX = Math.max(POND_X + POND_R, POND_B_X + POND_B_R) + 0.42
+    const pondMinZ = Math.min(POND_Z - POND_R, POND_B_Z - POND_B_R) - 0.85
+    const pondMaxZ = Math.max(POND_Z + POND_R, POND_B_Z + POND_B_R) + 0.42
 
     const pondGroup = new THREE.Group()
 
@@ -1510,10 +1835,10 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       ? ctx.createShallowWaterSim(THREE, {
         cols: 68,
         rows: 52,
-        minX: -0.45,
-        maxX: 8.45,
-        minZ: 3.95,
-        maxZ: 10.60,
+        minX: pondMinX,
+        maxX: pondMaxX,
+        minZ: pondMinZ,
+        maxZ: pondMaxZ,
         insideFn: (x, z) => pondDistFn(x, z) <= 0.04,
       })
       : null
@@ -1531,7 +1856,7 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     // 細分 8 字型實體水體網格（72×54 裁剪至 pondSignedDist <= 0.18，讓水波真實起伏）
     function makeFigure8WaterGeo() {
       const nx = 72, nz = 54
-      const minX = -0.45, maxX = 8.45, minZ = 3.95, maxZ = 10.60
+      const minX = pondMinX, maxX = pondMaxX, minZ = pondMinZ, maxZ = pondMaxZ
       const posArr = []
       const idxArr = []
       const insideVert = new Uint8Array((nx + 1) * (nz + 1))
@@ -1580,10 +1905,10 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     const padMatB = h.paperMat('#608e42')
     const petalMat = h.paperMat('#e892ac')
     const lotusSpecs = [
-      { x: 0.78, z: 7.32, hasBlossom: false },
-      { x: 4.25, z: 7.18, hasBlossom: true },
-      { x: 6.72, z: 5.38, hasBlossom: false },
-      { x: 6.88, z: 6.68, hasBlossom: true },
+      { x: POND_X - 1.82, z: POND_Z - 0.23, hasBlossom: false },
+      { x: POND_X + 1.65, z: POND_Z - 0.37, hasBlossom: true },
+      { x: POND_B_X + 0.30, z: POND_B_Z - 0.64, hasBlossom: false },
+      { x: POND_B_X + 0.46, z: POND_B_Z + 0.66, hasBlossom: true },
     ]
     const lilyPads = []
     for (let i = 0; i < lotusSpecs.length; i++) {
@@ -1977,7 +2302,9 @@ export const ISLAND_LANDMARKS_JS = String.raw`
 
     // 池塘內安全導航與角度工具（確保青蛙／烏龜不穿岸、不撞橋柱、不穿過其他荷葉）
     const SWIM_SPOTS = [
-      [0.95, 8.32], [0.88, 6.32], [4.25, 8.12], [4.90, 6.65], [6.10, 5.55], [6.18, 6.75],
+      [POND_X - 1.65, POND_Z + 0.77], [POND_X - 1.72, POND_Z - 1.23],
+      [POND_X + 1.65, POND_Z + 0.57], [POND_N_X + 0.10, POND_N_Z - 0.01],
+      [POND_B_X - 0.32, POND_B_Z - 0.47], [POND_B_X - 0.24, POND_B_Z + 0.73],
     ]
     function _clampUnit(v, lo, hi) {
       return Math.max(lo, Math.min(hi, v))
@@ -2034,10 +2361,10 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       return { x: rx, z: rz }
     }
     function computeSwimSubTarget(curX, curZ, goalX, goalZ) {
-      if ((curX < 4.35 && goalX > 5.20) || (curX > 5.20 && goalX < 4.35)) {
+      if ((curX < POND_N_X - 0.45 && goalX > POND_N_X + 0.40) || (curX > POND_N_X + 0.40 && goalX < POND_N_X - 0.45)) {
         if (Math.hypot(curX - POND_N_X, curZ - POND_N_Z) > 0.45) return { x: POND_N_X, z: POND_N_Z }
       }
-      if ((curX < 2.2 && goalX > 3.0) || (curX > 3.0 && goalX < 2.2)) {
+      if ((curX < POND_X - 0.40 && goalX > POND_X + 0.40) || (curX > POND_X + 0.40 && goalX < POND_X - 0.40)) {
         if (Math.hypot(curX - POND_X, curZ - POND_Z) > 0.45) return { x: POND_X, z: POND_Z }
       }
       return { x: goalX, z: goalZ }
@@ -2049,16 +2376,16 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       return ls && ls.hasBlossom ? { x: p.x + 0.07, z: p.z + 0.06 } : { x: p.x, z: p.z }
     }
 
-    const frogState = { mode: 'pad', padIdx: 0, timer: 5.0, tx: 1.05, tz: 6.45, x: lilyPads[0].x, z: lilyPads[0].z, y: 0.78, rot: 0.6, sx: 0, sz: 0, sy: 0.78, jumpT: 0, wakeTimer: 0 }
+    const frogState = { mode: 'pad', padIdx: 0, timer: 5.0, tx: POND_X - 1.55, tz: POND_Z - 1.10, x: lilyPads[0].x, z: lilyPads[0].z, y: 0.78, rot: 0.6, sx: 0, sz: 0, sy: 0.78, jumpT: 0, wakeTimer: 0 }
 
     // ── 6 種截然不同 3D 剪影的水下魚種（共用 buildFishSpeciesModel，同時用於池中游魚與第一人稱戰利品特寫）──
     const POND_FISH_SPECS = [
-      { tier: 0, species: 'clown', name: '🐠 小丑魚', coins: 12, col: '#f26a21', stripe: '#faf3e6', scale: 0.90, pull: 0.72, x: 1.02, z: 7.98 },
-      { tier: 0, species: 'puffer', name: '🐡 蜜桃河豚', coins: 15, col: '#f472b6', stripe: '#fef3c7', scale: 0.92, pull: 0.85, x: 6.12, z: 6.48 },
-      { tier: 1, species: 'koi', name: '⭐ 琉璃錦鯉', coins: 18, col: '#faf5eb', stripe: '#e63e2a', scale: 1.02, pull: 0.98, x: 1.24, z: 6.52 },
-      { tier: 1, species: 'angel', name: '💠 藍紋神仙魚', coins: 22, col: '#0284c7', stripe: '#facc15', scale: 0.98, pull: 1.08, x: 5.88, z: 5.58 },
-      { tier: 2, species: 'tuna', name: '🐟 黃金鮪魚', coins: 30, col: '#1d4ed8', stripe: '#facc15', scale: 1.20, pull: 1.28, x: 4.32, z: 7.38 },
-      { tier: 3, species: 'treasure', name: '🧰 沉船秘寶魚', coins: 50, col: '#7e22ce', stripe: '#dfa946', scale: 1.26, pull: 1.52, x: 6.52, z: 5.72 },
+      { tier: 0, species: 'clown', name: '🐠 小丑魚', coins: 12, col: '#f26a21', stripe: '#faf3e6', scale: 0.90, pull: 0.72, x: POND_X - 1.58, z: POND_Z + 0.43 },
+      { tier: 0, species: 'puffer', name: '🐡 蜜桃河豚', coins: 15, col: '#f472b6', stripe: '#fef3c7', scale: 0.92, pull: 0.85, x: POND_B_X - 0.30, z: POND_B_Z + 0.46 },
+      { tier: 1, species: 'koi', name: '⭐ 琉璃錦鯉', coins: 18, col: '#faf5eb', stripe: '#e63e2a', scale: 1.02, pull: 0.98, x: POND_X - 1.36, z: POND_Z - 1.03 },
+      { tier: 1, species: 'angel', name: '💠 藍紋神仙魚', coins: 22, col: '#0284c7', stripe: '#facc15', scale: 0.98, pull: 1.08, x: POND_B_X - 0.54, z: POND_B_Z - 0.44 },
+      { tier: 2, species: 'tuna', name: '🐟 黃金鮪魚', coins: 30, col: '#1d4ed8', stripe: '#facc15', scale: 1.20, pull: 1.28, x: POND_X + 1.72, z: POND_Z - 0.17 },
+      { tier: 3, species: 'treasure', name: '🧰 沉船秘寶魚', coins: 50, col: '#7e22ce', stripe: '#dfa946', scale: 1.26, pull: 1.52, x: POND_B_X + 0.10, z: POND_B_Z - 0.30 },
     ]
     const fishEyeGeo = new THREE.SphereGeometry(0.028, 10, 8)
     const fishShGeo = new THREE.SphereGeometry(0.010, 6, 6)
@@ -2926,9 +3253,9 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       const h = makeLandmarkHelpers(ctx)
       const g = new THREE.Group()
       const spots = [
-        [-0.85, 7.55, '#b8323e', -0.60, 0.20],
-        [8.68, 5.75, '#2a5a8c', 0.56, 0.22],
-        [-0.55, 10.28, '#dba444', -0.56, 0.15],
+        [(ctx.POND_X !== undefined ? ctx.POND_X : 3.65) - 3.45, (ctx.POND_Z !== undefined ? ctx.POND_Z : 9.20), '#b8323e', -0.60, 0.20],
+        [(ctx.POND_B_X !== undefined ? ctx.POND_B_X : 7.47) + 2.26, (ctx.POND_B_Z !== undefined ? ctx.POND_B_Z : 7.67) - 0.27, '#2a5a8c', 0.56, 0.22],
+        [(ctx.POND_X !== undefined ? ctx.POND_X : 3.65) - 3.15, (ctx.POND_Z !== undefined ? ctx.POND_Z : 9.20) + 2.40, '#dba444', -0.56, 0.15],
       ]
       const creamPaper = h.paperMat('#e8dec8')
       const woodMat = ctx.walnutMat
