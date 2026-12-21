@@ -3626,6 +3626,32 @@ const ISLAND_CLIENT_BODY = String.raw`
     return def
   }
 
+  function pickRandomBalloonDrop() {
+    for (let attempt = 0; attempt < 36; attempt++) {
+      const a = Math.random() * Math.PI * 2
+      const rr = 2.4 + Math.sqrt(Math.random()) * (ISLAND_R - 4.2)
+      const tx = Math.cos(a) * rr
+      const tz = Math.sin(a) * rr
+      if (Math.hypot(tx, tz) > ISLAND_R - 1.6) continue
+      if (pondSignedDist(tx, tz) < 0.95) continue
+      if (!isWalkable(tx, tz)) continue
+      let clear = true
+      for (let i = 0; i < STATIC_OBSTACLES.length; i++) {
+        const ob = STATIC_OBSTACLES[i]
+        if (Math.hypot(tx - ob[0], tz - ob[1]) < ob[2] + 0.65) { clear = false; break }
+      }
+      if (!clear) continue
+      if (typeof dynamicObstacles !== 'undefined') {
+        for (let i = 0; i < dynamicObstacles.length; i++) {
+          const dob = dynamicObstacles[i]
+          if (dob.active() && Math.hypot(tx - dob.x, tz - dob.z) < dob.r + 0.65) { clear = false; break }
+        }
+      }
+      if (clear) return { x: tx, z: tz }
+    }
+    return { x: -4.2 + (Math.random() - 0.5) * 2.4, z: 3.4 + (Math.random() - 0.5) * 2.4 }
+  }
+
   let balloonWobble = 0, burnerFlash = 0
   registerInteractiveProp({
     id: 'balloon',
@@ -3634,12 +3660,11 @@ const ISLAND_CLIENT_BODY = String.raw`
     onClick() {
       balloonWobble = 1.6
       burnerFlash = 1.0
-      const dropX = (Math.random() - 0.5) * 3.2
-      const dropZ = (Math.random() - 0.5) * 3.2
-      spawnAirdropCrate(balloonGroup.position.x, balloonGroup.position.y - 2.1, balloonGroup.position.z, dropX, dropZ)
+      const drop = pickRandomBalloonDrop()
+      spawnAirdropCrate(balloonGroup.position.x, balloonGroup.position.y - 2.1, balloonGroup.position.z, drop.x, drop.z)
       spawnBurst(balloonGroup.position.x, balloonGroup.position.y - 1.2, balloonGroup.position.z, '#facc15', 14, 3.8)
       playFanfareSfx()
-      api.toast('🎈 熱氣球空投補給箱正降落廣場！')
+      api.toast('🎈 熱氣球空投補給箱正隨機降落島上！')
     },
     animate(t, dt) {
       balloonWobble = Math.max(0, balloonWobble - dt * 1.8)
@@ -5026,8 +5051,14 @@ const ISLAND_CLIENT_BODY = String.raw`
         airdropCrates.splice(i, 1)
         spawnDustPuff(ac.tx, ac.ty, ac.tz, 8)
         spawnBurst(ac.tx, ac.ty + 0.3, ac.tz, '#fde047', 12, 3.6)
+        const baseAng = Math.random() * Math.PI * 2
         for (let k = 0; k < 3; k++) {
-          spawnCoin(ac.tx + (k - 1) * 0.85, ac.tz + (Math.random() - 0.5) * 0.85)
+          const ang = baseAng + (k / 3) * Math.PI * 2 + (Math.random() - 0.5) * 0.45
+          const rad = 0.72 + Math.random() * 0.45
+          const cx = ac.tx + Math.cos(ang) * rad
+          const cz = ac.tz + Math.sin(ang) * rad
+          if (isWalkable(cx, cz) && pondSignedDist(cx, cz) > 0.45) spawnCoin(cx, cz)
+          else spawnCoin(ac.tx, ac.tz)
         }
         playCoinSfx()
         islandEvents.emit('airdrop:land', { x: ac.tx, z: ac.tz, coins: 3 })
