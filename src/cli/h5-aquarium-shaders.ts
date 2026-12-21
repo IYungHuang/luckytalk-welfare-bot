@@ -795,6 +795,163 @@ export const AQUARIUM_SHADERS_JS = String.raw`
     })
 
     const detailNoise = makeDetailNoiseTex()
+
+    // 7 套新增高解析程序化 PBR 貼圖組（支援赤陶、珊瑚、桌形珊瑚、腦珊瑚、海帶、巨硨磲貝、海葵）
+    const terracotta = makeMaterialMaps(THREE, {
+      size: 256,
+      tile: 0.42,
+      depth: 0.0036,
+      fn: (u, v) => {
+        const wheel = Math.sin((v * 28 + tileFbm(u, v, 3, 2, 163) * 0.25) * Math.PI * 2) * 0.5 + 0.5
+        const clay = tileFbm(u, v, 7, 3, 167)
+        const grain = tileNoise(u, v, 64, 64, 173)
+        const crust = smoothstep(0.28, 0.62, 1.0 - tileCells(u, v, 10, 179)) * smoothstep(0.45, 0.72, tileFbm(u, v, 4, 2, 181))
+        const algae = smoothstep(0.56, 0.85, tileFbm(u, v, 5, 3, 191)) * (1.0 - crust)
+        const h = clamp01(0.52 + wheel * 0.14 + (clay - 0.5) * 0.22 + crust * 0.24 + (grain - 0.5) * 0.08)
+        let r = 0.72 + (wheel - 0.5) * 0.06 + (clay - 0.5) * 0.12 + (grain - 0.5) * 0.05
+        let g = 0.39 + (wheel - 0.5) * 0.04 + (clay - 0.5) * 0.08 + (grain - 0.5) * 0.04
+        let b = 0.26 + (wheel - 0.5) * 0.03 + (clay - 0.5) * 0.06 + (grain - 0.5) * 0.03
+        r = r * (1 - crust) + 0.83 * crust
+        g = g * (1 - crust) + 0.80 * crust
+        b = b * (1 - crust) + 0.73 * crust
+        r = r * (1 - algae * 0.38) + 0.24 * algae * 0.38
+        g = g * (1 - algae * 0.38) + 0.38 * algae * 0.38
+        b = b * (1 - algae * 0.38) + 0.22 * algae * 0.38
+        return {
+          h,
+          rgb: [r, g, b],
+          r: clamp01(0.84 - wheel * 0.06 - crust * 0.14 + algae * 0.06 + (grain - 0.5) * 0.08),
+        }
+      },
+    })
+
+    const coral = makeMaterialMaps(THREE, {
+      size: 256,
+      tile: 0.28,
+      depth: 0.0044,
+      fn: (u, v) => {
+        const calA = tileCells(u, v, 22, 193)
+        const calB = tileCells(u, v, 44, 197)
+        const poreA = smoothstep(0.06, 0.34, calA)
+        const poreB = smoothstep(0.08, 0.36, calB)
+        const rim = smoothstep(0.18, 0.32, calA) * (1.0 - smoothstep(0.32, 0.54, calA))
+        const grain = tileNoise(u, v, 72, 72, 199)
+        const bio = tileFbm(u, v, 5, 3, 205)
+        const h = clamp01(0.24 + poreA * 0.46 + poreB * 0.16 + rim * 0.14 + (grain - 0.5) * 0.08)
+        const tone = 0.74 + poreA * 0.22 + rim * 0.08 + (bio - 0.5) * 0.08 + (grain - 0.5) * 0.04
+        return {
+          h,
+          rgb: [tone, tone * 0.96, tone * 0.95],
+          r: clamp01(0.82 - poreA * 0.20 - rim * 0.08 + (grain - 0.5) * 0.08),
+        }
+      },
+    })
+
+    const tableCoral = makeMaterialMaps(THREE, {
+      size: 256,
+      tile: 0.36,
+      depth: 0.0038,
+      fn: (u, v) => {
+        const warp = tileFbm(u, v, 4, 3, 211) * 0.18
+        const ringWave = Math.sin((v * 10 + warp * 4.0) * Math.PI * 2) * 0.5 + 0.5
+        const radial = Math.sin((u * 32 + warp * 6.0) * Math.PI * 2) * 0.5 + 0.5
+        const pore = smoothstep(0.10, 0.38, tileCells(u, v, 28, 223))
+        const grain = tileNoise(u, v, 64, 64, 227)
+        const h = clamp01(ringWave * 0.48 + radial * 0.18 + pore * 0.26 + (grain - 0.5) * 0.08)
+        const base = 0.74 + ringWave * 0.16 + radial * 0.06 + pore * 0.08 + (grain - 0.5) * 0.04
+        return {
+          h,
+          rgb: [base, base * 0.97, base * 0.91],
+          r: clamp01(0.76 - ringWave * 0.16 - radial * 0.06 + (grain - 0.5) * 0.08),
+        }
+      },
+    })
+
+    const brainCoral = makeMaterialMaps(THREE, {
+      size: 256,
+      tile: 0.30,
+      depth: 0.0056,
+      fn: (u, v) => {
+        const wx = tileFbm(u, v, 4, 3, 229) * 1.45
+        const wy = tileFbm(u, v, 4, 3, 233) * 1.45
+        const wave = Math.sin((u * 6 + wx * 2.4) * Math.PI * 2) * Math.cos((v * 6 + wy * 2.4) * Math.PI * 2)
+        const meander = Math.abs(wave + (tileFbm(u, v, 8, 2, 239) - 0.5) * 0.42)
+        const ridge = smoothstep(0.08, 0.52, meander)
+        const septa = Math.sin((u * 38 + v * 38 + wx * 7.0) * Math.PI * 2) * 0.5 + 0.5
+        const grain = tileNoise(u, v, 72, 72, 241)
+        const h = clamp01(0.10 + ridge * 0.76 + septa * 0.10 * ridge + (grain - 0.5) * 0.06)
+        const c = 0.46 + ridge * 0.48 + septa * 0.05 * ridge
+        return {
+          h,
+          rgb: [c, c * 0.98, c * 0.93],
+          r: clamp01(0.88 - ridge * 0.32 + (grain - 0.5) * 0.08),
+        }
+      },
+    })
+
+    const kelp = makeMaterialMaps(THREE, {
+      size: 256,
+      tile: 0.34,
+      depth: 0.0024,
+      fn: (u, v) => {
+        const warp = tileFbm(u, v, 4, 3, 251) * 0.14
+        const veins = Math.sin((u * 14 + warp * 5.0) * Math.PI * 2) * 0.5 + 0.5
+        const midrib = Math.exp(-Math.pow((u - 0.5) / 0.10, 2))
+        const cells = tileFbm(u, v, 10, 3, 257)
+        const micro = tileNoise(u, v, 64, 64, 263)
+        const h = clamp01(0.38 + veins * 0.24 + midrib * 0.32 + (cells - 0.5) * 0.14)
+        const gold = smoothstep(0.45, 0.85, cells)
+        return {
+          h,
+          rgb: [
+            0.46 + gold * 0.28 + veins * 0.08 + midrib * 0.06 + (micro - 0.5) * 0.04,
+            0.66 + gold * 0.20 + veins * 0.10 + midrib * 0.08 + (micro - 0.5) * 0.04,
+            0.28 + gold * 0.10 + veins * 0.05 + (micro - 0.5) * 0.03,
+          ],
+          r: clamp01(0.34 - midrib * 0.08 - veins * 0.04 + (cells - 0.5) * 0.10),
+        }
+      },
+    })
+
+    const clam = makeMaterialMaps(THREE, {
+      size: 256,
+      tile: 0.36,
+      depth: 0.0052,
+      fn: (u, v) => {
+        const rib = Math.cos(u * 7 * Math.PI * 2) * 0.5 + 0.5
+        const scutePhase = (v * 12 + rib * 0.28 + tileFbm(u, v, 3, 2, 269) * 0.15) % 1
+        const scute = scutePhase < 0.78 ? scutePhase / 0.78 : (1 - scutePhase) / 0.22
+        const chalk = tileFbm(u, v, 7, 3, 271)
+        const grain = tileNoise(u, v, 64, 64, 277)
+        const h = clamp01(rib * 0.52 + scute * 0.38 + (chalk - 0.5) * 0.12)
+        const band = 0.72 + rib * 0.14 + scute * 0.10 + (chalk - 0.5) * 0.10 + (grain - 0.5) * 0.04
+        return {
+          h,
+          rgb: [band, band * 0.96, band * 0.88],
+          r: clamp01(0.84 - rib * 0.14 - scute * 0.08 + (grain - 0.5) * 0.08),
+        }
+      },
+    })
+
+    const anemone = makeMaterialMaps(THREE, {
+      size: 256,
+      tile: 0.24,
+      depth: 0.0028,
+      fn: (u, v) => {
+        const warp = tileFbm(u, v, 4, 3, 281) * 0.24
+        const fold = Math.sin((u * 18 + warp * 5.0) * Math.PI * 2) * 0.5 + 0.5
+        const rings = Math.sin((v * 8 + warp * 2.0) * Math.PI * 2) * 0.5 + 0.5
+        const tissue = tileFbm(u, v, 8, 3, 283)
+        const h = clamp01(0.32 + fold * 0.42 + rings * 0.16 + (tissue - 0.5) * 0.12)
+        const c = 0.76 + fold * 0.16 + rings * 0.06 + (tissue - 0.5) * 0.08
+        return {
+          h,
+          rgb: [c, c * 0.92, c * 0.96],
+          r: clamp01(0.26 + (1 - fold) * 0.14 + (tissue - 0.5) * 0.08),
+        }
+      },
+    })
+
     const textures = {
       carrara,
       neroPortoro,
@@ -805,6 +962,117 @@ export const AQUARIUM_SHADERS_JS = String.raw`
       dragon,
       sand,
       detailNoise,
+      terracotta,
+      coral,
+      tableCoral,
+      brainCoral,
+      kelp,
+      clam,
+      anemone,
+    }
+
+    // ── 4B. WebGL2 安全材質槽綁定與 CC0 外部貼圖非同步水合 ──
+    let disposed = false
+    const boundPbrMaterials = []
+
+    function bindPbrMaps(mat, texKey, opts) {
+      if (!mat) return mat
+      const texSet = textures[texKey]
+      if (!texSet) return mat
+      const o = opts || {}
+      if (texSet.map) mat.map = texSet.map
+      if (texSet.normalMap) mat.normalMap = texSet.normalMap
+      if (texSet.roughnessMap) mat.roughnessMap = texSet.roughnessMap
+      if (!o.keepRoughness) mat.roughness = 1.0
+      if (o.normalScale !== undefined && mat.normalScale && typeof mat.normalScale.set === 'function') {
+        mat.normalScale.set(o.normalScale, o.normalScale)
+      }
+      mat.needsUpdate = true
+      let exists = false
+      for (let i = 0; i < boundPbrMaterials.length; i++) {
+        if (boundPbrMaterials[i].mat === mat && boundPbrMaterials[i].texKey === texKey) {
+          exists = true
+          break
+        }
+      }
+      if (!exists) boundPbrMaterials.push({ mat, texKey })
+      return mat
+    }
+
+    const canHydrateCc0 =
+      typeof fetch === 'function' &&
+      typeof Image !== 'undefined' &&
+      typeof URL !== 'undefined' &&
+      typeof URL.createObjectURL === 'function'
+
+    function hydrateCc0Slot(texKey, slot, assetId) {
+      if (!canHydrateCc0 || disposed) return
+      const texSet = textures[texKey]
+      if (!texSet) return
+      Promise.resolve(fetch('/api/arcade/assets/aquarium/' + assetId))
+        .then((res) => {
+          if (disposed || !res || !res.ok) return null
+          return res.blob()
+        })
+        .then((blob) => {
+          if (disposed || !blob) return
+          const objUrl = URL.createObjectURL(blob)
+          const img = new Image()
+          img.onload = () => {
+            try { URL.revokeObjectURL(objUrl) } catch {}
+            if (disposed) return
+            const oldTex = texSet[slot]
+            const nextTex = new THREE.Texture(img)
+            nextTex.colorSpace = slot === 'map' ? THREE.SRGBColorSpace : THREE.NoColorSpace
+            nextTex.wrapS = THREE.RepeatWrapping
+            nextTex.wrapT = THREE.RepeatWrapping
+            if (oldTex && oldTex.repeat && nextTex.repeat && typeof nextTex.repeat.copy === 'function') {
+              nextTex.repeat.copy(oldTex.repeat)
+            }
+            nextTex.magFilter = THREE.LinearFilter
+            nextTex.minFilter = THREE.LinearMipmapLinearFilter
+            nextTex.generateMipmaps = true
+            nextTex.anisotropy = maxAniso
+            nextTex.userData.shared = true
+            nextTex.needsUpdate = true
+            texSet[slot] = nextTex
+            for (let i = 0; i < boundPbrMaterials.length; i++) {
+              const entry = boundPbrMaterials[i]
+              if (entry.texKey === texKey && entry.mat) {
+                entry.mat[slot] = nextTex
+                entry.mat.needsUpdate = true
+              }
+            }
+            if (oldTex && typeof oldTex.dispose === 'function') {
+              try { oldTex.dispose() } catch {}
+            }
+          }
+          img.onerror = () => {
+            try { URL.revokeObjectURL(objUrl) } catch {}
+          }
+          img.src = objUrl
+        })
+        .catch(() => {})
+    }
+
+    if (canHydrateCc0) {
+      const cc0HydrateList = [
+        ['terracotta', 'map', 'tex-terracotta-map'],
+        ['terracotta', 'normalMap', 'tex-terracotta-nrm'],
+        ['terracotta', 'roughnessMap', 'tex-terracotta-rgh'],
+        ['driftwood', 'map', 'tex-driftwood-map'],
+        ['driftwood', 'normalMap', 'tex-driftwood-nrm'],
+        ['driftwood', 'roughnessMap', 'tex-driftwood-rgh'],
+        ['seiryu', 'map', 'tex-seiryu-map'],
+        ['seiryu', 'normalMap', 'tex-seiryu-nrm'],
+        ['seiryu', 'roughnessMap', 'tex-seiryu-rgh'],
+        ['sand', 'map', 'tex-sand-map'],
+        ['sand', 'normalMap', 'tex-sand-nrm'],
+        ['sand', 'roughnessMap', 'tex-sand-rgh'],
+      ]
+      for (let i = 0; i < cc0HydrateList.length; i++) {
+        hydrateCc0Slot(cc0HydrateList[i][0], cc0HydrateList[i][1], cc0HydrateList[i][2])
+      }
     }
 
     // ── 5. 共用焦散 Uniforms 與 GLSL Shader Patches ──
@@ -957,7 +1225,16 @@ export const AQUARIUM_SHADERS_JS = String.raw`
       })
     }
 
+    const UTIME_UNIFORM_GUARD = [
+      '#ifndef AQ_UTIME_UNIFORM',
+      '#define AQ_UTIME_UNIFORM',
+      'uniform highp float uTime;',
+      '#endif',
+    ].join('\n')
+
     const UNDERWATER_REFRACT_SHADOW_VERT_CODE = [
+      '#ifndef AQ_UNDERWATER_SHADOW_REFRACT',
+      '#define AQ_UNDERWATER_SHADOW_REFRACT',
       '#if defined( USE_SHADOWMAP ) && ( NUM_DIR_LIGHT_SHADOWS > 0 )',
       '  if ( uWaterLineY < 500.0 && vAqWorld.y < uWaterLineY ) {',
       '    float aqSubD = uWaterLineY - vAqWorld.y;',
@@ -974,12 +1251,26 @@ export const AQUARIUM_SHADERS_JS = String.raw`
       '    vDirectionalShadowCoord[ 0 ] = directionalShadowMatrix[ 0 ] * aqRefractWorld;',
       '  }',
       '#endif',
+      '#endif',
     ].join('\n')
 
     const UNDERWATER_SHADOW_VERTEX = [
       [
         '#include <common>',
-        WORLD_PARS + '\nuniform highp float uTime;\nuniform vec3 uSunDir;\nuniform float uWaterLineY;',
+        WORLD_PARS +
+          '\n' +
+          UTIME_UNIFORM_GUARD +
+          '\n' +
+          [
+            '#ifndef AQ_SUNDIR_UNIFORM',
+            '#define AQ_SUNDIR_UNIFORM',
+            'uniform vec3 uSunDir;',
+            '#endif',
+            '#ifndef AQ_WATERLINE_UNIFORM',
+            '#define AQ_WATERLINE_UNIFORM',
+            'uniform float uWaterLineY;',
+            '#endif',
+          ].join('\n'),
       ],
       WORLD_VERTEX[1],
       ['#include <shadowmap_vertex>', UNDERWATER_REFRACT_SHADOW_VERT_CODE],
@@ -1016,10 +1307,19 @@ export const AQUARIUM_SHADERS_JS = String.raw`
             '#include <common>',
             WORLD_PARS +
               '\n' +
+              UTIME_UNIFORM_GUARD +
+              '\n' +
               [
-                'uniform highp float uTime;',
+                '#ifndef AQ_CAUSTIC_COMMON_UNIFORMS',
+                '#define AQ_CAUSTIC_COMMON_UNIFORMS',
                 'uniform vec3 uCausticCol, uSunDir;',
-                'uniform float uCausticStr, uClarity, uWaterLineY, uWetBand, uWetDarken, uWetRough, uCausticMul, uCausticDepth, uCausticScale;',
+                'uniform float uCausticStr;',
+                '#endif',
+                '#ifndef AQ_WATERLINE_UNIFORM',
+                '#define AQ_WATERLINE_UNIFORM',
+                'uniform float uWaterLineY;',
+                '#endif',
+                'uniform float uClarity, uWetBand, uWetDarken, uWetRough, uCausticMul, uCausticDepth, uCausticScale;',
                 'float aqCausticWave(highp vec2 p, highp float t) {',
                 '  float a = sin(p.x * 3.1 + sin(p.y * 2.6 + t * 1.4) * 1.25 + t * 1.15);',
                 '  float b = cos(p.y * 3.4 + cos(p.x * 2.8 - t * 1.2) * 1.25 - t * 1.05);',
@@ -1088,15 +1388,19 @@ export const AQUARIUM_SHADERS_JS = String.raw`
         uBaseY: pu.uBaseY || { value: 0.0 },
         uSssCol: pu.uSssCol || { value: new THREE.Color('#74f295') },
         uSssStr: pu.uSssStr || { value: 0.22 },
+        uFlowDir: pu.uFlowDir || { value: new THREE.Vector2(1.0, 0.15) },
+        uFlowStrength: pu.uFlowStrength || { value: 0.25 },
+        uTurbulence: pu.uTurbulence || { value: 1.0 },
       }
-      return patchMaterial(mat, key || 'plant_sway_v1', {
+      return patchMaterial(mat, key || 'plant_sway_v2', {
         uniforms,
         vertex: [
           [
             '#include <common>',
             [
-              'uniform highp float uTime;',
-              'uniform float uSwayAmp, uPlantH, uBaseY;',
+              UTIME_UNIFORM_GUARD,
+              'uniform float uSwayAmp, uPlantH, uBaseY, uFlowStrength, uTurbulence;',
+              'uniform vec2 uFlowDir;',
               'varying float vAqPlantH;',
             ].join('\n'),
           ],
@@ -1110,13 +1414,24 @@ export const AQUARIUM_SHADERS_JS = String.raw`
               '#ifdef USE_INSTANCING',
               '  aqOrigin += vec3(instanceMatrix[3].xyz);',
               '#endif',
-              'float aqPhase = aqOrigin.x * 1.37 + aqOrigin.z * 2.11 + position.x * 1.8;',
-              'float aqPhA = uTime * 1.55 + aqPhase;',
-              'float aqPhB = uTime * 2.45 - aqPhase * 0.7;',
-              'float aqDx = (sin(aqPhA) * 0.72 + sin(aqPhB) * 0.28) * uSwayAmp * aqLock;',
-              'float aqDz = (cos(aqPhA * 0.85) * 0.65 + sin(aqPhB * 1.1) * 0.35) * uSwayAmp * 0.62 * aqLock;',
+              'vec2 aqFlowN = dot(uFlowDir, uFlowDir) > 1e-6 ? normalize(uFlowDir) : vec2(1.0, 0.0);',
+              'vec2 aqPerpN = vec2(-aqFlowN.y, aqFlowN.x);',
+              'float aqFlowProj = dot(aqOrigin.xz + position.xz * 0.65, aqFlowN);',
+              'float aqPerpProj = dot(aqOrigin.xz + position.xz * 0.85, aqPerpN);',
+              'float aqTurb = max(0.15, uTurbulence);',
+              'float aqPhA = uTime * (1.45 + 0.25 * aqTurb) - aqFlowProj * 2.25 - aqHFrac * 1.95;',
+              'float aqPhB = uTime * (2.65 + 0.45 * aqTurb) - aqFlowProj * 3.85 + aqPerpProj * 1.60 - aqHFrac * 3.10;',
+              'float aqSurge = (sin(aqPhA) * 0.68 + sin(aqPhB) * 0.32 * min(1.6, aqTurb)) * uSwayAmp;',
+              'float aqCross = (cos(aqPhA * 0.82 + aqPerpProj) * 0.58 + sin(aqPhB * 1.15) * 0.42 * min(1.6, aqTurb)) * uSwayAmp * 0.56;',
+              'float aqLean = uFlowStrength * (0.65 + 0.35 * sin(uTime * 0.72 - aqFlowProj * 0.9)) * max(0.04, uSwayAmp * 1.4);',
+              'vec2 aqDisp = (aqFlowN * (aqLean + aqSurge) + aqPerpN * aqCross) * aqLock;',
+              'float aqDx = aqDisp.x;',
+              'float aqDz = aqDisp.y;',
               'float aqSlopeScale = 1.6 / max(0.15, uPlantH);',
-              'objectNormal = normalize(objectNormal + vec3(-aqDx * aqSlopeScale, 0.0, -aqDz * aqSlopeScale));',
+              'objectNormal = objectNormal + vec3(-aqDx * aqSlopeScale, 0.0, -aqDz * aqSlopeScale);',
+              'if (!(dot(objectNormal, objectNormal) > 1e-5)) objectNormal = vec3(0.0, 1.0, 0.0);',
+              'objectNormal = normalize(objectNormal);',
+              'if (!(dot(objectNormal, objectNormal) > 0.5)) objectNormal = vec3(0.0, 1.0, 0.0);',
             ].join('\n'),
           ],
           [
@@ -1124,7 +1439,7 @@ export const AQUARIUM_SHADERS_JS = String.raw`
             [
               'transformed.x += aqDx;',
               'transformed.z += aqDz;',
-              'transformed.y -= (aqDx * aqDx + aqDz * aqDz) * 0.28;',
+              'transformed.y -= min(aqRelY * 0.35, (aqDx * aqDx + aqDz * aqDz) * 0.32);',
               'vAqPlantH = aqHFrac;',
             ].join('\n'),
           ],
@@ -1155,7 +1470,7 @@ export const AQUARIUM_SHADERS_JS = String.raw`
 
     function addFishSwimPatch(mat, key, swimUniforms) {
       const su = swimUniforms || {}
-      const sharedKey = typeof key === 'string' && key.length ? key : 'fish_swim_v2'
+      const sharedKey = typeof key === 'string' && key.length ? key : 'fish_swim_v3'
       const uniforms = {
         uSwimPhase: su.uSwimPhase || { value: 0 },
         uSwimAmp: su.uSwimAmp || { value: 1.0 },
@@ -1163,68 +1478,146 @@ export const AQUARIUM_SHADERS_JS = String.raw`
         uIridescentCol: su.uIridescentCol || { value: new THREE.Color('#67e8f9') },
         uFishKind: su.uFishKind || { value: 0.0 },
         uScaleSheen: su.uScaleSheen || { value: 0.16 },
+        uFishLen: su.uFishLen || { value: 0.5 },
+        uTailFreqScale: su.uTailFreqScale || { value: 1.0 },
+        uTime: su.uTime || causticUniforms.uTime,
+        uCausticCol: su.uCausticCol || causticUniforms.uCausticCol,
+        uCausticStr: su.uCausticStr || causticUniforms.uCausticStr,
+        uSunDir: su.uSunDir || causticUniforms.uSunDir,
       }
       return patchMaterial(mat, sharedKey, {
         uniforms,
         vertex: [
           [
             '#include <common>',
-            [
-              'attribute float aFishU;',
-              'uniform highp float uSwimPhase;',
-              'uniform float uSwimAmp;',
-              'varying vec2 vAqFishUv;',
-              'varying float vAqFishU;',
-              'varying float vAqFishY;',
-            ].join('\n'),
+            WORLD_PARS +
+              '\n' +
+              [
+                'attribute float aFishU;',
+                'uniform highp float uSwimPhase;',
+                'uniform float uSwimAmp, uFishKind, uFishLen, uTailFreqScale;',
+                'varying vec2 vAqFishUv;',
+                'varying float vAqFishU;',
+                'varying float vAqFishY;',
+              ].join('\n'),
           ],
           [
             '#include <beginnormal_vertex>',
             [
               'float aqFu = clamp(aFishU, 0.0, 1.0);',
-              'float aqEnv = pow(aqFu, 1.45);',
-              'float aqWavePh = uSwimPhase - aqFu * 5.2;',
-              'float aqSwayZ = sin(aqWavePh) * uSwimAmp * aqEnv * 0.14;',
-              'float aqDSway = cos(aqWavePh) * (-5.2) * uSwimAmp * aqEnv * 0.14;',
+              'float aqFishLenSafe = max(0.05, uFishLen);',
+              'float aqEnv = pow(clamp((aqFu - 0.10) / 0.90, 0.0, 1.0), 1.55);',
+              'float aqWavePh = uSwimPhase * uTailFreqScale - aqFu * 5.2;',
+              'float aqAmpLocal = aqFishLenSafe * 0.16 * uSwimAmp * aqEnv;',
+              'float aqActiveBody = step(uFishKind, 1.49);',
+              'float aqSwayZ = sin(aqWavePh) * aqAmpLocal * aqActiveBody;',
+              'float aqSlopeX = cos(aqWavePh) * (5.2 / aqFishLenSafe) * aqAmpLocal * aqActiveBody;',
               'vAqFishUv = uv;',
               'vAqFishU = aqFu;',
               'vAqFishY = normal.y;',
-              'objectNormal.x += aqDSway * objectNormal.z * 0.35;',
-              'objectNormal.z -= aqDSway * objectNormal.x * 0.35;',
-              'if (!(dot(objectNormal, objectNormal) > 0.0001)) objectNormal = vec3(0.0, 1.0, 0.0);',
+              'objectNormal.x -= aqSlopeX * objectNormal.z;',
+              'if (!(dot(objectNormal, objectNormal) > 1e-5)) objectNormal = vec3(0.0, 1.0, 0.0);',
               'objectNormal = normalize(objectNormal);',
+              'if (!(dot(objectNormal, objectNormal) > 0.5)) objectNormal = vec3(0.0, 1.0, 0.0);',
             ].join('\n'),
           ],
           [
             '#include <begin_vertex>',
-            'transformed.z += aqSwayZ;',
+            [
+              'transformed.z += aqSwayZ;',
+              'transformed.x += min(0.04 * aqFishLenSafe, 0.5 * aqSlopeX * aqSlopeX * aqFishLenSafe * 0.08) * aqActiveBody;',
+            ].join('\n'),
           ],
+          WORLD_VERTEX[1],
         ],
         fragment: [
           [
             '#include <common>',
-            [
-              'uniform float uIridescence, uFishKind, uScaleSheen;',
-              'uniform vec3 uIridescentCol;',
-              'varying vec2 vAqFishUv;',
-              'varying float vAqFishU, vAqFishY;',
-            ].join('\n'),
+            WORLD_PARS +
+              '\n' +
+              UTIME_UNIFORM_GUARD +
+              '\n' +
+              [
+                '#ifndef AQ_CAUSTIC_COMMON_UNIFORMS',
+                '#define AQ_CAUSTIC_COMMON_UNIFORMS',
+                'uniform vec3 uCausticCol, uSunDir;',
+                'uniform float uCausticStr;',
+                '#endif',
+                'uniform float uIridescence, uFishKind, uScaleSheen;',
+                'uniform vec3 uIridescentCol;',
+                'varying vec2 vAqFishUv;',
+                'varying float vAqFishU, vAqFishY;',
+                'vec2 aqFishScale(vec2 uv, float u) {',
+                '  vec2 g = vec2(uv.x * 38.0, uv.y * 22.0);',
+                '  vec2 a = fract(g) - 0.5;',
+                '  vec2 b = fract(g + 0.5) - 0.5;',
+                '  float da = abs(a.x) * 0.82 + abs(a.y);',
+                '  float db = abs(b.x) * 0.82 + abs(b.y);',
+                '  float sdf = min(da, db);',
+                '  float mask = smoothstep(0.18, 0.26, u) * smoothstep(0.96, 0.84, u);',
+                '  float dome = smoothstep(0.54, 0.14, sdf) * mask;',
+                '  float rim = smoothstep(0.36, 0.50, sdf) * smoothstep(0.58, 0.46, sdf) * mask;',
+                '  return vec2(dome, rim);',
+                '}',
+                'float aqFishFinRay(vec2 uv) {',
+                '  float r1 = 0.5 + 0.5 * sin(uv.y * 42.0 + uv.x * 3.5);',
+                '  float r2 = 0.5 + 0.5 * sin(uv.y * 84.0 - uv.x * 2.0);',
+                '  return mix(r1, r1 * 0.65 + r2 * 0.35, smoothstep(0.35, 0.85, uv.x));',
+                '}',
+                'float aqFishCaust(highp vec2 p, highp float t) {',
+                '  float a = sin(p.x * 3.1 + sin(p.y * 2.6 + t * 1.4) * 1.25 + t * 1.15);',
+                '  float b = cos(p.y * 3.4 + cos(p.x * 2.8 - t * 1.2) * 1.25 - t * 1.05);',
+                '  return pow(1.0 - clamp(abs(a * 0.46 + b * 0.46), 0.0, 1.0), 2.3);',
+                '}',
+              ].join('\n'),
           ],
           [
             '#include <roughnessmap_fragment>',
             [
               '{',
+              '  float aqPxR = length(fwidth(vAqWorld));',
+              '  float aqFadeR = 1.0 - smoothstep(0.0022, 0.009, aqPxR);',
               '  if (uFishKind < 0.5) {',
-              '    float scPat = sin(vAqFishUv.x * 58.0 + vAqFishUv.y * 18.0) * sin(vAqFishUv.x * 58.0 - vAqFishUv.y * 18.0);',
-              '    roughnessFactor = clamp(roughnessFactor + scPat * 0.065, 0.08, 0.72);',
-              '    diffuseColor.rgb *= mix(0.86, 1.12, smoothstep(-0.65, 0.65, -vAqFishY));',
-              '    float gillArc = exp(-pow((vAqFishU - 0.225) / 0.014, 2.0)) * smoothstep(0.65, 0.15, abs(vAqFishY));',
-              '    diffuseColor.rgb *= (1.0 - 0.16 * gillArc);',
-              '  } else {',
-              '    float ray = 0.5 + 0.5 * sin(vAqFishUv.y * 38.0 + vAqFishUv.x * 4.0);',
-              '    diffuseColor.rgb *= (0.90 + 0.18 * ray);',
-              '    diffuseColor.a *= mix(1.0, 0.52 + 0.34 * ray, smoothstep(0.45, 1.0, vAqFishUv.x));',
+              '    vec2 scR = aqFishScale(vAqFishUv, vAqFishU);',
+              '    roughnessFactor = clamp(roughnessFactor + (scR.y * 0.09 - scR.x * 0.05) * aqFadeR + (1.0 - aqFadeR) * 0.04, 0.06, 0.78);',
+              '    diffuseColor.rgb *= mix(0.88, 1.12, smoothstep(-0.65, 0.65, -vAqFishY));',
+              '    diffuseColor.rgb *= (1.0 - scR.y * 0.09 * aqFadeR);',
+              '    float gillCurveU = 0.225 - 0.028 * vAqFishY * vAqFishY;',
+              '    float gillArc = exp(-pow((vAqFishU - gillCurveU) / 0.012, 2.0)) * smoothstep(0.68, 0.12, abs(vAqFishY));',
+              '    diffuseColor.rgb *= (1.0 - 0.22 * gillArc);',
+              '  } else if (uFishKind < 2.5) {',
+              '    float rayR = aqFishFinRay(vAqFishUv);',
+              '    diffuseColor.rgb *= (0.86 + 0.22 * rayR);',
+              '    diffuseColor.a *= mix(1.0, 0.38 + 0.44 * rayR, smoothstep(0.42, 1.0, vAqFishUv.x));',
+              '    roughnessFactor = clamp(roughnessFactor + (1.0 - rayR) * 0.08, 0.12, 0.85);',
               '  }',
+              '}',
+            ].join('\n'),
+          ],
+          [
+            '#include <normal_fragment_maps>',
+            [
+              '{',
+              '  if (!(dot(normal, normal) > 0.5)) normal = vec3(0.0, 1.0, 0.0);',
+              '  float aqPxN = length(fwidth(vAqWorld));',
+              '  float aqFadeN = 1.0 - smoothstep(0.0022, 0.009, aqPxN);',
+              '  vec2 scN = aqFishScale(vAqFishUv, vAqFishU);',
+              '  float rayN = aqFishFinRay(vAqFishUv);',
+              '  float aqBumpH = 0.0;',
+              '  if (uFishKind < 0.5) {',
+              '    aqBumpH = (scN.x * 0.0055 - scN.y * 0.0030) * aqFadeN;',
+              '  } else if (uFishKind < 2.5) {',
+              '    aqBumpH = (rayN - 0.5) * 0.0032 * aqFadeN;',
+              '  }',
+              '  vec3 aqDx = dFdx(vViewPosition);',
+              '  vec3 aqDy = dFdy(vViewPosition);',
+              '  vec3 aqR1 = cross(aqDy, normal);',
+              '  vec3 aqR2 = cross(normal, aqDx);',
+              '  float aqDet = dot(aqDx, aqR1);',
+              '  vec3 aqPert = (dFdx(aqBumpH) * aqR1 + dFdy(aqBumpH) * aqR2) / max(0.00001, abs(aqDet));',
+              '  normal = normal - sign(aqDet) * clamp(aqPert, vec3(-0.26), vec3(0.26));',
+              '  if (!(dot(normal, normal) > 0.5)) normal = vec3(0.0, 1.0, 0.0);',
+              '  normal = normalize(normal);',
               '}',
             ].join('\n'),
           ],
@@ -1232,16 +1625,39 @@ export const AQUARIUM_SHADERS_JS = String.raw`
             '#include <emissivemap_fragment>',
             [
               '{',
+              '  float aqPxE = length(fwidth(vAqWorld));',
+              '  float aqFadeE = 1.0 - smoothstep(0.0022, 0.009, aqPxE);',
               '  float nv = clamp(abs(dot(normal, normalize(vViewPosition))), 0.0, 1.0);',
               '  float fres = pow(1.0 - nv, 2.4);',
               '  if (uFishKind < 0.5) {',
-              '    totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(0.85, 0.96, 1.0), 0.35) * (uScaleSheen * fres);',
+              '    vec2 scE = aqFishScale(vAqFishUv, vAqFishU);',
+              '    float latIrid = exp(-pow(vAqFishY / 0.14, 2.0)) * smoothstep(0.20, 0.32, vAqFishU) * smoothstep(0.92, 0.78, vAqFishU);',
+              '    totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(0.85, 0.96, 1.0), 0.35) * (uScaleSheen * fres * (0.85 + 0.35 * scE.x * aqFadeE));',
               '    if (uIridescence > 0.001) {',
-              '      totalEmissiveRadiance += uIridescentCol * fres * uIridescence;',
+              '      totalEmissiveRadiance += uIridescentCol * fres * uIridescence * (0.72 + 0.58 * latIrid);',
+              '    } else if (uScaleSheen > 0.05) {',
+              '      totalEmissiveRadiance += uIridescentCol * fres * (0.045 * latIrid);',
               '    }',
-              '  } else {',
-              '    totalEmissiveRadiance += diffuseColor.rgb * (0.10 + 0.18 * (1.0 - nv));',
+              '  } else if (uFishKind < 2.5) {',
+              '    float rayE = aqFishFinRay(vAqFishUv);',
+              '    totalEmissiveRadiance += diffuseColor.rgb * (0.08 + 0.18 * (1.0 - nv) * (0.65 + 0.35 * rayE));',
               '  }',
+              '}',
+            ].join('\n'),
+          ],
+          [
+            '#include <aomap_fragment>',
+            [
+              '{',
+              '  vec3 wnFish = dot(vAqWorldN, vAqWorldN) > 1e-6 ? normalize(vAqWorldN) : vec3(0.0, 1.0, 0.0);',
+              '  float upBack = smoothstep(-0.08, 0.78, wnFish.y);',
+              '  float sunFace = max(0.25, dot(wnFish, normalize(uSunDir)) * 0.55 + 0.45);',
+              '  highp vec2 fProj = (vAqWorld.xz - normalize(uSunDir).xz * (vAqWorld.y * 0.22)) * 2.1;',
+              '  float fc1 = aqFishCaust(fProj, uTime);',
+              '  float fc2 = aqFishCaust(fProj * 1.36 + vec2(3.1, -1.7), -uTime * 0.85);',
+              '  float fCaust = fc1 * 0.65 + fc2 * 0.55;',
+              '  float caustScale = uFishKind < 0.5 ? 0.52 : 0.24;',
+              '  reflectedLight.directDiffuse += mix(vec3(0.35), diffuseColor.rgb, 0.65) * uCausticCol * (fCaust * upBack * sunFace * uCausticStr * caustScale);',
               '}',
             ].join('\n'),
           ],
@@ -1700,10 +2116,18 @@ export const AQUARIUM_SHADERS_JS = String.raw`
             '#include <common>',
             WORLD_PARS +
               '\n' +
+              UTIME_UNIFORM_GUARD +
+              '\n' +
               [
-                'uniform highp float uTime;',
+                '#ifndef AQ_CAUSTIC_COMMON_UNIFORMS',
+                '#define AQ_CAUSTIC_COMMON_UNIFORMS',
                 'uniform vec3 uCausticCol, uSunDir;',
-                'uniform float uCausticStr, uWaterLineY;',
+                'uniform float uCausticStr;',
+                '#endif',
+                '#ifndef AQ_WATERLINE_UNIFORM',
+                '#define AQ_WATERLINE_UNIFORM',
+                'uniform float uWaterLineY;',
+                '#endif',
                 'float aqStatCaust(highp vec2 p, highp float t) {',
                 '  float a = sin(p.x * 3.3 + sin(p.y * 2.8 + t * 1.4) * 1.2 + t * 1.15);',
                 '  float b = cos(p.y * 3.5 + cos(p.x * 2.9 - t * 1.2) * 1.2 - t * 1.05);',
@@ -1781,7 +2205,7 @@ export const AQUARIUM_SHADERS_JS = String.raw`
           uCamPos: waterUniforms.uCamPos,
         },
         vertex: [
-          ['#include <common>', WORLD_PARS + '\nuniform highp float uTime;'],
+          ['#include <common>', WORLD_PARS + '\n' + UTIME_UNIFORM_GUARD],
           [
             '#include <begin_vertex>',
             [
@@ -1796,7 +2220,7 @@ export const AQUARIUM_SHADERS_JS = String.raw`
         fragment: [
           [
             '#include <common>',
-            WORLD_PARS + '\nuniform highp float uTime;\nuniform vec3 uCol, uSkyCol, uSunDir, uCamPos;',
+            WORLD_PARS + '\n' + UTIME_UNIFORM_GUARD + '\nuniform vec3 uCol, uSkyCol, uSunDir, uCamPos;',
           ],
           [
             '#include <opaque_fragment>',
@@ -1870,19 +2294,26 @@ export const AQUARIUM_SHADERS_JS = String.raw`
       textures,
       patches,
       causticUniforms,
+      bindPbrMaps,
       disposeGroup: disposeAquariumGroup,
       dispose() {
+        disposed = true
+        boundPbrMaterials.length = 0
         hdrPipeline.dispose()
         for (let i = 0; i < envRenderTargets.length; i++) envRenderTargets[i].dispose()
-        const texGroups = [carrara, neroPortoro, baroqueFloor, ormoluGold, driftwood, seiryu, dragon, sand]
-        for (let i = 0; i < texGroups.length; i++) {
-          const tg = texGroups[i]
-          if (tg.map) tg.map.dispose()
-          if (tg.roughnessMap) tg.roughnessMap.dispose()
-          if (tg.normalMap) tg.normalMap.dispose()
-          if (tg.bumpMap) tg.bumpMap.dispose()
+        const texKeys = Object.keys(textures)
+        for (let i = 0; i < texKeys.length; i++) {
+          const entry = textures[texKeys[i]]
+          if (!entry) continue
+          if (typeof entry.dispose === 'function') {
+            entry.dispose()
+          } else {
+            if (entry.map && typeof entry.map.dispose === 'function') entry.map.dispose()
+            if (entry.roughnessMap && typeof entry.roughnessMap.dispose === 'function') entry.roughnessMap.dispose()
+            if (entry.normalMap && typeof entry.normalMap.dispose === 'function') entry.normalMap.dispose()
+            if (entry.bumpMap && typeof entry.bumpMap.dispose === 'function') entry.bumpMap.dispose()
+          }
         }
-        detailNoise.dispose()
       },
     }
   }

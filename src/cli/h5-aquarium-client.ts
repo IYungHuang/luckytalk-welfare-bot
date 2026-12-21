@@ -418,6 +418,11 @@ const AQUARIUM_BODY_JS = String.raw`
     uSunDir: { value: new THREE.Vector3(0.45, 0.85, 0.35).normalize() },
   }
   const plantTimeUniform = { value: 0 }
+  const tankFlowUniforms = {
+    uFlowDir: { value: new THREE.Vector2(1.0, 0.12) },
+    uFlowStrength: { value: 0.26 },
+    uTurbulence: { value: 1.0 },
+  }
 
   // ── 本地精品硬體程序化 PBR 貼圖（胡桃木櫃與拉絲鋁燈架，皆標記 shared）──
   function hashLocal(x, y, s) {
@@ -653,15 +658,14 @@ const AQUARIUM_BODY_JS = String.raw`
   }
   subGeo.computeVertexNormals()
 
-  const sandMaps = shaders.textures.sand
-  const substrateMat = new THREE.MeshStandardMaterial({
-    map: sandMaps.map,
-    roughnessMap: sandMaps.roughnessMap,
-    normalMap: sandMaps.normalMap,
-    normalScale: new THREE.Vector2(0.85, 0.85),
-    roughness: 1.0,
-    metalness: 0.0,
-  })
+  const substrateMat = shaders.bindPbrMaps(
+    new THREE.MeshStandardMaterial({
+      roughness: 1.0,
+      metalness: 0.0,
+    }),
+    'sand',
+    { normalScale: 0.85 },
+  )
   const subThemeUniforms = {
     uDeep: { value: new THREE.Color(0x2a2118) },
     uMid: { value: new THREE.Color(0x4b3d2c) },
@@ -748,15 +752,15 @@ const AQUARIUM_BODY_JS = String.raw`
     return geo
   }
 
-  const soilWallMat = new THREE.MeshStandardMaterial({
-    map: sandMaps.map,
-    roughnessMap: sandMaps.roughnessMap,
-    normalMap: sandMaps.normalMap,
-    normalScale: new THREE.Vector2(0.8, 0.8),
-    roughness: 1.0,
-    metalness: 0.0,
-    side: THREE.DoubleSide,
-  })
+  const soilWallMat = shaders.bindPbrMaps(
+    new THREE.MeshStandardMaterial({
+      roughness: 1.0,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+    }),
+    'sand',
+    { normalScale: 0.8 },
+  )
   shaders.patches.patchMaterial(soilWallMat, 'tank_soil_strata_v1', {
     uniforms: subThemeUniforms,
     vertex: [
@@ -983,18 +987,21 @@ const AQUARIUM_BODY_JS = String.raw`
   const tmpObj = new THREE.Object3D()
   for (let i = 0; i < BUBBLE_COUNT; i++) {
     bubbles.push({
-      x: DIFF_X + (Math.random() - 0.5) * 0.14,
+      x: DIFF_X + (Math.random() - 0.5) * 0.12,
       y: DIFF_BASE_Y + 0.12 + Math.random() * (WATER_TOP_Y - DIFF_BASE_Y - 0.18),
-      z: DIFF_Z + (Math.random() - 0.5) * 0.14,
-      speed: 0.55 + Math.random() * 0.88,
-      size: 0.35 + Math.random() * 0.92,
+      z: DIFF_Z + (Math.random() - 0.5) * 0.12,
+      vy: 0.42 + Math.random() * 0.35,
+      speed: 0.62 + Math.random() * 0.78,
+      size: 0.34 + Math.random() * 0.82,
       phase: Math.random() * Math.PI * 2,
-      spiralR: 0.03 + Math.random() * 0.055,
+      wobPhase: Math.random() * Math.PI * 2,
+      spreadAng: Math.random() * Math.PI * 2,
+      spiralR: 0.025 + Math.random() * 0.055,
     })
   }
   tankGroup.add(bubbleIM)
 
-  // ── 微景深散景泡泡與懸浮微粒（160 顆 Points + CoC 散景光圈 Shader, renderOrder = 3）──
+  // ── 微景深散景泡泡與懸浮微粒（160 顆 Points + 環流渦旋流場 + CoC 散景光圈 Shader, renderOrder = 3）──
   const BOKEH_COUNT = 160
   const bokehPos = new Float32Array(BOKEH_COUNT * 3)
   const bokehPhase = new Float32Array(BOKEH_COUNT)
@@ -1021,11 +1028,12 @@ const AQUARIUM_BODY_JS = String.raw`
       uDpr: { value: maxDpr },
       uLightCol: { value: new THREE.Color(0xb8f3ff) },
       uClarity: { value: 0.92 },
+      uFlowStrength: tankFlowUniforms.uFlowStrength,
     },
     vertexShader: [
       'attribute float aPhase, aSize, aKind;',
       'uniform highp float uTime;',
-      'uniform float uFocusDist, uDpr;',
+      'uniform float uFocusDist, uDpr, uFlowStrength;',
       'varying float vCoc, vKind, vAlpha;',
       'void main(){',
       '  vKind = aKind;',
@@ -1033,15 +1041,23 @@ const AQUARIUM_BODY_JS = String.raw`
       '  float minY = -1.06;',
       '  float maxY = 1.30;',
       '  float spanY = maxY - minY;',
+      '  float flowSpd = 0.24 + uFlowStrength * 0.65;',
       '  if (aKind < 0.5) {',
       '    float rise = mod((p.y - minY) + uTime * (0.14 + aSize * 0.05), spanY);',
+      '    float hFrac = clamp(rise / spanY, 0.0, 1.0);',
       '    p.y = minY + rise;',
-      '    p.x += sin(uTime * 1.4 + aPhase) * 0.05;',
+      '    p.x += sin(uTime * 1.4 + aPhase) * 0.05 + smoothstep(0.45, 0.95, hFrac) * 0.14 * uFlowStrength;',
       '    p.z += cos(uTime * 1.1 + aPhase * 1.3) * 0.04;',
       '  } else {',
-      '    p.x += sin(uTime * 0.45 + aPhase) * 0.14;',
-      '    p.y = minY + mod((p.y - minY) + sin(uTime * 0.32 + aPhase) * 0.08 + spanY, spanY);',
-      '    p.z += cos(uTime * 0.38 + aPhase * 0.7) * 0.10;',
+      '    // 模擬左後百合管出水 -> 頂層向右 -> 右壁下沉 -> 底砂回流之柔和環流渦旋',
+      '    float orbit = aPhase + uTime * flowSpd * (0.28 + aSize * 0.12);',
+      '    float radX = 0.55 + abs(p.x) * 0.72;',
+      '    float radY = 0.42 + (0.35 + aSize * 0.25) * 0.52;',
+      '    float cx = clamp(p.x * 0.35 + cos(orbit) * radX, -2.72, 2.72);',
+      '    float cy = clamp(0.12 - sin(orbit) * radY + sin(uTime * 0.36 + aPhase) * 0.06, minY + 0.04, maxY - 0.04);',
+      '    p.x = cx + sin(uTime * 0.85 + aPhase * 1.7) * 0.07;',
+      '    p.y = cy;',
+      '    p.z = clamp(p.z + cos(uTime * 0.44 + aPhase * 0.9) * 0.12 + sin(orbit) * 0.10, -1.12, 1.12);',
       '  }',
       '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
       '  float camDist = max(0.25, -mv.z);',
@@ -1387,238 +1403,429 @@ const AQUARIUM_BODY_JS = String.raw`
       uBaseY: { value: 0.0 },
       uSssCol: { value: new THREE.Color(proto.sssCol) },
       uSssStr: { value: 0.32 },
+      uFlowDir: tankFlowUniforms.uFlowDir,
+      uFlowStrength: tankFlowUniforms.uFlowStrength,
+      uTurbulence: tankFlowUniforms.uTurbulence,
     })
     mat.userData.shared = true
     PLANT_MATS[pid] = mat
   }
 
-  // 變半徑分叉樹根掃掠幾何（沉木用）
-  function buildTaperedBranchGeo(pts, rStart, rEnd, radSegs, tubSegs) {
+  // 變半徑分叉樹根掃掠幾何（支援端面封口 capEnds 與選用頂點色 AO）
+  function buildTaperedBranchGeo(pts, rStart, rEnd, radSegs, tubSegs, capEnds, colorFn) {
     const curve = new THREE.CatmullRomCurve3(pts)
     const frames = curve.computeFrenetFrames(tubSegs, false)
     const positions = []
     const uvs = []
+    const colors = colorFn ? [] : null
     const indices = []
+    const stride = radSegs + 1
+    const tmpCol = colorFn ? new THREE.Color() : null
+
+    const pushRing = (p, N, B, rBase, t, isPole) => {
+      for (let j = 0; j <= radSegs; j++) {
+        const th = (j / radSegs) * Math.PI * 2
+        const knot = isPole ? 1.0 : 1 + Math.sin(th * 3 + t * 9) * 0.12 + Math.cos(th * 2 - t * 6) * 0.08
+        const rr = isPole ? 0.0 : Math.max(0.004, rBase * knot)
+        const cos = Math.cos(th), sin = Math.sin(th)
+        const vx = p.x + rr * (cos * N.x + sin * B.x)
+        const vy = p.y + rr * (cos * N.y + sin * B.y)
+        const vz = p.z + rr * (cos * N.z + sin * B.z)
+        positions.push(vx, vy, vz)
+        uvs.push(j / radSegs, t * 2.5)
+        if (colors && tmpCol) {
+          tmpCol.set(colorFn(t, th, vx, vy, vz))
+          colors.push(tmpCol.r, tmpCol.g, tmpCol.b)
+        }
+      }
+    }
+
+    const t0 = curve.getTangentAt(0).normalize()
+    const t1 = curve.getTangentAt(1).normalize()
+    let ringCount = tubSegs + 1
+    if (capEnds) {
+      const pStart = curve.getPointAt(0).clone().addScaledVector(t0, -rStart * 0.42)
+      pushRing(pStart, frames.normals[0], frames.binormals[0], 0, 0, true)
+      ringCount += 1
+    }
     for (let i = 0; i <= tubSegs; i++) {
       const t = i / tubSegs
       const p = curve.getPointAt(t)
-      const N = frames.normals[i]
-      const B = frames.binormals[i]
       const rBase = rStart * (1 - t) + rEnd * t
-      for (let j = 0; j <= radSegs; j++) {
-        const th = (j / radSegs) * Math.PI * 2
-        const knot = 1 + Math.sin(th * 3 + t * 9) * 0.12 + Math.cos(th * 2 - t * 6) * 0.08
-        const rr = Math.max(0.004, rBase * knot)
-        const cos = Math.cos(th), sin = Math.sin(th)
-        positions.push(
-          p.x + rr * (cos * N.x + sin * B.x),
-          p.y + rr * (cos * N.y + sin * B.y),
-          p.z + rr * (cos * N.z + sin * B.z),
-        )
-        uvs.push(j / radSegs, t * 2.5)
-      }
+      pushRing(p, frames.normals[i], frames.binormals[i], rBase, t, false)
     }
-    const stride = radSegs + 1
-    for (let i = 0; i < tubSegs; i++) {
+    if (capEnds) {
+      const pEnd = curve.getPointAt(1).clone().addScaledVector(t1, rEnd * 0.48)
+      pushRing(pEnd, frames.normals[tubSegs], frames.binormals[tubSegs], 0, 1, true)
+      ringCount += 1
+    }
+
+    for (let i = 0; i < ringCount - 1; i++) {
       for (let j = 0; j < radSegs; j++) {
         const a = i * stride + j
         const b = a + stride
         const c = a + 1
         const d = b + 1
-        indices.push(a, b, c, c, b, d)
+        indices.push(a, c, b, c, d, b)
       }
     }
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    if (colors) geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
     geo.setIndex(indices)
     geo.computeVertexNormals()
+    const nrm = geo.attributes.normal
+    if (capEnds) {
+      for (let j = 0; j <= radSegs; j++) {
+        nrm.setXYZ(j, -t0.x, -t0.y, -t0.z)
+        const endIdx = (ringCount - 1) * stride + j
+        nrm.setXYZ(endIdx, t1.x, t1.y, t1.z)
+      }
+    }
+    // 焊接圓周接縫法線
+    for (let r = 0; r < ringCount; r++) {
+      const i0 = r * stride
+      const i1 = r * stride + radSegs
+      const ax = nrm.getX(i0) + nrm.getX(i1)
+      const ay = nrm.getY(i0) + nrm.getY(i1)
+      const az = nrm.getZ(i0) + nrm.getZ(i1)
+      const l = Math.hypot(ax, ay, az) || 1
+      nrm.setXYZ(i0, ax / l, ay / l, az / l)
+      nrm.setXYZ(i1, ax / l, ay / l, az / l)
+    }
     geo.userData.shared = true
     return geo
   }
 
-  // 共用沉木、青龍石、龍王石、珊瑚與陶罐 PBR 材質（禁用 flatShading + 加入世界焦散）
-  const dwMaps = shaders.textures.driftwood
-  const driftwoodMat = new THREE.MeshStandardMaterial({
-    color: 0x6b4b38,
-    map: dwMaps.map,
-    roughnessMap: dwMaps.roughnessMap,
-    normalMap: dwMaps.normalMap,
-    normalScale: new THREE.Vector2(1.15, 1.15),
-    roughness: 1.0,
-    metalness: 0.02,
-  })
+  // 共用沉木、青龍石、龍王石、珊瑚、海葵與赤陶罐 PBR 材質（透過 shaders.bindPbrMaps 支援 CC0 貼圖水合）
+  const driftwoodMat = shaders.bindPbrMaps(
+    new THREE.MeshStandardMaterial({
+      color: 0xa47a5c,
+      vertexColors: true,
+      roughness: 1.0,
+      metalness: 0.02,
+      envMapIntensity: 0.42,
+    }),
+    'driftwood',
+    { normalScale: 0.85 },
+  )
   shaders.patches.addWorldCausticsPatch(driftwoodMat, 'tank_dw_caust_v1', tankCausticUniforms, {
     waterLineY: WATER_TOP_Y,
     wetBand: 0.14,
     wetDarken: 0.72,
-    wetRough: 0.22,
+    wetRough: 0.62,
     strength: 1.25,
   })
   driftwoodMat.userData.shared = true
 
-  const seiryuMaps = shaders.textures.seiryu
-  const seiryuMat = new THREE.MeshStandardMaterial({
-    map: seiryuMaps.map,
-    roughnessMap: seiryuMaps.roughnessMap,
-    normalMap: seiryuMaps.normalMap,
-    normalScale: new THREE.Vector2(1.2, 1.2),
-    roughness: 1.0,
-    metalness: 0.04,
-  })
+  const seiryuMat = shaders.bindPbrMaps(
+    new THREE.MeshStandardMaterial({
+      color: 0xd4dde6,
+      vertexColors: true,
+      roughness: 1.0,
+      metalness: 0.03,
+      envMapIntensity: 0.52,
+    }),
+    'seiryu',
+    { normalScale: 0.78 },
+  )
   shaders.patches.addWorldCausticsPatch(seiryuMat, 'tank_seiryu_caust_v1', tankCausticUniforms, {
     waterLineY: WATER_TOP_Y,
     wetBand: 0.14,
     wetDarken: 0.76,
-    wetRough: 0.2,
+    wetRough: 0.50,
     strength: 1.25,
   })
   seiryuMat.userData.shared = true
 
-  const dragonMaps = shaders.textures.dragon
-  const dragonMat = new THREE.MeshStandardMaterial({
-    map: dragonMaps.map,
-    roughnessMap: dragonMaps.roughnessMap,
-    normalMap: dragonMaps.normalMap,
-    normalScale: new THREE.Vector2(1.25, 1.25),
-    roughness: 1.0,
-    metalness: 0.03,
-  })
+  const dragonMat = shaders.bindPbrMaps(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 1.0,
+      metalness: 0.03,
+      envMapIntensity: 0.52,
+    }),
+    'dragon',
+    { normalScale: 0.82 },
+  )
   shaders.patches.addWorldCausticsPatch(dragonMat, 'tank_dragon_caust_v1', tankCausticUniforms, {
     waterLineY: WATER_TOP_Y,
     wetBand: 0.14,
     wetDarken: 0.76,
-    wetRough: 0.24,
+    wetRough: 0.54,
     strength: 1.25,
   })
   dragonMat.userData.shared = true
 
-  const coralMat = new THREE.MeshStandardMaterial({
-    color: 0xf472b6,
-    roughness: 0.42,
-    metalness: 0.04,
-    emissive: 0xf472b6,
-    emissiveIntensity: 0.14,
-  })
+  const coralMat = shaders.bindPbrMaps(
+    new THREE.MeshStandardMaterial({
+      color: 0xf472b6,
+      roughness: 0.62,
+      metalness: 0.04,
+      emissive: 0xf472b6,
+      emissiveIntensity: 0.12,
+    }),
+    'coral',
+    { keepRoughness: true, normalScale: 0.85 },
+  )
   shaders.patches.addWorldCausticsPatch(coralMat, 'tank_coral_caust_v1', tankCausticUniforms, { strength: 0.85 })
   coralMat.userData.shared = true
 
-  const amphoraMat = new THREE.MeshStandardMaterial({
-    color: 0xb06647,
-    roughnessMap: dragonMaps.roughnessMap,
-    normalMap: dragonMaps.normalMap,
-    normalScale: new THREE.Vector2(0.45, 0.45),
-    roughness: 0.92,
-    metalness: 0.03,
-  })
-  shaders.patches.addWorldCausticsPatch(amphoraMat, 'tank_pot_caust_v1', tankCausticUniforms, { strength: 0.9 })
+  const amphoraMat = shaders.bindPbrMaps(
+    new THREE.MeshStandardMaterial({
+      color: 0xe6baa4,
+      roughness: 1.0,
+      metalness: 0.02,
+    }),
+    'terracotta',
+    { normalScale: 0.95 },
+  )
+  shaders.patches.addWorldCausticsPatch(amphoraMat, 'tank_pot_caust_v1', tankCausticUniforms, { strength: 0.95 })
   amphoraMat.userData.shared = true
 
-  const anubMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.34, side: THREE.DoubleSide })
+  const amphoraInnerMat = new THREE.MeshStandardMaterial({
+    color: 0x160d09,
+    roughness: 0.96,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  })
+  amphoraInnerMat.userData.shared = true
+
+  const amphoraSkirtMat = shaders.bindPbrMaps(
+    new THREE.MeshStandardMaterial({
+      color: 0xc2ab82,
+      roughness: 1.0,
+      metalness: 0.0,
+    }),
+    'sand',
+    { normalScale: 0.8 },
+  )
+  shaders.patches.addWorldCausticsPatch(amphoraSkirtMat, 'tank_pot_skirt_caust_v1', tankCausticUniforms, {
+    strength: 1.25,
+    scale: 1.6,
+  })
+  amphoraSkirtMat.userData.shared = true
+
+  const anubMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.34,
+    side: THREE.DoubleSide,
+  })
+  shaders.patches.addPlantSwayPatch(anubMat, 'tank_anub_sway_v1', {
+    uTime: plantTimeUniform,
+    uSwayAmp: { value: 0.032 },
+    uPlantH: { value: 0.22 },
+    uBaseY: { value: 0.0 },
+    uSssCol: { value: new THREE.Color('#6ee7b7') },
+    uSssStr: { value: 0.24 },
+    uFlowDir: tankFlowUniforms.uFlowDir,
+    uFlowStrength: tankFlowUniforms.uFlowStrength,
+    uTurbulence: tankFlowUniforms.uTurbulence,
+  })
   shaders.patches.addWorldCausticsPatch(anubMat, 'tank_anub_caust_v2', tankCausticUniforms, { strength: 0.65 })
   anubMat.userData.shared = true
 
-  const mossCushionMat = new THREE.MeshStandardMaterial({ color: 0x1a5328, roughness: 0.78 })
+  const mossCushionMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.84,
+    metalness: 0.0,
+  })
   shaders.patches.addWorldCausticsPatch(mossCushionMat, 'tank_moss_caust_v1', tankCausticUniforms, { strength: 0.55 })
   mossCushionMat.userData.shared = true
 
   const ANUBIAS_LEAF_GEO = makeLeafBladeGeo(0.11, 0.19, 2, 5, 0.06, 0.15, 0.0, 0, 0.55, 0, 0, new THREE.Color('#0f4421'), new THREE.Color('#34a853'))
   ANUBIAS_LEAF_GEO.userData.shared = true
 
-  const coralForkMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    vertexColors: true,
-    roughness: 0.44,
-    metalness: 0.03,
-    emissive: 0xd9468b,
-    emissiveIntensity: 0.10,
-  })
+  const MOSS_CLUSTER_GEO = (() => {
+    const tufts = []
+    const cDark = new THREE.Color('#133d1e')
+    const cTip = new THREE.Color('#3f9142')
+    const specs = [
+      [0, 0.008, 0, 0.072, 0.62],
+      [-0.045, 0.004, 0.025, 0.052, 0.55],
+      [0.048, 0.004, -0.022, 0.050, 0.58],
+      [0.014, 0.012, 0.042, 0.046, 0.66],
+      [-0.022, 0.010, -0.038, 0.044, 0.64],
+    ]
+    for (let i = 0; i < specs.length; i++) {
+      const [ox, oy, oz, rad, sqY] = specs[i]
+      const sg = new THREE.SphereGeometry(rad, 8, 6)
+      sg.scale(1.25, sqY, 1.08)
+      sg.translate(ox, oy, oz)
+      const sp = sg.attributes.position
+      const cols = new Float32Array(sp.count * 3)
+      const tmp = new THREE.Color()
+      for (let k = 0; k < sp.count; k++) {
+        const yf = Math.max(0, Math.min(1, (sp.getY(k) + rad * 0.4) / (rad * 1.4)))
+        tmp.copy(cDark).lerp(cTip, Math.pow(yf, 0.85))
+        cols[k * 3] = tmp.r; cols[k * 3 + 1] = tmp.g; cols[k * 3 + 2] = tmp.b
+      }
+      sg.setAttribute('color', new THREE.BufferAttribute(cols, 3))
+      tufts.push(sg)
+    }
+    return mergeIndexedGeos(tufts)
+  })()
+
+  const coralForkMat = shaders.bindPbrMaps(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.60,
+      metalness: 0.03,
+      emissive: 0xf472b6,
+      emissiveIntensity: 0.14,
+    }),
+    'coral',
+    { keepRoughness: true, normalScale: 0.95 },
+  )
   shaders.patches.addWorldCausticsPatch(coralForkMat, 'tank_coral_fork_caust_v1', tankCausticUniforms, { strength: 0.90 })
   coralForkMat.userData.shared = true
 
-  const anemoneBaseMat = new THREE.MeshStandardMaterial({ color: 0x6d28d9, roughness: 0.48, emissive: 0x4c1d95, emissiveIntensity: 0.16 })
+  const anemoneBaseMat = shaders.bindPbrMaps(
+    new THREE.MeshStandardMaterial({
+      color: 0x7c3aed,
+      roughness: 0.42,
+      metalness: 0.02,
+      emissive: 0x4c1d95,
+      emissiveIntensity: 0.18,
+    }),
+    'anemone',
+    { keepRoughness: true, normalScale: 0.95 },
+  )
   shaders.patches.addWorldCausticsPatch(anemoneBaseMat, 'tank_anemone_base_v1', tankCausticUniforms, { strength: 0.65 })
   anemoneBaseMat.userData.shared = true
 
-  const anemoneTipMat = new THREE.MeshStandardMaterial({ color: 0xf5d0fe, emissive: 0xe879f9, emissiveIntensity: 0.65, roughness: 0.25 })
-  anemoneTipMat.userData.shared = true
-
-  const anemoneMat = new THREE.MeshStandardMaterial({
-    color: 0xa855f7,
-    roughness: 0.35,
-    emissive: 0xc084fc,
-    emissiveIntensity: 0.28,
-  })
+  const anemoneMat = shaders.bindPbrMaps(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.36,
+      metalness: 0.02,
+      emissive: 0xc026d3,
+      emissiveIntensity: 0.34,
+    }),
+    'anemone',
+    { keepRoughness: true, normalScale: 0.72 },
+  )
   shaders.patches.addPlantSwayPatch(anemoneMat, 'tank_anemone_v1', {
     uTime: plantTimeUniform,
-    uSwayAmp: { value: 0.09 },
-    uPlantH: { value: 0.52 },
-    uBaseY: { value: 0.0 },
-    uSssCol: { value: new THREE.Color('#f0abfc') },
-    uSssStr: { value: 0.48 },
+    uSwayAmp: { value: 0.095 },
+    uPlantH: { value: 0.50 },
+    uBaseY: { value: 0.12 },
+    uSssCol: { value: new THREE.Color('#f5d0fe') },
+    uSssStr: { value: 0.54 },
+    uFlowDir: tankFlowUniforms.uFlowDir,
+    uFlowStrength: tankFlowUniforms.uFlowStrength,
+    uTurbulence: tankFlowUniforms.uTurbulence,
   })
   anemoneMat.userData.shared = true
 
-  // 共享硬景幾何原型（標記 userData.shared = true）：真實扭轉彎曲飽水沉木樹根
-  const DRIFTWOOD_GEOS = [
-    buildTaperedBranchGeo([
-      new THREE.Vector3(-0.78, -0.05, 0.22),
-      new THREE.Vector3(-0.46, 0.14, -0.04),
-      new THREE.Vector3(-0.12, 0.38, -0.14),
-      new THREE.Vector3(0.24, 0.62, 0.10),
-      new THREE.Vector3(0.58, 0.86, 0.20),
-      new THREE.Vector3(0.88, 1.04, -0.08),
-    ], 0.13, 0.022, 12, 32),
-    buildTaperedBranchGeo([
-      new THREE.Vector3(-0.22, 0.31, -0.08),
-      new THREE.Vector3(-0.04, 0.58, 0.16),
-      new THREE.Vector3(0.18, 0.84, 0.34),
-      new THREE.Vector3(0.46, 1.06, 0.24),
-    ], 0.082, 0.015, 10, 24),
-    buildTaperedBranchGeo([
-      new THREE.Vector3(-0.40, 0.20, -0.02),
-      new THREE.Vector3(-0.56, 0.44, -0.22),
-      new THREE.Vector3(-0.72, 0.72, -0.16),
-      new THREE.Vector3(-0.82, 0.96, -0.32),
-    ], 0.074, 0.014, 10, 22),
-    buildTaperedBranchGeo([
-      new THREE.Vector3(-0.34, 0.16, 0.02),
-      new THREE.Vector3(-0.18, 0.06, 0.26),
-      new THREE.Vector3(0.02, -0.02, 0.44),
-      new THREE.Vector3(0.16, -0.08, 0.56),
-    ], 0.072, 0.020, 10, 18),
-    buildTaperedBranchGeo([
-      new THREE.Vector3(0.12, 0.52, 0.04),
-      new THREE.Vector3(0.36, 0.42, -0.20),
-      new THREE.Vector3(0.56, 0.18, -0.30),
-      new THREE.Vector3(0.68, -0.04, -0.24),
-    ], 0.056, 0.018, 8, 18),
+  // 共享硬景幾何原型（端面封口＋潮濕縫隙 AO 頂點色）：真實扭轉彎曲飽水沉木樹根
+  const DRIFTWOOD_CURVES = [
+    {
+      pts: [
+        new THREE.Vector3(-0.78, -0.05, 0.22),
+        new THREE.Vector3(-0.46, 0.14, -0.04),
+        new THREE.Vector3(-0.12, 0.38, -0.14),
+        new THREE.Vector3(0.24, 0.62, 0.10),
+        new THREE.Vector3(0.58, 0.86, 0.20),
+        new THREE.Vector3(0.88, 1.04, -0.08),
+      ],
+      r0: 0.13,
+      r1: 0.028,
+    },
+    {
+      pts: [
+        new THREE.Vector3(-0.22, 0.31, -0.08),
+        new THREE.Vector3(-0.04, 0.58, 0.16),
+        new THREE.Vector3(0.18, 0.84, 0.34),
+        new THREE.Vector3(0.46, 1.06, 0.24),
+      ],
+      r0: 0.082,
+      r1: 0.024,
+    },
+    {
+      pts: [
+        new THREE.Vector3(-0.40, 0.20, -0.02),
+        new THREE.Vector3(-0.56, 0.44, -0.22),
+        new THREE.Vector3(-0.72, 0.72, -0.16),
+        new THREE.Vector3(-0.82, 0.96, -0.32),
+      ],
+      r0: 0.074,
+      r1: 0.022,
+    },
+    {
+      pts: [
+        new THREE.Vector3(-0.34, 0.16, 0.02),
+        new THREE.Vector3(-0.18, 0.06, 0.26),
+        new THREE.Vector3(0.02, -0.02, 0.44),
+        new THREE.Vector3(0.16, -0.08, 0.56),
+      ],
+      r0: 0.072,
+      r1: 0.026,
+    },
+    {
+      pts: [
+        new THREE.Vector3(0.12, 0.52, 0.04),
+        new THREE.Vector3(0.36, 0.42, -0.20),
+        new THREE.Vector3(0.56, 0.18, -0.30),
+        new THREE.Vector3(0.68, -0.04, -0.24),
+      ],
+      r0: 0.056,
+      r1: 0.024,
+    },
   ]
+  const DRIFTWOOD_GEOS = DRIFTWOOD_CURVES.map((cfg, idx) => {
+    const segs = idx === 0 ? 32 : idx < 3 ? 24 : 18
+    const radS = idx === 0 ? 12 : idx < 4 ? 10 : 8
+    return buildTaperedBranchGeo(cfg.pts, cfg.r0, cfg.r1, radS, segs, true, (t, th, _vx, vy) => {
+      const wetRoot = Math.max(0, Math.min(1, (vy + 0.08) / 0.36))
+      const crevice = (0.5 + 0.5 * Math.sin(th * 3 + t * 8)) * 0.16
+      const junctionAo = idx > 0 ? Math.min(1, 0.62 + t * 0.55) : 1.0
+      const shade = Math.max(0.45, Math.min(1.0, (0.64 + wetRoot * 0.36 - crevice) * junctionAo))
+      return new THREE.Color(shade, shade * 0.94, shade * 0.88)
+    })
+  })
 
   function makeSculptedRockGeo(kind, radius) {
     const segW = 36, segH = 28
     const geo = new THREE.SphereGeometry(1, segW, segH)
     const p = geo.attributes.position
+    const cols = new Float32Array(p.count * 3)
     for (let i = 0; i < p.count; i++) {
       const vx = p.getX(i), vy = p.getY(i), vz = p.getZ(i)
       const len = Math.hypot(vx, vy, vz) || 1
       const nx = vx / len, ny = vy / len, nz = vz / len
       let disp = 1.0
+      let crevice = 0.0
       if (kind === 'seiryu') {
-        // 純依單位法向 (nx, ny, nz) 計算連續平滑層狀岩理位移
+        // 三尺度層理、中觀裂隙與基底砂接 AO
         const strata = Math.sin(nx * 5.2 + ny * 4.4) * 0.13 + Math.cos(nz * 4.8 - ny * 3.2) * 0.09
         const broad = Math.sin(nx * 2.1 + nz * 2.4) * 0.14 + Math.cos(ny * 2.6) * 0.08
-        disp = 0.96 + strata + broad
+        const crack = Math.pow(Math.max(0, 1 - Math.abs(Math.sin(nx * 7.8 - ny * 6.2 + nz * 4.5)) * 5.5), 2.0) * 0.09
+        disp = 0.96 + strata + broad - crack
+        crevice = crack * 3.2
         p.setXYZ(i, nx * 1.15 * disp * radius, ny * (ny > 0 ? 1.56 : 0.72) * disp * radius, nz * 0.82 * disp * radius)
       } else {
-        // 龍王松皮石蜂窩侵蝕平滑位移
+        // 龍王松皮石蜂窩侵蝕平滑位移 + 蝕孔暗部
         const cell = Math.sin(nx * 9.2) * Math.cos(ny * 8.4) * Math.sin(nz * 9.4)
         const pit = cell * cell * 0.22
         const macro = Math.sin(nx * 3.4 + nz * 4.2) * 0.13 + Math.cos(ny * 2.8) * 0.08
         disp = 0.98 + macro - pit
+        crevice = pit * 1.5
         p.setXYZ(i, nx * 1.12 * disp * radius, ny * (ny > 0 ? 1.42 : 0.74) * disp * radius, nz * 0.86 * disp * radius)
       }
+      const basalAo = ny < -0.1 ? Math.max(0.54, 1.0 + (ny + 0.1) * 0.52) : 1.0
+      const shade = Math.max(0.50, Math.min(1.0, basalAo * (1.0 - crevice * 0.65)))
+      cols[i * 3] = shade
+      cols[i * 3 + 1] = shade * 0.99
+      cols[i * 3 + 2] = shade * 0.97
     }
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3))
     geo.computeVertexNormals()
     // 焊接經度接縫 (u=0 與 u=1) 頂點法線，消除球體接縫線
     const nrm = geo.attributes.normal
@@ -1641,25 +1848,264 @@ const AQUARIUM_BODY_JS = String.raw`
   const DRAGON_MAIN_GEO = makeSculptedRockGeo('dragon', 0.39)
   const DRAGON_SIDE_GEO = makeSculptedRockGeo('dragon', 0.22)
 
-  const AMPHORA_GEO = new THREE.LatheGeometry([
-    new THREE.Vector2(0.01, 0.0),
-    new THREE.Vector2(0.10, 0.04),
-    new THREE.Vector2(0.24, 0.22),
-    new THREE.Vector2(0.23, 0.36),
-    new THREE.Vector2(0.10, 0.48),
-    new THREE.Vector2(0.09, 0.58),
-    new THREE.Vector2(0.13, 0.63),
-    new THREE.Vector2(0.11, 0.64),
-    new THREE.Vector2(0.07, 0.58),
-  ], 20)
-  AMPHORA_GEO.userData.shared = true
+  // 沉船陶罐（含輪製拉坯橫紋、深暗內腔內壁與沙裙包覆）
+  const AMPHORA_GEO = (() => {
+    const pts = []
+    const steps = 26
+    const profile = [
+      [0.0, 0.01],
+      [0.04, 0.10],
+      [0.14, 0.20],
+      [0.24, 0.25],
+      [0.36, 0.23],
+      [0.47, 0.105],
+      [0.57, 0.088],
+      [0.625, 0.132],
+      [0.64, 0.114],
+      [0.58, 0.072],
+      [0.45, 0.075],
+    ]
+    const sampleR = (y) => {
+      for (let i = 0; i < profile.length - 1; i++) {
+        const y0 = profile[i][0], r0 = profile[i][1]
+        const y1 = profile[i + 1][0], r1 = profile[i + 1][1]
+        if ((y >= y0 && y <= y1) || (y <= y0 && y >= y1)) {
+          const f = (y - y0) / (y1 - y0 || 1)
+          return r0 + (r1 - r0) * f
+        }
+      }
+      return 0.08
+    }
+    for (let i = 0; i <= steps; i++) {
+      const y = (i / steps) * 0.635
+      let r = sampleR(y)
+      if (y > 0.06 && y < 0.56) r += Math.sin(y * 120) * 0.0032
+      pts.push(new THREE.Vector2(r, y))
+    }
+    pts.push(new THREE.Vector2(0.132, 0.625))
+    pts.push(new THREE.Vector2(0.112, 0.64))
+    pts.push(new THREE.Vector2(0.072, 0.58))
+    pts.push(new THREE.Vector2(0.070, 0.44))
+    const g = new THREE.LatheGeometry(pts, 24)
+    g.userData.shared = true
+    return g
+  })()
+  const AMPHORA_INNER_GEO = new THREE.CylinderGeometry(0.068, 0.04, 0.16, 16, 1, false)
+  AMPHORA_INNER_GEO.userData.shared = true
+  const AMPHORA_COLLAR_GEO = new THREE.TorusGeometry(0.11, 0.018, 6, 16)
+  AMPHORA_COLLAR_GEO.userData.shared = true
+  const AMPHORA_HANDLE_GEOS = [-1, 1].map((sx) => {
+    const hCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(sx * 0.09, 0.56, 0),
+      new THREE.Vector3(sx * 0.25, 0.52, 0),
+      new THREE.Vector3(sx * 0.26, 0.36, 0),
+      new THREE.Vector3(sx * 0.20, 0.28, 0),
+    ])
+    const hg = new THREE.TubeGeometry(hCurve, 12, 0.022, 7, false)
+    hg.userData.shared = true
+    return hg
+  })
+  const AMPHORA_SKIRT_GEO = (() => {
+    const g = new THREE.SphereGeometry(0.32, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.55)
+    g.scale(1.35, 0.24, 0.92)
+    g.userData.shared = true
+    return g
+  })()
+
+  // 螢光海葵：輻射摺皺肉質口盤 + 一體成形觸手與發光球頭（消除球頭脫離 Bug）
+  const ANEMONE_PEDAL_GEO = (() => {
+    const radSegs = 28, ringSegs = 10
+    const prof = [
+      [0.0, 0.01],
+      [0.02, 0.165],
+      [0.08, 0.205],
+      [0.14, 0.185],
+      [0.175, 0.135],
+      [0.155, 0.055],
+      [0.135, 0.008],
+    ]
+    const pos = [], uvs = [], idx = []
+    for (let j = 0; j < prof.length; j++) {
+      const py = prof[j][0], pr = prof[j][1]
+      const foldAmp = j >= 2 && j <= 5 ? 0.014 : 0.004
+      for (let i = 0; i <= radSegs; i++) {
+        const u = i / radSegs
+        const th = u * Math.PI * 2
+        const pleat = Math.sin(th * 14) * foldAmp
+        const r = Math.max(0.004, pr + pleat)
+        pos.push(Math.cos(th) * r, py + (j >= 3 && j <= 5 ? Math.cos(th * 14) * 0.006 : 0), Math.sin(th) * r)
+        uvs.push(u * 2.0, j / (prof.length - 1))
+      }
+    }
+    const stride = radSegs + 1
+    for (let j = 0; j < prof.length - 1; j++) {
+      for (let i = 0; i < radSegs; i++) {
+        const a = j * stride + i, b = a + stride, c = a + 1, d = b + 1
+        idx.push(a, b, c, c, b, d)
+      }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    g.setIndex(idx)
+    g.computeVertexNormals()
+    const nrm = g.attributes.normal
+    for (let j = 0; j < prof.length; j++) {
+      const i0 = j * stride, i1 = j * stride + radSegs
+      const ax = nrm.getX(i0) + nrm.getX(i1), ay = nrm.getY(i0) + nrm.getY(i1), az = nrm.getZ(i0) + nrm.getZ(i1)
+      const l = Math.hypot(ax, ay, az) || 1
+      nrm.setXYZ(i0, ax / l, ay / l, az / l)
+      nrm.setXYZ(i1, ax / l, ay / l, az / l)
+    }
+    g.userData.shared = true
+    return g
+  })()
+
+  function buildAnemoneTentacleGeo(pts, rBase, rTip, bulbBoost, radSegs, tubSegs) {
+    const curve = new THREE.CatmullRomCurve3(pts)
+    const frames = curve.computeFrenetFrames(tubSegs, false)
+    const pos = [], uvs = [], cols = [], idx = []
+    const cRoot = new THREE.Color('#6b21a8')
+    const cMid = new THREE.Color('#c084fc')
+    const cBulb = new THREE.Color('#fdf4ff')
+    const tmp = new THREE.Color()
+    const stride = radSegs + 1
+    for (let i = 0; i <= tubSegs; i++) {
+      const t = i / tubSegs
+      const p = curve.getPointAt(t)
+      const N = frames.normals[i]
+      const B = frames.binormals[i]
+      let r = rBase * (1 - t * 0.62) + rTip * t * 0.62
+      if (t > 0.72) {
+        const bf = (t - 0.72) / 0.28
+        const bulbProfile = Math.sin(bf * Math.PI * 0.96)
+        r = r * (1 - bf * 0.45) + bulbBoost * bulbProfile
+      }
+      if (i === tubSegs) r = 0.0
+      const tipMix = Math.max(0, Math.min(1, (t - 0.70) / 0.24))
+      if (t < 0.70) tmp.copy(cRoot).lerp(cMid, t / 0.70)
+      else tmp.copy(cMid).lerp(cBulb, Math.pow(tipMix, 0.75))
+      for (let j = 0; j <= radSegs; j++) {
+        const th = (j / radSegs) * Math.PI * 2
+        const cos = Math.cos(th), sin = Math.sin(th)
+        pos.push(
+          p.x + r * (cos * N.x + sin * B.x),
+          p.y + r * (cos * N.y + sin * B.y),
+          p.z + r * (cos * N.z + sin * B.z),
+        )
+        uvs.push(j / radSegs, t * 2.0)
+        cols.push(tmp.r, tmp.g, tmp.b)
+      }
+    }
+    for (let i = 0; i < tubSegs; i++) {
+      for (let j = 0; j < radSegs; j++) {
+        const a = i * stride + j, b = a + stride, c = a + 1, d = b + 1
+        idx.push(a, c, b, c, d, b)
+      }
+    }
+    const g = new THREE.BufferGeometry()
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3))
+    g.setIndex(idx)
+    g.computeVertexNormals()
+    const tipTan = curve.getTangentAt(1).normalize()
+    const nrm = g.attributes.normal
+    for (let j = 0; j <= radSegs; j++) {
+      nrm.setXYZ(tubSegs * stride + j, tipTan.x, tipTan.y, tipTan.z)
+    }
+    return g
+  }
+
+  const ANEMONE_TENTACLES_GEO = (() => {
+    const parts = []
+    for (let i = 0; i < 20; i++) {
+      const ring = i < 12 ? 0 : 1
+      const ang = (ring === 0 ? i / 12 : (i - 12) / 8) * Math.PI * 2 + ring * 0.35
+      const h = ring === 0 ? 0.38 + (i % 3) * 0.09 : 0.44 + (i % 2) * 0.08
+      const rBase = ring === 0 ? 0.11 : 0.055
+      const rSpread = ring === 0 ? 0.25 : 0.15
+      const armCurve = [
+        new THREE.Vector3(Math.cos(ang) * rBase, 0.12, Math.sin(ang) * rBase),
+        new THREE.Vector3(Math.cos(ang) * (rBase + rSpread * 0.45), 0.12 + h * 0.56, Math.sin(ang) * (rBase + rSpread * 0.45)),
+        new THREE.Vector3(Math.cos(ang + 0.18) * (rBase + rSpread), 0.12 + h, Math.sin(ang + 0.18) * (rBase + rSpread)),
+      ]
+      parts.push(buildAnemoneTentacleGeo(armCurve, 0.028, 0.015, 0.030, 8, 14))
+    }
+    return mergeIndexedGeos(parts)
+  })()
+
+  // 粉櫻鹿角珊瑚共享幾何（含基石＋多級圓潤端面分叉＋水螅體高光色）
+  const STAGHORN_CORAL_GEO = (() => {
+    const parts = []
+    const cBase = new THREE.Color('#db3e82')
+    const cTip = new THREE.Color('#ffe4f0')
+    const addBranch = (pts, r0, r1) => {
+      const bg = buildTaperedBranchGeo(pts, r0, r1, 7, 10, true, (_t, _th, _vx, vy) => {
+        const frac = Math.max(0, Math.min(1, vy / 0.72))
+        return cBase.clone().lerp(cTip, Math.pow(frac, 1.15))
+      })
+      parts.push(bg)
+    }
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2 + 0.12
+      const h = 0.44 + (i % 3) * 0.11
+      const pMid = new THREE.Vector3(Math.cos(ang) * 0.14, 0.08 + h * 0.52, Math.sin(ang) * 0.14)
+      const pEnd = new THREE.Vector3(Math.cos(ang + 0.22) * 0.27, 0.08 + h, Math.sin(ang + 0.22) * 0.27)
+      addBranch([new THREE.Vector3(Math.cos(ang) * 0.04, 0.06, Math.sin(ang) * 0.04), pMid, pEnd], 0.044, 0.016)
+      const forkAng = ang + (i % 2 ? 0.55 : -0.55)
+      const fEnd = new THREE.Vector3(
+        pMid.x + Math.cos(forkAng) * 0.16,
+        pMid.y + 0.20 + (i % 2) * 0.06,
+        pMid.z + Math.sin(forkAng) * 0.16,
+      )
+      addBranch([pMid, fEnd], 0.028, 0.012)
+      if (i % 2 === 0) {
+        const subAng = forkAng + 0.45
+        const sEnd = new THREE.Vector3(
+          pMid.x + Math.cos(subAng) * 0.12,
+          pMid.y + 0.15,
+          pMid.z + Math.sin(subAng) * 0.12,
+        )
+        addBranch([pMid.clone().lerp(pEnd, 0.45), sEnd], 0.022, 0.010)
+      }
+    }
+    return mergeIndexedGeos(parts)
+  })()
+
+  // 缸內硬體設備 3D 碰撞包絡（百合出入水管、加溫棒、細化器）
+  const equipObstacles = [
+    { kind: 'capsule', ax: -HALF_W + 0.24, ay: -0.85, az: -HALF_D + 0.22, bx: -HALF_W + 0.24, by: HALF_H, bz: -HALF_D + 0.22, r: 0.10, soft: false },
+    { kind: 'capsule', ax: -HALF_W + 0.44, ay: WATER_TOP_Y - 0.18, az: -HALF_D + 0.22, bx: -HALF_W + 0.44, by: HALF_H, bz: -HALF_D + 0.22, r: 0.09, soft: false },
+    { kind: 'capsule', ax: -HALF_W + 0.44, ay: WATER_TOP_Y - 0.18, az: -HALF_D + 0.22, bx: -HALF_W + 0.72, by: WATER_TOP_Y - 0.18, bz: -HALF_D + 0.24, r: 0.18, soft: false },
+    { kind: 'capsule', ax: HALF_W - 0.26, ay: -0.99, az: -HALF_D + 0.20, bx: HALF_W - 0.26, by: 0.52, bz: -HALF_D + 0.20, r: 0.10, soft: false },
+    { kind: 'capsule', ax: DIFF_X, ay: DIFF_BASE_Y, az: DIFF_Z, bx: DIFF_X, by: DIFF_BASE_Y + 0.18, bz: DIFF_Z, r: 0.15, soft: false },
+  ]
+
+  function transformDecorPt(lx, ly, lz, ix, iy, iz, rotY, sc) {
+    const c = Math.cos(rotY), s = Math.sin(rotY)
+    return {
+      x: ix + (lx * c + lz * s) * sc,
+      y: iy + ly * sc,
+      z: iz + (-lx * s + lz * c) * sc,
+    }
+  }
+
+  function pushCapsuleObs(ax, ay, az, bx, by, bz, r, soft) {
+    hardscapeObstacles.push({ kind: 'capsule', ax, ay, az, bx, by, bz, r, soft: Boolean(soft) })
+  }
+  function pushSphereObs(x, y, z, r, soft) {
+    hardscapeObstacles.push({ kind: 'sphere', x, y, z, r, soft: Boolean(soft) })
+  }
 
   function buildDecorItem(item) {
     const def = DECOR_MAP[item.decorId] || DECOR_LIST[0]
     const g = new THREE.Group()
     const baseY = substrateHeight(item.x, item.z)
-    g.position.set(item.x, baseY - 0.03, item.z)
-    g.rotation.y = item.rotY || 0
+    const itemY = baseY - 0.03
+    const rotY = item.rotY || 0
+    g.position.set(item.x, itemY, item.z)
+    g.rotation.y = rotY
     const sc = item.scale || 1.0
     g.scale.setScalar(sc)
     g.userData.decorItem = item
@@ -1672,6 +2118,8 @@ const AQUARIUM_BODY_JS = String.raw`
       mesh.userData.focusRoot = g
       g.add(mesh)
       decorHitTargets.push(mesh)
+      const pTop = Math.min(WATER_TOP_Y - 0.1, itemY + proto.h * 0.72 * sc)
+      pushCapsuleObs(item.x, itemY + 0.06, item.z, item.x, pTop, item.z, 0.22 * sc, true)
     } else if (item.decorId === 'driftwood') {
       for (let i = 0; i < DRIFTWOOD_GEOS.length; i++) {
         const m = new THREE.Mesh(DRIFTWOOD_GEOS[i], driftwoodMat)
@@ -1679,7 +2127,19 @@ const AQUARIUM_BODY_JS = String.raw`
         g.add(m)
         decorHitTargets.push(m)
       }
-      // 兩簇心形彎曲小水榕葉叢＋4 塊莫絲苔蘚墊
+      // 沿沉木各分枝生成精確 3D 膠囊碰撞體（覆蓋至最高枝端 y ≈ baseY + 1.06 * sc）
+      for (let ci = 0; ci < DRIFTWOOD_CURVES.length; ci++) {
+        const cfg = DRIFTWOOD_CURVES[ci]
+        for (let pi = 0; pi < cfg.pts.length - 1; pi++) {
+          const p0 = cfg.pts[pi], p1 = cfg.pts[pi + 1]
+          const w0 = transformDecorPt(p0.x, p0.y, p0.z, item.x, itemY, item.z, rotY, sc)
+          const w1 = transformDecorPt(p1.x, p1.y, p1.z, item.x, itemY, item.z, rotY, sc)
+          const fMid = (pi + 0.5) / (cfg.pts.length - 1)
+          const segR = (cfg.r0 * (1 - fMid) + cfg.r1 * fMid) * sc + 0.08
+          pushCapsuleObs(w0.x, w0.y, w0.z, w1.x, w1.y, w1.z, segR, false)
+        }
+      }
+      // 兩簇心形彎曲小水榕葉叢＋4 簇多層莫絲苔蘚微球群
       const tufts = [
         [-0.22, 0.34, -0.02],
         [0.14, 0.56, 0.08],
@@ -1698,12 +2158,12 @@ const AQUARIUM_BODY_JS = String.raw`
       const mossPts = [[-0.42, 0.18, 0.06], [0.02, 0.46, -0.08], [0.34, 0.68, 0.14], [-0.54, 0.44, -0.18]]
       for (let mi = 0; mi < mossPts.length; mi++) {
         const [mx, my, mz] = mossPts[mi]
-        const ms = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), mossCushionMat)
-        ms.scale.set(1.4, 0.45, 1.1)
+        const ms = new THREE.Mesh(MOSS_CLUSTER_GEO, mossCushionMat)
         ms.position.set(mx, my, mz)
+        ms.rotation.y = mi * 1.1
+        ms.scale.setScalar(0.95 + (mi % 2) * 0.25)
         g.add(ms)
       }
-      hardscapeObstacles.push({ x: item.x, z: item.z, r: 0.62 * sc })
     } else if (item.decorId === 'seiryu_stone' || item.decorId === 'dragon_stone') {
       const isSeiryu = item.decorId === 'seiryu_stone'
       const mat = isSeiryu ? seiryuMat : dragonMat
@@ -1718,79 +2178,42 @@ const AQUARIUM_BODY_JS = String.raw`
       side.userData.focusRoot = g
       g.add(side)
       decorHitTargets.push(side)
-      hardscapeObstacles.push({ x: item.x, z: item.z, r: 0.56 * sc })
+      const mainRad = isSeiryu ? 0.40 : 0.39
+      const sideRad = isSeiryu ? 0.23 : 0.22
+      const mainObsR = 1.15 * mainRad * 1.15 * sc
+      const sideObsR = 1.15 * sideRad * 1.15 * sc
+      const mBot = transformDecorPt(0, 0.20, 0, item.x, itemY, item.z, rotY, sc)
+      const mTop = transformDecorPt(0, 0.80, 0, item.x, itemY, item.z, rotY, sc)
+      pushCapsuleObs(mBot.x, mBot.y, mBot.z, mTop.x, mTop.y, mTop.z, mainObsR, false)
+      const sBot = transformDecorPt(0.36, 0.14, 0.14, item.x, itemY, item.z, rotY, sc)
+      const sTop = transformDecorPt(0.36, 0.34, 0.14, item.x, itemY, item.z, rotY, sc)
+      pushCapsuleObs(sBot.x, sBot.y, sBot.z, sTop.x, sTop.y, sTop.z, sideObsR, false)
     } else if (def.category === 'coral') {
       if (item.decorId === 'glow_anemone') {
-        const pedalGeo = new THREE.LatheGeometry([
-          new THREE.Vector2(0.01, 0.0),
-          new THREE.Vector2(0.16, 0.02),
-          new THREE.Vector2(0.20, 0.11),
-          new THREE.Vector2(0.16, 0.18),
-          new THREE.Vector2(0.01, 0.16),
-        ], 16)
-        const pedal = new THREE.Mesh(pedalGeo, anemoneBaseMat)
+        const pedal = new THREE.Mesh(ANEMONE_PEDAL_GEO, anemoneBaseMat)
         pedal.userData.focusRoot = g
         g.add(pedal)
         decorHitTargets.push(pedal)
-        for (let i = 0; i < 20; i++) {
-          const ring = i < 12 ? 0 : 1
-          const ang = (ring === 0 ? (i / 12) : ((i - 12) / 8)) * Math.PI * 2 + ring * 0.35
-          const h = ring === 0 ? 0.38 + (i % 3) * 0.09 : 0.44 + (i % 2) * 0.08
-          const rBase = ring === 0 ? 0.11 : 0.055
-          const rSpread = ring === 0 ? 0.25 : 0.15
-          const armCurve = [
-            new THREE.Vector3(Math.cos(ang) * rBase, 0.14, Math.sin(ang) * rBase),
-            new THREE.Vector3(Math.cos(ang) * (rBase + rSpread * 0.45), 0.14 + h * 0.55, Math.sin(ang) * (rBase + rSpread * 0.45)),
-            new THREE.Vector3(Math.cos(ang + 0.18) * (rBase + rSpread), 0.14 + h, Math.sin(ang + 0.18) * (rBase + rSpread)),
-          ]
-          const armGeo = buildTaperedBranchGeo(armCurve, 0.028, 0.012, 7, 10)
-          const arm = new THREE.Mesh(armGeo, anemoneMat)
-          arm.userData.focusRoot = g
-          g.add(arm)
-          const tip = new THREE.Mesh(new THREE.SphereGeometry(0.024, 7, 6), anemoneTipMat)
-          tip.position.copy(armCurve[2])
-          g.add(tip)
-          decorHitTargets.push(arm)
-        }
+        const crown = new THREE.Mesh(ANEMONE_TENTACLES_GEO, anemoneMat)
+        crown.userData.focusRoot = g
+        g.add(crown)
+        decorHitTargets.push(crown)
+        const a0 = transformDecorPt(0, 0.08, 0, item.x, itemY, item.z, rotY, sc)
+        const a1 = transformDecorPt(0, 0.56, 0, item.x, itemY, item.z, rotY, sc)
+        pushCapsuleObs(a0.x, a0.y, a0.z, a1.x, a1.y, a1.z, 0.34 * sc, false)
       } else {
         const reefBase = new THREE.Mesh(SEIRYU_SIDE_GEO, seiryuMat)
         reefBase.scale.set(1.15, 0.52, 1.05)
         reefBase.position.set(0, 0.06, 0)
         g.add(reefBase)
-        const cBase = new THREE.Color('#db3e82')
-        const cTip = new THREE.Color('#fde2ee')
-        const addColoredBranch = (pts, r0, r1) => {
-          const bg = buildTaperedBranchGeo(pts, r0, r1, 7, 10)
-          const bp = bg.attributes.position
-          const bc = new Float32Array(bp.count * 3)
-          const tmp = new THREE.Color()
-          for (let k = 0; k < bp.count; k++) {
-            const frac = Math.max(0, Math.min(1, bp.getY(k) / 0.72))
-            tmp.copy(cBase).lerp(cTip, Math.pow(frac, 1.2))
-            bc[k * 3] = tmp.r; bc[k * 3 + 1] = tmp.g; bc[k * 3 + 2] = tmp.b
-          }
-          bg.setAttribute('color', new THREE.BufferAttribute(bc, 3))
-          const bm = new THREE.Mesh(bg, coralForkMat)
-          bm.userData.focusRoot = g
-          g.add(bm)
-          decorHitTargets.push(bm)
-        }
-        for (let i = 0; i < 6; i++) {
-          const ang = (i / 6) * Math.PI * 2 + 0.12
-          const h = 0.44 + (i % 3) * 0.11
-          const pMid = new THREE.Vector3(Math.cos(ang) * 0.14, 0.08 + h * 0.52, Math.sin(ang) * 0.14)
-          const pEnd = new THREE.Vector3(Math.cos(ang + 0.22) * 0.27, 0.08 + h, Math.sin(ang + 0.22) * 0.27)
-          addColoredBranch([new THREE.Vector3(Math.cos(ang) * 0.04, 0.06, Math.sin(ang) * 0.04), pMid, pEnd], 0.044, 0.015)
-          const forkAng = ang + (i % 2 ? 0.55 : -0.55)
-          const fEnd = new THREE.Vector3(
-            pMid.x + Math.cos(forkAng) * 0.16,
-            pMid.y + 0.20 + (i % 2) * 0.06,
-            pMid.z + Math.sin(forkAng) * 0.16,
-          )
-          addColoredBranch([pMid, fEnd], 0.028, 0.011)
-        }
+        const coralMesh = new THREE.Mesh(STAGHORN_CORAL_GEO, coralForkMat)
+        coralMesh.userData.focusRoot = g
+        g.add(coralMesh)
+        decorHitTargets.push(coralMesh)
+        const c0 = transformDecorPt(0, 0.10, 0, item.x, itemY, item.z, rotY, sc)
+        const c1 = transformDecorPt(0, 0.68, 0, item.x, itemY, item.z, rotY, sc)
+        pushCapsuleObs(c0.x, c0.y, c0.z, c1.x, c1.y, c1.z, 0.34 * sc, false)
       }
-      hardscapeObstacles.push({ x: item.x, z: item.z, r: 0.42 * sc })
     } else {
       const potGrp = new THREE.Group()
       potGrp.rotation.z = 1.25
@@ -1798,26 +2221,29 @@ const AQUARIUM_BODY_JS = String.raw`
       const pot = new THREE.Mesh(AMPHORA_GEO, amphoraMat)
       pot.userData.focusRoot = g
       potGrp.add(pot)
-      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.018, 6, 16), amphoraMat)
+      const potInner = new THREE.Mesh(AMPHORA_INNER_GEO, amphoraInnerMat)
+      potInner.position.set(0, 0.50, 0)
+      potGrp.add(potInner)
+      const collar = new THREE.Mesh(AMPHORA_COLLAR_GEO, amphoraMat)
       collar.rotation.x = Math.PI * 0.5
       collar.position.set(0, 0.50, 0)
       potGrp.add(collar)
-      for (const sx of [-1, 1]) {
-        const hCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(sx * 0.09, 0.56, 0),
-          new THREE.Vector3(sx * 0.25, 0.52, 0),
-          new THREE.Vector3(sx * 0.26, 0.36, 0),
-          new THREE.Vector3(sx * 0.20, 0.28, 0),
-        ])
-        potGrp.add(new THREE.Mesh(new THREE.TubeGeometry(hCurve, 12, 0.022, 7, false), amphoraMat))
+      for (let hi = 0; hi < AMPHORA_HANDLE_GEOS.length; hi++) {
+        potGrp.add(new THREE.Mesh(AMPHORA_HANDLE_GEOS[hi], amphoraMat))
       }
-      const potMoss = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), mossCushionMat)
-      potMoss.scale.set(1.2, 0.42, 1.5)
-      potMoss.position.set(-0.18, 0.26, 0.10)
+      const potMoss = new THREE.Mesh(MOSS_CLUSTER_GEO, mossCushionMat)
+      potMoss.scale.set(1.3, 0.85, 1.4)
+      potMoss.position.set(-0.18, 0.27, 0.10)
       potGrp.add(potMoss)
       g.add(potGrp)
+      const sandSkirt = new THREE.Mesh(AMPHORA_SKIRT_GEO, amphoraSkirtMat)
+      sandSkirt.position.set(0.02, 0.01, 0)
+      g.add(sandSkirt)
       decorHitTargets.push(pot)
-      hardscapeObstacles.push({ x: item.x, z: item.z, r: 0.48 * sc })
+      const dirX = -Math.sin(1.25), dirY = Math.cos(1.25)
+      const pA = transformDecorPt(-0.22 + dirX * 0.08, 0.20 + dirY * 0.08, 0, item.x, itemY, item.z, rotY, sc)
+      const pB = transformDecorPt(-0.22 + dirX * 0.60, 0.20 + dirY * 0.60, 0, item.x, itemY, item.z, rotY, sc)
+      pushCapsuleObs(pA.x, pA.y, pA.z, pB.x, pB.y, pB.z, 0.29 * sc, false)
     }
     return g
   }
@@ -1882,49 +2308,86 @@ const AQUARIUM_BODY_JS = String.raw`
   tankGroup.add(fishGroup)
 
   function getSilhouetteDims(sil) {
-    if (sil === 'tetra') return { sx: 0.16, sy: 0.066, sz: 0.044, tailLen: 0.72 }
-    if (sil === 'guppy') return { sx: 0.17, sy: 0.074, sz: 0.046, tailLen: 1.15 }
-    if (sil === 'clown') return { sx: 0.22, sy: 0.135, sz: 0.082, tailLen: 0.74 }
-    if (sil === 'betta') return { sx: 0.20, sy: 0.115, sz: 0.062, tailLen: 1.18 }
-    if (sil === 'puffer') return { sx: 0.19, sy: 0.185, sz: 0.175, tailLen: 0.58 }
-    if (sil === 'angel') return { sx: 0.20, sy: 0.25, sz: 0.054, tailLen: 0.85 }
-    if (sil === 'koi') return { sx: 0.31, sy: 0.132, sz: 0.105, tailLen: 0.78 }
-    if (sil === 'discus') return { sx: 0.22, sy: 0.235, sz: 0.058, tailLen: 0.70 }
-    if (sil === 'tuna') return { sx: 0.35, sy: 0.138, sz: 0.098, tailLen: 0.92 }
-    if (sil === 'dragon') return { sx: 0.43, sy: 0.125, sz: 0.088, tailLen: 0.98 }
-    return { sx: 0.24, sy: 0.14, sz: 0.08, tailLen: 0.78 }
+    if (sil === 'tetra') return { sx: 0.16, sy: 0.066, sz: 0.044, tailLen: 0.74, schooling: true, preferredLayer: 'top', baseSpeed: 1.12, tailFreqScale: 1.24 }
+    if (sil === 'guppy') return { sx: 0.17, sy: 0.074, sz: 0.046, tailLen: 1.18, schooling: true, preferredLayer: 'top', baseSpeed: 1.00, tailFreqScale: 1.16 }
+    if (sil === 'clown') return { sx: 0.22, sy: 0.135, sz: 0.082, tailLen: 0.72, schooling: false, preferredLayer: 'mid', baseSpeed: 0.88, tailFreqScale: 1.05 }
+    if (sil === 'betta') return { sx: 0.20, sy: 0.115, sz: 0.062, tailLen: 1.22, schooling: false, preferredLayer: 'top', baseSpeed: 0.78, tailFreqScale: 0.86 }
+    if (sil === 'puffer') return { sx: 0.19, sy: 0.185, sz: 0.175, tailLen: 0.54, schooling: false, preferredLayer: 'low', baseSpeed: 0.72, tailFreqScale: 1.32 }
+    if (sil === 'angel') return { sx: 0.20, sy: 0.25, sz: 0.054, tailLen: 0.88, schooling: false, preferredLayer: 'mid', baseSpeed: 0.82, tailFreqScale: 0.90 }
+    if (sil === 'koi') return { sx: 0.31, sy: 0.132, sz: 0.105, tailLen: 0.78, schooling: false, preferredLayer: 'low', baseSpeed: 0.96, tailFreqScale: 0.88 }
+    if (sil === 'discus') return { sx: 0.22, sy: 0.235, sz: 0.058, tailLen: 0.68, schooling: true, preferredLayer: 'mid', baseSpeed: 0.84, tailFreqScale: 0.94 }
+    if (sil === 'tuna') return { sx: 0.35, sy: 0.138, sz: 0.098, tailLen: 0.94, schooling: false, preferredLayer: 'top', baseSpeed: 1.28, tailFreqScale: 1.14 }
+    if (sil === 'dragon') return { sx: 0.43, sy: 0.125, sz: 0.088, tailLen: 0.96, schooling: false, preferredLayer: 'mid', baseSpeed: 1.06, tailFreqScale: 0.86 }
+    return { sx: 0.24, sy: 0.14, sz: 0.08, tailLen: 0.78, schooling: false, preferredLayer: 'mid', baseSpeed: 1.0, tailFreqScale: 1.0 }
   }
 
   function evalFishProfile(sil, t, sx, sy, sz) {
-    // t = 0（吻部）.. 1（尾柄）
-    const s = Math.max(0.0001, Math.min(0.9999, t))
-    let h = Math.sin(Math.pow(s, 0.62) * Math.PI)
+    // t = 0（吻端極點）.. 1（尾柄極點）
+    const s = Math.max(0, Math.min(1, t))
+    const x = sx * (1 - s * 1.92)
+    if (s <= 0.0001) {
+      const snoutYc = sil === 'dragon' ? sy * 0.12 : sil === 'puffer' ? sy * 0.04 : 0
+      return { x, ry: 0, rz: 0, yc: snoutYc, operculum: 0, keel: 0 }
+    }
+    if (s >= 0.9999) {
+      return { x, ry: 0, rz: 0, yc: 0, operculum: 0, keel: 0 }
+    }
+    let h = Math.sin(Math.pow(s, 0.6) * Math.PI)
     let w = Math.sin(Math.pow(s, 0.58) * Math.PI)
     let yc = 0
+    let minPed = 0.03
     if (sil === 'puffer') {
-      h = Math.pow(Math.sin(Math.pow(s, 0.72) * Math.PI), 0.72) * (1 - s * 0.22)
-      w = h * 0.96
-    } else if (sil === 'angel' || sil === 'discus') {
-      h = Math.sin(Math.pow(s, 0.65) * Math.PI) * (1.05 - s * 0.28)
-      w = Math.sin(Math.pow(s, 0.55) * Math.PI) * (1.0 - s * 0.35)
+      // 蜜桃河豚：鈍圓吻＋下垂圓鼓腹＋急縮尾柄
+      h = Math.pow(Math.sin(Math.pow(s, 0.48) * Math.PI), 0.66) * (s < 0.66 ? 1.05 : 1.0 - (s - 0.66) * 1.45)
+      w = h * 0.98
+      yc = -sy * 0.12 * Math.sin(s * Math.PI) + (s < 0.14 ? sy * 0.06 * (1 - s / 0.14) : 0)
+      minPed = s > 0.84 ? 0.14 : 0.03
+    } else if (sil === 'angel') {
+      // 神仙魚：高側扁菱形體態，背腹中前段高聳、細窄側厚
+      h = Math.pow(Math.sin(Math.pow(s, 0.64) * Math.PI), 0.82) * (1.10 - s * 0.34)
+      w = Math.sin(Math.pow(s, 0.54) * Math.PI) * (0.94 - s * 0.38)
+      minPed = s > 0.85 ? 0.15 : 0.03
+    } else if (sil === 'discus') {
+      // 七彩神仙：高側扁圓盤體態
+      h = Math.pow(Math.sin(Math.pow(s, 0.58) * Math.PI), 0.68) * (1.06 - s * 0.24)
+      w = Math.sin(Math.pow(s, 0.54) * Math.PI) * (0.96 - s * 0.36)
+      minPed = s > 0.86 ? 0.16 : 0.03
     } else if (sil === 'tuna') {
-      h = Math.sin(Math.pow(s, 0.68) * Math.PI) * (s > 0.75 ? 0.55 : 1.0)
-      w = Math.sin(Math.pow(s, 0.65) * Math.PI) * (s > 0.75 ? 0.55 : 1.0)
+      // 黃金洄游魚：流體魚雷紡錘＋極細尾柄＋尾柄雙側稜脊
+      h = Math.sin(Math.pow(s, 0.58) * Math.PI) * (s > 0.72 ? 1.0 - (s - 0.72) * 1.75 : 1.04)
+      w = Math.sin(Math.pow(s, 0.56) * Math.PI) * (s > 0.72 ? 1.0 - (s - 0.72) * 1.65 : 1.04)
+      minPed = s > 0.85 ? 0.11 : 0.03
     } else if (sil === 'dragon') {
-      h = Math.sin(Math.pow(s, 0.52) * Math.PI * 0.92) * (0.95 - s * 0.42)
-      w = Math.sin(Math.pow(s, 0.52) * Math.PI * 0.92) * (0.92 - s * 0.40)
-      yc = Math.sin(s * Math.PI) * 0.015
+      // 秘寶龍魚：平直背輪廓＋微微上翹下頜＋修長側扁流線身軀
+      h = Math.sin(Math.pow(s, 0.46) * Math.PI * 0.92) * (0.98 - s * 0.36)
+      w = Math.sin(Math.pow(s, 0.48) * Math.PI * 0.92) * (0.90 - s * 0.38)
+      const jawLift = s < 0.15 ? (1 - s / 0.15) * sy * 0.13 : 0
+      yc = Math.sin(s * Math.PI) * sy * 0.06 + jawLift
+      minPed = s > 0.85 ? 0.18 : 0.03
+    } else if (sil === 'koi') {
+      // 琉璃錦鯉：飽滿肩背（t ≈ 0.30 隆起）＋圓厚尾柄
+      const shoulder = Math.exp(-Math.pow((s - 0.30) / 0.16, 2)) * 0.16
+      h = Math.sin(Math.pow(s, 0.56) * Math.PI) * (1.0 - s * 0.22 + shoulder)
+      w = Math.sin(Math.pow(s, 0.52) * Math.PI) * (1.02 - s * 0.26 + shoulder * 0.7)
+      yc = shoulder * sy * 0.24
+      minPed = s > 0.82 ? 0.24 : 0.03
+    } else if (sil === 'betta' || sil === 'guppy') {
+      // 鬥魚 / 孔雀魚：修長前驅過渡至寬大扇尾基座
+      h = Math.sin(Math.pow(s, 0.58) * Math.PI) * (0.94 - s * 0.16)
+      w = Math.sin(Math.pow(s, 0.54) * Math.PI) * (0.96 - s * 0.34)
+      minPed = s > 0.82 ? 0.26 : 0.03
     } else {
-      h = Math.sin(Math.pow(s, 0.6) * Math.PI) * (1 - s * 0.32)
-      w = Math.sin(Math.pow(s, 0.58) * Math.PI) * (1 - s * 0.35)
+      h = Math.sin(Math.pow(s, 0.6) * Math.PI) * (1.0 - s * 0.30)
+      w = Math.sin(Math.pow(s, 0.58) * Math.PI) * (1.0 - s * 0.34)
+      minPed = s > 0.85 ? 0.18 : 0.03
     }
-    const minPed = s > 0.85 ? 0.16 : 0.03
-    return {
-      x: sx * (1 - s * 1.92),
-      ry: Math.max(minPed * sy, sy * h),
-      rz: Math.max(minPed * sz, sz * w),
-      yc,
-    }
+
+    const closeMask = s > 0.96 ? Math.cos(((s - 0.96) / 0.04) * Math.PI * 0.5) : 1.0
+    const operculum = (Math.exp(-Math.pow((s - 0.218) / 0.018, 2)) * 0.085 - Math.exp(-Math.pow((s - 0.244) / 0.012, 2)) * 0.040) * closeMask
+    const keel = sil === 'tuna' ? Math.exp(-Math.pow((s - 0.86) / 0.075, 2)) * 0.34 * closeMask : 0
+    const ry = Math.max(minPed * sy, sy * Math.max(0.01, h)) * closeMask
+    const rz = Math.max(minPed * sz, sz * Math.max(0.01, w)) * closeMask
+    return { x, ry, rz, yc, operculum, keel }
   }
 
   function assignFishU(geo, sx, tailTipX) {
@@ -1946,15 +2409,27 @@ const AQUARIUM_BODY_JS = String.raw`
     const inf = inflate || 1.0
     const tmpCol = colorFn ? new THREE.Color() : null
     for (let i = 0; i <= tSegs; i++) {
-      const t = tStart + (tEnd - tStart) * (i / tSegs)
+      const frac = i / tSegs
+      const t = tStart + (tEnd - tStart) * frac
       const prof = evalFishProfile(sil, t, sx, sy, sz)
+      const isPole = (t <= 0.0001 || t >= 0.9999)
       for (let j = 0; j <= rSegs; j++) {
         const th = (j / rSegs) * Math.PI * 2
         const cos = Math.cos(th), sin = Math.sin(th)
-        // 背脊略銳、腹部飽滿
-        const dorsalSharp = sin > 0 ? 1.0 - 0.14 * sin * sin : 1.0 + 0.05 * Math.abs(sin)
-        const vy = prof.yc + sin * prof.ry * inf
-        const vz = cos * prof.rz * dorsalSharp * inf
+        let dorsalSharp = sin > 0 ? 1.0 - 0.14 * sin * sin : 1.0 + 0.06 * Math.abs(sin)
+        let yMod = sin
+        if (sil === 'angel' || sil === 'discus') {
+          dorsalSharp = sin > 0 ? 1.0 - 0.28 * sin * sin : 1.0 - 0.22 * sin * sin
+        } else if (sil === 'dragon') {
+          if (sin > 0) yMod = Math.pow(sin, 0.78) * 0.92
+          dorsalSharp = sin > 0 ? 1.0 + 0.08 * sin : 1.0 - 0.12 * sin * sin
+        } else if (sil === 'puffer') {
+          dorsalSharp = sin < 0 ? 1.0 + 0.16 * Math.abs(sin) : 1.0 - 0.06 * sin * sin
+        }
+        const gillFlare = 1.0 + (prof.operculum || 0) * Math.abs(cos) * (1.0 - 0.35 * sin * sin)
+        const caudalKeel = 1.0 + (prof.keel || 0) * Math.pow(Math.abs(cos), 3)
+        const vy = isPole ? prof.yc : prof.yc + yMod * prof.ry * inf
+        const vz = isPole ? 0 : cos * prof.rz * dorsalSharp * gillFlare * caudalKeel * inf
         positions.push(prof.x, vy, vz)
         uvs.push(t, j / rSegs)
         if (colorFn && tmpCol) {
@@ -1970,7 +2445,7 @@ const AQUARIUM_BODY_JS = String.raw`
         const b = a + stride
         const c = a + 1
         const d = b + 1
-        indices.push(a, b, c, c, b, d)
+        indices.push(a, c, b, c, d, b)
       }
     }
     const geo = new THREE.BufferGeometry()
@@ -1979,24 +2454,45 @@ const AQUARIUM_BODY_JS = String.raw`
     if (colors) geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
     geo.setIndex(indices)
     geo.computeVertexNormals()
+
+    // 焊接經度接縫法線並顯式指定吻端 (1,0,0) 與尾極 (-1,0,0) 法線防止零面積退化 NaN
+    const nrm = geo.attributes.normal
+    for (let i = 0; i <= tSegs; i++) {
+      const i0 = i * stride
+      const i1 = i * stride + rSegs
+      const ax = nrm.getX(i0) + nrm.getX(i1)
+      const ay = nrm.getY(i0) + nrm.getY(i1)
+      const az = nrm.getZ(i0) + nrm.getZ(i1)
+      const l = Math.hypot(ax, ay, az) || 1
+      nrm.setXYZ(i0, ax / l, ay / l, az / l)
+      nrm.setXYZ(i1, ax / l, ay / l, az / l)
+    }
+    if (tStart <= 0.0001) {
+      for (let j = 0; j <= rSegs; j++) nrm.setXYZ(j, 1, 0, 0)
+    }
+    if (tEnd >= 0.9999) {
+      const base = tSegs * stride
+      for (let j = 0; j <= rSegs; j++) nrm.setXYZ(base + j, -1, 0, 0)
+    }
+
     assignFishU(geo, sx, tailTipX)
     geo.userData.shared = true
     return geo
   }
 
-  function buildPectoralFinGeo(sx, sy) {
-    const segX = 4, segY = 3
-    const len = sx * 0.44
-    const hMax = sy * 0.46
+  function buildPectoralFinGeo(sx, sy, sil) {
+    const segX = 5, segY = 4
+    const len = sx * (sil === 'puffer' ? 0.34 : sil === 'betta' || sil === 'angel' ? 0.50 : 0.44)
+    const hMax = sy * (sil === 'puffer' ? 0.36 : sil === 'angel' || sil === 'discus' ? 0.32 : 0.48)
     const pos = [], uvs = [], idx = []
     for (let i = 0; i <= segX; i++) {
       const fx = i / segX
       const x = -fx * len
-      const halfH = hMax * Math.sin(Math.pow(fx, 0.58) * Math.PI * 0.92) * (0.28 + 0.72 * fx)
+      const halfH = Math.max(sy * 0.035, hMax * Math.sin(Math.pow(fx, 0.56) * Math.PI * 0.92) * (0.26 + 0.74 * fx))
       for (let j = 0; j <= segY; j++) {
         const fy = j / segY - 0.5
-        const y = fy * halfH * 2.0 - fx * sy * 0.08
-        const z = Math.sin(fx * Math.PI) * sx * 0.04
+        const y = fy * halfH * 2.0 - fx * sy * 0.07
+        const z = Math.sin(fx * Math.PI) * sx * 0.036
         pos.push(x, y, z)
         uvs.push(fx, j / segY)
       }
@@ -2005,7 +2501,7 @@ const AQUARIUM_BODY_JS = String.raw`
     for (let i = 0; i < segX; i++) {
       for (let j = 0; j < segY; j++) {
         const a = i * stride + j, b = a + stride, c = a + 1, d = b + 1
-        idx.push(a, b, c, c, b, d)
+        idx.push(a, c, b, c, d, b)
       }
     }
     const geo = new THREE.BufferGeometry()
@@ -2013,80 +2509,194 @@ const AQUARIUM_BODY_JS = String.raw`
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
     geo.setIndex(idx)
     geo.computeVertexNormals()
+    const fnrm = geo.attributes.normal
+    for (let k = 0; k < fnrm.count; k++) {
+      const nx = fnrm.getX(k), ny = fnrm.getY(k), nz = fnrm.getZ(k)
+      const l2 = nx * nx + ny * ny + nz * nz
+      if (!(l2 > 0.25)) fnrm.setXYZ(k, 0, 0, 1)
+    }
     geo.userData.shared = true
     return geo
   }
 
+  function buildPelvicFinGeo(sx, sy, sil) {
+    const segX = 4, segY = 3
+    const len = sx * (sil === 'betta' ? 0.46 : sil === 'angel' ? 0.40 : sil === 'puffer' ? 0.16 : 0.28)
+    const drop = sy * (sil === 'betta' ? 0.52 : sil === 'angel' ? 0.45 : sil === 'puffer' ? 0.18 : 0.30)
+    const pos = [], uvs = [], idx = []
+    for (let i = 0; i <= segX; i++) {
+      const fx = i / segX
+      const x = -fx * len
+      const span = Math.max(sy * 0.025, drop * Math.sin(Math.pow(fx, 0.55) * Math.PI * 0.90) * (0.25 + 0.75 * fx))
+      for (let j = 0; j <= segY; j++) {
+        const fy = j / segY
+        const y = -fy * span - fx * sy * 0.12
+        const z = Math.sin(fx * Math.PI) * sx * 0.025 + fy * sx * 0.022
+        pos.push(x, y, z)
+        uvs.push(fx, fy)
+      }
+    }
+    const stride = segY + 1
+    for (let i = 0; i < segX; i++) {
+      for (let j = 0; j < segY; j++) {
+        const a = i * stride + j, b = a + stride, c = a + 1, d = b + 1
+        idx.push(a, c, b, c, d, b)
+      }
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    geo.setIndex(idx)
+    geo.computeVertexNormals()
+    const pnrm = geo.attributes.normal
+    for (let k = 0; k < pnrm.count; k++) {
+      const nx = pnrm.getX(k), ny = pnrm.getY(k), nz = pnrm.getZ(k)
+      const l2 = nx * nx + ny * ny + nz * nz
+      if (!(l2 > 0.25)) pnrm.setXYZ(k, 0, 0, 1)
+    }
+    geo.userData.shared = true
+    return geo
+  }
+
+  function smooth01(e0, e1, x) {
+    const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0 || 1)))
+    return t * t * (3 - 2 * t)
+  }
+
   function getSpeciesColorFn(sil) {
+    const applyCountershade = (col, sin) => {
+      const dorsalDark = smooth01(0.45, 0.95, sin) * 0.22
+      const bellyLight = smooth01(-0.25, -0.88, sin) * 0.14
+      col.multiplyScalar(1.0 - dorsalDark + bellyLight)
+      return col.getHex()
+    }
+
     if (sil === 'tetra') {
       return (t, _th, sin) => {
-        if (t > 0.06 && t < 0.84 && sin > -0.06 && sin < 0.48) return '#00d4ff'
-        if (t > 0.46 && sin <= 0.06) return '#ef4444'
-        if (sin < -0.14) return '#e2e8f0'
-        return '#1e3a5f'
+        const base = new THREE.Color('#183258')
+        const belly = new THREE.Color('#e2ebf5')
+        const cyan = new THREE.Color('#00e1ff')
+        const red = new THREE.Color('#ef4444')
+        const bellyW = smooth01(-0.08, -0.52, sin)
+        base.lerp(belly, bellyW)
+        const stripeW = smooth01(0.05, 0.14, t) * (1 - smooth01(0.76, 0.88, t)) * smooth01(-0.12, 0.04, sin) * (1 - smooth01(0.32, 0.52, sin))
+        base.lerp(cyan, stripeW)
+        const redW = smooth01(0.42, 0.54, t) * (1 - smooth01(0.08, -0.08, -sin)) * smooth01(0.28, -0.20, sin)
+        base.lerp(red, redW * 0.92)
+        return applyCountershade(base, sin)
       }
     }
     if (sil === 'clown') {
       return (t, _th, sin) => {
-        const inW = (t > 0.17 && t < 0.27) || (t > 0.45 && t < 0.57) || (t > 0.77 && t < 0.85)
-        const inB = (t > 0.15 && t < 0.17) || (t > 0.27 && t < 0.29) || (t > 0.43 && t < 0.45) || (t > 0.57 && t < 0.59) || (t > 0.75 && t < 0.77) || (t > 0.85 && t < 0.87)
-        if (inW) return '#fffbeb'
-        if (inB || sin > 0.82) return '#1e1b18'
-        return '#f97316'
+        const orange = new THREE.Color('#f97316')
+        const white = new THREE.Color('#fffbeb')
+        const dark = new THREE.Color('#1c1917')
+        const band = (c, hw) => 1 - smooth01(hw * 0.65, hw, Math.abs(t - c))
+        const rim = (c, hw, rw) => (1 - smooth01(hw, hw + rw, Math.abs(t - c))) * (1 - band(c, hw))
+        const wMask = Math.max(band(0.22, 0.052), band(0.51, 0.062), band(0.81, 0.042))
+        const bMask = Math.max(rim(0.22, 0.052, 0.022), rim(0.51, 0.062, 0.024), rim(0.81, 0.042, 0.020), smooth01(0.74, 0.94, sin) * 0.72)
+        orange.lerp(dark, bMask)
+        orange.lerp(white, wMask)
+        return applyCountershade(orange, sin)
       }
     }
     if (sil === 'koi') {
       return (t, _th, sin, cos) => {
-        const blotch = Math.sin(t * 14.0 + cos * 1.4) + sin * 0.55
-        if (sin > 0.05 && blotch > 0.42 && t > 0.08 && t < 0.82) return '#dc2626'
-        if (sin > 0.35 && Math.cos(t * 21.0 - cos * 2.2) > 0.84) return '#1e293b'
-        return '#faf5eb'
+        const col = new THREE.Color('#faf5eb')
+        const red = new THREE.Color('#dc2626')
+        const ink = new THREE.Color('#18181b')
+        const field = Math.sin(t * 13.5 + cos * 1.45) + sin * 0.52
+        const redMask = smooth01(0.32, 0.55, field) * smooth01(-0.08, 0.14, sin) * smooth01(0.06, 0.14, t) * (1 - smooth01(0.78, 0.88, t))
+        const sumiField = Math.cos(t * 20.0 - cos * 2.1) + Math.sin(t * 7.0) * 0.25
+        const sumiMask = smooth01(0.74, 0.92, sumiField) * smooth01(0.22, 0.48, sin)
+        col.lerp(red, redMask)
+        col.lerp(ink, sumiMask)
+        return applyCountershade(col, sin)
       }
     }
     if (sil === 'angel') {
       return (t, _th, sin) => {
-        const bar = (t > 0.19 && t < 0.25) || (t > 0.43 && t < 0.50) || (t > 0.69 && t < 0.76)
-        if (bar) return '#1f2937'
-        if (sin > 0.58) return '#eab308'
-        return '#cbd5e1'
+        const col = new THREE.Color('#d6e0eb')
+        const gold = new THREE.Color('#eab308')
+        const barCol = new THREE.Color('#1e293b')
+        const crownW = smooth01(0.45, 0.82, sin) * (1 - smooth01(0.55, 0.85, t))
+        col.lerp(gold, crownW * 0.88)
+        const bar = (c, hw) => 1 - smooth01(hw * 0.55, hw, Math.abs(t - c))
+        const barMask = Math.max(bar(0.18, 0.034), bar(0.45, 0.044), bar(0.72, 0.040))
+        col.lerp(barCol, barMask * 0.92)
+        return applyCountershade(col, sin)
       }
     }
     if (sil === 'discus') {
       return (t, _th, sin) => {
-        if (Math.abs(sin) > 0.78 || t < 0.12 || t > 0.82) return '#0369a1'
-        const wave = Math.sin(sin * 16.0 + Math.sin(t * 12.0) * 1.2)
-        return wave > 0.18 ? '#f97316' : '#0d9488'
+        const coral = new THREE.Color('#ea580c')
+        const turq = new THREE.Color('#06b6d4')
+        const rimBlue = new THREE.Color('#0369a1')
+        const wave = Math.sin(sin * 15.0 + Math.sin(t * 11.5) * 1.35)
+        coral.lerp(turq, smooth01(-0.18, 0.25, wave))
+        const edgeW = Math.max(smooth01(0.68, 0.90, Math.abs(sin)), 1 - smooth01(0.08, 0.18, t), smooth01(0.76, 0.88, t))
+        coral.lerp(rimBlue, edgeW * 0.88)
+        return applyCountershade(coral, sin)
       }
     }
     if (sil === 'betta') {
-      return (_t, _th, sin) => (sin > 0.40 ? '#0284c7' : sin < -0.55 ? '#9f1239' : '#e11d48')
+      return (t, _th, sin) => {
+        const col = new THREE.Color('#e11d48')
+        const blue = new THREE.Color('#0284c7')
+        const deep = new THREE.Color('#881337')
+        col.lerp(blue, smooth01(0.28, 0.68, sin) * smooth01(0.12, 0.45, t))
+        col.lerp(deep, smooth01(-0.35, -0.78, sin) * 0.72)
+        return applyCountershade(col, sin)
+      }
     }
     if (sil === 'guppy') {
       return (t, _th, sin) => {
-        if (t > 0.44) return '#1e293b'
-        if (sin < -0.20) return '#fce7f3'
-        return '#cbd5e1'
+        const silver = new THREE.Color('#cbd5e1')
+        const irid = new THREE.Color('#38bdf8')
+        const tuxedo = new THREE.Color('#172033')
+        const rose = new THREE.Color('#f472b6')
+        const throat = new THREE.Color('#fce7f3')
+        silver.lerp(irid, smooth01(-0.1, 0.4, sin) * (1 - smooth01(0.36, 0.52, t)) * 0.55)
+        silver.lerp(throat, smooth01(-0.12, -0.50, sin) * (1 - smooth01(0.35, 0.55, t)))
+        const tuxW = smooth01(0.36, 0.52, t)
+        silver.lerp(tuxedo, tuxW)
+        silver.lerp(rose, smooth01(0.72, 0.92, t) * (1 - Math.abs(sin)) * 0.58)
+        return applyCountershade(silver, sin)
       }
     }
     if (sil === 'puffer') {
       return (t, _th, sin, cos) => {
-        if (sin < -0.18) return '#fef3c7'
-        const dot = Math.sin(t * 28.0) * Math.sin(cos * 10.0)
-        if (dot > 0.62) return '#db7093'
-        return '#f9a8d4'
+        const peach = new THREE.Color('#eb76a2')
+        const spot = new THREE.Color('#9d174d')
+        const belly = new THREE.Color('#fde6c4')
+        const dot = Math.sin(t * 26.0) * Math.sin(cos * 11.0 + t * 5.0)
+        const spotW = smooth01(0.42, 0.72, dot) * smooth01(-0.08, 0.25, sin)
+        peach.lerp(spot, spotW * 0.88)
+        peach.lerp(belly, smooth01(-0.06, -0.36, sin))
+        return applyCountershade(peach, sin)
       }
     }
     if (sil === 'tuna') {
       return (_t, _th, sin) => {
-        if (sin > 0.22) return '#1e3a8a'
-        if (sin > -0.05) return '#facc15'
-        return '#e2e8f0'
+        const col = new THREE.Color('#e2e8f0')
+        const gold = new THREE.Color('#facc15')
+        const navy = new THREE.Color('#1e3a8a')
+        col.lerp(gold, smooth01(-0.12, 0.08, sin) * (1 - smooth01(0.18, 0.36, sin)))
+        col.lerp(navy, smooth01(0.14, 0.42, sin))
+        return applyCountershade(col, sin)
       }
     }
-    return (_t, _th, sin) => {
-      if (sin > 0.35) return '#6b21a8'
-      if (sin > -0.12) return '#d97706'
-      return '#fef3c7'
+    // treasure_dragon（秘寶龍魚：背暗紫金鱗、腹香檳金反蔭蔽）
+    return (t, _th, sin) => {
+      const col = new THREE.Color('#d97706')
+      const dorsal = new THREE.Color('#581c87')
+      const belly = new THREE.Color('#fef3c7')
+      const scaleGold = new THREE.Color('#fbbf24')
+      const rib = 0.5 + 0.5 * Math.sin(t * 42.0)
+      col.lerp(scaleGold, rib * 0.35 * (1 - Math.abs(sin)))
+      col.lerp(dorsal, smooth01(0.24, 0.58, sin))
+      col.lerp(belly, smooth01(-0.08, -0.45, sin))
+      return applyCountershade(col, sin)
     }
   }
 
@@ -2097,8 +2707,8 @@ const AQUARIUM_BODY_JS = String.raw`
     for (let i = 0; i <= segX; i++) {
       const fx = i / segX
       const x = x0 + (x1 - x0) * fx
-      const yt = yTopFn(fx)
-      const yb = yBotFn(fx)
+      const yt = yTopFn(fx, x)
+      const yb = yBotFn(fx, x)
       for (let j = 0; j <= segY; j++) {
         const fy = j / segY
         const y = yb + (yt - yb) * fy
@@ -2113,7 +2723,7 @@ const AQUARIUM_BODY_JS = String.raw`
         const b = a + stride
         const c = a + 1
         const d = b + 1
-        indices.push(a, b, c, c, b, d)
+        indices.push(a, c, b, c, d, b)
       }
     }
     const geo = new THREE.BufferGeometry()
@@ -2131,137 +2741,237 @@ const AQUARIUM_BODY_JS = String.raw`
     if (FISH_PROTO_CACHE[sil]) return FISH_PROTO_CACHE[sil]
     const d = getSilhouetteDims(sil)
     const sx = d.sx, sy = d.sy, sz = d.sz
-    const pedX = -sx * 0.90
+    const pedX = -sx * 0.92
     const tailTipX = pedX - sx * d.tailLen
+    const fishLen = Math.max(0.05, sx - tailTipX)
+    const tFromX = (x) => Math.max(0.02, Math.min(0.98, (sx - x) / (sx * 1.92)))
 
-    const bodyGeo = buildLoftedFishSection(sil, sx, sy, sz, tailTipX, 0.0, 1.0, 28, 18, 1.0, getSpeciesColorFn(sil))
-
-    // 條紋花紋已直接烘焙至 bodyGeo 頂點色，避免外覆套環產生 Z-fighting
+    const bodyGeo = buildLoftedFishSection(sil, sx, sy, sz, tailTipX, 0.0, 1.0, 32, 20, 1.0, getSpeciesColorFn(sil))
     const stripeGeos = []
 
-    // 細分背鰭
-    const dX0 = sx * 0.28, dX1 = -sx * 0.52
+    // 背鰭根部無縫嵌入 evalFishProfile 輪廓（prof.yc + prof.ry * 0.90）
+    const dX0 = sil === 'dragon' ? -sx * 0.12 : sil === 'puffer' ? -sx * 0.28 : sil === 'angel' ? sx * 0.18 : sx * 0.26
+    const dX1 = sil === 'dragon' ? -sx * 0.80 : sil === 'puffer' ? -sx * 0.62 : sil === 'tuna' ? -sx * 0.36 : -sx * 0.56
     const dorsalGeo = buildSubdividedFinGeo(
       dX0,
       dX1,
-      (fx) => {
+      (fx, x) => {
+        const p = evalFishProfile(sil, tFromX(x), sx, sy, sz)
+        const base = p.yc + p.ry * 0.90
         const arc = Math.sin(fx * Math.PI)
-        if (sil === 'betta' || sil === 'angel') return sy * (0.72 + arc * 1.15)
-        if (sil === 'dragon') return sy * (0.65 + (Math.sin(fx * Math.PI * 3) * 0.2 + arc * 0.65))
-        return sy * (0.68 + arc * 0.75)
+        if (sil === 'angel') return Math.max(base + sy * 0.05, p.yc + p.ry + sy * (0.28 + Math.pow(fx, 0.55) * 0.95 * (1 - fx * 0.28)))
+        if (sil === 'betta') return Math.max(base + sy * 0.05, p.yc + p.ry + sy * (0.22 + arc * 0.82))
+        if (sil === 'guppy') return Math.max(base + sy * 0.04, p.yc + p.ry + sy * (0.18 + Math.pow(fx, 0.65) * 0.72))
+        if (sil === 'dragon') return Math.max(base + sy * 0.04, p.yc + p.ry + sy * (0.16 + Math.sin(fx * Math.PI * 0.9) * 0.42 + Math.sin(fx * Math.PI * 5) * 0.06))
+        if (sil === 'puffer') return Math.max(base + sy * 0.03, p.yc + p.ry + sy * (0.08 + arc * 0.26))
+        if (sil === 'tuna') return Math.max(base + sy * 0.04, p.yc + p.ry + sy * (0.10 + Math.sin(Math.pow(fx, 0.42) * Math.PI) * 0.62))
+        return Math.max(base + sy * 0.04, p.yc + p.ry + sy * (0.14 + arc * 0.52))
       },
-      () => sy * 0.55,
-      8,
+      (_fx, x) => {
+        const p = evalFishProfile(sil, tFromX(x), sx, sy, sz)
+        return p.yc + p.ry * 0.90
+      },
+      9,
       3,
       sx,
       tailTipX,
     )
 
-    // 細分腹鰭 / 臀鰭
+    // 腹鰭 / 臀鰭根部無縫嵌入 evalFishProfile 下緣（prof.yc - prof.ry * 0.90）
+    const vX0 = sil === 'dragon' ? -sx * 0.06 : sil === 'puffer' ? -sx * 0.30 : -sx * 0.02
+    const vX1 = sil === 'dragon' ? -sx * 0.78 : sil === 'puffer' ? -sx * 0.62 : -sx * 0.62
     const ventralGeo = buildSubdividedFinGeo(
-      -sx * 0.05,
-      -sx * 0.58,
-      () => -sy * 0.50,
-      (fx) => {
-        const arc = Math.sin(fx * Math.PI)
-        if (sil === 'betta' || sil === 'angel') return -sy * (0.62 + arc * 0.95)
-        return -sy * (0.58 + arc * 0.42)
+      vX0,
+      vX1,
+      (_fx, x) => {
+        const p = evalFishProfile(sil, tFromX(x), sx, sy, sz)
+        return p.yc - p.ry * 0.90
       },
-      6,
+      (fx, x) => {
+        const p = evalFishProfile(sil, tFromX(x), sx, sy, sz)
+        const base = p.yc - p.ry * 0.90
+        const arc = Math.sin(fx * Math.PI)
+        if (sil === 'angel') return Math.min(base - sy * 0.05, p.yc - p.ry - sy * (0.24 + Math.pow(fx, 0.58) * 0.85 * (1 - fx * 0.24)))
+        if (sil === 'betta') return Math.min(base - sy * 0.04, p.yc - p.ry - sy * (0.22 + arc * 0.74))
+        if (sil === 'dragon') return Math.min(base - sy * 0.04, p.yc - p.ry - sy * (0.14 + arc * 0.38))
+        if (sil === 'puffer') return Math.min(base - sy * 0.03, p.yc - p.ry - sy * (0.06 + arc * 0.22))
+        return Math.min(base - sy * 0.04, p.yc - p.ry - sy * (0.10 + arc * 0.36))
+      },
+      8,
       2,
       sx,
       tailTipX,
     )
 
-    // 細分流蘇／新月尾鰭（併入同一魚身座標系與連續 aFishU）
+    // 尾鰭根部深入 pedX + sx * 0.08，高度匹配尾柄輪廓
+    const tailRootX = pedX + sx * 0.08
+    const profPed = evalFishProfile(sil, 0.955, sx, sy, sz)
+    const pedHalfH = Math.max(profPed.ry * 1.15, sy * 0.16)
+    const tailSpread = (fx) => {
+      if (sil === 'betta') return Math.max(pedHalfH, sy * (0.22 + Math.pow(fx, 0.66) * 1.38))
+      if (sil === 'guppy') return Math.max(pedHalfH, sy * (0.20 + Math.pow(fx, 0.70) * 1.28))
+      if (sil === 'puffer') return Math.max(pedHalfH * 0.95, sy * (0.16 + Math.sin(fx * Math.PI * 0.78) * 0.56))
+      if (sil === 'tuna' || sil === 'tetra') return Math.max(pedHalfH, sy * (0.15 + fx * 0.98))
+      if (sil === 'angel') return Math.max(pedHalfH, sy * (0.20 + Math.pow(fx, 0.78) * 0.96))
+      if (sil === 'dragon') return Math.max(pedHalfH, sy * (0.20 + Math.sin(Math.pow(fx, 0.75) * Math.PI * 0.85) * 0.72))
+      return Math.max(pedHalfH, sy * (0.18 + Math.pow(fx, 0.82) * 0.86))
+    }
     const tailGeo = buildSubdividedFinGeo(
-      pedX + sx * 0.04,
+      tailRootX,
       tailTipX,
-      (fx) => {
-        if (sil === 'betta' || sil === 'guppy') return sy * (0.20 + Math.pow(fx, 0.72) * 1.35)
-        if (sil === 'tuna' || sil === 'tetra') return sy * (0.16 + fx * 0.95)
-        return sy * (0.18 + Math.pow(fx, 0.85) * 0.85)
-      },
-      (fx) => {
-        if (sil === 'betta' || sil === 'guppy') return -sy * (0.20 + Math.pow(fx, 0.72) * 1.35)
-        if (sil === 'tuna' || sil === 'tetra') return -sy * (0.16 + fx * 0.95)
-        return -sy * (0.18 + Math.pow(fx, 0.85) * 0.85)
-      },
-      8,
-      5,
+      (fx) => profPed.yc + tailSpread(fx),
+      (fx) => profPed.yc - tailSpread(fx),
+      9,
+      6,
       sx,
       tailTipX,
     )
-    // 為叉尾魚種（tetra / tuna / koi）中央凹刻燕尾槽
-    if (sil === 'tetra' || sil === 'tuna' || sil === 'koi') {
+    // 為叉尾魚種（tetra / tuna / koi）與新月尾（angel）雕刻中央尾槽或圓弧尾緣
+    if (sil === 'tetra' || sil === 'tuna' || sil === 'koi' || sil === 'angel' || sil === 'puffer') {
       const tp = tailGeo.attributes.position
       const tu = tailGeo.attributes.aFishU
+      const spanX = Math.max(0.01, tailRootX - tailTipX)
       for (let i = 0; i < tp.count; i++) {
         const x = tp.getX(i), y = tp.getY(i)
-        const fx = (pedX + sx * 0.04 - x) / Math.max(0.01, pedX + sx * 0.04 - tailTipX)
-        const centerFactor = Math.max(0, 1 - Math.abs(y) / Math.max(0.02, sy * 0.95))
-        if (fx > 0.35 && centerFactor > 0.25) {
-          const notch = (fx - 0.35) * centerFactor * sx * 0.42
-          const nx = x + notch
-          tp.setX(i, nx)
-          tu.setX(i, Math.max(0, Math.min(1, (sx - nx) / Math.max(0.05, sx - tailTipX))))
+        const fx = (tailRootX - x) / spanX
+        const yNorm = Math.abs(y - profPed.yc) / Math.max(0.02, tailSpread(fx))
+        if (sil === 'puffer') {
+          if (fx > 0.65) {
+            const roundIn = (fx - 0.65) * yNorm * yNorm * sx * 0.24
+            const nx = x + roundIn
+            tp.setX(i, nx)
+            tu.setX(i, Math.max(0, Math.min(1, (sx - nx) / fishLen)))
+          }
+        } else {
+          const centerFactor = Math.max(0, 1 - yNorm)
+          const notchDepth = sil === 'tuna' ? 0.56 : sil === 'angel' ? 0.30 : 0.44
+          if (fx > 0.30 && centerFactor > 0.15) {
+            const notch = (fx - 0.30) * Math.pow(centerFactor, 0.9) * sx * notchDepth
+            const nx = x + notch
+            tp.setX(i, nx)
+            tu.setX(i, Math.max(0, Math.min(1, (sx - nx) / fishLen)))
+          }
         }
       }
       tailGeo.computeVertexNormals()
     }
 
-    // 彎曲扇形胸鰭（根部錨定於魚體兩側）
-    const finGeo = buildPectoralFinGeo(sx, sy)
+    // 胸鰭與腹鰭（透過 evalFishProfile 精準錨定肩窩與腹側位置）
+    const finGeo = buildPectoralFinGeo(sx, sy, sil)
+    const pelvicGeo = buildPelvicFinGeo(sx, sy, sil)
 
-    // 物種專屬特徵：錦鯉／龍魚雙鬚、神仙魚垂墜腹絲
+    const tPec = sil === 'puffer' ? 0.30 : sil === 'dragon' ? 0.24 : 0.27
+    const profPec = evalFishProfile(sil, tPec, sx, sy, sz)
+    const pecX = profPec.x
+    const pecY = profPec.yc - profPec.ry * 0.28
+    const pecZBase = profPec.rz * 0.86
+    const pecAttach = {
+      x: pecX,
+      y: pecY,
+      zBase: pecZBase,
+      uRoot: Math.max(0, Math.min(1, (sx - pecX) / fishLen)),
+      baseYaw: sil === 'puffer' ? 0.68 : 0.52,
+    }
+
+    const tPelvic = sil === 'angel' || sil === 'discus' ? 0.34 : sil === 'dragon' ? 0.44 : 0.38
+    const profPel = evalFishProfile(sil, tPelvic, sx, sy, sz)
+    const pelX = profPel.x
+    const pelY = profPel.yc - profPel.ry * 0.78
+    const pelZBase = profPel.rz * 0.38
+    const pelvicAttach = {
+      x: pelX,
+      y: pelY,
+      zBase: pelZBase,
+      uRoot: Math.max(0, Math.min(1, (sx - pelX) / fishLen)),
+      baseYaw: 0.24,
+    }
+
+    // 物種專屬特徵：錦鯉／龍魚雙觸鬚、神仙魚垂墜腹絲
     const extrasGeos = []
     if (sil === 'koi' || sil === 'dragon') {
+      const pMouth = evalFishProfile(sil, 0.04, sx, sy, sz)
       for (const side of [-1, 1]) {
         const bCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(sx * 0.92, -sy * 0.14, side * sz * 0.26),
-          new THREE.Vector3(sx * 1.08, -sy * 0.24, side * sz * 0.52),
-          new THREE.Vector3(sx * 1.18, -sy * 0.32, side * sz * 0.72),
+          new THREE.Vector3(pMouth.x, pMouth.yc - sy * 0.08, side * Math.max(pMouth.rz * 0.55, sz * 0.22)),
+          new THREE.Vector3(sx * 1.07, pMouth.yc - sy * 0.20, side * sz * 0.52),
+          new THREE.Vector3(sx * 1.18, pMouth.yc - sy * 0.28, side * sz * 0.72),
         ])
-        extrasGeos.push(assignFishU(new THREE.TubeGeometry(bCurve, 8, Math.max(0.004, sy * 0.032), 5, false), sx, tailTipX))
+        extrasGeos.push(assignFishU(new THREE.TubeGeometry(bCurve, 8, Math.max(0.004, sy * 0.030), 5, false), sx, tailTipX))
       }
     } else if (sil === 'angel') {
       for (const side of [-1, 1]) {
         const fCurve = new THREE.CatmullRomCurve3([
-          new THREE.Vector3(sx * 0.28, -sy * 0.65, side * sz * 0.16),
+          new THREE.Vector3(pelX, pelY, side * pelZBase),
           new THREE.Vector3(sx * 0.02, -sy * 1.25, side * sz * 0.10),
-          new THREE.Vector3(-sx * 0.34, -sy * 1.65, side * sz * 0.06),
+          new THREE.Vector3(-sx * 0.36, -sy * 1.68, side * sz * 0.06),
         ])
         extrasGeos.push(assignFishU(new THREE.TubeGeometry(fCurve, 8, Math.max(0.004, sy * 0.024), 5, false), sx, tailTipX))
       }
     }
 
-    // 雙眼幾何（縮小 28% 並沿側向壓扁 0.52 內嵌貼合魚頭兩側，搭配虹膜環＋瞳孔＋高光）
+    // 雙眼立體層次（依 evalFishProfile 定位：微凹深色眼眶 + 虹膜環 + 瞳孔 + 濕潤透明角膜高光）
+    const socketParts = []
     const irisParts = []
     const eyeParts = []
     const glintParts = []
-    const eyeR = Math.max(0.011, sy * 0.125)
+    const tEye = sil === 'puffer' ? 0.16 : sil === 'dragon' ? 0.10 : sil === 'angel' || sil === 'discus' ? 0.15 : 0.13
+    const profEye = evalFishProfile(sil, tEye, sx, sy, sz)
+    const eyeY = profEye.yc + profEye.ry * (sil === 'dragon' ? 0.28 : sil === 'puffer' ? 0.22 : 0.24)
+    const yRatio = Math.min(0.82, Math.abs(eyeY - profEye.yc) / Math.max(0.005, profEye.ry))
+    const contourZ = profEye.rz * Math.sqrt(Math.max(0.18, 1.0 - yRatio * yRatio))
+    const eyeR = Math.max(0.010, Math.min(sy * 0.135, sx * 0.088))
     const irisR = eyeR * 1.32
-    const glintR = Math.max(0.004, sy * 0.038)
+    const socketR = eyeR * 1.48
+    const glintR = Math.max(0.004, eyeR * 0.32)
     for (const side of [-1, 1]) {
-      const eyeZ = side * sz * 0.60
+      const eyeZ = side * Math.max(sz * 0.30, contourZ * 0.86)
+      const sg = new THREE.SphereGeometry(socketR, 10, 8)
+      sg.scale(1.0, 1.0, 0.36)
+      sg.translate(profEye.x, eyeY, eyeZ - side * eyeR * 0.06)
+      socketParts.push(sg)
       const ig = new THREE.SphereGeometry(irisR, 10, 8)
       ig.scale(1.0, 1.0, 0.48)
-      ig.translate(sx * 0.58, sy * 0.16, eyeZ)
+      ig.translate(profEye.x, eyeY, eyeZ)
       irisParts.push(ig)
       const eg = new THREE.SphereGeometry(eyeR, 10, 8)
-      eg.scale(1.0, 1.0, 0.52)
-      eg.translate(sx * 0.58, sy * 0.16, eyeZ + side * eyeR * 0.14)
+      eg.scale(1.0, 1.0, 0.54)
+      eg.translate(profEye.x, eyeY, eyeZ + side * eyeR * 0.16)
       eyeParts.push(eg)
       const gg = new THREE.SphereGeometry(glintR, 6, 4)
-      gg.scale(1.0, 1.0, 0.6)
-      gg.translate(sx * 0.60, sy * 0.19, eyeZ + side * eyeR * 0.46)
+      gg.scale(1.0, 1.0, 0.55)
+      gg.translate(profEye.x + eyeR * 0.18, eyeY + eyeR * 0.24, eyeZ + side * eyeR * 0.50)
       glintParts.push(gg)
     }
+    const socketGeo = assignFishU(mergeIndexedGeos(socketParts), sx, tailTipX)
     const irisGeo = assignFishU(mergeIndexedGeos(irisParts), sx, tailTipX)
     const eyeGeo = assignFishU(mergeIndexedGeos(eyeParts), sx, tailTipX)
     const glintGeo = assignFishU(mergeIndexedGeos(glintParts), sx, tailTipX)
 
-    const proto = { sx, sy, sz, bodyGeo, stripeGeos, dorsalGeo, ventralGeo, tailGeo, finGeo, extrasGeos, irisGeo, eyeGeo, glintGeo }
+    const proto = {
+      sx,
+      sy,
+      sz,
+      fishLen,
+      fishHalfLen: fishLen * 0.5,
+      pecAttach,
+      pelvicAttach,
+      schooling: d.schooling,
+      preferredLayer: d.preferredLayer,
+      baseSpeed: d.baseSpeed,
+      tailFreqScale: d.tailFreqScale,
+      bodyGeo,
+      stripeGeos,
+      dorsalGeo,
+      ventralGeo,
+      tailGeo,
+      finGeo,
+      pelvicGeo,
+      extrasGeos,
+      socketGeo,
+      irisGeo,
+      eyeGeo,
+      glintGeo,
+    }
     FISH_PROTO_CACHE[sil] = proto
     return proto
   }
@@ -2277,8 +2987,10 @@ const AQUARIUM_BODY_JS = String.raw`
     let finHex = spec.finColor
     let emHex = 0x000000
     let emInt = 0
-    let metalness = sil === 'tuna' ? 0.52 : 0.16
-    let roughness = 0.24
+    let metalness = sil === 'tuna' ? 0.52 : sil === 'puffer' ? 0.06 : 0.16
+    let roughness = sil === 'puffer' ? 0.34 : 0.24
+    let bodyEnvInt = sil === 'puffer' ? 0.65 : 1.32
+    let scaleSheen = sil === 'puffer' ? 0.07 : 0.16
     let iridVal = 0.0
     let iridCol = '#67e8f9'
 
@@ -2290,6 +3002,8 @@ const AQUARIUM_BODY_JS = String.raw`
       emInt = 0.18
       metalness = 0.92
       roughness = 0.18
+      bodyEnvInt = 1.85
+      scaleSheen = 0.24
     } else if (f.mutation === 'albino') {
       bodyHex = '#fff5f7'
       accHex = '#fecdd3'
@@ -2298,6 +3012,7 @@ const AQUARIUM_BODY_JS = String.raw`
       emInt = 0.18
       metalness = 0.06
       roughness = 0.20
+      bodyEnvInt = 1.15
     } else if (f.mutation === 'iridescent') {
       bodyHex = '#14b8a6'
       accHex = '#f472b6'
@@ -2306,6 +3021,7 @@ const AQUARIUM_BODY_JS = String.raw`
       emInt = 0.16
       metalness = 0.35
       roughness = 0.18
+      bodyEnvInt = 1.35
       iridVal = 0.92
       iridCol = '#80f5ff'
     }
@@ -2316,7 +3032,9 @@ const AQUARIUM_BODY_JS = String.raw`
       uIridescence: { value: iridVal },
       uIridescentCol: { value: new THREE.Color(iridCol) },
       uFishKind: { value: 0.0 },
-      uScaleSheen: { value: f.mutation === 'golden' ? 0.24 : 0.16 },
+      uScaleSheen: { value: scaleSheen },
+      uFishLen: { value: proto.fishLen },
+      uTailFreqScale: { value: proto.tailFreqScale },
     }
     const finUniforms = {
       uSwimPhase: swimUniforms.uSwimPhase,
@@ -2325,6 +3043,18 @@ const AQUARIUM_BODY_JS = String.raw`
       uIridescentCol: swimUniforms.uIridescentCol,
       uFishKind: { value: 1.0 },
       uScaleSheen: swimUniforms.uScaleSheen,
+      uFishLen: swimUniforms.uFishLen,
+      uTailFreqScale: swimUniforms.uTailFreqScale,
+    }
+    const pecFinUniforms = {
+      uSwimPhase: swimUniforms.uSwimPhase,
+      uSwimAmp: swimUniforms.uSwimAmp,
+      uIridescence: swimUniforms.uIridescence,
+      uIridescentCol: swimUniforms.uIridescentCol,
+      uFishKind: { value: 2.0 },
+      uScaleSheen: swimUniforms.uScaleSheen,
+      uFishLen: swimUniforms.uFishLen,
+      uTailFreqScale: swimUniforms.uTailFreqScale,
     }
     const SWIM_KEY = 'fish_swim_v2'
     const FIN_KEY = 'fish_fin_v1'
@@ -2335,7 +3065,7 @@ const AQUARIUM_BODY_JS = String.raw`
         vertexColors: f.mutation === 'normal',
         roughness,
         metalness,
-        envMapIntensity: f.mutation === 'golden' ? 1.85 : 1.32,
+        envMapIntensity: bodyEnvInt,
         emissive: emHex,
         emissiveIntensity: emInt,
       }),
@@ -2365,26 +3095,44 @@ const AQUARIUM_BODY_JS = String.raw`
       FIN_KEY,
       finUniforms,
     )
-    const pectoralMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(finHex),
-      roughness: 0.30,
-      transparent: true,
-      opacity: 0.82,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
+    const pectoralMat = shaders.patches.addFishSwimPatch(
+      new THREE.MeshStandardMaterial({
+        color: new THREE.Color(finHex),
+        roughness: 0.28,
+        metalness: 0.06,
+        transparent: true,
+        opacity: 0.84,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+      FIN_KEY,
+      pecFinUniforms,
+    )
+    const irisHex =
+      f.mutation === 'albino'
+        ? 0xfca5a5
+        : sil === 'tetra' || sil === 'discus'
+          ? 0x38bdf8
+          : sil === 'clown' || sil === 'betta'
+            ? 0xf59e0b
+            : 0xd4b36a
+    const socketMat = shaders.patches.addFishSwimPatch(
+      new THREE.MeshStandardMaterial({ color: 0x161922, roughness: 0.65, metalness: 0.02 }),
+      SWIM_KEY,
+      swimUniforms,
+    )
     const irisMat = shaders.patches.addFishSwimPatch(
-      new THREE.MeshStandardMaterial({ color: f.mutation === 'albino' ? 0xfca5a5 : 0xd4b36a, roughness: 0.22, metalness: 0.35, envMapIntensity: 1.4 }),
+      new THREE.MeshStandardMaterial({ color: irisHex, roughness: 0.22, metalness: 0.35, envMapIntensity: 1.4 }),
       SWIM_KEY,
       swimUniforms,
     )
     const eyeMat = shaders.patches.addFishSwimPatch(
-      new THREE.MeshStandardMaterial({ color: f.mutation === 'albino' ? 0x991b1b : 0x0b1120, roughness: 0.08, metalness: 0.10, envMapIntensity: 1.6 }),
+      new THREE.MeshStandardMaterial({ color: f.mutation === 'albino' ? 0x991b1b : 0x0b1120, roughness: 0.06, metalness: 0.10, envMapIntensity: 1.8 }),
       SWIM_KEY,
       swimUniforms,
     )
     const glintMat = shaders.patches.addFishSwimPatch(
-      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.85, roughness: 0.1 }),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.90, roughness: 0.08, transparent: true, opacity: 0.92 }),
       SWIM_KEY,
       swimUniforms,
     )
@@ -2422,17 +3170,32 @@ const AQUARIUM_BODY_JS = String.raw`
     tailPivot.position.set(-proto.sx * 0.92, 0, 0)
     g.add(tailPivot)
 
+    const pa = proto.pecAttach
     const finL = new THREE.Mesh(proto.finGeo, pectoralMat)
     finL.renderOrder = 3
-    finL.position.set(proto.sx * 0.16, -proto.sy * 0.24, proto.sz * 0.92)
-    finL.rotation.y = 0.55
+    finL.position.set(pa.x, pa.y, pa.zBase)
+    finL.rotation.y = pa.baseYaw
     g.add(finL)
     const finR = new THREE.Mesh(proto.finGeo, pectoralMat)
     finR.renderOrder = 3
-    finR.position.set(proto.sx * 0.16, -proto.sy * 0.24, -proto.sz * 0.92)
-    finR.rotation.y = -0.55
+    finR.position.set(pa.x, pa.y, -pa.zBase)
+    finR.rotation.y = -pa.baseYaw
     g.add(finR)
 
+    const pva = proto.pelvicAttach
+    const pelvicL = new THREE.Mesh(proto.pelvicGeo, pectoralMat)
+    pelvicL.renderOrder = 3
+    pelvicL.position.set(pva.x, pva.y, pva.zBase)
+    pelvicL.rotation.y = pva.baseYaw
+    g.add(pelvicL)
+    const pelvicR = new THREE.Mesh(proto.pelvicGeo, pectoralMat)
+    pelvicR.renderOrder = 3
+    pelvicR.position.set(pva.x, pva.y, -pva.zBase)
+    pelvicR.rotation.y = -pva.baseYaw
+    g.add(pelvicR)
+
+    const sockets = new THREE.Mesh(proto.socketGeo, socketMat)
+    g.add(sockets)
     const irises = new THREE.Mesh(proto.irisGeo, irisMat)
     g.add(irises)
     const eyes = new THREE.Mesh(proto.eyeGeo, eyeMat)
@@ -2444,7 +3207,27 @@ const AQUARIUM_BODY_JS = String.raw`
     g.scale.setScalar(stageScale)
     g.userData.swimUniforms = swimUniforms
     g.userData.speciesId = f.speciesId
-    return { group: g, tailPivot, finL, finR, speciesId: f.speciesId, swimUniforms, hitMesh: body }
+    const fishRadius = Math.max(0.09, Math.min(0.32, Math.max(proto.sy, proto.sz, proto.sx * 0.48) * stageScale))
+    return {
+      group: g,
+      tailPivot,
+      finL,
+      finR,
+      pelvicL,
+      pelvicR,
+      speciesId: f.speciesId,
+      swimUniforms,
+      finUniforms,
+      hitMesh: body,
+      fishRadius,
+      fishLen: proto.fishLen,
+      fishHalfLen: proto.fishHalfLen,
+      pecAttach: proto.pecAttach,
+      pelvicAttach: proto.pelvicAttach,
+      schooling: proto.schooling,
+      preferredLayer: proto.preferredLayer,
+      baseSpeed: proto.baseSpeed,
+    }
   }
 
   function getActiveFishList() {
@@ -2471,27 +3254,61 @@ const AQUARIUM_BODY_JS = String.raw`
       if (!rt) {
         const built = createFishMesh(f)
         built.group.userData.fishId = f.id
+        built.group.rotation.order = 'YZX'
         fishGroup.add(built.group)
         const dir = Math.random() < 0.5 ? 1 : -1
+        const layerY =
+          built.preferredLayer === 'top'
+            ? 0.48 + Math.random() * 0.45
+            : built.preferredLayer === 'low'
+              ? -0.62 + Math.random() * 0.42
+              : -0.18 + Math.random() * 0.52
+        const initVel = new THREE.Vector3(
+          dir * (0.45 + Math.random() * 0.30) * built.baseSpeed,
+          (Math.random() - 0.5) * 0.10,
+          (Math.random() - 0.5) * 0.22,
+        )
+        const heading = initVel.clone().normalize()
         rt = {
           id: f.id,
           group: built.group,
           tailPivot: built.tailPivot,
           finL: built.finL,
           finR: built.finR,
+          pelvicL: built.pelvicL,
+          pelvicR: built.pelvicR,
           hitMesh: built.hitMesh,
           swimUniforms: built.swimUniforms,
+          finUniforms: built.finUniforms,
           speciesId: f.speciesId,
-          pos: new THREE.Vector3((Math.random() - 0.5) * 3.8, (Math.random() - 0.5) * 1.3, (Math.random() - 0.5) * 1.2),
-          vel: new THREE.Vector3(dir * (0.45 + Math.random() * 0.35), (Math.random() - 0.5) * 0.12, (Math.random() - 0.5) * 0.18),
+          fishRadius: built.fishRadius,
+          fishLen: built.fishLen,
+          fishHalfLen: built.fishHalfLen,
+          pecAttach: built.pecAttach,
+          pelvicAttach: built.pelvicAttach,
+          schooling: built.schooling,
+          preferredLayer: built.preferredLayer,
+          baseSpeed: built.baseSpeed,
+          pos: new THREE.Vector3((Math.random() - 0.5) * 3.8, Math.max(SUBSTRATE_BASE_Y + 0.35, Math.min(WATER_TOP_Y - 0.28, layerY)), (Math.random() - 0.5) * 1.2),
+          vel: initVel,
+          heading,
+          yaw: Math.atan2(-heading.z, heading.x),
+          pitch: 0,
+          roll: 0,
+          speed: initVel.length(),
           phase: Math.random() * Math.PI * 2,
+          wanderPhase: Math.random() * Math.PI * 2,
           scare: 0,
         }
         rt.group.position.copy(rt.pos)
+        rt.group.rotation.y = rt.yaw
         fishRuntime.set(f.id, rt)
       } else {
         const stageScale = f.stage === 'adult' ? 1.05 : f.stage === 'juvenile' ? 0.8 : 0.52
         rt.group.scale.setScalar(stageScale)
+        const spec = SPECIES_MAP[f.speciesId] || SPECIES_LIST[0]
+        const proto = getFishProto(spec.silhouette)
+        rt.fishRadius = Math.max(0.09, Math.min(0.32, Math.max(proto.sy, proto.sz, proto.sx * 0.48) * stageScale))
       }
     }
     for (const [id, rt] of fishRuntime.entries()) {
@@ -2703,6 +3520,7 @@ const AQUARIUM_BODY_JS = String.raw`
     subThemeUniforms.uDeep.value.setHex(tc.deep)
     subThemeUniforms.uMid.value.setHex(tc.mid)
     subThemeUniforms.uSand.value.setHex(tc.sand)
+    amphoraSkirtMat.color.setHex(tc.sand)
 
     const tempDiff = Math.abs((tank.water.tempC || 25) - 25)
     heaterRingMat.color.setHex(tempDiff > 1.8 ? 0xf59e0b : 0x10b981).multiplyScalar(1.4)
@@ -3327,6 +4145,10 @@ const AQUARIUM_BODY_JS = String.raw`
           rt.scare = 1.6
           const away = rt.pos.clone().sub(gHits[0].point).normalize()
           rt.vel.addScaledVector(away, 1.8)
+          if (rt.vel.lengthSq() > 1e-4) {
+            rt.heading.copy(rt.vel).normalize()
+            rt.speed = Math.min(2.4, rt.vel.length())
+          }
         }
       }
     }
@@ -3403,8 +4225,12 @@ const AQUARIUM_BODY_JS = String.raw`
     // 第 2 層單向同步日／黃昏／夜物理光照
     applyTankTimeLighting(syncState)
 
-    // Shader 時間推進（cpu 側取餘防止手機 mediump 精度停頓）
+    // Shader 時間推進（cpu 側取餘防止手機 mediump 精度停頓）與流體流場同步
     const wrappedTime = simTime % 1000
+    const fLv = tank && tank.equipment ? (tank.equipment.filterLv || 1) : 1
+    const bLv = tank && tank.equipment ? (tank.equipment.bubblerLv || 1) : 1
+    tankFlowUniforms.uFlowStrength.value = 0.18 + (fLv - 1) * 0.08 + (bLv - 1) * 0.04
+    tankFlowUniforms.uTurbulence.value = 0.85 + (bLv - 1) * 0.28
     tankCausticUniforms.uTime.value = wrappedTime
     plantTimeUniform.value = wrappedTime
     waterSurfaceMat.uniforms.uTime.value = wrappedTime
@@ -3412,23 +4238,41 @@ const AQUARIUM_BODY_JS = String.raw`
     rayMat.uniforms.uTime.value = wrappedTime
     bokehMat.uniforms.uTime.value = wrappedTime
 
-    // 細化器螺旋氣泡幕上升（密度與速度隨 bubblerLv 變化）
-    const bLv = tank ? tank.equipment.bubblerLv : 1
+    // 細化器氣泡物理（浮力加速、減壓膨脹、扁球擺動、雙頻湍流羽流擴散）
     const activeBubbles = tank ? Math.min(BUBBLE_COUNT, 36 + (bLv - 1) * 38) : 45
+    const bubbleSpanY = Math.max(0.2, WATER_TOP_Y - DIFF_BASE_Y)
     for (let i = 0; i < BUBBLE_COUNT; i++) {
       const b = bubbles[i]
       if (i >= activeBubbles) {
         tmpObj.scale.setScalar(0)
       } else {
-        b.y += b.speed * (1 + (bLv - 1) * 0.14) * dt
+        const maxVy = (0.68 + b.speed * 0.56) * (1 + (bLv - 1) * 0.14)
+        b.vy = Math.min(maxVy, b.vy + 1.15 * dt)
+        b.y += b.vy * dt
         if (b.y > WATER_TOP_Y - 0.04) {
           b.y = DIFF_BASE_Y + 0.12
-          b.x = DIFF_X + (Math.random() - 0.5) * 0.14
-          b.z = DIFF_Z + (Math.random() - 0.5) * 0.14
+          b.vy = 0.34 + Math.random() * 0.22
+          b.x = DIFF_X + (Math.random() - 0.5) * 0.11
+          b.z = DIFF_Z + (Math.random() - 0.5) * 0.11
         }
-        const spAng = simTime * 3.4 + b.phase + b.y * 2.2
-        tmpObj.position.set(b.x + Math.cos(spAng) * b.spiralR, b.y, b.z + Math.sin(spAng) * b.spiralR)
-        tmpObj.scale.setScalar(b.size)
+        const hFrac = Math.max(0, Math.min(1, (b.y - DIFF_BASE_Y) / bubbleSpanY))
+        const plumeR = b.spiralR * 0.5 + hFrac * (0.14 + (bLv - 1) * 0.04)
+        const turbX =
+          Math.sin(simTime * 2.6 + b.phase + b.y * 3.1) * (0.022 + hFrac * 0.055) +
+          Math.cos(simTime * 4.8 - b.wobPhase) * 0.011
+        const turbZ =
+          Math.cos(simTime * 2.3 + b.phase * 1.3 + b.y * 2.7) * (0.022 + hFrac * 0.055) +
+          Math.sin(simTime * 4.5 + b.wobPhase) * 0.011
+        const flowDriftX = -hFrac * 0.10 * tankFlowUniforms.uFlowStrength.value
+        tmpObj.position.set(
+          b.x + Math.cos(b.spreadAng) * plumeR + turbX + flowDriftX,
+          b.y,
+          b.z + Math.sin(b.spreadAng) * plumeR + turbZ,
+        )
+        const decomp = 1.0 + hFrac * 0.38
+        const wob = Math.sin(simTime * 7.2 + b.wobPhase + b.y * 5.0) * 0.14
+        const bs = b.size * decomp
+        tmpObj.scale.set(bs * (1.0 + wob), bs * (0.86 - wob * 0.65), bs * (1.0 - wob))
       }
       tmpObj.updateMatrix()
       bubbleIM.setMatrixAt(i, tmpObj.matrix)
@@ -3446,77 +4290,295 @@ const AQUARIUM_BODY_JS = String.raw`
       if (p.life <= 0) { tankGroup.remove(p.mesh); pellets.splice(i, 1) }
     }
 
-    // 魚群流暢 AI（尋食、硬景繞行避障、同種群游、S 型骨骼擺尾）
-    const bx = HALF_W - 0.38, byTop = WATER_TOP_Y - 0.24, byBot = SUBSTRATE_BASE_Y + 0.30, bz = HALF_D - 0.38
-    for (const [id, rt] of fishRuntime.entries()) {
-      const spdNow = rt.vel.length()
-      rt.phase += dt * (rt.scare > 0 ? 19.0 : (7.2 + spdNow * 3.8))
+    // 魚群流暢 AI（角速度轉向＋側傾 banking＋Boids 群游＋物種生態分層＋3D 前瞻與無穿透避障＋JS 胸腹鰭根部對接）
+    const obsHit = { cx: 0, cy: 0, cz: 0, dx: 0, dy: 0, dz: 0, dist: 0 }
+    const closestOnObs = (px, py, pz, ob) => {
+      if (ob.kind === 'sphere') {
+        obsHit.cx = ob.x; obsHit.cy = ob.y; obsHit.cz = ob.z
+      } else {
+        const abx = ob.bx - ob.ax, aby = ob.by - ob.ay, abz = ob.bz - ob.az
+        const abL2 = abx * abx + aby * aby + abz * abz
+        const t = abL2 > 1e-6 ? Math.max(0, Math.min(1, ((px - ob.ax) * abx + (py - ob.ay) * aby + (pz - ob.az) * abz) / abL2)) : 0
+        obsHit.cx = ob.ax + abx * t; obsHit.cy = ob.ay + aby * t; obsHit.cz = ob.az + abz * t
+      }
+      obsHit.dx = px - obsHit.cx
+      obsHit.dy = py - obsHit.cy
+      obsHit.dz = pz - obsHit.cz
+      obsHit.dist = Math.hypot(obsHit.dx, obsHit.dy, obsHit.dz)
+    }
+
+    const syncAttachedFins = (rt) => {
+      const swPh = rt.swimUniforms.uSwimPhase.value
+      const swAmp = rt.swimUniforms.uSwimAmp.value
+      const fLen = Math.max(0.05, rt.fishLen || 0.5)
+      const fScale = rt.swimUniforms.uTailFreqScale ? rt.swimUniforms.uTailFreqScale.value : 1.0
+      if (rt.pecAttach && rt.finL && rt.finR) {
+        const pa = rt.pecAttach
+        const env = Math.pow(Math.max(0, Math.min(1, (pa.uRoot - 0.10) / 0.90)), 1.55)
+        const wp = swPh * fScale - pa.uRoot * 5.2
+        const ampL = fLen * 0.16 * swAmp * env
+        const swayZ = Math.sin(wp) * ampL
+        const slopeX = Math.cos(wp) * (5.2 / fLen) * ampL
+        const yawWave = Math.atan(slopeX)
+        const flutter = Math.sin(swPh * 1.15) * 0.24
+        rt.finL.position.z = pa.zBase + swayZ
+        rt.finR.position.z = -pa.zBase + swayZ
+        rt.finL.rotation.y = pa.baseYaw + yawWave + flutter
+        rt.finR.rotation.y = -pa.baseYaw + yawWave - flutter
+      }
+      if (rt.pelvicAttach && rt.pelvicL && rt.pelvicR) {
+        const pva = rt.pelvicAttach
+        const env = Math.pow(Math.max(0, Math.min(1, (pva.uRoot - 0.10) / 0.90)), 1.55)
+        const wp = swPh * fScale - pva.uRoot * 5.2
+        const ampL = fLen * 0.16 * swAmp * env
+        const swayZ = Math.sin(wp) * ampL
+        const slopeX = Math.cos(wp) * (5.2 / fLen) * ampL
+        const yawWave = Math.atan(slopeX)
+        const flutter = Math.sin(swPh * 1.15 - 0.7) * 0.14
+        rt.pelvicL.position.z = pva.zBase + swayZ
+        rt.pelvicR.position.z = -pva.zBase + swayZ
+        rt.pelvicL.rotation.y = pva.baseYaw + yawWave + flutter
+        rt.pelvicR.rotation.y = -pva.baseYaw + yawWave - flutter
+      }
+    }
+
+    const allFishArr = Array.from(fishRuntime.values())
+    for (let fi = 0; fi < allFishArr.length; fi++) {
+      const rt = allFishArr[fi]
+      const fRad = rt.fishRadius || 0.14
+      const fHalfLen = rt.fishHalfLen || 0.25
+      const baseSpd = rt.baseSpeed || 1.0
       if (rt.scare > 0) rt.scare = Math.max(0, rt.scare - dt)
 
-      // 尋食或自然巡航
+      const minX = -HALF_W + fRad + 0.10
+      const maxX = HALF_W - fRad - 0.10
+      const minZ = -HALF_D + fRad + 0.10
+      const maxZ = HALF_D - fRad - 0.10
+      const maxY = WATER_TOP_Y - fRad - 0.08
+      const layerY =
+        rt.preferredLayer === 'top'
+          ? WATER_TOP_Y - 0.44
+          : rt.preferredLayer === 'low'
+            ? SUBSTRATE_BASE_Y + 0.44
+            : 0.04
+      const targetY = layerY + Math.sin(simTime * 0.48 + rt.wanderPhase) * 0.16
+
+      let steerX = Math.sin(simTime * 0.52 + rt.wanderPhase) * 0.36
+      let steerY = (targetY - rt.pos.y) * 1.15 + Math.cos(simTime * 0.68 + rt.wanderPhase * 1.3) * 0.14
+      let steerZ = Math.cos(simTime * 0.44 + rt.wanderPhase * 0.8) * 0.34
+      let chasingFood = false
+
+      // 尋食搶食
       if (pellets.length > 0 && rt.scare <= 0.1) {
         let best = pellets[0], bestD = 999
-        for (const p of pellets) {
+        for (let pi = 0; pi < pellets.length; pi++) {
+          const p = pellets[pi]
           const d = rt.pos.distanceTo(p.mesh.position)
           if (d < bestD) { bestD = d; best = p }
         }
-        if (bestD < 0.22) {
+        if (bestD < Math.max(0.22, fRad + 0.12)) {
           tankGroup.remove(best.mesh)
           pellets.splice(pellets.indexOf(best), 1)
           playWaterSfx('bubble')
         } else {
-          const steer = best.mesh.position.clone().sub(rt.pos).normalize()
-          rt.vel.addScaledVector(steer, dt * 1.55)
-        }
-      } else {
-        rt.vel.x += Math.sin(simTime * 0.55 + rt.phase * 0.04) * dt * 0.15
-        rt.vel.y += Math.cos(simTime * 0.72 + rt.phase * 0.06) * dt * 0.09
-      }
-
-      // 缸內硬景水平避障推力（避免穿刺沉木、青龍石、龍王石、古陶罐）
-      for (let oi = 0; oi < hardscapeObstacles.length; oi++) {
-        const ob = hardscapeObstacles[oi]
-        const dx = rt.pos.x - ob.x
-        const dz = rt.pos.z - ob.z
-        const d2 = Math.hypot(dx, dz)
-        const minR = ob.r + 0.18
-        if (d2 < minR && rt.pos.y < SUBSTRATE_BASE_Y + 0.85) {
-          const inv = 1 / Math.max(0.05, d2)
-          const push = (minR - d2) * 4.5 * dt
-          // 結合切向繞行與外推
-          rt.vel.x += (dx * inv * 0.7 - dz * inv * 0.55) * push
-          rt.vel.z += (dz * inv * 0.7 + dx * inv * 0.55) * push
-          rt.vel.y += push * 0.42
+          const dx = best.mesh.position.x - rt.pos.x
+          const dy = best.mesh.position.y - rt.pos.y
+          const dz = best.mesh.position.z - rt.pos.z
+          const inv = 1 / Math.max(0.01, bestD)
+          steerX = dx * inv * 2.4
+          steerY = dy * inv * 2.2
+          steerZ = dz * inv * 2.4
+          chasingFood = true
         }
       }
 
-      // 溫柔邊界與底砂回推
-      if (rt.pos.x > bx) rt.vel.x -= dt * 2.5
-      if (rt.pos.x < -bx) rt.vel.x += dt * 2.5
-      if (rt.pos.y > byTop) rt.vel.y -= dt * 2.4
-      const localFloor = substrateHeight(rt.pos.x, rt.pos.z) + 0.24
-      if (rt.pos.y < Math.max(byBot, localFloor)) rt.vel.y += dt * 2.6
-      if (rt.pos.z > bz) rt.vel.z -= dt * 2.4
-      if (rt.pos.z < -bz) rt.vel.z += dt * 2.4
+      // 柔和 Boids 群游（同種 schooling 物種）與全體間距避讓
+      let alignX = 0, alignY = 0, alignZ = 0, cohX = 0, cohY = 0, cohZ = 0, mateN = 0
+      for (let oi = 0; oi < allFishArr.length; oi++) {
+        if (oi === fi) continue
+        const other = allFishArr[oi]
+        const dx = rt.pos.x - other.pos.x
+        const dy = rt.pos.y - other.pos.y
+        const dz = rt.pos.z - other.pos.z
+        const d = Math.hypot(dx, dy, dz)
+        const minSep = fRad + (other.fishRadius || 0.14) + 0.12
+        if (d < minSep && d > 1e-4) {
+          const push = ((minSep - d) / minSep) * 1.85
+          steerX += (dx / d) * push
+          steerY += (dy / d) * push * 0.7
+          steerZ += (dz / d) * push
+        }
+        if (rt.schooling && !chasingFood && other.speciesId === rt.speciesId && d < 1.35 && d > 1e-4) {
+          alignX += other.heading.x
+          alignY += other.heading.y
+          alignZ += other.heading.z
+          cohX += other.pos.x
+          cohY += other.pos.y
+          cohZ += other.pos.z
+          mateN += 1
+        }
+      }
+      if (mateN > 0) {
+        const invN = 1 / mateN
+        steerX += alignX * invN * 0.65 + (cohX * invN - rt.pos.x) * 0.48
+        steerY += alignY * invN * 0.45 + (cohY * invN - rt.pos.y) * 0.36
+        steerZ += alignZ * invN * 0.65 + (cohZ * invN - rt.pos.z) * 0.48
+      }
 
-      const maxSpd = rt.scare > 0 ? 2.25 : 0.94
-      const spd = rt.vel.length()
-      if (spd > maxSpd) rt.vel.multiplyScalar(maxSpd / spd)
-      else if (spd < 0.28) rt.vel.multiplyScalar(0.28 / Math.max(0.01, spd))
+      // 第 1 層避障：3D 前瞻射線球體預判轉向（含高枝沉木、岩石、珊瑚、海葵、陶罐、百合管、加溫棒、細化器與水草叢）
+      const lookDist = fHalfLen + 0.30
+      const probeX = rt.pos.x + rt.heading.x * lookDist
+      const probeY = rt.pos.y + rt.heading.y * lookDist
+      const probeZ = rt.pos.z + rt.heading.z * lookDist
+      const applyAvoidSteer = (list) => {
+        for (let oi = 0; oi < list.length; oi++) {
+          const ob = list[oi]
+          const margin = ob.r + fRad + (ob.soft ? 0.16 : 0.28)
+          closestOnObs(rt.pos.x, rt.pos.y, rt.pos.z, ob)
+          let minD = obsHit.dist
+          let ux = obsHit.dx, uy = obsHit.dy, uz = obsHit.dz
+          closestOnObs(probeX, probeY, probeZ, ob)
+          if (obsHit.dist < minD) {
+            minD = obsHit.dist
+            ux = obsHit.dx; uy = obsHit.dy; uz = obsHit.dz
+          }
+          if (minD < margin) {
+            const inv = 1 / Math.max(0.02, minD)
+            const nx = minD > 0.02 ? ux * inv : 0
+            const ny = minD > 0.02 ? uy * inv : 1
+            const nz = minD > 0.02 ? uz * inv : 0
+            const strength = ((margin - minD) / margin) * (ob.soft ? 1.55 : 4.2)
+            // 結合徑向推力與切向繞行，避免正面卡死
+            const tangDot = -nz * rt.heading.x + nx * rt.heading.z
+            const tangSign = tangDot >= 0 ? 1 : -1
+            steerX += (nx * 0.72 - nz * tangSign * 0.75) * strength
+            steerY += ny * strength * 0.65
+            steerZ += (nz * 0.72 + nx * tangSign * 0.75) * strength
+          }
+        }
+      }
+      applyAvoidSteer(hardscapeObstacles)
+      applyAvoidSteer(equipObstacles)
 
+      // 柔順邊界引導（玻璃壁、水面與局部底砂）
+      const wallPad = 0.28
+      if (rt.pos.x > maxX - wallPad) steerX -= ((rt.pos.x - (maxX - wallPad)) / wallPad) * 2.6
+      if (rt.pos.x < minX + wallPad) steerX += (((minX + wallPad) - rt.pos.x) / wallPad) * 2.6
+      if (rt.pos.z > maxZ - wallPad) steerZ -= ((rt.pos.z - (maxZ - wallPad)) / wallPad) * 2.6
+      if (rt.pos.z < minZ + wallPad) steerZ += (((minZ + wallPad) - rt.pos.z) / wallPad) * 2.6
+      if (rt.pos.y > maxY - 0.18) steerY -= ((rt.pos.y - (maxY - 0.18)) / 0.18) * 2.4
+      const localFloorY = substrateHeight(rt.pos.x, rt.pos.z) + fRad + 0.08
+      if (rt.pos.y < localFloorY + 0.18) steerY += (((localFloorY + 0.18) - rt.pos.y) / 0.18) * 2.8
+
+      // 速度與角速度平滑轉向
+      const targetSpd = rt.scare > 0 ? 2.10 * baseSpd : chasingFood ? 1.32 * baseSpd : (0.64 + 0.24 * Math.sin(simTime * 0.9 + rt.wanderPhase)) * baseSpd
+      rt.speed += (targetSpd - rt.speed) * Math.min(1, dt * (rt.scare > 0 ? 8.0 : 3.4))
+
+      let desX = rt.heading.x * rt.speed + steerX * dt * 2.1
+      let desY = rt.heading.y * rt.speed + steerY * dt * 1.9
+      let desZ = rt.heading.z * rt.speed + steerZ * dt * 2.1
+      const desLen = Math.hypot(desX, desY, desZ) || 1
+      desX /= desLen; desY /= desLen; desZ /= desLen
+
+      const dotH = Math.max(-1, Math.min(1, rt.heading.x * desX + rt.heading.y * desY + rt.heading.z * desZ))
+      const angDiff = Math.acos(dotH)
+      const maxTurn = (rt.scare > 0 ? 6.4 : chasingFood ? 4.4 : 2.65) * dt
+      if (angDiff > 1e-4) {
+        const blend = Math.min(1, maxTurn / angDiff)
+        rt.heading.set(
+          rt.heading.x + (desX - rt.heading.x) * blend,
+          rt.heading.y + (desY - rt.heading.y) * blend,
+          rt.heading.z + (desZ - rt.heading.z) * blend,
+        ).normalize()
+      }
+      rt.vel.copy(rt.heading).multiplyScalar(rt.speed)
       rt.pos.addScaledVector(rt.vel, dt)
-      rt.pos.x = Math.max(-bx - 0.04, Math.min(bx + 0.04, rt.pos.x))
-      rt.pos.y = Math.max(localFloor - 0.04, Math.min(byTop + 0.04, rt.pos.y))
-      rt.pos.z = Math.max(-bz - 0.04, Math.min(bz + 0.04, rt.pos.z))
+
+      // 魚與魚最小間距分離（避免多條魚同時爭食飼料時彼此重疊穿模）
+      for (let oi = 0; oi < allFishArr.length; oi++) {
+        if (oi === fi) continue
+        const other = allFishArr[oi]
+        const dx = rt.pos.x - other.pos.x
+        const dy = rt.pos.y - other.pos.y
+        const dz = rt.pos.z - other.pos.z
+        const dist = Math.hypot(dx, dy, dz)
+        const minFishSep = fRad + (other.fishRadius || 0.14) + 0.04
+        if (dist < minFishSep) {
+          const inv = 1 / Math.max(0.005, dist)
+          const nx = dist > 0.005 ? dx * inv : fi < oi ? 1 : -1
+          const ny = dist > 0.005 ? dy * inv : 0
+          const nz = dist > 0.005 ? dz * inv : 0
+          const corr = (minFishSep - dist) * 0.55
+          rt.pos.x += nx * corr
+          rt.pos.y += ny * corr * 0.75
+          rt.pos.z += nz * corr
+          const vn = rt.vel.x * nx + rt.vel.y * ny + rt.vel.z * nz
+          if (vn < 0) {
+            rt.vel.x -= vn * nx * 0.65
+            rt.vel.y -= vn * ny * 0.65
+            rt.vel.z -= vn * nz * 0.65
+          }
+        }
+      }
+
+      // 第 2 層避障：硬性 3D 無穿透投影解算（含切向速度保留）
+      for (let iter = 0; iter < 2; iter++) {
+        for (let listIdx = 0; listIdx < 2; listIdx++) {
+          const list = listIdx === 0 ? hardscapeObstacles : equipObstacles
+          for (let oi = 0; oi < list.length; oi++) {
+            const ob = list[oi]
+            if (ob.soft) continue
+            const minClear = ob.r + fRad + 0.08
+            closestOnObs(rt.pos.x, rt.pos.y, rt.pos.z, ob)
+            if (obsHit.dist < minClear) {
+              const inv = 1 / Math.max(0.005, obsHit.dist)
+              const nx = obsHit.dist > 0.005 ? obsHit.dx * inv : 0
+              const ny = obsHit.dist > 0.005 ? obsHit.dy * inv : 1
+              const nz = obsHit.dist > 0.005 ? obsHit.dz * inv : 0
+              rt.pos.set(obsHit.cx + nx * minClear, obsHit.cy + ny * minClear, obsHit.cz + nz * minClear)
+              const vn = rt.vel.x * nx + rt.vel.y * ny + rt.vel.z * nz
+              if (vn < 0) {
+                rt.vel.x -= vn * nx
+                rt.vel.y -= vn * ny
+                rt.vel.z -= vn * nz
+              }
+            }
+          }
+        }
+      }
+
+      // 硬性玻璃壁、水面與局部底砂邊界投影＋切向滑行
+      if (rt.pos.x < minX) { rt.pos.x = minX; if (rt.vel.x < 0) rt.vel.x *= -0.35 }
+      if (rt.pos.x > maxX) { rt.pos.x = maxX; if (rt.vel.x > 0) rt.vel.x *= -0.35 }
+      if (rt.pos.z < minZ) { rt.pos.z = minZ; if (rt.vel.z < 0) rt.vel.z *= -0.35 }
+      if (rt.pos.z > maxZ) { rt.pos.z = maxZ; if (rt.vel.z > 0) rt.vel.z *= -0.35 }
+      const clampFloorY = substrateHeight(rt.pos.x, rt.pos.z) + fRad + 0.08
+      if (rt.pos.y < clampFloorY) { rt.pos.y = clampFloorY; if (rt.vel.y < 0) rt.vel.y = Math.max(0.02, -rt.vel.y * 0.25) }
+      if (rt.pos.y > maxY) { rt.pos.y = maxY; if (rt.vel.y > 0) rt.vel.y = Math.min(-0.02, -rt.vel.y * 0.25) }
+      if (rt.vel.lengthSq() > 1e-5) rt.heading.copy(rt.vel).normalize()
+
+      const newYaw = Math.atan2(-rt.heading.z, rt.heading.x)
+      let dYaw = newYaw - rt.yaw
+      while (dYaw > Math.PI) dYaw -= Math.PI * 2
+      while (dYaw < -Math.PI) dYaw += Math.PI * 2
+      const yawRate = dYaw / Math.max(0.001, dt)
+      rt.yaw = newYaw
+
+      const targetPitch = Math.max(-0.42, Math.min(0.42, Math.asin(Math.max(-0.92, Math.min(0.92, rt.heading.y)))))
+      rt.pitch += (targetPitch - rt.pitch) * Math.min(1, dt * 8.0)
+      const targetRoll = Math.max(-0.28, Math.min(0.28, -yawRate * 0.14))
+      rt.roll += (targetRoll - rt.roll) * Math.min(1, dt * 7.5)
 
       rt.group.position.copy(rt.pos)
-      rt.group.rotation.y = Math.atan2(-rt.vel.z, rt.vel.x)
-      rt.group.rotation.z = Math.max(-0.22, Math.min(0.22, rt.vel.y * 0.35))
-      // 驅動 GLSL S 型全身連續擺尾，不疊加 JS tailPivot 旋轉
+      rt.group.rotation.set(rt.roll, rt.yaw, rt.pitch, 'YZX')
+
+      const spdRatio = rt.speed / Math.max(0.2, baseSpd)
+      const turnEffort = Math.min(0.45, Math.abs(yawRate) * 0.12)
+      rt.phase += dt * (rt.scare > 0 ? 19.5 : (5.8 + spdRatio * 5.2 + turnEffort * 4.0))
+      // 驅動 GLSL S 型全身連續擺尾 + 同步胸腹鰭根部與身體波浪
       rt.swimUniforms.uSwimPhase.value = rt.phase % 628.3185
-      rt.swimUniforms.uSwimAmp.value = rt.scare > 0 ? 1.85 : (0.68 + Math.min(0.75, spd * 0.62))
-      rt.finL.rotation.y = 0.55 + Math.sin(rt.phase * 1.1) * 0.26
-      rt.finR.rotation.y = -0.55 - Math.sin(rt.phase * 1.1) * 0.26
+      rt.swimUniforms.uSwimAmp.value = rt.scare > 0 ? 1.85 : Math.min(1.55, 0.58 + spdRatio * 0.54 + turnEffort)
+      syncAttachedFins(rt)
     }
 
     // 微距焦點追蹤更新

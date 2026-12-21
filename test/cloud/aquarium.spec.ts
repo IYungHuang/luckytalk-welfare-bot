@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { readFileSync, statSync } from 'node:fs'
 import { resolve } from 'node:path'
 import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
@@ -644,5 +644,478 @@ describe('aquarium client bundle', () => {
 		expect(AQUARIUM_HALL_JS).toContain('columnShaftMat')
 		expect(AQUARIUM_HALL_JS).toContain('hallColumns')
 		expect(AQUARIUM_HALL_JS).toContain('makeColFadeMat')
+	})
+
+	it('registers every aquarium client assetId in h5-arcade.ts, ships non-empty files, and documents CC0 licenses', () => {
+		const clientTexIds = Array.from(AQUARIUM_SHADERS_JS.matchAll(/'(tex-[a-z0-9-]+)'/g)).map(
+			(m) => m[1]!,
+		)
+		const literalEndpointIds = Array.from(
+			AQUARIUM_CLIENT_JS.matchAll(/\/api\/arcade\/assets\/aquarium\/([a-z0-9-]+)/g),
+		).map((m) => m[1]!)
+		const referencedAssetIds = Array.from(new Set([...clientTexIds, ...literalEndpointIds]))
+		expect(referencedAssetIds.length).toBeGreaterThanOrEqual(13)
+
+		const arcadeSrc = readFileSync(resolve(process.cwd(), 'src/cli/h5-arcade.ts'), 'utf8')
+		const mapBlockMatch = arcadeSrc.match(
+			/const AQUARIUM_ASSET_FILES = new Map<string, \{ file: string; contentType: string \}>\(\[([\s\S]*?)\]\)/,
+		)
+		expect(mapBlockMatch).toBeTruthy()
+		const registered = new Map<string, string>()
+		for (const m of mapBlockMatch![1]!.matchAll(
+			/\[\s*'([a-z0-9-]+)'\s*,\s*\{\s*file:\s*'([^']+)'/g,
+		)) {
+			registered.set(m[1]!, m[2]!)
+		}
+
+		const licensesMd = readFileSync(resolve(process.cwd(), 'assets/aquarium/LICENSES.md'), 'utf8')
+		expect(licensesMd).toContain('CC0')
+
+		for (const assetId of referencedAssetIds) {
+			const fileName = registered.get(assetId)
+			expect(fileName, `missing AQUARIUM_ASSET_FILES entry for ${assetId}`).toBeTruthy()
+			const filePath = resolve(process.cwd(), 'assets/aquarium', fileName!)
+			expect(statSync(filePath).size, `empty asset file ${fileName}`).toBeGreaterThan(0)
+			expect(licensesMd, `missing ${assetId} in LICENSES.md`).toContain(assetId)
+			expect(licensesMd, `missing ${fileName} in LICENSES.md`).toContain(fileName!)
+			if (assetId !== 'poseidon') {
+				const rowMatch = licensesMd.split(/\r?\n/).find((line) => line.includes(`\`${fileName!}\``))
+				expect(rowMatch, `missing inventory row for ${fileName}`).toBeTruthy()
+				expect(rowMatch!).toMatch(/https:\/\//)
+				expect(rowMatch!).toContain('CC0')
+			}
+		}
+	})
+
+	it('exposes upgraded PBR textures, bindPbrMaps, fish/plant shader uniforms, and extended createFishMesh hall lifecycle', async () => {
+		const THREE = (await import('three' as string)) as Record<string, any>
+		const mockCtx2d = () => ({
+			fillStyle: '',
+			strokeStyle: '',
+			lineWidth: 1,
+			fillRect() {},
+			strokeRect() {},
+			beginPath() {},
+			closePath() {},
+			moveTo() {},
+			lineTo() {},
+			arc() {},
+			fill() {},
+			stroke() {},
+			getImageData: (_x: number, _y: number, w: number, h: number) => ({
+				data: new Uint8ClampedArray(w * h * 4),
+			}),
+		})
+		const makeEl = (tag: string) => ({
+			tagName: tag,
+			width: 512,
+			height: 512,
+			style: {},
+			className: '',
+			classList: { contains: () => false, add: () => {}, remove: () => {} },
+			dataset: {},
+			innerHTML: '',
+			getContext: () => mockCtx2d(),
+			appendChild: () => {},
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		})
+		const mockDoc = { createElement: (tag: string) => makeEl(tag) }
+		const mockRenderer = {
+			capabilities: { isWebGL2: true, maxSamples: 4, getMaxAnisotropy: () => 8 },
+			extensions: { has: () => true },
+			getPixelRatio: () => 2,
+			setRenderTarget() {},
+			render() {},
+			setSize() {},
+		}
+		const THREE_TEST: Record<string, unknown> = { ...THREE }
+		THREE_TEST.PMREMGenerator = class {
+			fromScene() {
+				return { texture: { userData: {} }, dispose() {} }
+			}
+			dispose() {}
+		}
+		THREE_TEST.WebGLRenderTarget = class {
+			width: number
+			height: number
+			texture = { userData: {} }
+			constructor(w: number, h: number) {
+				this.width = w
+				this.height = h
+			}
+			setSize(w: number, h: number) {
+				this.width = w
+				this.height = h
+			}
+			dispose() {}
+		}
+
+		const storageMap = new Map<string, string>([
+			['luckytalk_island_v1', JSON.stringify({ timeStage: 'dusk' })],
+		])
+		const factory = new Function(
+			'document',
+			'window',
+			'localStorage',
+			'BroadcastChannel',
+			AQUARIUM_SHADERS_JS +
+				'\n' +
+				AQUARIUM_HALL_JS +
+				'\nreturn { createAquariumShaders, createAquariumTimeSync, createBaroqueAquariumHall };',
+		)
+		const { createAquariumShaders, createAquariumTimeSync, createBaroqueAquariumHall } = factory(
+			mockDoc,
+			{
+				addEventListener: () => {},
+				removeEventListener: () => {},
+				matchMedia: () => ({ matches: false }),
+			},
+			{
+				getItem: (k: string) => storageMap.get(k) ?? null,
+				setItem: (k: string, v: string) => storageMap.set(k, String(v)),
+			},
+			undefined,
+		) as {
+			createAquariumShaders: (t: unknown, r: unknown) => Record<string, any>
+			createAquariumTimeSync: () => Record<string, any>
+			createBaroqueAquariumHall: (t: unknown, o: unknown) => Record<string, any>
+		}
+
+		const shaders = createAquariumShaders(THREE_TEST, mockRenderer)
+		for (const key of [
+			'terracotta',
+			'coral',
+			'tableCoral',
+			'brainCoral',
+			'kelp',
+			'clam',
+			'anemone',
+			'driftwood',
+			'seiryu',
+			'sand',
+		]) {
+			const texSet = shaders.textures[key]
+			expect(texSet, `missing texture set ${key}`).toBeTruthy()
+			expect(texSet.map).toBeTruthy()
+			expect(texSet.normalMap).toBeTruthy()
+			expect(texSet.roughnessMap).toBeTruthy()
+		}
+
+		const boundMat = new THREE.MeshStandardMaterial({ roughness: 0.42 })
+		shaders.bindPbrMaps(boundMat, 'terracotta', { normalScale: 0.85 })
+		expect(boundMat.map).toBe(shaders.textures.terracotta.map)
+		expect(boundMat.normalMap).toBe(shaders.textures.terracotta.normalMap)
+		expect(boundMat.roughnessMap).toBe(shaders.textures.terracotta.roughnessMap)
+		expect(boundMat.roughness).toBe(1.0)
+		expect(boundMat.normalScale.x).toBeCloseTo(0.85, 4)
+
+		const keepRoughMat = new THREE.MeshStandardMaterial({ roughness: 0.37 })
+		shaders.bindPbrMaps(keepRoughMat, 'coral', { keepRoughness: true })
+		expect(keepRoughMat.roughness).toBeCloseTo(0.37, 4)
+
+		const fishMat = new THREE.MeshStandardMaterial()
+		const fishUniforms = {
+			uSwimPhase: { value: 1.2 },
+			uSwimAmp: { value: 1.0 },
+			uFishKind: { value: 2.0 },
+			uFishLen: { value: 0.42 },
+			uTailFreqScale: { value: 1.24 },
+		}
+		shaders.patches.addFishSwimPatch(fishMat, 'fish_contract_test', fishUniforms)
+		const fishSh = {
+			uniforms: {} as Record<string, { value: unknown }>,
+			vertexShader: THREE.ShaderLib.standard.vertexShader,
+			fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+		}
+		fishMat.onBeforeCompile(fishSh, mockRenderer)
+		expect(fishSh.uniforms.uFishLen.value).toBeCloseTo(0.42, 4)
+		expect(fishSh.uniforms.uTailFreqScale.value).toBeCloseTo(1.24, 4)
+		expect(fishSh.vertexShader).toContain('uFishLen')
+		expect(fishSh.vertexShader).toContain('uTailFreqScale')
+		expect(fishSh.vertexShader).toContain('step(uFishKind, 1.49)')
+
+		const plantMat = new THREE.MeshStandardMaterial()
+		const flowVec = new THREE.Vector2(0.0, 1.0)
+		shaders.patches.addPlantSwayPatch(plantMat, 'plant_contract_test', {
+			uFlowDir: { value: flowVec },
+			uFlowStrength: { value: 0.4 },
+			uTurbulence: { value: 1.3 },
+		})
+		shaders.patches.addWorldCausticsPatch(
+			plantMat,
+			'plant_caust_stack_test',
+			shaders.causticUniforms,
+			{
+				waterLineY: 2.66,
+			},
+		)
+		const plantSh = {
+			uniforms: {} as Record<string, { value: unknown }>,
+			vertexShader: THREE.ShaderLib.standard.vertexShader,
+			fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+		}
+		plantMat.onBeforeCompile(plantSh, mockRenderer)
+		expect(plantSh.uniforms.uFlowDir.value).toBe(flowVec)
+		expect(plantSh.vertexShader).toContain('uFlowDir')
+		// Regression guard: stacking addPlantSwayPatch + addWorldCausticsPatch must not redefine uTime in GLSL
+		const activeVertUtime = (plantSh.vertexShader as string)
+			.split('\n')
+			.filter((l: string) => /^\s*uniform\b.*\buTime\b/.test(l))
+		const activeFragUtime = (plantSh.fragmentShader as string)
+			.split('\n')
+			.filter((l: string) => /^\s*uniform\b.*\buTime\b/.test(l))
+		expect(activeVertUtime.length).toBeLessThanOrEqual(2)
+		expect(
+			plantSh.vertexShader.includes('#ifndef AQ_UTIME_UNIFORM') || activeVertUtime.length === 1,
+		).toBe(true)
+		expect(
+			plantSh.fragmentShader.includes('#ifndef AQ_UTIME_UNIFORM') || activeFragUtime.length === 1,
+		).toBe(true)
+
+		const ts = createAquariumTimeSync()
+		const hall = createBaroqueAquariumHall(THREE_TEST, {
+			shaders,
+			timeSync: ts,
+			createFishMesh: (f: { speciesId?: string }) => ({
+				group: new THREE.Group(),
+				tailPivot: new THREE.Group(),
+				finL: new THREE.Mesh(),
+				finR: new THREE.Mesh(),
+				pelvicL: new THREE.Mesh(),
+				pelvicR: new THREE.Mesh(),
+				speciesId: f?.speciesId || 'angelfish',
+				swimUniforms: { uSwimPhase: { value: 0 }, uSwimAmp: { value: 1 } },
+				finUniforms: { uSwimPhase: { value: 0 }, uSwimAmp: { value: 1 } },
+				fishRadius: 0.16,
+				fishLen: 0.38,
+				fishHalfLen: 0.19,
+				pecAttach: { zBase: 0.03, uRoot: 0.25, baseYaw: 0.55 },
+				pelvicAttach: { zBase: 0.02, uRoot: 0.34, baseYaw: 0.35 },
+				schooling: f?.speciesId === 'neon_tetra',
+				preferredLayer: f?.speciesId === 'koi' ? 'low' : 'mid',
+				baseSpeed: 0.95,
+			}),
+			isHallMode: () => true,
+			labelsHost: makeEl('div'),
+			domCanvas: makeEl('canvas'),
+		})
+		hall.syncGroupFish([
+			{ id: 'f1', speciesId: 'neon_tetra', stage: 'adult' },
+			{ id: 'f2', speciesId: 'angelfish', stage: 'adult' },
+			{ id: 'f3', speciesId: 'koi', stage: 'adult' },
+		])
+		hall.setBubblerLv(3)
+		hall.spawnGroupFeed()
+		hall.updateAndRender(mockRenderer, 1.0, 0.016, 1440, 900)
+		hall.updateAndRender(mockRenderer, 2.5, 0.016, 1440, 900)
+		hall.dispose()
+		boundMat.dispose()
+		keepRoughMat.dispose()
+		fishMat.dispose()
+		plantMat.dispose()
+		ts.dispose()
+		shaders.dispose()
+	})
+
+	it('prevents ring fish from penetrating the scaled Poseidon GLB underwater sculpture footprint', async () => {
+		const THREE = (await import('three' as string)) as Record<string, any>
+		const { GLTFLoader } = (await import(
+			'three/examples/jsm/loaders/GLTFLoader.js' as string
+		)) as Record<string, any>
+
+		const binPath = resolve(import.meta.dirname, '../../assets/aquarium/poseidon.bin')
+		const buf = readFileSync(binPath)
+		const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength)
+		const prevSelf = (globalThis as Record<string, unknown>).self
+		;(globalThis as Record<string, unknown>).self = globalThis
+		const gltf = await new Promise<Record<string, any>>((res, rej) => {
+			new GLTFLoader().parse(ab, '', res, rej)
+		}).finally(() => {
+			if (prevSelf === undefined) delete (globalThis as Record<string, unknown>).self
+			else (globalThis as Record<string, unknown>).self = prevSelf
+		})
+
+		const root = gltf.scene || gltf.scenes[0]
+		const pedNode = root.getObjectByName && root.getObjectByName('MarblePedestal')
+		if (pedNode && pedNode.parent) pedNode.parent.remove(pedNode)
+		const box = new THREE.Box3().setFromObject(root)
+		const size = new THREE.Vector3()
+		box.getSize(size)
+		const s = size.y > 0.01 ? 7.45 / size.y : 1.0
+		root.scale.setScalar(s)
+		box.setFromObject(root)
+		const center = new THREE.Vector3()
+		box.getCenter(center)
+		root.position.x -= center.x
+		root.position.z -= center.z
+		root.position.y += 0.68 + 0.02 - box.min.y
+		root.updateMatrixWorld(true)
+
+		const glbPts: Array<[number, number, number]> = []
+		const v = new THREE.Vector3()
+		root.traverse((obj: Record<string, any>) => {
+			if (!obj.isMesh || !obj.geometry?.attributes?.position) return
+			const pos = obj.geometry.attributes.position
+			for (let i = 0; i < pos.count; i += 2) {
+				v.fromBufferAttribute(pos, i).applyMatrix4(obj.matrixWorld)
+				if (v.y >= 0.68 && v.y <= 2.68) {
+					glbPts.push([v.x, v.y, v.z])
+				}
+			}
+		})
+		expect(glbPts.length).toBeGreaterThan(1000)
+
+		const makeEl = (tag: string) => ({
+			tagName: tag,
+			width: 512,
+			height: 512,
+			style: {},
+			className: '',
+			classList: { contains: () => false, add: () => {}, remove: () => {} },
+			dataset: {},
+			innerHTML: '',
+			getContext: () => ({
+				fillStyle: '',
+				strokeStyle: '',
+				lineWidth: 1,
+				fillRect() {},
+				strokeRect() {},
+				beginPath() {},
+				closePath() {},
+				moveTo() {},
+				lineTo() {},
+				arc() {},
+				fill() {},
+				stroke() {},
+				getImageData: (_x: number, _y: number, w: number, h: number) => ({
+					data: new Uint8ClampedArray(w * h * 4),
+				}),
+			}),
+			appendChild: () => {},
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		})
+		const mockRenderer = {
+			capabilities: { isWebGL2: true, maxSamples: 4, getMaxAnisotropy: () => 8 },
+			extensions: { has: () => true },
+			getPixelRatio: () => 1,
+			setRenderTarget() {},
+			render() {},
+			setSize() {},
+		}
+		const THREE_TEST: Record<string, unknown> = { ...THREE }
+		THREE_TEST.PMREMGenerator = class {
+			fromScene() {
+				return { texture: { userData: {} }, dispose() {} }
+			}
+			dispose() {}
+		}
+		THREE_TEST.WebGLRenderTarget = class {
+			width: number
+			height: number
+			texture = { userData: {} }
+			constructor(w: number, h: number) {
+				this.width = w
+				this.height = h
+			}
+			setSize(w: number, h: number) {
+				this.width = w
+				this.height = h
+			}
+			dispose() {}
+		}
+
+		const factory = new Function(
+			'document',
+			'window',
+			'localStorage',
+			'BroadcastChannel',
+			AQUARIUM_SHADERS_JS +
+				'\n' +
+				AQUARIUM_HALL_JS +
+				'\nreturn { createAquariumShaders, createAquariumTimeSync, createBaroqueAquariumHall };',
+		)
+		const { createAquariumShaders, createAquariumTimeSync, createBaroqueAquariumHall } = factory(
+			{ createElement: makeEl },
+			{
+				addEventListener: () => {},
+				removeEventListener: () => {},
+				matchMedia: () => ({ matches: false }),
+			},
+			{ getItem: () => null, setItem: () => {} },
+			undefined,
+		) as Record<string, any>
+
+		const shaders = createAquariumShaders(THREE_TEST, mockRenderer)
+		const ts = createAquariumTimeSync()
+		const trackedFish: Array<{
+			speciesId: string
+			fishRadius: number
+			group: { position: { x: number; y: number; z: number } }
+		}> = []
+
+		const hall = createBaroqueAquariumHall(THREE_TEST, {
+			shaders,
+			timeSync: ts,
+			createFishMesh: (f: { speciesId?: string }) => {
+				const speciesId = f?.speciesId || 'treasure_dragon'
+				const fishRadius = speciesId === 'treasure_dragon' ? 0.217 : 0.16
+				const group = new THREE.Group()
+				const entry = { speciesId, fishRadius, group }
+				trackedFish.push(entry)
+				return {
+					group,
+					tailPivot: new THREE.Group(),
+					finL: new THREE.Mesh(),
+					finR: new THREE.Mesh(),
+					speciesId,
+					swimUniforms: { uSwimPhase: { value: 0 }, uSwimAmp: { value: 1 } },
+					fishRadius,
+					fishLen: 0.8,
+					fishHalfLen: 0.4,
+					schooling: false,
+					preferredLayer: 'mid',
+					baseSpeed: 1.0,
+				}
+			},
+			isHallMode: () => true,
+			labelsHost: makeEl('div'),
+			domCanvas: makeEl('canvas'),
+		})
+
+		hall.syncGroupFish(
+			FISH_SPECIES.map((sp, i) => ({ id: `p_${i}`, speciesId: sp.id, stage: 'adult' })),
+		)
+
+		let worstPenetration: {
+			frame: number
+			speciesId: string
+			dist: number
+			radius: number
+		} | null = null
+		for (let f = 0; f < 180; f++) {
+			if (f === 20) hall.spawnGroupFeed()
+			hall.updateAndRender(mockRenderer, f * 0.016, 0.016, 1440, 900)
+			for (const fish of trackedFish) {
+				const { x, y, z } = fish.group.position
+				if (Math.hypot(x, z) > 2.75) continue
+				const effR = fish.fishRadius * 1.08
+				for (let k = 0; k < glbPts.length; k++) {
+					const gp = glbPts[k]!
+					const d = Math.hypot(x - gp[0], y - gp[1], z - gp[2])
+					if (d < effR) {
+						if (!worstPenetration || d < worstPenetration.dist) {
+							worstPenetration = { frame: f, speciesId: fish.speciesId, dist: d, radius: effR }
+						}
+					}
+				}
+			}
+		}
+
+		hall.dispose()
+		ts.dispose()
+		shaders.dispose()
+		expect(worstPenetration).toBeNull()
 	})
 })

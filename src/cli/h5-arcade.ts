@@ -3562,19 +3562,46 @@ function getThreeJsmAsset(relPath: string): StaticAsset | null {
 	)
 	content = content
 		.replace(/from\s+['"]three['"]/g, "from '/api/arcade/assets/three.module.js'")
-		.replace(/from\s+['"]\.\.\/utils\/BufferGeometryUtils\.js['"]/g, "from '/api/arcade/assets/jsm/utils/BufferGeometryUtils.js'")
-		.replace(/from\s+['"]\.\.\/utils\/SkeletonUtils\.js['"]/g, "from '/api/arcade/assets/jsm/utils/SkeletonUtils.js'")
+		.replace(
+			/from\s+['"]\.\.\/utils\/BufferGeometryUtils\.js['"]/g,
+			"from '/api/arcade/assets/jsm/utils/BufferGeometryUtils.js'",
+		)
+		.replace(
+			/from\s+['"]\.\.\/utils\/SkeletonUtils\.js['"]/g,
+			"from '/api/arcade/assets/jsm/utils/SkeletonUtils.js'",
+		)
 	const asset = createStaticAsset(content)
 	threeJsmCache.set(relPath, asset)
 	return asset
 }
-let poseidonAssetCache: StaticAsset | null = null
-function getPoseidonModelAsset(): StaticAsset | null {
-	if (poseidonAssetCache) return poseidonAssetCache
+const AQUARIUM_ASSET_FILES = new Map<string, { file: string; contentType: string }>([
+	['poseidon', { file: 'poseidon.bin', contentType: 'model/gltf-binary' }],
+	['tex-terracotta-map', { file: 'tex_terracotta_map.bin', contentType: 'image/jpeg' }],
+	['tex-terracotta-nrm', { file: 'tex_terracotta_nrm.bin', contentType: 'image/png' }],
+	['tex-terracotta-rgh', { file: 'tex_terracotta_rgh.bin', contentType: 'image/jpeg' }],
+	['tex-driftwood-map', { file: 'tex_driftwood_map.bin', contentType: 'image/jpeg' }],
+	['tex-driftwood-nrm', { file: 'tex_driftwood_nrm.bin', contentType: 'image/png' }],
+	['tex-driftwood-rgh', { file: 'tex_driftwood_rgh.bin', contentType: 'image/jpeg' }],
+	['tex-seiryu-map', { file: 'tex_seiryu_map.bin', contentType: 'image/jpeg' }],
+	['tex-seiryu-nrm', { file: 'tex_seiryu_nrm.bin', contentType: 'image/png' }],
+	['tex-seiryu-rgh', { file: 'tex_seiryu_rgh.bin', contentType: 'image/jpeg' }],
+	['tex-sand-map', { file: 'tex_sand_map.bin', contentType: 'image/jpeg' }],
+	['tex-sand-nrm', { file: 'tex_sand_nrm.bin', contentType: 'image/png' }],
+	['tex-sand-rgh', { file: 'tex_sand_rgh.bin', contentType: 'image/jpeg' }],
+])
+const aquariumStaticAssetCache = new Map<string, { asset: StaticAsset; contentType: string }>()
+function getAquariumStaticAsset(
+	assetId: string,
+): { asset: StaticAsset; contentType: string } | null {
+	const spec = AQUARIUM_ASSET_FILES.get(assetId)
+	if (!spec) return null
+	const cached = aquariumStaticAssetCache.get(assetId)
+	if (cached) return cached
 	try {
-		const buf = readFileSync(new URL('../../assets/aquarium/poseidon.bin', import.meta.url))
-		poseidonAssetCache = createStaticAsset(buf)
-		return poseidonAssetCache
+		const buf = readFileSync(new URL(`../../assets/aquarium/${spec.file}`, import.meta.url))
+		const entry = { asset: createStaticAsset(buf), contentType: spec.contentType }
+		aquariumStaticAssetCache.set(assetId, entry)
+		return entry
 	} catch {
 		return null
 	}
@@ -4030,15 +4057,16 @@ export async function handleArcadeRequest(
 		return true
 	}
 
-	if (isGetOrHead && u.pathname === '/api/arcade/assets/aquarium/poseidon') {
-		const asset = getPoseidonModelAsset()
-		if (!asset) {
+	const aquariumMatch = u.pathname.match(/^\/api\/arcade\/assets\/aquarium\/([a-z0-9-]+)$/)
+	if (isGetOrHead && aquariumMatch) {
+		const entry = getAquariumStaticAsset(aquariumMatch[1])
+		if (!entry) {
 			res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
-			res.end('model not found')
+			res.end('aquarium asset not found')
 			return true
 		}
-		sendStaticAsset(req, res, asset, {
-			contentType: 'model/gltf-binary',
+		sendStaticAsset(req, res, entry.asset, {
+			contentType: entry.contentType,
 			cacheControl: staticAssetCacheControl(u),
 			compress: false,
 		})
