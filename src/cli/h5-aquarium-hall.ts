@@ -314,15 +314,18 @@ export const AQUARIUM_HALL_JS = String.raw`
 
     const hallCam = new THREE.PerspectiveCamera(48, 16 / 9, 0.12, 95)
 
+    let hallShadowDirty = true
+    let lastShadowAz = -999
+    let lastShadowEl = -999
     // ── 固定暖金宮殿燈光系統（絕不於執行期增刪燈光或動態切換 castShadow）──
-    const hemi = new THREE.HemisphereLight(0xfff0d4, 0x664e36, 1.12)
+    const hemi = new THREE.HemisphereLight(0xd9c7ad, 0x29211b, 0.42)
     hallScene.add(hemi)
 
-    const skylight = new THREE.DirectionalLight(0xfff3d6, 2.55)
+    const skylight = new THREE.DirectionalLight(0xffedc7, 2.35)
     skylight.position.set(11.0, 16.5, 9.5)
     skylight.castShadow = true
-    skylight.shadow.mapSize.set(2048, 2048)
-    skylight.shadow.radius = 2.2
+    skylight.shadow.mapSize.set(1024, 1024)
+    skylight.shadow.radius = 2.6
     skylight.shadow.camera.near = 1.5
     skylight.shadow.camera.far = 44.0
     skylight.shadow.camera.left = -15.4
@@ -333,15 +336,15 @@ export const AQUARIUM_HALL_JS = String.raw`
     skylight.shadow.normalBias = 0.018
     hallScene.add(skylight)
 
-    const warmFill = new THREE.DirectionalLight(0xffcb8a, 0.72)
+    const warmFill = new THREE.DirectionalLight(0xffcb8a, 0.26)
     warmFill.position.set(-10.5, 6.8, -9.5)
     hallScene.add(warmFill)
 
-    const aquaGlow = new THREE.PointLight(0x52c8f0, 2.4, 15.5, 1.35)
-    aquaGlow.position.set(0, 1.78, 0)
+    const aquaGlow = new THREE.PointLight(0x2ed1f5, 3.4, 18.5, 1.25)
+    aquaGlow.position.set(0, 2.05, 0)
     hallScene.add(aquaGlow)
 
-    const crownGlow = new THREE.PointLight(0xffe2a8, 2.1, 24.0, 1.2)
+    const crownGlow = new THREE.PointLight(0xffe2a8, 0.95, 24.0, 1.2)
     crownGlow.position.set(0, 9.3, 0)
     hallScene.add(crownGlow)
 
@@ -404,7 +407,7 @@ export const AQUARIUM_HALL_JS = String.raw`
     )
 
     const columnShaftMat = (() => {
-      const mOpts = { color: 0xffffff, roughness: 0.24, metalness: 0.02, envMapIntensity: 1.05 }
+      const mOpts = { color: 0xffffff, roughness: 0.26, metalness: 0.02, envMapIntensity: 0.82 }
       const mat = new THREE.MeshStandardMaterial(mOpts)
       if (patches && typeof patches.addMarbleColumnPatch === 'function') {
         patches.addMarbleColumnPatch(mat, 'hall_marble_column_v1', hallArchUniforms)
@@ -414,7 +417,7 @@ export const AQUARIUM_HALL_JS = String.raw`
 
     const wallCarraraMat = makePbrOrFallback(
       tex ? tex.carrara : null,
-      { color: 0xebd8bb, roughness: 0.40, metalness: 0.02, envMapIntensity: 0.90, side: THREE.BackSide, normalScale: new THREE.Vector2(0.75, 0.75) },
+      { color: 0xd4bfa0, roughness: 0.50, metalness: 0.02, envMapIntensity: 0.62, side: THREE.BackSide, normalScale: new THREE.Vector2(0.85, 0.85) },
       { archKey: 'hall_wall_carrara_arch_v2', arch: { ashlar: 1, cylRadius: 15.6, blockW: 1.62, blockH: 0.78, creviceMode: 'wall' } }
     )
 
@@ -444,7 +447,7 @@ export const AQUARIUM_HALL_JS = String.raw`
 
     const floorMat = makePbrOrFallback(
       patches && typeof patches.addBaroqueFloorPatch === 'function' ? null : (tex ? tex.baroqueFloor : null),
-      { color: 0xffffff, roughness: 0.28, metalness: 0.02, envMapIntensity: 0.86, normalScale: new THREE.Vector2(0.95, 0.95) },
+      { color: 0xffffff, roughness: 0.20, metalness: 0.04, envMapIntensity: 0.95, normalScale: new THREE.Vector2(1.05, 1.05) },
       { baroqueFloor: true, baroqueFloorKey: 'hall_baroque_floor_v2' }
     )
 
@@ -948,7 +951,7 @@ export const AQUARIUM_HALL_JS = String.raw`
       return markShared(new THREE.LatheGeometry(prof, 32))
     })()
 
-    const colShaftGeo = markShared(createFlutedShaftGeo(0.45, 0.38, 6.68, 20, 160, 22))
+    const colShaftGeo = markShared(createFlutedShaftGeo(0.45, 0.38, 6.68, 20, 100, 8))
 
     // 巴洛克複合科林斯柱頭（雙層立體茛苕葉環＋四角渦卷 Volutes＋頂板 Abacus）
     const colCapGoldGeo = (() => {
@@ -2899,8 +2902,8 @@ export const AQUARIUM_HALL_JS = String.raw`
                 for (let mi = 0; mi < mats.length; mi++) {
                   const mt = mats[mi]
                   if (mt.isMeshStandardMaterial) {
-                    mt.envMapIntensity = 1.05
-                    mt.roughness = Math.min(0.68, Math.max(0.32, mt.roughness || 0.48))
+                    mt.envMapIntensity = 0.78
+                    mt.roughness = Math.min(0.62, Math.max(0.30, mt.roughness || 0.44))
                     if (patches && typeof patches.addSubmergedStatuePatch === 'function') {
                       patches.addSubmergedStatuePatch(mt, 'meshy_poseidon_wet_' + (matPatchIdx++), sharedCaustics, { waterLineY: 2.64 })
                     }
@@ -2915,11 +2918,7 @@ export const AQUARIUM_HALL_JS = String.raw`
           poseidonRevealActive = true
           poseidonGlbHolder.add(root)
           poseidon.visible = false
-          const extracted = extractPoseidonGlbColliders(root)
-          if (extracted.length > 0) {
-            poseidonGlbObstacles.length = 0
-            for (let ei = 0; ei < extracted.length; ei++) poseidonGlbObstacles.push(extracted[ei])
-          }
+          hallShadowDirty = true
           reportProgress({ stage: 'ready', ratio: 1, fromCache: Boolean(usedLocalCache), done: true })
         }
         const onLoadErr = () => {
@@ -3557,6 +3556,7 @@ export const AQUARIUM_HALL_JS = String.raw`
         if (oldEl && oldEl.parentNode) oldEl.parentNode.removeChild(oldEl)
       }
       pedLabels.length = 0
+      hallShadowDirty = true
 
       const members = Array.isArray(memberTanks) ? memberTanks : []
       for (let i = 0; i < PED_COUNT; i++) {
@@ -4214,6 +4214,11 @@ export const AQUARIUM_HALL_JS = String.raw`
       const sx = Math.cos(az) * cosEl * sunDist
       const sy = Math.sin(clampedEl) * sunDist
       const sz = Math.sin(az) * cosEl * sunDist
+      if (Math.abs(az - lastShadowAz) > 0.015 || Math.abs(clampedEl - lastShadowEl) > 0.015) {
+        lastShadowAz = az
+        lastShadowEl = clampedEl
+        hallShadowDirty = true
+      }
       skylight.position.set(sx, sy, sz)
       applyArrColor(skylight.color, hl.skyCol)
       if (typeof hl.skyInt === 'number') skylight.intensity = hl.skyInt
@@ -4227,8 +4232,8 @@ export const AQUARIUM_HALL_JS = String.raw`
 
       const nightWeight = dominant === 'night' ? 1.0 : (lightState.wNight !== undefined ? lightState.wNight : 0.0)
       const duskWeight = lightState.wDusk !== undefined ? lightState.wDusk : (dominant === 'dusk' ? 1.0 : 0.0)
-      crownGlow.intensity = 1.65 + duskWeight * 0.85 + nightWeight * 1.35
-      warmFill.intensity = 0.72 - nightWeight * 0.28 + duskWeight * 0.22
+      crownGlow.intensity = 0.95 + duskWeight * 0.45 + nightWeight * 0.85
+      warmFill.intensity = 0.26 - nightWeight * 0.10 + duskWeight * 0.10
 
       applyArrColor(hallScene.background, hl.bgCol)
       if (hallScene.fog) {
@@ -4300,7 +4305,7 @@ export const AQUARIUM_HALL_JS = String.raw`
           currentEnvStage = dominant
           hallScene.environment = shaders.envs.hall[dominant]
         }
-        hallScene.environmentIntensity = 1.06 - duskWeight * 0.12 - nightWeight * 0.24
+        hallScene.environmentIntensity = 0.62 - duskWeight * 0.08 - nightWeight * 0.18
       }
 
       if (typeof hl.exposure === 'number') currentGrade.exposure = hl.exposure
@@ -5029,6 +5034,10 @@ export const AQUARIUM_HALL_JS = String.raw`
         }
       }
 
+      if (hallShadowDirty && renderer && renderer.shadowMap) {
+        renderer.shadowMap.needsUpdate = true
+        hallShadowDirty = false
+      }
       if (shaders && shaders.hdrPipeline && typeof shaders.hdrPipeline.render === 'function') {
         shaders.hdrPipeline.render(hallScene, hallCam, wrappedTime, currentGrade)
       } else {
@@ -5124,6 +5133,7 @@ export const AQUARIUM_HALL_JS = String.raw`
       }
       pedHitMeshes.length = 0
       pedLabels.length = 0
+      hallShadowDirty = true
       clamRuntimes.length = 0
       ringObstacles.length = 0
       poseidonGlbObstacles.length = 0

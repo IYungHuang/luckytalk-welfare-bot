@@ -999,7 +999,7 @@ export const AQUARIUM_SHADERS_JS = String.raw`
       return mat
     }
 
-    const AQ_ASSET_CACHE_NAME = 'lt-aquarium-assets-v2'
+    const AQ_ASSET_CACHE_NAME = 'lt-aquarium-assets-v3'
     const aqAssetInflight = new Map()
 
     function fetchCachedAquariumAsset(assetId, onProgress) {
@@ -2446,43 +2446,43 @@ export const AQUARIUM_SHADERS_JS = String.raw`
       return 'day'
     }
 
-    // 3 時段大廳與個人缸物理光線查表（對應 SPEC 4.3）
+    // 3 時段大廳與個人缸物理光線查表（戲劇化頂級博物館明暗對比 Chiaroscuro）
     const HALL_TABLE = {
       day: {
-        sunAz: 0.36, sunEl: 1.12,
-        skyCol: [1.0, 0.953, 0.839], skyInt: 2.55,
-        oculusCol: [1.0, 0.976, 0.910], oculusMul: 1.8,
-        shaftCol: [1.0, 0.941, 0.769], shaftAlpha: 0.16,
-        hemiSky: [1.0, 0.941, 0.831], hemiGnd: [0.400, 0.306, 0.212], hemiInt: 1.12,
-        bgCol: [0.176, 0.141, 0.106], fogCol: [0.239, 0.184, 0.129], fogDensity: 0.014,
-        lampCol: [1.0, 0.788, 0.420], lampInt: 0.45,
-        causticCol: [0.600, 0.961, 1.0], causticStr: 0.85,
-        aquaCol: [0.322, 0.784, 0.941], aquaInt: 1.25,
-        exposure: 1.06, warmth: 0.06, bloomBoost: 1.0,
+        sunAz: 0.42, sunEl: 0.90,
+        skyCol: [1.0, 0.93, 0.78], skyInt: 2.35,
+        oculusCol: [1.0, 0.96, 0.88], oculusMul: 1.65,
+        shaftCol: [1.0, 0.90, 0.68], shaftAlpha: 0.24,
+        hemiSky: [0.85, 0.78, 0.68], hemiGnd: [0.16, 0.13, 0.11], hemiInt: 0.42,
+        bgCol: [0.09, 0.08, 0.07], fogCol: [0.12, 0.10, 0.09], fogDensity: 0.017,
+        lampCol: [1.0, 0.76, 0.38], lampInt: 0.85,
+        causticCol: [0.42, 0.95, 1.0], causticStr: 1.05,
+        aquaCol: [0.18, 0.82, 0.96], aquaInt: 3.4,
+        exposure: 0.94, warmth: 0.08, bloomBoost: 0.82,
       },
       dusk: {
-        sunAz: 2.74, sunEl: 0.94,
-        skyCol: [1.0, 0.616, 0.361], skyInt: 1.75,
-        oculusCol: [1.0, 0.702, 0.459], oculusMul: 1.5,
-        shaftCol: [1.0, 0.624, 0.369], shaftAlpha: 0.22,
-        hemiSky: [1.0, 0.663, 0.510], hemiGnd: [0.259, 0.165, 0.196], hemiInt: 0.78,
-        bgCol: [0.169, 0.094, 0.102], fogCol: [0.278, 0.149, 0.125], fogDensity: 0.018,
-        lampCol: [1.0, 0.702, 0.278], lampInt: 1.25,
-        causticCol: [1.0, 0.761, 0.471], causticStr: 0.68,
-        aquaCol: [0.251, 0.698, 0.847], aquaInt: 1.65,
-        exposure: 1.00, warmth: 0.18, bloomBoost: 1.08,
+        sunAz: 2.74, sunEl: 0.86,
+        skyCol: [1.0, 0.58, 0.32], skyInt: 1.85,
+        oculusCol: [1.0, 0.68, 0.42], oculusMul: 1.38,
+        shaftCol: [1.0, 0.60, 0.34], shaftAlpha: 0.26,
+        hemiSky: [0.88, 0.56, 0.44], hemiGnd: [0.14, 0.10, 0.12], hemiInt: 0.34,
+        bgCol: [0.10, 0.06, 0.07], fogCol: [0.16, 0.09, 0.08], fogDensity: 0.020,
+        lampCol: [1.0, 0.70, 0.28], lampInt: 1.55,
+        causticCol: [1.0, 0.74, 0.44], causticStr: 0.88,
+        aquaCol: [0.16, 0.78, 0.94], aquaInt: 3.8,
+        exposure: 0.92, warmth: 0.16, bloomBoost: 0.92,
       },
       night: {
-        sunAz: -0.42, sunEl: 1.14,
-        skyCol: [0.478, 0.682, 1.0], skyInt: 0.88,
-        oculusCol: [0.094, 0.169, 0.322], oculusMul: 0.85,
-        shaftCol: [0.471, 0.663, 1.0], shaftAlpha: 0.09,
-        hemiSky: [0.173, 0.294, 0.510], hemiGnd: [0.094, 0.114, 0.173], hemiInt: 0.48,
-        bgCol: [0.043, 0.067, 0.133], fogCol: [0.063, 0.106, 0.212], fogDensity: 0.020,
-        lampCol: [1.0, 0.745, 0.333], lampInt: 2.35,
-        causticCol: [0.369, 0.659, 1.0], causticStr: 0.45,
-        aquaCol: [0.220, 0.659, 1.0], aquaInt: 2.8,
-        exposure: 1.02, warmth: -0.04, bloomBoost: 1.22,
+        sunAz: -0.42, sunEl: 1.08,
+        skyCol: [0.44, 0.66, 1.0], skyInt: 0.80,
+        oculusCol: [0.08, 0.15, 0.30], oculusMul: 0.75,
+        shaftCol: [0.44, 0.64, 1.0], shaftAlpha: 0.12,
+        hemiSky: [0.14, 0.24, 0.44], hemiGnd: [0.06, 0.08, 0.12], hemiInt: 0.24,
+        bgCol: [0.03, 0.05, 0.10], fogCol: [0.05, 0.08, 0.16], fogDensity: 0.022,
+        lampCol: [1.0, 0.74, 0.32], lampInt: 2.55,
+        causticCol: [0.34, 0.70, 1.0], causticStr: 0.68,
+        aquaCol: [0.14, 0.74, 1.0], aquaInt: 4.5,
+        exposure: 0.96, warmth: -0.02, bloomBoost: 1.05,
       },
     }
 

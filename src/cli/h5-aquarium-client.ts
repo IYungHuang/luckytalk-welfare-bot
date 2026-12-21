@@ -425,7 +425,7 @@ const AQUARIUM_BODY_JS = String.raw`
     if (loadingEl) loadingEl.innerHTML = '<div>⚠️ 瀏覽器不支援 WebGL</div>'
     return
   }
-  const maxDpr = Math.min(window.devicePixelRatio || 1, 2)
+  const maxDpr = Math.min(window.devicePixelRatio || 1, 1.35)
   renderer.setPixelRatio(maxDpr)
   renderer.outputColorSpace = THREE.SRGBColorSpace
   renderer.toneMapping = THREE.NoToneMapping
@@ -3691,6 +3691,10 @@ const AQUARIUM_BODY_JS = String.raw`
     clearTankInputs()
     exitMacroMode(true)
     renderer.domElement.style.cursor = 'grab'
+    if (renderer.shadowMap) {
+      renderer.shadowMap.autoUpdate = false
+      renderer.shadowMap.needsUpdate = true
+    }
     await loadHall()
     syncModeChrome()
     renderHallCards()
@@ -3700,6 +3704,10 @@ const AQUARIUM_BODY_JS = String.raw`
   async function openPersonalTank(targetUid, isMe, isDemo, ownerName) {
     viewMode = 'tank'
     viewingReadOnly = !isMe
+    if (renderer.shadowMap) {
+      renderer.shadowMap.autoUpdate = true
+      renderer.shadowMap.needsUpdate = true
+    }
     if (hallCtrl && typeof hallCtrl.clearInputs === 'function') hallCtrl.clearInputs()
     clearTankInputs()
     if (!isMe) {

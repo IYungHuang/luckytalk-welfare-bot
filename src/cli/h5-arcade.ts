@@ -1482,19 +1482,30 @@ const ARCADE_HTML = `<!doctype html>
   #aq-wrap { position: relative; width: 100%; height: min(72vh, calc(100vh - 180px)); min-height: 440px; overflow: hidden; border-radius: 14px; background: #071017; user-select: none; }
   body.race-wide #p-aquarium.active #aq-wrap { height: min(76vh, calc(100vh - 155px)); border-radius: 12px; }
   #aq-stage { position: absolute; inset: 0; width: 100%; height: 100%; }
-  #aq-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: radial-gradient(ellipse at 50% 18%, #0f3a56 0%, #091d2f 48%, #040c14 100%); color: #f6ead4; z-index: 20; font-size: 14px; overflow: hidden; opacity: 1; transform: scale(1); transition: opacity 0.55s ease, transform 0.55s ease; }
+  #aq-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: radial-gradient(ellipse at 50% -6%, #56ccf2 0%, #1c7ba8 22%, #0b3352 54%, #030e19 100%); color: #f6ead4; z-index: 20; font-size: 14px; overflow: hidden; opacity: 1; transform: scale(1); transition: opacity 0.55s ease, transform 0.55s ease; }
   #aq-loading.aq-ld-done { opacity: 0; transform: scale(1.03); pointer-events: none; }
-  .aq-ld-rays { position: absolute; inset: -20%; background: conic-gradient(from 180deg at 50% 0%, transparent 0deg, rgba(125,211,252,0.12) 12deg, transparent 26deg, rgba(253,230,138,0.10) 40deg, transparent 58deg, rgba(56,189,248,0.11) 76deg, transparent 98deg); animation: aqRayDrift 9s ease-in-out infinite alternate; pointer-events: none; filter: blur(12px); }
+  /* 水面滲光波光（Snell's Window 亮頂 + 雙層水面焦散微波） */
+  .aq-ld-surface { position: absolute; top: -18px; left: -12%; right: -12%; height: 22%; pointer-events: none; background: radial-gradient(ellipse 68% 80% at 50% 0%, rgba(235,252,255,0.72) 0%, rgba(125,232,255,0.34) 36%, rgba(56,189,248,0.08) 68%, transparent 100%), repeating-linear-gradient(96deg, transparent 0 42px, rgba(224,249,255,0.16) 42px 68px, transparent 68px 124px); filter: blur(6px); animation: aqSurfaceWave 5.4s ease-in-out infinite alternate; }
+  @keyframes aqSurfaceWave { 0% { transform: translateX(-3%) scaleY(0.92); opacity: 0.85; } 50% { transform: translateX(2%) scaleY(1.08); opacity: 1; } 100% { transform: translateX(-1%) scaleY(0.96); opacity: 0.9; } }
+  .aq-ld-caustics { position: absolute; inset: -10% -15% 25%; pointer-events: none; mix-blend-mode: screen; opacity: 0.42; background: repeating-radial-gradient(ellipse at 32% 8%, transparent 0 26px, rgba(165,243,252,0.18) 28px 34px, transparent 36px 70px), repeating-radial-gradient(ellipse at 70% 12%, transparent 0 32px, rgba(186,230,253,0.16) 34px 40px, transparent 42px 84px); mask-image: linear-gradient(180deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.45) 55%, transparent 100%); -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.45) 55%, transparent 100%); animation: aqCausticsShift 8.5s ease-in-out infinite alternate; }
+  @keyframes aqCausticsShift { 0% { transform: translate(-2%, 0) scale(1); } 100% { transform: translate(3%, 2%) scale(1.06); } }
+  .aq-ld-rays { position: absolute; inset: -20%; background: conic-gradient(from 180deg at 50% 0%, transparent 0deg, rgba(186,238,255,0.20) 9deg, transparent 22deg, rgba(255,247,214,0.15) 34deg, transparent 48deg, rgba(103,232,249,0.18) 62deg, transparent 78deg, rgba(224,242,254,0.14) 90deg, transparent 106deg); animation: aqRayDrift 8s ease-in-out infinite alternate; pointer-events: none; filter: blur(10px); mix-blend-mode: screen; }
   @keyframes aqRayDrift { 0% { transform: rotate(-6deg) scale(1); opacity: 0.72; } 100% { transform: rotate(6deg) scale(1.08); opacity: 1; } }
+  /* 多層景深玻璃感折射氣泡（左上高光月牙 + 青藍 Fresnel 邊 + 底部反光點 + 輕微變形） */
   .aq-ld-bubbles { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-  .aq-ld-bubbles span { position: absolute; bottom: -20px; width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.72), rgba(125,211,252,0.16)); border: 1px solid rgba(224,242,254,0.35); animation: aqBubbleRise 6s linear infinite; }
-  .aq-ld-bubbles span:nth-child(1) { left: 14%; width: 12px; height: 12px; animation-duration: 5.8s; animation-delay: -1.1s; }
-  .aq-ld-bubbles span:nth-child(2) { left: 28%; width: 8px; height: 8px; animation-duration: 4.9s; animation-delay: -3.2s; }
-  .aq-ld-bubbles span:nth-child(3) { left: 46%; width: 14px; height: 14px; animation-duration: 7.2s; animation-delay: -0.4s; }
-  .aq-ld-bubbles span:nth-child(4) { left: 64%; width: 9px; height: 9px; animation-duration: 5.4s; animation-delay: -2.6s; }
-  .aq-ld-bubbles span:nth-child(5) { left: 79%; width: 13px; height: 13px; animation-duration: 6.5s; animation-delay: -4.1s; }
-  .aq-ld-bubbles span:nth-child(6) { left: 90%; width: 7px; height: 7px; animation-duration: 4.6s; animation-delay: -1.8s; }
-  @keyframes aqBubbleRise { 0% { transform: translateY(0) translateX(0); opacity: 0; } 12% { opacity: 0.78; } 82% { opacity: 0.55; } 100% { transform: translateY(-76vh) translateX(18px); opacity: 0; } }
+  .aq-ld-bubbles span { position: absolute; bottom: -36px; border-radius: 50%; background: radial-gradient(circle at 30% 26%, rgba(255,255,255,0.95) 0%, rgba(224,249,255,0.48) 16%, rgba(125,211,252,0.08) 48%, rgba(8,47,73,0.18) 82%, rgba(186,242,255,0.52) 100%); box-shadow: inset -2px -3px 6px rgba(186,242,255,0.38), inset 2px 3px 5px rgba(255,255,255,0.42), 0 0 8px rgba(125,211,252,0.16); border: 1px solid rgba(224,249,255,0.45); animation: aqBubbleFloat 6.5s ease-in-out infinite; }
+  .aq-ld-bubbles span::before { content: ''; position: absolute; bottom: 16%; right: 20%; width: 22%; height: 14%; border-radius: 50%; background: rgba(207,250,254,0.65); filter: blur(0.6px); transform: rotate(-28deg); }
+  .aq-ld-bubbles span:nth-child(1) { left: 9%; width: 18px; height: 18px; animation-duration: 6.8s; animation-delay: -1.4s; }
+  .aq-ld-bubbles span:nth-child(2) { left: 19%; width: 9px; height: 9px; animation-duration: 5.1s; animation-delay: -3.2s; filter: blur(0.8px); opacity: 0.72; }
+  .aq-ld-bubbles span:nth-child(3) { left: 29%; width: 25px; height: 25px; animation-duration: 8.6s; animation-delay: -0.9s; filter: blur(0.4px); }
+  .aq-ld-bubbles span:nth-child(4) { left: 41%; width: 11px; height: 11px; animation-duration: 5.7s; animation-delay: -4.1s; }
+  .aq-ld-bubbles span:nth-child(5) { left: 53%; width: 8px; height: 8px; animation-duration: 4.8s; animation-delay: -2.0s; filter: blur(1.2px); opacity: 0.6; }
+  .aq-ld-bubbles span:nth-child(6) { left: 64%; width: 22px; height: 22px; animation-duration: 7.9s; animation-delay: -2.7s; }
+  .aq-ld-bubbles span:nth-child(7) { left: 74%; width: 12px; height: 12px; animation-duration: 6.1s; animation-delay: -0.4s; }
+  .aq-ld-bubbles span:nth-child(8) { left: 82%; width: 28px; height: 28px; animation-duration: 9.2s; animation-delay: -5.1s; filter: blur(0.7px); }
+  .aq-ld-bubbles span:nth-child(9) { left: 89%; width: 10px; height: 10px; animation-duration: 5.4s; animation-delay: -1.9s; }
+  .aq-ld-bubbles span:nth-child(10) { left: 95%; width: 15px; height: 15px; animation-duration: 7.0s; animation-delay: -3.6s; filter: blur(1.1px); opacity: 0.68; }
+  @keyframes aqBubbleFloat { 0% { transform: translateY(0) translateX(0) scale(1.04, 0.96); opacity: 0; } 10% { opacity: 0.9; } 35% { transform: translateY(-28vh) translateX(12px) scale(0.96, 1.04); } 65% { transform: translateY(-54vh) translateX(-10px) scale(1.03, 0.97); opacity: 0.82; } 100% { transform: translateY(-86vh) translateX(16px) scale(0.95, 1.05); opacity: 0; } }
   .aq-ld-card { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px 32px; border-radius: 18px; background: rgba(6,16,28,0.62); border: 1px solid rgba(212,169,74,0.48); box-shadow: 0 20px 60px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,245,214,0.18); backdrop-filter: blur(8px); width: min(360px, 86%); text-align: center; }
   .aq-ld-crest { width: 58px; height: 58px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 28px; background: radial-gradient(circle at 35% 30%, rgba(253,230,138,0.28), rgba(14,116,144,0.22)); border: 2px solid rgba(212,169,74,0.72); box-shadow: 0 0 26px rgba(56,189,248,0.32), 0 0 14px rgba(250,204,21,0.22); animation: aqCrestPulse 2.4s ease-in-out infinite; }
   @keyframes aqCrestPulse { 0%, 100% { transform: scale(1); box-shadow: 0 0 20px rgba(56,189,248,0.28), 0 0 10px rgba(250,204,21,0.18); } 50% { transform: scale(1.06); box-shadow: 0 0 34px rgba(125,211,252,0.52), 0 0 18px rgba(250,204,21,0.38); } }
@@ -1505,18 +1516,9 @@ const ARCADE_HTML = `<!doctype html>
   #aq-ld-meta { font-size: 11px; color: #cbd5e1; letter-spacing: 0.02em; min-height: 16px; }
   .aq-portal-label { border-color: rgba(253,224,71,0.85); background: rgba(20,38,52,0.92); transition: transform 0.15s ease, box-shadow 0.2s ease, background 0.2s ease; }
   .aq-portal-label:hover, .aq-portal-label.near { background: rgba(14,88,112,0.96); box-shadow: 0 0 18px rgba(103,232,249,0.65), 0 0 6px rgba(253,224,71,0.55); }
-  /* ── 統一多媒體載入過場（全遊戲／島嶼與水族館同級視覺）── */
-  .arcade-veil { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--av-bg, radial-gradient(ellipse at 50% 18%, #0f3a56 0%, #091d2f 48%, #040c14 100%)); color: #f6ead4; z-index: 25; font-size: 14px; overflow: hidden; opacity: 1; transform: scale(1); transition: opacity 0.55s ease, transform 0.55s ease; }
+  /* ── 統一載入卡片架構 ＋ 4 大世界專屬動態背景（絕不套用同一套泡泡）── */
+  .arcade-veil { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: var(--av-bg, #071017); color: #f6ead4; z-index: 25; font-size: 14px; overflow: hidden; opacity: 1; transform: scale(1); transition: opacity 0.55s ease, transform 0.55s ease; }
   .arcade-veil.av-done { opacity: 0; transform: scale(1.03); pointer-events: none; }
-  .av-rays { position: absolute; inset: -20%; background: conic-gradient(from 180deg at 50% 0%, transparent 0deg, var(--av-ray1, rgba(125,211,252,0.12)) 12deg, transparent 26deg, var(--av-ray2, rgba(253,230,138,0.10)) 40deg, transparent 58deg, var(--av-ray1, rgba(56,189,248,0.11)) 76deg, transparent 98deg); animation: aqRayDrift 9s ease-in-out infinite alternate; pointer-events: none; filter: blur(12px); }
-  .av-bubbles { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-  .av-bubbles span { position: absolute; bottom: -20px; width: 10px; height: 10px; border-radius: 50%; background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.72), var(--av-ray1, rgba(125,211,252,0.16))); border: 1px solid rgba(255,255,255,0.28); animation: aqBubbleRise 6s linear infinite; }
-  .av-bubbles span:nth-child(1) { left: 14%; width: 12px; height: 12px; animation-duration: 5.8s; animation-delay: -1.1s; }
-  .av-bubbles span:nth-child(2) { left: 28%; width: 8px; height: 8px; animation-duration: 4.9s; animation-delay: -3.2s; }
-  .av-bubbles span:nth-child(3) { left: 46%; width: 14px; height: 14px; animation-duration: 7.2s; animation-delay: -0.4s; }
-  .av-bubbles span:nth-child(4) { left: 64%; width: 9px; height: 9px; animation-duration: 5.4s; animation-delay: -2.6s; }
-  .av-bubbles span:nth-child(5) { left: 79%; width: 13px; height: 13px; animation-duration: 6.5s; animation-delay: -4.1s; }
-  .av-bubbles span:nth-child(6) { left: 90%; width: 7px; height: 7px; animation-duration: 4.6s; animation-delay: -1.8s; }
   .av-card { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px 32px; border-radius: 18px; background: rgba(6,16,28,0.62); border: 1px solid var(--av-border, rgba(212,169,74,0.48)); box-shadow: 0 20px 60px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,245,214,0.16); backdrop-filter: blur(8px); width: min(360px, 86%); text-align: center; }
   .av-crest { width: 58px; height: 58px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 28px; background: radial-gradient(circle at 35% 30%, var(--av-ray2, rgba(253,230,138,0.28)), var(--av-ray1, rgba(14,116,144,0.22))); border: 2px solid var(--av-border, rgba(212,169,74,0.72)); box-shadow: 0 0 26px var(--av-glow, rgba(56,189,248,0.32)); animation: aqCrestPulse 2.4s ease-in-out infinite; }
   .av-title { font-size: 16px; font-weight: 800; letter-spacing: 0.06em; color: var(--av-title, #fde68a); text-shadow: 0 2px 10px rgba(0,0,0,0.45); }
@@ -1524,10 +1526,80 @@ const ARCADE_HTML = `<!doctype html>
   .av-bar { width: 100%; height: 8px; border-radius: 999px; background: rgba(15,23,42,0.85); border: 1px solid var(--av-border, rgba(212,169,74,0.42)); overflow: hidden; box-shadow: inset 0 1px 4px rgba(0,0,0,0.6); }
   .av-fill { width: 8%; height: 100%; border-radius: 999px; background: var(--av-bar, linear-gradient(90deg, #0ea5e9 0%, #67e8f9 55%, #fde68a 100%)); box-shadow: 0 0 12px var(--av-glow, rgba(103,232,249,0.55)); transition: width 0.28s ease; }
   .av-meta { font-size: 11px; color: #cbd5e1; letter-spacing: 0.02em; min-height: 16px; }
-  .av-island { --av-bg: radial-gradient(ellipse at 50% 18%, #134e4a 0%, #0b2633 50%, #051118 100%); --av-ray1: rgba(52,211,153,0.13); --av-ray2: rgba(253,224,71,0.12); --av-border: rgba(234,179,8,0.52); --av-title: #fef08a; --av-bar: linear-gradient(90deg, #10b981 0%, #34d399 50%, #fde047 100%); --av-glow: rgba(52,211,153,0.42); }
-  .av-race { --av-bg: radial-gradient(ellipse at 50% 18%, #3b1116 0%, #161822 52%, #07090f 100%); --av-ray1: rgba(248,113,113,0.14); --av-ray2: rgba(251,191,36,0.11); --av-border: rgba(248,113,113,0.52); --av-title: #fde68a; --av-bar: linear-gradient(90deg, #dc2626 0%, #f97316 55%, #facc15 100%); --av-glow: rgba(248,113,113,0.45); }
-  .av-tetris { --av-bg: radial-gradient(ellipse at 50% 18%, #1e1b4b 0%, #0c1428 50%, #040711 100%); --av-ray1: rgba(34,211,238,0.14); --av-ray2: rgba(192,132,252,0.12); --av-border: rgba(56,189,248,0.52); --av-title: #bae6fd; --av-bar: linear-gradient(90deg, #2563eb 0%, #22d3ee 52%, #c084fc 100%); --av-glow: rgba(34,211,238,0.48); }
-  .av-metal { --av-bg: radial-gradient(ellipse at 50% 18%, #3b2f16 0%, #191d24 52%, #090b10 100%); --av-ray1: rgba(251,191,36,0.14); --av-ray2: rgba(249,115,22,0.11); --av-border: rgba(245,158,11,0.56); --av-title: #fde047; --av-bar: linear-gradient(90deg, #b45309 0%, #f59e0b 55%, #fef08a 100%); --av-glow: rgba(245,158,11,0.45); }
+  /* 1. 幸運群島：晴空海風、金色太陽暈、飄浮雲層與暖金微光花粉 */
+  .av-island { --av-bg: linear-gradient(180deg, #1b6b8f 0%, #2b8ca0 42%, #155c57 74%, #0d3a39 100%); --av-ray1: rgba(52,211,153,0.18); --av-ray2: rgba(253,224,71,0.22); --av-border: rgba(234,179,8,0.58); --av-title: #fef08a; --av-bar: linear-gradient(90deg, #10b981 0%, #34d399 50%, #fde047 100%); --av-glow: rgba(253,224,71,0.38); }
+  .av-isl-sun { position: absolute; top: -10%; right: 12%; width: 320px; height: 320px; border-radius: 50%; background: radial-gradient(circle, rgba(255,250,214,0.65) 0%, rgba(253,224,71,0.24) 38%, transparent 72%); filter: blur(10px); pointer-events: none; animation: islSunPulse 5.5s ease-in-out infinite alternate; }
+  @keyframes islSunPulse { 0% { transform: scale(0.95); opacity: 0.78; } 100% { transform: scale(1.08); opacity: 1; } }
+  .av-isl-clouds { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .av-isl-clouds span { position: absolute; border-radius: 999px; background: radial-gradient(ellipse at 50% 60%, rgba(255,253,245,0.42), rgba(255,253,245,0.08) 72%, transparent 100%); filter: blur(14px); animation: islCloudDrift 26s linear infinite; }
+  .av-isl-clouds span:nth-child(1) { top: 14%; left: -24%; width: 340px; height: 96px; animation-duration: 28s; }
+  .av-isl-clouds span:nth-child(2) { top: 34%; left: -18%; width: 260px; height: 74px; animation-duration: 34s; animation-delay: -12s; }
+  .av-isl-clouds span:nth-child(3) { top: 62%; left: -22%; width: 420px; height: 84px; animation-duration: 30s; animation-delay: -6s; opacity: 0.6; }
+  @keyframes islCloudDrift { 0% { transform: translateX(0); } 100% { transform: translateX(150vw); } }
+  .av-isl-motes { position: absolute; inset: 0; pointer-events: none; }
+  .av-isl-motes span { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: #fef08a; box-shadow: 0 0 10px rgba(254,240,138,0.9); animation: islMoteDrift 7s ease-in-out infinite; }
+  .av-isl-motes span:nth-child(1) { left: 16%; top: 72%; animation-delay: -0.5s; }
+  .av-isl-motes span:nth-child(2) { left: 32%; top: 48%; animation-delay: -2.1s; }
+  .av-isl-motes span:nth-child(3) { left: 68%; top: 64%; animation-delay: -3.4s; }
+  .av-isl-motes span:nth-child(4) { left: 82%; top: 38%; animation-delay: -1.6s; }
+  .av-isl-motes span:nth-child(5) { left: 52%; top: 78%; animation-delay: -4.2s; }
+  @keyframes islMoteDrift { 0%, 100% { transform: translate(0, 0) scale(0.7); opacity: 0.2; } 50% { transform: translate(22px, -36px) scale(1.25); opacity: 0.95; } }
+  /* 2. 城市競速 GT3：暗夜賽道透視網格 + 高速尾燈／頭燈流光線 */
+  .av-race { --av-bg: radial-gradient(ellipse at 50% 60%, #2a1219 0%, #10131c 56%, #05070c 100%); --av-ray1: rgba(248,113,113,0.18); --av-ray2: rgba(251,191,36,0.15); --av-border: rgba(248,113,113,0.56); --av-title: #fde68a; --av-bar: linear-gradient(90deg, #dc2626 0%, #f97316 55%, #facc15 100%); --av-glow: rgba(248,113,113,0.45); }
+  .av-race-grid { position: absolute; left: -20%; right: -20%; bottom: -8%; height: 52%; pointer-events: none; background: linear-gradient(90deg, rgba(248,113,113,0.14) 1px, transparent 1px), linear-gradient(0deg, rgba(251,191,36,0.16) 1px, transparent 1px); background-size: 64px 36px; transform: perspective(360px) rotateX(68deg); transform-origin: center bottom; mask-image: linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.85) 65%); -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.85) 65%); animation: raceGridMove 1.1s linear infinite; }
+  @keyframes raceGridMove { 0% { background-position: 0 0; } 100% { background-position: 0 36px; } }
+  .av-race-streaks { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .av-race-streaks span { position: absolute; left: -40%; height: 3px; border-radius: 999px; filter: blur(1px); animation: raceStreak 1.9s linear infinite; }
+  .av-race-streaks span:nth-child(1) { top: 18%; width: 220px; background: linear-gradient(90deg, transparent, #ef4444, #fde68a); animation-duration: 1.7s; animation-delay: -0.3s; }
+  .av-race-streaks span:nth-child(2) { top: 32%; width: 300px; background: linear-gradient(90deg, transparent, #f97316, #fff); animation-duration: 2.2s; animation-delay: -1.1s; }
+  .av-race-streaks span:nth-child(3) { top: 52%; width: 260px; background: linear-gradient(90deg, transparent, #ef4444, #fca5a5); animation-duration: 1.5s; animation-delay: -0.8s; }
+  .av-race-streaks span:nth-child(4) { top: 68%; width: 340px; background: linear-gradient(90deg, transparent, #38bdf8, #e0f2fe); animation-duration: 2.4s; animation-delay: -1.6s; }
+  .av-race-streaks span:nth-child(5) { top: 82%; width: 200px; background: linear-gradient(90deg, transparent, #facc15, #fff); animation-duration: 1.6s; animation-delay: -0.5s; }
+  .av-race-streaks span:nth-child(6) { top: 44%; width: 180px; background: linear-gradient(90deg, transparent, #dc2626, #fbbf24); animation-duration: 2.0s; animation-delay: -1.4s; }
+  @keyframes raceStreak { 0% { transform: translateX(0); opacity: 0; } 18% { opacity: 0.92; } 82% { opacity: 0.85; } 100% { transform: translateX(180vw); opacity: 0; } }
+  /* 3. 方塊 Effect · Synesthesia：星際極光、緩慢旋轉稜鏡方塊與音畫頻譜條 */
+  .av-tetris { --av-bg: radial-gradient(ellipse at 30% 20%, #312e81 0%, #0e1630 48%, #040711 100%); --av-ray1: rgba(34,211,238,0.18); --av-ray2: rgba(192,132,252,0.18); --av-border: rgba(56,189,248,0.56); --av-title: #bae6fd; --av-bar: linear-gradient(90deg, #2563eb 0%, #22d3ee 52%, #c084fc 100%); --av-glow: rgba(34,211,238,0.48); }
+  .av-tet-shards { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .av-tet-shards span { position: absolute; border-radius: 6px; border: 1.5px solid rgba(103,232,249,0.5); background: linear-gradient(135deg, rgba(34,211,238,0.14), rgba(192,132,252,0.10)); box-shadow: 0 0 18px rgba(34,211,238,0.22); animation: tetShardSpin 12s linear infinite; }
+  .av-tet-shards span:nth-child(1) { left: 10%; top: 18%; width: 38px; height: 38px; animation-duration: 14s; }
+  .av-tet-shards span:nth-child(2) { left: 82%; top: 22%; width: 48px; height: 48px; border-color: rgba(192,132,252,0.52); animation-duration: 18s; animation-direction: reverse; }
+  .av-tet-shards span:nth-child(3) { left: 22%; top: 68%; width: 28px; height: 28px; animation-duration: 11s; animation-delay: -3s; }
+  .av-tet-shards span:nth-child(4) { left: 74%; top: 64%; width: 34px; height: 34px; border-color: rgba(129,140,248,0.55); animation-duration: 15s; animation-delay: -6s; }
+  .av-tet-shards span:nth-child(5) { left: 48%; top: 10%; width: 26px; height: 26px; animation-duration: 13s; animation-delay: -2s; }
+  .av-tet-shards span:nth-child(6) { left: 58%; top: 76%; width: 42px; height: 42px; border-color: rgba(56,189,248,0.45); animation-duration: 17s; animation-delay: -8s; }
+  @keyframes tetShardSpin { 0% { transform: rotate(0deg) translateY(0); } 50% { transform: rotate(180deg) translateY(-16px); } 100% { transform: rotate(360deg) translateY(0); } }
+  .av-tet-eq { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); display: flex; align-items: flex-end; gap: 10px; height: 78px; padding: 0 24px; pointer-events: none; opacity: 0.48; }
+  .av-tet-eq span { width: 10px; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, #67e8f9, #6366f1 65%, transparent); animation: tetEqPulse 1.1s ease-in-out infinite alternate; }
+  .av-tet-eq span:nth-child(2n) { background: linear-gradient(180deg, #d8b4fe, #22d3ee 65%, transparent); animation-duration: 0.85s; }
+  .av-tet-eq span:nth-child(1) { height: 24px; animation-delay: -0.1s; }
+  .av-tet-eq span:nth-child(2) { height: 48px; animation-delay: -0.4s; }
+  .av-tet-eq span:nth-child(3) { height: 34px; animation-delay: -0.7s; }
+  .av-tet-eq span:nth-child(4) { height: 62px; animation-delay: -0.2s; }
+  .av-tet-eq span:nth-child(5) { height: 44px; animation-delay: -0.9s; }
+  .av-tet-eq span:nth-child(6) { height: 70px; animation-delay: -0.5s; }
+  .av-tet-eq span:nth-child(7) { height: 52px; animation-delay: -0.3s; }
+  .av-tet-eq span:nth-child(8) { height: 36px; animation-delay: -0.8s; }
+  .av-tet-eq span:nth-child(9) { height: 58px; animation-delay: -0.6s; }
+  .av-tet-eq span:nth-child(10) { height: 30px; animation-delay: -0.25s; }
+  .av-tet-eq span:nth-child(11) { height: 46px; animation-delay: -0.55s; }
+  .av-tet-eq span:nth-child(12) { height: 28px; animation-delay: -0.95s; }
+  @keyframes tetEqPulse { 0% { transform: scaleY(0.32); } 100% { transform: scaleY(1); } }
+  /* 4. 鋼鐵突擊 IRON SQUAD：戰術掃描線、雷達掃描圈與斜飛戰場火星 */
+  .av-metal { --av-bg: radial-gradient(ellipse at 50% 45%, #322a1b 0%, #171a20 55%, #080a0d 100%); --av-ray1: rgba(251,191,36,0.16); --av-ray2: rgba(249,115,22,0.15); --av-border: rgba(245,158,11,0.58); --av-title: #fde047; --av-bar: linear-gradient(90deg, #b45309 0%, #f59e0b 55%, #fef08a 100%); --av-glow: rgba(245,158,11,0.45); }
+  .av-metal-grid { position: absolute; inset: 0; pointer-events: none; background: repeating-linear-gradient(0deg, rgba(245,158,11,0.05) 0 1px, transparent 1px 28px), repeating-linear-gradient(90deg, rgba(245,158,11,0.04) 0 1px, transparent 1px 28px); }
+  .av-metal-radar { position: absolute; width: 420px; height: 420px; border-radius: 50%; border: 1px solid rgba(251,191,36,0.22); box-shadow: inset 0 0 0 58px transparent, inset 0 0 0 59px rgba(251,191,36,0.14), inset 0 0 0 116px transparent, inset 0 0 0 117px rgba(251,191,36,0.10); background: conic-gradient(from 0deg, rgba(245,158,11,0.22) 0deg, transparent 58deg, transparent 360deg); pointer-events: none; animation: metalRadarSpin 4.2s linear infinite; }
+  @keyframes metalRadarSpin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+  .av-metal-sparks { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+  .av-metal-sparks span { position: absolute; bottom: -10px; width: 4px; height: 4px; border-radius: 50%; background: #fde047; box-shadow: 0 0 8px #f97316, 0 0 14px #ef4444; animation: metalSparkRise 3.2s linear infinite; }
+  .av-metal-sparks span:nth-child(1) { left: 14%; animation-duration: 2.8s; animation-delay: -0.4s; }
+  .av-metal-sparks span:nth-child(2) { left: 26%; animation-duration: 3.4s; animation-delay: -1.8s; }
+  .av-metal-sparks span:nth-child(3) { left: 39%; animation-duration: 2.6s; animation-delay: -0.9s; }
+  .av-metal-sparks span:nth-child(4) { left: 54%; animation-duration: 3.1s; animation-delay: -2.2s; }
+  .av-metal-sparks span:nth-child(5) { left: 66%; animation-duration: 2.9s; animation-delay: -1.2s; }
+  .av-metal-sparks span:nth-child(6) { left: 77%; animation-duration: 3.6s; animation-delay: -0.6s; }
+  .av-metal-sparks span:nth-child(7) { left: 86%; animation-duration: 2.5s; animation-delay: -1.5s; }
+  .av-metal-sparks span:nth-child(8) { left: 46%; animation-duration: 3.3s; animation-delay: -2.7s; }
+  @keyframes metalSparkRise { 0% { transform: translate(0, 0) scale(1); opacity: 0; } 15% { opacity: 1; } 100% { transform: translate(65px, -78vh) scale(0.35); opacity: 0; } }
   .aq-hud-top { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; z-index: 10; pointer-events: none; flex-wrap: wrap; }
   .aq-pill { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; background: rgba(7,16,23,0.72); border: 1px solid rgba(125,211,252,0.28); color: #e0f2fe; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; }
   .aq-hud-bot { position: absolute; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; padding: 5px 8px; background: rgba(7,16,23,0.82); border: 1px solid rgba(125,211,252,0.28); border-radius: 999px; z-index: 10; max-width: calc(100% - 16px); flex-wrap: nowrap; overflow-x: auto; justify-content: center; }
@@ -1829,8 +1901,9 @@ const ARCADE_HTML = `<!doctype html>
         <div id="isl-shop-list"></div>
       </div>
       <div id="isl-loading" class="arcade-veil av-island">
-        <div class="av-rays"></div>
-        <div class="av-bubbles"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="av-isl-sun"></div>
+        <div class="av-isl-clouds"><span></span><span></span><span></span></div>
+        <div class="av-isl-motes"><span></span><span></span><span></span><span></span><span></span></div>
         <div class="av-card">
           <div class="av-crest">🏝️</div>
           <div class="av-title">幸運群島 3D 世界</div>
@@ -2041,8 +2114,8 @@ const ARCADE_HTML = `<!doctype html>
         </aside>
       </div>
       <div id="tet-loading" class="arcade-veil av-tetris">
-        <div class="av-rays"></div>
-        <div class="av-bubbles"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="av-tet-shards"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="av-tet-eq"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
         <div class="av-card">
           <div class="av-crest">✨</div>
           <div class="av-title">方塊 Effect · Synesthesia</div>
@@ -2134,8 +2207,8 @@ const ARCADE_HTML = `<!doctype html>
         </div>
       </div>
       <div id="race-loading" class="arcade-veil av-race">
-        <div class="av-rays"></div>
-        <div class="av-bubbles"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="av-race-grid"></div>
+        <div class="av-race-streaks"><span></span><span></span><span></span><span></span><span></span><span></span></div>
         <div class="av-card">
           <div class="av-crest">🏎️</div>
           <div class="av-title">城市競速 GT3</div>
@@ -2206,8 +2279,9 @@ const ARCADE_HTML = `<!doctype html>
       </div>
       <div id="metal-result" class="metal-result hidden" role="dialog" aria-label="任務結算"></div>
       <div id="metal-loading" class="arcade-veil av-metal">
-        <div class="av-rays"></div>
-        <div class="av-bubbles"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="av-metal-grid"></div>
+        <div class="av-metal-radar"></div>
+        <div class="av-metal-sparks"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
         <div class="av-card">
           <div class="av-crest">🪖</div>
           <div class="av-title">鋼鐵突擊 IRON SQUAD</div>
@@ -2269,8 +2343,10 @@ const ARCADE_HTML = `<!doctype html>
       <div id="aq-stage"></div>
       <div id="aq-hall-labels"></div>
       <div id="aq-loading">
+        <div class="aq-ld-surface"></div>
+        <div class="aq-ld-caustics"></div>
         <div class="aq-ld-rays"></div>
-        <div class="aq-ld-bubbles"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <div class="aq-ld-bubbles"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
         <div class="aq-ld-card">
           <div class="aq-ld-crest">🔱</div>
           <div class="aq-ld-title">波塞頓巴洛克海洋博物館</div>
