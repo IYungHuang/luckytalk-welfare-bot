@@ -3857,6 +3857,9 @@ const AQUARIUM_ASSET_FILES = new Map<string, { file: string; contentType: string
 	['fish-discus', { file: 'fish_discus.bin', contentType: 'model/gltf-binary' }],
 	['fish-golden-tuna', { file: 'fish_golden_tuna.bin', contentType: 'model/gltf-binary' }],
 	['fish-treasure-dragon', { file: 'fish_treasure_dragon.bin', contentType: 'model/gltf-binary' }],
+	['inv-moon-jellyfish', { file: 'inverts/moon_jellyfish.bin', contentType: 'model/gltf-binary' }],
+	['inv-pink-jellyfish', { file: 'inverts/pink_jellyfish.bin', contentType: 'model/gltf-binary' }],
+	['inv-box-jellyfish', { file: 'inverts/box_jellyfish.bin', contentType: 'model/gltf-binary' }],
 ])
 const aquariumStaticAssetCache = new Map<string, { asset: StaticAsset; contentType: string }>()
 function getAquariumStaticAsset(

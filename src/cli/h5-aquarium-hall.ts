@@ -847,6 +847,12 @@ export const AQUARIUM_HALL_JS = String.raw`
         continue
       }
 
+      // 北側 120° 落地式水母牆區域（bay 7..11）不擺壁龕／金框／壁燈，避免穿過水母牆背板
+      if (i >= 7 && i <= 11) {
+        hallScene.add(bay)
+        continue
+      }
+
       // 護牆板鑲金框線
       const dadoFrame = new THREE.Mesh(dadoFrameGeo, goldMat)
       dadoFrame.position.set(0, 1.20, 0.04)
@@ -1066,6 +1072,570 @@ export const AQUARIUM_HALL_JS = String.raw`
 
       hallScene.add(colGrp)
     }
+
+    // ── 波塞頓正後方：120°（1/3 圓牆）落地式經典冷光水母巨幕牆 ──
+    const JWALL_THETA_START = Math.PI - Math.PI / 3
+    const JWALL_THETA_LEN = (Math.PI * 2) / 3
+    const JWALL_R_FRONT = 13.72
+    const JWALL_R_BACK = 15.18
+    const JWALL_Y_BOT = 0.35
+    const JWALL_Y_TOP = 8.15
+    const JWALL_H = JWALL_Y_TOP - JWALL_Y_BOT
+    const JWALL_Y_MID = (JWALL_Y_BOT + JWALL_Y_TOP) * 0.5
+    const jellyWallGroup = new THREE.Group()
+    hallScene.add(jellyWallGroup)
+
+    // 經典深海靛藍冷光背板（動態體積光束＋焦散波紋＋隨日／黃昏／夜色溫微調，零新增動態光源）
+    const jellyBackMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uDayMix: { value: 1.0 },
+      },
+      vertexShader: [
+        'varying vec2 vUv;',
+        'void main() {',
+        '  vUv = uv;',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform float uTime;',
+        'uniform float uDayMix;',
+        'varying vec2 vUv;',
+        'float jCaustic(vec2 p, float t) {',
+        '  float w1 = sin(p.x * 1.4 + t * 0.55 + sin(p.y * 1.1 - t * 0.35));',
+        '  float w2 = sin(p.x * 2.2 - t * 0.42 + cos(p.y * 1.7 + t * 0.48));',
+        '  float w3 = sin((p.x + p.y) * 1.8 + t * 0.31);',
+        '  return pow(clamp(1.0 - abs(w1 + w2 * 0.7 + w3 * 0.5) * 0.42, 0.0, 1.0), 4.0);',
+        '}',
+        'void main() {',
+        '  float h = clamp(vUv.y, 0.0, 1.0);',
+        '  float dm = clamp(uDayMix, 0.0, 1.0);',
+        '  vec3 deepBot = mix(vec3(0.002, 0.014, 0.068), vec3(0.005, 0.028, 0.098), dm);',
+        '  vec3 midBlue = mix(vec3(0.006, 0.056, 0.195), vec3(0.012, 0.090, 0.245), dm);',
+        '  vec3 topCyan = mix(vec3(0.020, 0.175, 0.385), vec3(0.036, 0.235, 0.445), dm);',
+        '  vec3 col = mix(deepBot, midBlue, smoothstep(0.0, 0.56, h));',
+        '  col = mix(col, topCyan, pow(h, 1.55));',
+        '  // 多層斜射冷光水下體積光束（Volumetric God-Rays）',
+        '  float slant = vUv.x * 18.0 + (1.0 - h) * 2.6;',
+        '  float cur1 = pow(0.5 + 0.5 * sin(slant * 1.05 + uTime * 0.26), 5.0);',
+        '  float cur2 = pow(0.5 + 0.5 * sin(slant * 1.95 - uTime * 0.19 + 1.4), 6.0);',
+        '  float cur3 = pow(0.5 + 0.5 * sin(slant * 3.10 + uTime * 0.15 + 2.8), 7.0);',
+        '  float edgeVignette = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);',
+        '  float rayFade = smoothstep(0.08, 0.96, h) * (0.45 + 0.55 * edgeVignette);',
+        '  vec3 rayCol = mix(vec3(0.06, 0.32, 0.62), vec3(0.10, 0.40, 0.64), dm);',
+        '  col += rayCol * (cur1 * 0.52 + cur2 * 0.34 + cur3 * 0.20) * rayFade;',
+        '  // 背板細緻波動焦散紋理',
+        '  float cBack = jCaustic(vec2(vUv.x * 22.0, h * 9.0), uTime * 0.85);',
+        '  col += vec3(0.06, 0.24, 0.42) * cBack * smoothstep(0.15, 0.95, h) * 0.26;',
+        '  // 頂部冷光折射亮緣與底部幽藍反光',
+        '  float rimGlow = exp(-pow((h - 0.985) * 13.0, 2.0));',
+        '  float surfShimmer = 0.84 + 0.16 * sin(vUv.x * 38.0 + uTime * 1.65);',
+        '  col += vec3(0.16, 0.58, 0.90) * rimGlow * 0.72 * surfShimmer;',
+        '  float botGlow = exp(-pow((h - 0.025) * 11.0, 2.0));',
+        '  col += vec3(0.03, 0.16, 0.34) * botGlow * 0.34;',
+        '  // 微幅深海兩端景深漸暗（凸顯中央巨幕立體感）',
+        '  col *= 0.80 + 0.20 * edgeVignette;',
+        '  float lum = mix(1.18, 0.94, dm);',
+        '  gl_FragColor = vec4(col * lum, 1.0);',
+        '}',
+      ].join('\n'),
+      side: THREE.BackSide,
+      toneMapped: true,
+    })
+    const jBackMesh = new THREE.Mesh(
+      markShared(
+        new THREE.CylinderGeometry(JWALL_R_BACK, JWALL_R_BACK, JWALL_H, 64, 1, true, JWALL_THETA_START, JWALL_THETA_LEN)
+      ),
+      jellyBackMat
+    )
+    jBackMesh.position.y = JWALL_Y_MID
+    jellyWallGroup.add(jBackMesh)
+
+    // 底部細膩深海細砂墊層（自訂動態水下焦散 Shader）
+    const jFloorFixedGeo = markShared(new THREE.BufferGeometry())
+    {
+      const segs = 56
+      const posArr = []
+      const uvArr = []
+      const idxArr = []
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs
+        const th = JWALL_THETA_START + u * JWALL_THETA_LEN
+        const s = Math.sin(th), c = Math.cos(th)
+        posArr.push(s * JWALL_R_FRONT, JWALL_Y_BOT + 0.01, c * JWALL_R_FRONT)
+        uvArr.push(u, 0)
+        posArr.push(s * JWALL_R_BACK, JWALL_Y_BOT + 0.01, c * JWALL_R_BACK)
+        uvArr.push(u, 1)
+        if (i < segs) {
+          const a = i * 2
+          idxArr.push(a, a + 2, a + 1, a + 1, a + 2, a + 3)
+        }
+      }
+      jFloorFixedGeo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3))
+      jFloorFixedGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2))
+      jFloorFixedGeo.setIndex(idxArr)
+      jFloorFixedGeo.computeVertexNormals()
+    }
+    const jFloorMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 }, uDayMix: { value: 1.0 } },
+      vertexShader: [
+        'varying vec2 vUv;',
+        'void main() {',
+        '  vUv = uv;',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform float uTime, uDayMix;',
+        'varying vec2 vUv;',
+        'void main() {',
+        '  vec2 p = vec2(vUv.x * 28.0, vUv.y * 3.8);',
+        '  float a = sin(p.x * 1.3 + uTime * 0.85 + sin(p.y * 2.1 - uTime * 0.6));',
+        '  float b = sin(p.x * 1.9 - uTime * 0.62 + cos(p.y * 2.7 + uTime * 0.72));',
+        '  float c = pow(clamp(1.0 - abs(a + b) * 0.48, 0.0, 1.0), 4.5);',
+        '  float d = pow(clamp(1.0 - abs(sin((p.x - p.y) * 1.7 + uTime * 0.55)), 0.0, 1.0), 5.0);',
+        '  vec3 baseSand = mix(vec3(0.014, 0.048, 0.115), vec3(0.025, 0.075, 0.145), vUv.y);',
+        '  vec3 causCol = vec3(0.16, 0.56, 0.86) * (c * 0.68 + d * 0.34);',
+        '  float edgeFade = smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.76, vUv.y);',
+        '  vec3 col = baseSand + causCol * (0.45 + 0.55 * edgeFade) * mix(1.18, 0.88, clamp(uDayMix, 0.0, 1.0));',
+        '  gl_FragColor = vec4(col, 1.0);',
+        '}',
+      ].join('\n'),
+      side: THREE.DoubleSide,
+    })
+    jellyWallGroup.add(new THREE.Mesh(jFloorFixedGeo, jFloorMat))
+
+    // 頂部動態波光水面（從大廳仰望水母牆頂端可見波光粼粼折射天花板）
+    const jTopWaterGeo = markShared(new THREE.BufferGeometry())
+    {
+      const segs = 56
+      const posArr = []
+      const uvArr = []
+      const idxArr = []
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs
+        const th = JWALL_THETA_START + u * JWALL_THETA_LEN
+        const s = Math.sin(th), c = Math.cos(th)
+        posArr.push(s * JWALL_R_FRONT, JWALL_Y_TOP - 0.08, c * JWALL_R_FRONT)
+        uvArr.push(u, 0)
+        posArr.push(s * JWALL_R_BACK, JWALL_Y_TOP - 0.08, c * JWALL_R_BACK)
+        uvArr.push(u, 1)
+        if (i < segs) {
+          const a = i * 2
+          idxArr.push(a, a + 1, a + 2, a + 1, a + 3, a + 2)
+        }
+      }
+      jTopWaterGeo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3))
+      jTopWaterGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2))
+      jTopWaterGeo.setIndex(idxArr)
+      jTopWaterGeo.computeVertexNormals()
+    }
+    const jTopWaterMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 } },
+      vertexShader: [
+        'uniform float uTime;',
+        'varying vec2 vUv;',
+        'varying float vWave;',
+        'void main() {',
+        '  vUv = uv;',
+        '  vec3 p = position;',
+        '  float w = sin(uv.x * 46.0 + uTime * 1.45) * 0.022 + cos(uv.y * 12.0 - uTime * 1.1) * 0.018;',
+        '  p.y += w;',
+        '  vWave = w;',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform float uTime;',
+        'varying vec2 vUv;',
+        'varying float vWave;',
+        'void main() {',
+        '  float r1 = pow(0.5 + 0.5 * sin(vUv.x * 54.0 + uTime * 1.8 + vUv.y * 10.0), 4.0);',
+        '  float r2 = pow(0.5 + 0.5 * sin(vUv.x * 32.0 - uTime * 1.35 + vUv.y * 16.0), 5.0);',
+        '  vec3 col = mix(vec3(0.08, 0.42, 0.68), vec3(0.68, 0.94, 1.0), clamp(r1 * 0.6 + r2 * 0.45, 0.0, 1.0));',
+        '  float alpha = clamp(0.40 + r1 * 0.25 + r2 * 0.18 + vWave * 3.0, 0.28, 0.85);',
+        '  gl_FragColor = vec4(col, alpha);',
+        '}',
+      ].join('\n'),
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+    jellyWallGroup.add(new THREE.Mesh(jTopWaterGeo, jTopWaterMat))
+
+    // 落地式低矮黑金大理石踢腳底座＋頂部暖金壓條＋隱藏冷光燈帶
+    const makeArcBoxBand = (rIn, rOut, y0, y1, mat) => {
+      const segs = 56
+      const pos = []
+      const idx = []
+      for (let i = 0; i <= segs; i++) {
+        const th = JWALL_THETA_START + (i / segs) * JWALL_THETA_LEN
+        const s = Math.sin(th), c = Math.cos(th)
+        pos.push(s * rIn, y0, c * rIn)
+        pos.push(s * rIn, y1, c * rIn)
+        pos.push(s * rOut, y1, c * rOut)
+        pos.push(s * rOut, y0, c * rOut)
+        if (i < segs) {
+          const b = i * 4, n = b + 4
+          // front face (facing hall center)
+          idx.push(b, b + 1, n, b + 1, n + 1, n)
+          // top face
+          idx.push(b + 1, b + 2, n + 1, b + 2, n + 2, n + 1)
+          // bottom face
+          idx.push(b + 3, b, n + 3, b, n, n + 3)
+        }
+      }
+      const g = markShared(new THREE.BufferGeometry())
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+      g.setIndex(idx)
+      g.computeVertexNormals()
+      const m = new THREE.Mesh(g, mat)
+      m.receiveShadow = true
+      return m
+    }
+    jellyWallGroup.add(makeArcBoxBand(JWALL_R_FRONT - 0.10, JWALL_R_BACK + 0.08, 0.0, JWALL_Y_BOT, portoroMat))
+    jellyWallGroup.add(makeArcBoxBand(JWALL_R_FRONT - 0.13, JWALL_R_FRONT + 0.08, JWALL_Y_BOT - 0.04, JWALL_Y_BOT + 0.03, goldMat))
+    jellyWallGroup.add(makeArcBoxBand(JWALL_R_FRONT - 0.14, JWALL_R_BACK + 0.10, JWALL_Y_TOP, JWALL_Y_TOP + 0.42, portoroMat))
+    jellyWallGroup.add(makeArcBoxBand(JWALL_R_FRONT - 0.17, JWALL_R_FRONT + 0.06, JWALL_Y_TOP - 0.05, JWALL_Y_TOP + 0.06, goldMat))
+
+    const jColdLedMat = new THREE.MeshBasicMaterial({ color: 0x7dd3fc })
+    const jLedTop = makeArcBoxBand(JWALL_R_FRONT + 0.04, JWALL_R_FRONT + 0.22, JWALL_Y_TOP - 0.06, JWALL_Y_TOP, jColdLedMat)
+    jellyWallGroup.add(jLedTop)
+
+    // 兩端封板與兩條細長暖金垂直分格框（三連幅全景）
+    const endCapGeo = markShared(new THREE.BoxGeometry(0.24, JWALL_Y_TOP + 0.42, JWALL_R_BACK - JWALL_R_FRONT + 0.28))
+    const mullionGeo = markShared(new THREE.BoxGeometry(0.09, JWALL_H + 0.08, 0.16))
+    for (let k = 0; k <= 3; k++) {
+      const th = JWALL_THETA_START + (k / 3) * JWALL_THETA_LEN
+      const s = Math.sin(th), c = Math.cos(th)
+      if (k === 0 || k === 3) {
+        const rm = (JWALL_R_FRONT + JWALL_R_BACK) * 0.5
+        const cap = new THREE.Mesh(endCapGeo, portoroMat)
+        cap.position.set(s * rm, (JWALL_Y_TOP + 0.42) * 0.5, c * rm)
+        cap.rotation.y = th
+        jellyWallGroup.add(cap)
+        const trimCap = new THREE.Mesh(mullionGeo, goldMat)
+        trimCap.position.set(s * (JWALL_R_FRONT - 0.06), JWALL_Y_MID, c * (JWALL_R_FRONT - 0.06))
+        trimCap.rotation.y = th
+        jellyWallGroup.add(trimCap)
+      } else {
+        const mul = new THREE.Mesh(mullionGeo, bronzeGoldMat)
+        mul.position.set(s * (JWALL_R_FRONT - 0.03), JWALL_Y_MID, c * (JWALL_R_FRONT - 0.03))
+        mul.rotation.y = th
+        jellyWallGroup.add(mul)
+      }
+    }
+
+    // 落地式超白彎曲觀賞玻璃（Fresnel 邊緣冷青折射＋緩慢滑動反光高光）
+    const jGlassMat = new THREE.ShaderMaterial({
+      uniforms: { uTime: { value: 0 } },
+      vertexShader: [
+        'varying vec2 vUv;',
+        'varying vec3 vNormalW;',
+        'varying vec3 vViewDir;',
+        'void main() {',
+        '  vUv = uv;',
+        '  vec4 wp = modelMatrix * vec4(position, 1.0);',
+        '  vNormalW = normalize(mat3(modelMatrix) * normal);',
+        '  vViewDir = normalize(cameraPosition - wp.xyz);',
+        '  gl_Position = projectionMatrix * viewMatrix * wp;',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform float uTime;',
+        'varying vec2 vUv;',
+        'varying vec3 vNormalW;',
+        'varying vec3 vViewDir;',
+        'void main() {',
+        '  float ndv = abs(dot(normalize(vNormalW), normalize(vViewDir)));',
+        '  float fres = pow(1.0 - clamp(ndv, 0.0, 1.0), 2.8);',
+        '  float sheen = pow(max(0.0, 1.0 - abs(vUv.x - fract(uTime * 0.035) * 1.4 + 0.2) * 5.2), 3.0) * 0.14;',
+        '  float edgeY = smoothstep(0.0, 0.04, vUv.y) * smoothstep(1.0, 0.96, vUv.y);',
+        '  float edgeTint = (1.0 - edgeY) * 0.28;',
+        '  vec3 col = mix(vec3(0.55, 0.86, 1.0), vec3(0.88, 0.97, 1.0), clamp(fres + sheen, 0.0, 1.0));',
+        '  float alpha = clamp(0.045 + fres * 0.22 + sheen * 0.35 + edgeTint * 0.45, 0.04, 0.34);',
+        '  gl_FragColor = vec4(col, alpha);',
+        '}',
+      ].join('\n'),
+      transparent: true,
+      depthWrite: false,
+      side: THREE.BackSide,
+    })
+    const jGlassMesh = new THREE.Mesh(
+      markShared(
+        new THREE.CylinderGeometry(JWALL_R_FRONT, JWALL_R_FRONT, JWALL_H, 64, 1, true, JWALL_THETA_START, JWALL_THETA_LEN)
+      ),
+      jGlassMat
+    )
+    jGlassMesh.position.y = JWALL_Y_MID
+    jellyWallGroup.add(jGlassMesh)
+
+    // 雙層微小氣泡簾幕（360 顆：底層細如香檳的霧化氣泡簾＋中前層減壓膨脹結晶氣泡，單一 Draw Call）
+    const JWALL_BUB_COUNT = 360
+    const jbPos = new Float32Array(JWALL_BUB_COUNT * 3)
+    const jbSeed = new Float32Array(JWALL_BUB_COUNT * 3)
+    for (let i = 0; i < JWALL_BUB_COUNT; i++) {
+      const isCurtain = i < 220
+      const th = JWALL_THETA_START + 0.025 + Math.random() * (JWALL_THETA_LEN - 0.05)
+      const rad = isCurtain
+        ? JWALL_R_BACK - 0.09 - Math.random() * 0.24
+        : JWALL_R_FRONT + 0.16 + Math.random() * (JWALL_R_BACK - JWALL_R_FRONT - 0.42)
+      jbPos[i * 3] = Math.sin(th) * rad
+      jbPos[i * 3 + 1] = JWALL_Y_BOT + 0.08 + Math.random() * (JWALL_H - 0.16)
+      jbPos[i * 3 + 2] = Math.cos(th) * rad
+      jbSeed[i * 3] = Math.random() * 6.28318
+      jbSeed[i * 3 + 1] = isCurtain ? 0.34 + Math.random() * 0.46 : 0.18 + Math.random() * 0.32
+      jbSeed[i * 3 + 2] = isCurtain ? 0.42 + Math.random() * 0.72 : 0.72 + Math.random() * 1.45
+    }
+    const jbGeo = markShared(new THREE.BufferGeometry())
+    jbGeo.setAttribute('position', new THREE.BufferAttribute(jbPos, 3))
+    jbGeo.setAttribute('aSeed', new THREE.BufferAttribute(jbSeed, 3))
+    const jbMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uYBot: { value: JWALL_Y_BOT + 0.06 },
+        uH: { value: JWALL_H - 0.14 },
+        uPixelRatio: { value: Math.min(2, window.devicePixelRatio || 1) },
+      },
+      vertexShader: [
+        'uniform float uTime, uYBot, uH, uPixelRatio;',
+        'attribute vec3 aSeed;',
+        'varying float vAlpha;',
+        'void main() {',
+        '  vec3 p = position;',
+        '  float span = max(1.0, uH);',
+        '  float yRel = mod(p.y - uYBot + uTime * aSeed.y, span);',
+        '  float hFrac = yRel / span;',
+        '  p.y = uYBot + yRel;',
+        '  // 水流渦旋搖曳＋越高減壓微膨脹',
+        '  float swayAmp = 0.045 + hFrac * 0.075;',
+        '  p.x += sin(uTime * 1.35 + aSeed.x + yRel * 1.15) * swayAmp;',
+        '  p.z += cos(uTime * 1.05 + aSeed.x * 1.4 + yRel * 0.88) * (swayAmp * 0.72);',
+        '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+        '  float depth = max(1.5, -mv.z);',
+        '  float expand = 0.82 + hFrac * 0.56;',
+        '  gl_PointSize = clamp((17.5 * aSeed.z * expand * uPixelRatio) / depth, 1.4, 8.8);',
+        '  float fade = smoothstep(0.0, 0.42, yRel) * smoothstep(span, span - 0.62, yRel);',
+        '  vAlpha = fade * (0.24 + 0.28 * sin(uTime * 2.4 + aSeed.x));',
+        '  gl_Position = projectionMatrix * mv;',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'varying float vAlpha;',
+        'void main() {',
+        '  float d = length(gl_PointCoord - vec2(0.5));',
+        '  if (d > 0.5) discard;',
+        '  float rim = smoothstep(0.5, 0.22, d) * smoothstep(0.06, 0.36, d);',
+        '  float spec1 = smoothstep(0.22, 0.0, length(gl_PointCoord - vec2(0.35, 0.33)));',
+        '  float spec2 = smoothstep(0.14, 0.0, length(gl_PointCoord - vec2(0.66, 0.68))) * 0.45;',
+        '  vec3 col = mix(vec3(0.58, 0.88, 1.0), vec3(0.96, 0.99, 1.0), clamp(spec1 + spec2, 0.0, 1.0));',
+        '  gl_FragColor = vec4(col, vAlpha * (rim * 0.82 + spec1 * 0.95 + spec2 * 0.55));',
+        '}',
+      ].join('\n'),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+    jellyWallGroup.add(new THREE.Points(jbGeo, jbMat))
+
+    // 深海懸浮微粒／海洋雪（180 顆星塵感浮游微粒，單一 Draw Call 營造真實水體景深）
+    const JWALL_SNOW_COUNT = 180
+    const jsPos = new Float32Array(JWALL_SNOW_COUNT * 3)
+    const jsSeed = new Float32Array(JWALL_SNOW_COUNT * 3)
+    for (let i = 0; i < JWALL_SNOW_COUNT; i++) {
+      const th = JWALL_THETA_START + 0.03 + Math.random() * (JWALL_THETA_LEN - 0.06)
+      const rad = JWALL_R_FRONT + 0.24 + Math.random() * (JWALL_R_BACK - JWALL_R_FRONT - 0.48)
+      jsPos[i * 3] = Math.sin(th) * rad
+      jsPos[i * 3 + 1] = JWALL_Y_BOT + 0.25 + Math.random() * (JWALL_H - 0.5)
+      jsPos[i * 3 + 2] = Math.cos(th) * rad
+      jsSeed[i * 3] = Math.random() * 6.28318
+      jsSeed[i * 3 + 1] = 0.04 + Math.random() * 0.08
+      jsSeed[i * 3 + 2] = 0.45 + Math.random() * 0.95
+    }
+    const jsGeo = markShared(new THREE.BufferGeometry())
+    jsGeo.setAttribute('position', new THREE.BufferAttribute(jsPos, 3))
+    jsGeo.setAttribute('aSeed', new THREE.BufferAttribute(jsSeed, 3))
+    const jsMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: { value: 0 },
+        uPixelRatio: { value: Math.min(2, window.devicePixelRatio || 1) },
+      },
+      vertexShader: [
+        'uniform float uTime, uPixelRatio;',
+        'attribute vec3 aSeed;',
+        'varying float vAlpha;',
+        'void main() {',
+        '  vec3 p = position;',
+        '  p.x += sin(uTime * 0.24 + aSeed.x) * 0.18;',
+        '  p.y += cos(uTime * 0.19 + aSeed.x * 1.4) * 0.14;',
+        '  p.z += sin(uTime * 0.16 + aSeed.x * 0.9) * 0.12;',
+        '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+        '  float depth = max(1.5, -mv.z);',
+        '  gl_PointSize = clamp((13.0 * aSeed.z * uPixelRatio) / depth, 1.0, 4.2);',
+        '  vAlpha = 0.16 + 0.18 * (0.5 + 0.5 * sin(uTime * 1.4 + aSeed.x * 2.1));',
+        '  gl_Position = projectionMatrix * mv;',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'varying float vAlpha;',
+        'void main() {',
+        '  float d = length(gl_PointCoord - vec2(0.5));',
+        '  if (d > 0.5) discard;',
+        '  float bokeh = pow(smoothstep(0.5, 0.0, d), 1.8);',
+        '  gl_FragColor = vec4(vec3(0.68, 0.92, 1.0), vAlpha * bokeh);',
+        '}',
+      ].join('\n'),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+    jellyWallGroup.add(new THREE.Points(jsGeo, jsMat))
+
+    // 水母牆內的 156 隻 CC0 可愛小水母（海月／粉紅／箱水母各 52 隻，3 個 InstancedMesh 僅 3 draw calls）
+    const jellyTimeUniform = { value: 0 }
+    const jellyInstBatches = []
+    const JELLY_SPECS = []
+    {
+      const kinds = ['moon', 'pink', 'box']
+      const total = 156
+      for (let i = 0; i < total; i++) {
+        const u = (i + 0.5) / total
+        // 黃金比例低差異分佈，108 隻均勻錯落、零死角
+        const h1 = (i * 0.61803398875 + 0.13) % 1
+        const h2 = (i * 0.38196601125 + 0.27) % 1
+        const h3 = (i * 0.75487766625 + 0.09) % 1
+        const kind = kinds[i % 3]
+        JELLY_SPECS.push({
+          kind,
+          frac: 0.03 + u * 0.94 + (h3 - 0.5) * 0.016,
+          rOff: 0.38 + h1 * 0.80,
+          y: 0.88 + h2 * 6.65,
+          sc: kind === 'moon' ? 0.24 + h3 * 0.14 : kind === 'box' ? 0.22 + h3 * 0.12 : 0.20 + h3 * 0.11,
+          ph: (i * 1.93) % 6.28318,
+          spd: 0.80 + h1 * 0.42,
+        })
+      }
+    }
+    ;(async () => {
+      try {
+        const mod = await import('/api/arcade/assets/jsm/loaders/GLTFLoader.js')
+        const GLTFLoader = mod.GLTFLoader || mod.default
+        if (!GLTFLoader) return
+        const loader = new GLTFLoader()
+        const loadJelly = async (key, url) => {
+          window.__LT_JELLY_CACHE__ = window.__LT_JELLY_CACHE__ || {}
+          if (window.__LT_JELLY_CACHE__[key]) return window.__LT_JELLY_CACHE__[key]
+          let buf = null
+          try {
+            if (typeof caches !== 'undefined') {
+              const cache = await caches.open('lt-aquarium-assets-v3')
+              const hit = await cache.match(url)
+              if (hit) buf = await hit.arrayBuffer()
+              else {
+                const res = await fetch(url)
+                if (res.ok) {
+                  await cache.put(url, res.clone())
+                  buf = await res.arrayBuffer()
+                }
+              }
+            } else {
+              const res = await fetch(url)
+              if (res.ok) buf = await res.arrayBuffer()
+            }
+          } catch {}
+          if (!buf) return null
+          const parsed = await new Promise((resolve, reject) => loader.parse(buf, '', resolve, reject))
+          const root = parsed && parsed.scene ? parsed.scene : null
+          if (!root) return null
+          let meshRef = null
+          root.traverse((o) => {
+            if (!meshRef && o.isMesh) meshRef = o
+          })
+          if (!meshRef) return null
+          const box = new THREE.Box3().setFromObject(root)
+          const sz = new THREE.Vector3(), ct = new THREE.Vector3()
+          box.getSize(sz)
+          box.getCenter(ct)
+          const maxD = Math.max(0.001, sz.x, sz.y, sz.z)
+          const geo = meshRef.geometry.clone()
+          geo.translate(-ct.x, -ct.y, -ct.z)
+          const entry = { root, geo, mat: meshRef.material, center: ct, normScale: 1.0 / maxD }
+          window.__LT_JELLY_CACHE__[key] = entry
+          return entry
+        }
+        const [moonAsset, pinkAsset, boxAsset] = await Promise.all([
+          loadJelly('moon', '/api/arcade/assets/aquarium/inv-moon-jellyfish'),
+          loadJelly('pink', '/api/arcade/assets/aquarium/inv-pink-jellyfish'),
+          loadJelly('box', '/api/arcade/assets/aquarium/inv-box-jellyfish'),
+        ])
+        const assetsByKind = { moon: moonAsset, pink: pinkAsset, box: boxAsset }
+        for (const kind of ['moon', 'pink', 'box']) {
+          const asset = assetsByKind[kind]
+          if (!asset || !asset.geo || !asset.mat) continue
+          const specs = JELLY_SPECS.filter((s) => s.kind === kind)
+          if (!specs.length) continue
+          const geo = asset.geo.clone()
+          const instData = new Float32Array(specs.length * 2)
+          for (let i = 0; i < specs.length; i++) {
+            instData[i * 2] = specs[i].ph
+            instData[i * 2 + 1] = specs[i].spd
+          }
+          geo.setAttribute('aJellyInst', new THREE.InstancedBufferAttribute(instData, 2))
+          const srcMat = Array.isArray(asset.mat) ? asset.mat[0] : asset.mat
+          const mt = srcMat.clone()
+          const glowTint = kind === 'pink' ? 0xf9a8d4 : kind === 'box' ? 0x67e8f9 : 0xe0f2fe
+          mt.transparent = true
+          mt.opacity = kind === 'pink' ? 0.90 : kind === 'box' ? 0.84 : 0.86
+          mt.roughness = 0.22
+          mt.metalness = 0.04
+          mt.emissive = new THREE.Color(glowTint)
+          mt.emissiveIntensity = kind === 'pink' ? 0.52 : kind === 'box' ? 0.62 : 0.66
+          mt.depthWrite = false
+          mt.onBeforeCompile = (shader) => {
+            shader.uniforms.uJellyTime = jellyTimeUniform
+            shader.vertexShader =
+              'uniform float uJellyTime;\nattribute vec2 aJellyInst;\n' + shader.vertexShader
+            shader.vertexShader = shader.vertexShader.replace(
+              '#include <begin_vertex>',
+              [
+                '#include <begin_vertex>',
+                'float jPh = uJellyTime * (1.75 * aJellyInst.y) + aJellyInst.x;',
+                'float jPulse = 0.5 + 0.5 * sin(jPh);',
+                'float jBell = smoothstep(-0.35, 0.35, position.y);',
+                'float jTail = smoothstep(0.05, -0.85, position.y);',
+                'float jRad = 1.0 + (jPulse - 0.5) * 0.26 * jBell;',
+                'transformed.xz *= jRad;',
+                'transformed.y += (0.5 - jPulse) * 0.14 * jBell;',
+                'float jWave = sin(jPh * 1.15 - position.y * 5.2 + position.x * 2.4) * 0.095 * jTail;',
+                'transformed.x += jWave;',
+                'transformed.z += cos(jPh * 0.95 - position.y * 4.8 + position.z * 2.2) * 0.075 * jTail;',
+              ].join('\n')
+            )
+          }
+          mt.customProgramCacheKey = () => 'jelly_inst_pulse_v2_' + kind
+          mt.needsUpdate = true
+          const im = new THREE.InstancedMesh(geo, mt, specs.length)
+          im.frustumCulled = false
+          const items = []
+          for (let i = 0; i < specs.length; i++) {
+            const sp = specs[i]
+            const baseTh = JWALL_THETA_START + sp.frac * JWALL_THETA_LEN
+            const baseR = JWALL_R_FRONT + sp.rOff
+            const s = asset.normScale * sp.sc * 1.45
+            items.push({ baseTh, baseR, baseY: sp.y, ph: sp.ph, spd: sp.spd, scale: s })
+            tmpObj.position.set(Math.sin(baseTh) * baseR, sp.y, Math.cos(baseTh) * baseR)
+            tmpObj.rotation.set(0, baseTh + Math.PI, 0)
+            tmpObj.scale.setScalar(s)
+            tmpObj.updateMatrix()
+            im.setMatrixAt(i, tmpObj.matrix)
+          }
+          im.instanceMatrix.needsUpdate = true
+          jellyWallGroup.add(im)
+          jellyInstBatches.push({ im, items })
+        }
+      } catch {}
+    })()
 
     // ── 透明巴洛克玻璃採光穹頂 ＋ 360° 外部動態天空球（直透日／黃昏／夜真實天色）──
     const DOME_R_BASE = HALL_R - 0.15
@@ -3497,15 +4067,16 @@ export const AQUARIUM_HALL_JS = String.raw`
     // ── 5. 外圈 8 座巴洛克三段式大理石展台＋微縮 3D 超白玻璃水草缸（PED_R = 9.2m，偏移 PI/8 留出正前宮殿走道）──
     const PED_COUNT = 8
     const PED_R = 9.2
-    const PED_BASE_ANGLE = Math.PI * 0.5 - Math.PI / 8
     const pedestalsGroup = new THREE.Group()
     hallScene.add(pedestalsGroup)
     const pedHitMeshes = []
     const pedLabels = []
     const miniFishRuntimes = []
+    // 避開正北 120° 落地水母牆視野（-150°..-30°）與正南大門（+90°），8 座展台分列東／西兩翼
+    const PED_ANGLES_DEG = [60, 32, 4, -22, 120, 148, 176, 202]
     const pedPositions = []
     for (let i = 0; i < PED_COUNT; i++) {
-      const a = (i / PED_COUNT) * Math.PI * 2 + PED_BASE_ANGLE
+      const a = (PED_ANGLES_DEG[i] * Math.PI) / 180
       pedPositions.push({ x: Math.cos(a) * PED_R, z: Math.sin(a) * PED_R, r: 1.45 })
     }
     const pedObstacles = pedPositions.slice()
@@ -4558,6 +5129,8 @@ export const AQUARIUM_HALL_JS = String.raw`
       applyArrColor(oculusSkyMat.uniforms.uCol.value, hl.oculusCol)
       if (typeof hl.oculusMul === 'number') oculusSkyMat.uniforms.uMul.value = hl.oculusMul
       oculusSkyMat.uniforms.uNight.value = nightWeight
+      jellyBackMat.uniforms.uDayMix.value = Math.max(0, Math.min(1, 1.0 - nightWeight))
+      jFloorMat.uniforms.uDayMix.value = Math.max(0, Math.min(1, 1.0 - nightWeight))
 
       // 同步透明玻璃穹頂外的 360° 天空球色溫
       if (dominant === 'night') {
@@ -4693,6 +5266,50 @@ export const AQUARIUM_HALL_JS = String.raw`
       sharedCaustics.uTime.value = wrappedTime
       oculusSkyMat.uniforms.uTime.value = wrappedTime
       shaftMat.uniforms.uTime.value = wrappedTime
+      jellyBackMat.uniforms.uTime.value = wrappedTime
+      jFloorMat.uniforms.uTime.value = wrappedTime
+      jTopWaterMat.uniforms.uTime.value = wrappedTime
+      jGlassMat.uniforms.uTime.value = wrappedTime
+      jbMat.uniforms.uTime.value = wrappedTime
+      jsMat.uniforms.uTime.value = wrappedTime
+      jellyTimeUniform.value = wrappedTime
+      for (let jb = 0; jb < jellyInstBatches.length; jb++) {
+        const batch = jellyInstBatches[jb]
+        const items = batch.items
+        for (let ji = 0; ji < items.length; ji++) {
+          const jr = items[ji]
+          const jPh = wrappedTime * (1.75 * jr.spd) + jr.ph
+          // 噴射收縮推動＋滑行減速（非死板正弦直上直下）
+          const surge = 0.5 + 0.5 * Math.sin(jPh - 0.55)
+          const tSlow = wrappedTime * (0.14 + (jr.spd - 0.8) * 0.09) + jr.ph * 1.37
+          const tCross = wrappedTime * (0.09 + (jr.spd - 0.8) * 0.06) + jr.ph * 2.13
+          // 寬幅李薩如（Lissajous）曲線弧形漫遊（水平＋斜向起伏＋前後層次）
+          const thOff = Math.sin(tSlow) * 0.088 + Math.sin(tCross * 1.7 + jr.ph) * 0.028
+          const jDriftTh = Math.max(
+            JWALL_THETA_START + 0.03,
+            Math.min(JWALL_THETA_START + JWALL_THETA_LEN - 0.03, jr.baseTh + thOff)
+          )
+          // 水平瞬時速度切線 → 用來驅動身體傾斜與轉向
+          const vTh =
+            Math.cos(tSlow) * 0.088 * (0.14 + (jr.spd - 0.8) * 0.09) +
+            Math.cos(tCross * 1.7 + jr.ph) * 0.028 * 1.7 * (0.09 + (jr.spd - 0.8) * 0.06)
+          const rOff = Math.sin(tCross * 1.15) * 0.24
+          const curR = Math.max(JWALL_R_FRONT + 0.28, Math.min(JWALL_R_BACK - 0.28, jr.baseR + rOff))
+          const yWander = Math.sin(tSlow * 0.82 + 1.1) * 0.52 + Math.cos(tCross * 1.3) * 0.26
+          const yPulse = (surge - 0.5) * 0.19
+          const curY = Math.max(JWALL_Y_BOT + 0.42, Math.min(JWALL_Y_TOP - 0.42, jr.baseY + yWander + yPulse))
+          tmpObj.position.set(Math.sin(jDriftTh) * curR, curY, Math.cos(jDriftTh) * curR)
+          // 自然斜姿：隨橫向漂移方向微傾，搭配前後輕俯仰
+          const bankZ = Math.max(-0.42, Math.min(0.42, -vTh * 18.0 + Math.sin(jPh * 0.42) * 0.10))
+          const pitchX = Math.cos(tCross * 1.15) * 0.22 + (surge - 0.5) * 0.08
+          const yawY = jDriftTh + Math.PI + Math.sin(tSlow * 0.7) * 0.48
+          tmpObj.rotation.set(pitchX, yawY, bankZ)
+          tmpObj.scale.setScalar(jr.scale)
+          tmpObj.updateMatrix()
+          batch.im.setMatrixAt(ji, tmpObj.matrix)
+        }
+        batch.im.instanceMatrix.needsUpdate = true
+      }
 
       if (timeSync && typeof timeSync.step === 'function') {
         const tState = timeSync.step(stepDt, isReducedMotion())
