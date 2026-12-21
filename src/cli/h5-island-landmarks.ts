@@ -2411,6 +2411,104 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       g.rotateY(-Math.PI * 0.5)
       return g
     }
+    const pondFishTimeUniform = { value: 0 }
+    const POND_FISH_GLB_MAP = {
+      clown: { assetId: 'fish-clownfish', headAxis: 'z', len: 0.58 },
+      puffer: { assetId: 'fish-puffer', headAxis: 'z', len: 0.56 },
+      koi: { assetId: 'fish-koi', headAxis: 'z', len: 0.78 },
+      angel: { assetId: 'fish-angelfish', headAxis: 'z', len: 0.62 },
+      tuna: { assetId: 'fish-golden-tuna', headAxis: 'z', len: 0.86 },
+      treasure: { assetId: 'fish-treasure-dragon', headAxis: 'x', len: 0.90 },
+    }
+    const pondFishGlbPending = new Map()
+    let pondGltfLoaderPromise = null
+    function getPondGltfLoader() {
+      if (pondGltfLoaderPromise) return pondGltfLoaderPromise
+      pondGltfLoaderPromise = import('/api/arcade/assets/jsm/loaders/GLTFLoader.js')
+        .then((mod) => {
+          const GLTFLoader = mod.GLTFLoader || mod.default
+          return GLTFLoader ? new GLTFLoader() : null
+        })
+        .catch(() => null)
+      return pondGltfLoaderPromise
+    }
+    function loadPondFishGlb(spKey) {
+      const meta = POND_FISH_GLB_MAP[spKey]
+      if (!meta || typeof fetch !== 'function' || typeof window === 'undefined') return Promise.resolve(null)
+      if (!window.__LT_FISH_GLB_CACHE__) window.__LT_FISH_GLB_CACHE__ = {}
+      const gCache = window.__LT_FISH_GLB_CACHE__
+      if (gCache[meta.assetId]) return Promise.resolve(gCache[meta.assetId])
+      if (pondFishGlbPending.has(meta.assetId)) return pondFishGlbPending.get(meta.assetId)
+      const p = (async () => {
+        try {
+          const loader = await getPondGltfLoader()
+          if (!loader || typeof loader.parse !== 'function') return null
+          let buf = null
+          if (typeof caches !== 'undefined') {
+            try {
+              const cache = await caches.open('lt-aquarium-assets-v3')
+              const hit = await cache.match('/api/arcade/assets/aquarium/' + meta.assetId)
+              if (hit) buf = await hit.arrayBuffer()
+            } catch {}
+          }
+          if (!buf) {
+            const res = await fetch('/api/arcade/assets/aquarium/' + meta.assetId)
+            if (!res.ok) return null
+            if (typeof caches !== 'undefined') {
+              try {
+                const cache = await caches.open('lt-aquarium-assets-v3')
+                await cache.put('/api/arcade/assets/aquarium/' + meta.assetId, res.clone())
+              } catch {}
+            }
+            buf = await res.arrayBuffer()
+          }
+          const gltf = await new Promise((resolve, reject) => {
+            loader.parse(buf, '/api/arcade/assets/aquarium/', resolve, reject)
+          })
+          const root = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]))
+          if (!root) return null
+          // 與水族館共用同一個正規化快取（魚頭朝 +X，全長 1.0）
+          const holder = new THREE.Group()
+          holder.add(root)
+          if (meta.headAxis === 'z') root.rotation.y = Math.PI * 0.5
+          holder.updateMatrixWorld(true)
+          const box = new THREE.Box3().setFromObject(holder)
+          const size = new THREE.Vector3()
+          const center = new THREE.Vector3()
+          box.getSize(size)
+          box.getCenter(center)
+          const normLen = Math.max(0.001, size.x)
+          const normScale = 1.0 / normLen
+          root.position.sub(center)
+          const norm = new THREE.Group()
+          norm.add(holder)
+          norm.scale.setScalar(normScale)
+          norm.updateMatrixWorld(true)
+          const invMat = new THREE.Matrix4()
+          const wp = new THREE.Vector3()
+          norm.traverse((obj) => {
+            if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes || !obj.geometry.attributes.position) return
+            const pos = obj.geometry.attributes.position
+            const uArr = new Float32Array(pos.count)
+            invMat.copy(obj.matrixWorld)
+            for (let i = 0; i < pos.count; i++) {
+              wp.fromBufferAttribute(pos, i).applyMatrix4(invMat)
+              uArr[i] = Math.max(0, Math.min(1, 0.5 - wp.x))
+            }
+            obj.geometry.setAttribute('aFishU', new THREE.BufferAttribute(uArr, 1))
+            obj.geometry.userData.shared = true
+          })
+          const entry = { root: norm, assetId: meta.assetId, headAxis: meta.headAxis, rawLen: normLen, hasFishU: true }
+          gCache[meta.assetId] = entry
+          return entry
+        } catch {
+          return null
+        }
+      })()
+      pondFishGlbPending.set(meta.assetId, p)
+      return p
+    }
+
     function buildFishSpeciesModel(spec) {
       const sp = spec && spec.species ? spec.species : 'clown'
       const grp = new THREE.Group()
@@ -2604,6 +2702,97 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       finRPivot.add(finR)
 
       grp.add(tailPivot, finLPivot, finRPivot)
+      const glbMeta = POND_FISH_GLB_MAP[sp]
+      if (glbMeta) {
+        const fallbackChildren = grp.children.slice()
+        const phaseOff = Math.random() * 6.28
+        loadPondFishGlb(sp).then((entry) => {
+          if (!entry || !entry.root) return
+          try {
+            const holder = new THREE.Group()
+            const clone = entry.root.clone(true)
+            // 共用快取魚頭朝 +X；主島池塘魚朝 +Z -> 旋轉 -90°
+            clone.rotation.y = -Math.PI * 0.5
+            clone.scale.setScalar(glbMeta.len)
+            clone.traverse((obj) => {
+              if (!obj.isMesh) return
+              obj.castShadow = false
+              obj.receiveShadow = false
+              const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+              const nextMats = mats.map((srcMat) => {
+                if (!srcMat || !srcMat.isMeshStandardMaterial) return srcMat
+                const mt = srcMat.clone()
+                mt.roughness = Math.max(0.22, Math.min(0.65, mt.roughness || 0.36))
+                mt.metalness = Math.min(0.32, mt.metalness || 0.08)
+                if (sp === 'treasure') {
+                  mt.emissive = new THREE.Color('#a855f7')
+                  mt.emissiveIntensity = 0.24
+                }
+                mt.onBeforeCompile = (shader) => {
+                  shader.uniforms.uPondFishTime = pondFishTimeUniform
+                  shader.uniforms.uPondFishPhase = { value: phaseOff }
+                  shader.uniforms.uPondFwdZ = { value: glbMeta.headAxis === 'z' ? 1.0 : 0.0 }
+                  const pondFinMask =
+                    sp === 'clown'
+                      ? new THREE.Vector4(0.195 * 1.9, 0.275 * 1.9, 0.245 * 1.9, 0.345 * 1.9)
+                      : sp === 'puffer'
+                        ? new THREE.Vector4(0.365 * 1.9, 0.42 * 1.9, 0.395 * 1.9, 0.46 * 1.9)
+                        : sp === 'koi'
+                          ? new THREE.Vector4(0.125 * 1.9, 0.26 * 1.9, 0.18 * 1.9, 0.285 * 1.9)
+                          : sp === 'angel'
+                            ? new THREE.Vector4(0.078 * 1.58, 0.128 * 1.58, 0.295 * 1.58, 0.46 * 1.58)
+                            : sp === 'tuna'
+                              ? new THREE.Vector4(0.092 * 1.9, 0.148 * 1.9, 0.145 * 1.9, 0.225 * 1.9)
+                              : new THREE.Vector4(0.115 * 1.9, 0.195 * 1.9, 0.155 * 1.9, 0.265 * 1.9)
+                  const pondSwayAmp = sp === 'puffer' ? 0.068 : sp === 'clown' ? 0.088 : 0.115
+                  const pondFinAmp = sp === 'puffer' ? 0.018 : sp === 'clown' ? 0.028 : 0.036
+                  shader.uniforms.uPondFinMask = { value: pondFinMask }
+                  shader.uniforms.uPondSwayAmp = { value: pondSwayAmp }
+                  shader.uniforms.uPondFinAmp = { value: pondFinAmp }
+                  shader.vertexShader =
+                    'uniform float uPondFishTime, uPondFishPhase, uPondFwdZ, uPondSwayAmp, uPondFinAmp;\nuniform vec4 uPondFinMask;\n' +
+                    shader.vertexShader
+                  shader.vertexShader = shader.vertexShader.replace(
+                    '#include <begin_vertex>',
+                    [
+                      '#include <begin_vertex>',
+                      'float pfFwd = uPondFwdZ > 0.5 ? position.z : position.x;',
+                      'float pfLat = uPondFwdZ > 0.5 ? position.x : position.z;',
+                      'float pfU = clamp(0.5 - pfFwd * 0.52, 0.0, 1.0);',
+                      'float pfEnv = pow(clamp((pfU - 0.24) / 0.76, 0.0, 1.0), 1.65);',
+                      'float pfSway = sin(uPondFishTime * 6.2 + uPondFishPhase - pfU * 3.6) * uPondSwayAmp * pfEnv;',
+                      'float pfGill = smoothstep(0.16, 0.22, pfU) * smoothstep(0.32, 0.24, pfU) * smoothstep(0.20, 0.05, abs(position.y));',
+                      'float pfGillPulse = sin(uPondFishTime * 3.8 + uPondFishPhase) * 0.0055 * pfGill;',
+                      'float pfPec = smoothstep(uPondFinMask.x, uPondFinMask.y, abs(pfLat)) * smoothstep(0.14, 0.26, pfU) * smoothstep(0.60, 0.34, pfU);',
+                      'float pfPecFl = sin(uPondFishTime * 5.75 + uPondFishPhase + abs(pfLat) * 6.0) * uPondFinAmp * pfPec;',
+                      'float pfPecLift = cos(uPondFishTime * 5.75 + uPondFishPhase + abs(pfLat) * 6.0) * (uPondFinAmp * 0.58) * pfPec;',
+                      'float pfFinY = smoothstep(uPondFinMask.z, uPondFinMask.w, abs(position.y)) * smoothstep(0.20, 0.42, pfU);',
+                      'float pfRipple = sin(uPondFishTime * 3.9 + uPondFishPhase - pfU * 6.8 - abs(position.y) * 4.2) * (uPondFinAmp * 0.72) * pfFinY;',
+                      'if (uPondFwdZ > 0.5) {',
+                      '  transformed.x += pfSway + pfRipple + pfGillPulse * sign(pfLat);',
+                      '  transformed.z += pfPecFl * 0.82;',
+                      '} else {',
+                      '  transformed.z += pfSway + pfRipple + pfGillPulse * sign(pfLat);',
+                      '  transformed.x += pfPecFl * 0.82;',
+                      '}',
+                      'transformed.y += pfPecLift * sign(pfLat) * 0.55;',
+                    ].join('\n'),
+                  )
+                }
+                mt.customProgramCacheKey = () => 'pond_fish_glb_sway_v1_' + sp
+                mt.needsUpdate = true
+                return mt
+              })
+              obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0]
+            })
+            holder.add(clone)
+            for (let ci = 0; ci < fallbackChildren.length; ci++) {
+              fallbackChildren[ci].visible = false
+            }
+            grp.add(holder)
+          } catch {}
+        })
+      }
       return { group: grp, tailPivot, finLPivot, finRPivot }
     }
     const fishFeedSpot = { active: false, x: 0, z: 0, timer: 0, rippleT: 0 }
@@ -3040,10 +3229,18 @@ export const ISLAND_LANDMARKS_JS = String.raw`
         }
         if (fishFeedSpot.timer <= 0) fishFeedSpot.active = false
       }
+      pondFishTimeUniform.value = t
       for (let i = 0; i < pondFishList.length; i++) {
         const f = pondFishList[i]
         if (!f.controlled) {
-          let goalX = f.tx, goalZ = f.tz, spdMult = 1.0, wagFreq = 9.5, targetY = 0.56 + Math.sin(t * 1.4 + i * 1.3) * 0.025
+          let goalX = f.tx, goalZ = f.tz, burstW = Math.sin(t * 0.95 + i * 2.1), spdMult = burstW > 0.1 ? (0.45 + 0.85 * (burstW - 0.1)) : 0.22, wagFreq = 9.5, targetY = 0.56 + Math.sin(t * 1.4 + i * 1.3) * 0.032
+          if (pondSim && f.y > 0.61) {
+            f.wakeCd = (f.wakeCd || 0) - dt
+            if (f.wakeCd <= 0) {
+              f.wakeCd = 0.36 + Math.random() * 0.25
+              pondSim.disturb(f.x, f.z, 0.24, 0.18)
+            }
+          }
           if (fishFeedSpot.active) {
             const fa = t * 2.4 + i * 1.26
             goalX = fishFeedSpot.x + Math.cos(fa) * 0.34

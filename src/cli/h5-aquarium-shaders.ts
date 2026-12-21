@@ -1580,6 +1580,9 @@ export const AQUARIUM_SHADERS_JS = String.raw`
         uScaleSheen: su.uScaleSheen || { value: 0.16 },
         uFishLen: su.uFishLen || { value: 0.5 },
         uTailFreqScale: su.uTailFreqScale || { value: 1.0 },
+        uLocalFwdZ: su.uLocalFwdZ || { value: 0.0 },
+        uGlbSwimProfile: su.uGlbSwimProfile || { value: new THREE.Vector3(0.46, 0.018, 0.022) },
+        uGlbFinMask: su.uGlbFinMask || { value: new THREE.Vector4(0.125, 0.26, 0.18, 0.285) },
         uTime: su.uTime || causticUniforms.uTime,
         uCausticCol: su.uCausticCol || causticUniforms.uCausticCol,
         uCausticStr: su.uCausticStr || causticUniforms.uCausticStr,
@@ -1592,10 +1595,14 @@ export const AQUARIUM_SHADERS_JS = String.raw`
             '#include <common>',
             WORLD_PARS +
               '\n' +
+              UTIME_UNIFORM_GUARD +
+              '\n' +
               [
                 'attribute float aFishU;',
                 'uniform highp float uSwimPhase;',
-                'uniform float uSwimAmp, uFishKind, uFishLen, uTailFreqScale;',
+                'uniform float uSwimAmp, uFishKind, uFishLen, uTailFreqScale, uLocalFwdZ;',
+                'uniform vec3 uGlbSwimProfile;',
+                'uniform vec4 uGlbFinMask;',
                 'varying vec2 vAqFishUv;',
                 'varying float vAqFishU;',
                 'varying float vAqFishY;',
@@ -1606,16 +1613,38 @@ export const AQUARIUM_SHADERS_JS = String.raw`
             [
               'float aqFu = clamp(aFishU, 0.0, 1.0);',
               'float aqFishLenSafe = max(0.05, uFishLen);',
-              'float aqEnv = pow(clamp((aqFu - 0.10) / 0.90, 0.0, 1.0), 1.55);',
-              'float aqWavePh = uSwimPhase * uTailFreqScale - aqFu * 5.2;',
-              'float aqAmpLocal = aqFishLenSafe * 0.16 * uSwimAmp * aqEnv;',
-              'float aqActiveBody = step(uFishKind, 1.49);',
-              'float aqSwayZ = sin(aqWavePh) * aqAmpLocal * aqActiveBody;',
-              'float aqSlopeX = cos(aqWavePh) * (5.2 / aqFishLenSafe) * aqAmpLocal * aqActiveBody;',
+              'float aqIsGlb = step(2.5, uFishKind);',
+              'float aqEnvProc = pow(clamp((aqFu - 0.10) / 0.90, 0.0, 1.0), 1.45);',
+              'float aqEnvGlb = pow(clamp((aqFu - 0.24) / 0.76, 0.0, 1.0), 1.65);',
+              'float aqEnv = mix(aqEnvProc, aqEnvGlb, aqIsGlb);',
+              'float aqWaveK = mix(5.2, 3.6, aqIsGlb);',
+              'float aqWavePh = uSwimPhase * uTailFreqScale - aqFu * aqWaveK;',
+              'float aqSwayScale = mix(1.0, uGlbSwimProfile.x, aqIsGlb);',
+              'float aqAmpLocal = aqFishLenSafe * 0.16 * min(1.35, uSwimAmp) * aqEnv;',
+              'float aqActiveBody = step(uFishKind, 1.49) + aqIsGlb;',
+              'float aqSway = sin(aqWavePh) * aqAmpLocal * aqSwayScale * aqActiveBody;',
+              'float aqSlope = cos(aqWavePh) * (aqWaveK / aqFishLenSafe) * aqAmpLocal * aqSwayScale * aqActiveBody;',
+              'float aqFwdZ = step(0.5, uLocalFwdZ);',
+              'float aqLatPos = mix(position.z, position.x, aqFwdZ);',
+              'float aqLatNorm = abs(aqLatPos) / aqFishLenSafe;',
+              'float aqYNorm = abs(position.y) / aqFishLenSafe;',
+              'float aqGillMask = aqIsGlb * smoothstep(0.16, 0.22, aqFu) * smoothstep(0.32, 0.24, aqFu) * smoothstep(0.20, 0.05, aqYNorm);',
+              'float aqGillPulse = sin(uTime * 3.8 + uSwimPhase * 0.14) * (aqFishLenSafe * 0.0032) * aqGillMask;',
+              'float aqPecMask = aqIsGlb * smoothstep(uGlbFinMask.x, uGlbFinMask.y, aqLatNorm) * smoothstep(0.14, 0.26, aqFu) * smoothstep(0.60, 0.34, aqFu);',
+              'float aqPecPhase = uSwimPhase * 1.125 + aqLatNorm * 9.0;',
+              'float aqPecFlutter = sin(aqPecPhase) * (aqFishLenSafe * uGlbSwimProfile.z) * aqPecMask * min(1.35, uSwimAmp);',
+              'float aqPecFeather = cos(aqPecPhase) * (aqFishLenSafe * uGlbSwimProfile.z * 0.65) * aqPecMask * min(1.35, uSwimAmp);',
+              'float aqFinYMask = aqIsGlb * smoothstep(uGlbFinMask.z, uGlbFinMask.w, aqYNorm) * smoothstep(0.20, 0.42, aqFu);',
+              'float aqFinRipple = sin(uSwimPhase * 0.825 * uTailFreqScale - aqFu * 6.8 - aqYNorm * 4.2) * (aqFishLenSafe * uGlbSwimProfile.y) * aqFinYMask * min(1.35, uSwimAmp);',
+              'float aqSwayLat = aqSway + aqFinRipple;',
               'vAqFishUv = uv;',
               'vAqFishU = aqFu;',
               'vAqFishY = normal.y;',
-              'objectNormal.x -= aqSlopeX * objectNormal.z;',
+              'if (aqFwdZ > 0.5) {',
+              '  objectNormal.z -= aqSlope * objectNormal.x;',
+              '} else {',
+              '  objectNormal.x -= aqSlope * objectNormal.z;',
+              '}',
               'if (!(dot(objectNormal, objectNormal) > 1e-5)) objectNormal = vec3(0.0, 1.0, 0.0);',
               'objectNormal = normalize(objectNormal);',
               'if (!(dot(objectNormal, objectNormal) > 0.5)) objectNormal = vec3(0.0, 1.0, 0.0);',
@@ -1624,8 +1653,15 @@ export const AQUARIUM_SHADERS_JS = String.raw`
           [
             '#include <begin_vertex>',
             [
-              'transformed.z += aqSwayZ;',
-              'transformed.x += min(0.04 * aqFishLenSafe, 0.5 * aqSlopeX * aqSlopeX * aqFishLenSafe * 0.08) * aqActiveBody;',
+              'float aqArcComp = min(0.04 * aqFishLenSafe, 0.5 * aqSlope * aqSlope * aqFishLenSafe * 0.08) * aqActiveBody;',
+              'if (aqFwdZ > 0.5) {',
+              '  transformed.x += aqSwayLat + aqGillPulse * sign(aqLatPos);',
+              '  transformed.z += aqPecFlutter * 0.85 + aqArcComp;',
+              '} else {',
+              '  transformed.z += aqSwayLat + aqGillPulse * sign(aqLatPos);',
+              '  transformed.x += aqPecFlutter * 0.85 + aqArcComp;',
+              '}',
+              'transformed.y += aqPecFeather * sign(aqLatPos) * 0.62;',
             ].join('\n'),
           ],
           WORLD_VERTEX[1],
@@ -1690,6 +1726,8 @@ export const AQUARIUM_SHADERS_JS = String.raw`
               '    diffuseColor.rgb *= (0.86 + 0.22 * rayR);',
               '    diffuseColor.a *= mix(1.0, 0.38 + 0.44 * rayR, smoothstep(0.42, 1.0, vAqFishUv.x));',
               '    roughnessFactor = clamp(roughnessFactor + (1.0 - rayR) * 0.08, 0.12, 0.85);',
+              '  } else {',
+              '    roughnessFactor = clamp(roughnessFactor * 0.82, 0.10, 0.72);',
               '  }',
               '}',
             ].join('\n'),
@@ -1741,6 +1779,11 @@ export const AQUARIUM_SHADERS_JS = String.raw`
               '  } else if (uFishKind < 2.5) {',
               '    float rayE = aqFishFinRay(vAqFishUv);',
               '    totalEmissiveRadiance += diffuseColor.rgb * (0.08 + 0.18 * (1.0 - nv) * (0.65 + 0.35 * rayE));',
+              '  } else {',
+              '    totalEmissiveRadiance += mix(diffuseColor.rgb, vec3(0.84, 0.96, 1.0), 0.28) * (uScaleSheen * fres * 0.65);',
+              '    if (uIridescence > 0.001) {',
+              '      totalEmissiveRadiance += uIridescentCol * fres * uIridescence * 0.55;',
+              '    }',
               '  }',
               '}',
             ].join('\n'),
@@ -1756,7 +1799,7 @@ export const AQUARIUM_SHADERS_JS = String.raw`
               '  float fc1 = aqFishCaust(fProj, uTime);',
               '  float fc2 = aqFishCaust(fProj * 1.36 + vec2(3.1, -1.7), -uTime * 0.85);',
               '  float fCaust = fc1 * 0.65 + fc2 * 0.55;',
-              '  float caustScale = uFishKind < 0.5 ? 0.52 : 0.24;',
+              '  float caustScale = uFishKind < 0.5 ? 0.52 : (uFishKind >= 2.5 ? 0.42 : 0.24);',
               '  reflectedLight.directDiffuse += mix(vec3(0.35), diffuseColor.rgb, 0.65) * uCausticCol * (fCaust * upBack * sunFace * uCausticStr * caustScale);',
               '}',
             ].join('\n'),
@@ -2273,7 +2316,7 @@ export const AQUARIUM_SHADERS_JS = String.raw`
               '  highp vec2 cUv = (vAqWorld.xz - normalize(uSunDir).xz * (vAqWorld.y * 0.22)) * 2.15;',
               '  float caust = (aqStatCaust(cUv, uTime) * 0.68 + aqStatCaust(cUv * 1.42 + vec2(2.7, -1.9), -uTime * 0.88) * 0.52) * aqSunShadow;',
               '  float depthFade = exp(-max(0.0, aqDynWL - vAqWorld.y) * 0.38);',
-              '  reflectedLight.directDiffuse += diffuseColor.rgb * uCausticCol * (caust * upSide * subMask * depthFade * uCausticStr * 0.95);',
+              '  reflectedLight.directDiffuse += diffuseColor.rgb * uCausticCol * (caust * upSide * subMask * depthFade * uCausticStr * 1.28);',
               '  totalEmissiveRadiance += vec3(0.56, 0.86, 0.96) * (meniscus * 0.13 * mix(0.35, 1.0, aqSunShadow));',
               '}',
             ].join('\n'),
@@ -2283,10 +2326,130 @@ export const AQUARIUM_SHADERS_JS = String.raw`
       })
     }
 
+    function createShallowWaterSim(THREE_REF, opts) {
+      const T = THREE_REF || THREE
+      const o = opts || {}
+      const cols = o.cols || 64
+      const rows = o.rows || 64
+      const minX = o.minX !== undefined ? o.minX : -3.8
+      const maxX = o.maxX !== undefined ? o.maxX : 3.8
+      const minZ = o.minZ !== undefined ? o.minZ : -3.8
+      const maxZ = o.maxZ !== undefined ? o.maxZ : 3.8
+      const spanX = Math.max(0.01, maxX - minX)
+      const spanZ = Math.max(0.01, maxZ - minZ)
+      const insideFn = o.insideFn || (() => true)
+
+      const count = cols * rows
+      const uPrev = new Float32Array(count)
+      const uCurr = new Float32Array(count)
+      const uNext = new Float32Array(count)
+      const mask = new Uint8Array(count)
+      const texData = new Uint8Array(count * 4)
+
+      for (let r = 0; r < rows; r++) {
+        const wz = minZ + ((r + 0.5) / rows) * spanZ
+        for (let c = 0; c < cols; c++) {
+          const wx = minX + ((c + 0.5) / cols) * spanX
+          const idx = r * cols + c
+          const inside = insideFn(wx, wz) ? 1 : 0
+          mask[idx] = inside
+          texData[idx * 4] = 128
+          texData[idx * 4 + 1] = 128
+          texData[idx * 4 + 2] = 128
+          texData[idx * 4 + 3] = inside ? 255 : 0
+        }
+      }
+
+      const tex = new T.DataTexture(texData, cols, rows, T.RGBAFormat)
+      tex.wrapS = tex.wrapT = T.ClampToEdgeWrapping
+      tex.magFilter = T.LinearFilter
+      tex.minFilter = T.LinearFilter
+      tex.needsUpdate = true
+
+      let curPrev = uPrev, curCurr = uCurr, curNext = uNext
+
+      function disturb(wx, wz, radius, impulse) {
+        const rRad = Math.max(0.08, radius || 0.28)
+        const amp = impulse !== undefined ? impulse : 0.42
+        const cMin = Math.max(1, Math.floor(((wx - rRad - minX) / spanX) * cols))
+        const cMax = Math.min(cols - 2, Math.ceil(((wx + rRad - minX) / spanX) * cols))
+        const rMin = Math.max(1, Math.floor(((wz - rRad - minZ) / spanZ) * rows))
+        const rMax = Math.min(rows - 2, Math.ceil(((wz + rRad - minZ) / spanZ) * rows))
+        const r2 = rRad * rRad
+        for (let r = rMin; r <= rMax; r++) {
+          const cz = minZ + ((r + 0.5) / rows) * spanZ
+          for (let c = cMin; c <= cMax; c++) {
+            const idx = r * cols + c
+            if (!mask[idx]) continue
+            const cx = minX + ((c + 0.5) / cols) * spanX
+            const d2 = (cx - wx) * (cx - wx) + (cz - wz) * (cz - wz)
+            if (d2 >= r2) continue
+            const w = Math.exp((-d2 / Math.max(0.001, r2)) * 3.2)
+            let v = curCurr[idx] + amp * w
+            if (!(v >= -1.0 && v <= 1.0)) v = v > 1.0 ? 1.0 : -1.0
+            curCurr[idx] = v
+          }
+        }
+      }
+
+      let acc = 0
+      function step(dt) {
+        acc += Math.min(0.05, Math.max(0.001, dt || 0.016))
+        const fixed = 1 / 60
+        let steps = 0
+        while (acc >= fixed && steps < 2) {
+          acc -= fixed
+          steps++
+          for (let r = 1; r < rows - 1; r++) {
+            const ro = r * cols
+            for (let c = 1; c < cols - 1; c++) {
+              const i = ro + c
+              if (!mask[i]) { curNext[i] = 0; continue }
+              const hL = mask[i - 1] ? curCurr[i - 1] : curCurr[i] * 0.86
+              const hR = mask[i + 1] ? curCurr[i + 1] : curCurr[i] * 0.86
+              const hU = mask[i - cols] ? curCurr[i - cols] : curCurr[i] * 0.86
+              const hD = mask[i + cols] ? curCurr[i + cols] : curCurr[i] * 0.86
+              const lap = hL + hR + hU + hD - 4.0 * curCurr[i]
+              let v = (curCurr[i] * 1.984 - curPrev[i] * 0.984) + 0.235 * lap
+              if (!(v >= -1.0 && v <= 1.0)) v = v > 1.0 ? 1.0 : (v < -1.0 ? -1.0 : 0.0)
+              curNext[i] = v * 0.991
+            }
+          }
+          const tmp = curPrev
+          curPrev = curCurr
+          curCurr = curNext
+          curNext = tmp
+        }
+        if (steps > 0) {
+          for (let r = 1; r < rows - 1; r++) {
+            const ro = r * cols
+            for (let c = 1; c < cols - 1; c++) {
+              const i = ro + c
+              const h = curCurr[i]
+              const dx = curCurr[i + 1] - curCurr[i - 1]
+              const dz = curCurr[i + cols] - curCurr[i - cols]
+              const oIdx = i * 4
+              texData[oIdx] = Math.max(0, Math.min(255, Math.round((h * 0.5 + 0.5) * 255)))
+              texData[oIdx + 1] = Math.max(0, Math.min(255, Math.round((dx * 2.4 + 0.5) * 255)))
+              texData[oIdx + 2] = Math.max(0, Math.min(255, Math.round((dz * 2.4 + 0.5) * 255)))
+              texData[oIdx + 3] = mask[i] ? 255 : 0
+            }
+          }
+          tex.needsUpdate = true
+        }
+      }
+
+      return { tex, cols, rows, minX, maxX, minZ, maxZ, spanX, spanZ, disturb, step }
+    }
+
     function makeWaterSurfaceMat(THREE_REF, sharedUniforms, opts) {
       const T = THREE_REF || THREE
       const cu = sharedUniforms || causticUniforms
       const o = opts || {}
+      const waveSim = o.waveSim || null
+      const dummyWaveData = new Uint8Array([128, 128, 128, 255])
+      const dummyWaveTex = new T.DataTexture(dummyWaveData, 1, 1, T.RGBAFormat)
+      dummyWaveTex.needsUpdate = true
       const rawContours = Array.isArray(o.statueContours) ? o.statueContours : []
       const contourArr = []
       for (let i = 0; i < 12; i++) {
@@ -2298,6 +2461,9 @@ export const AQUARIUM_SHADERS_JS = String.raw`
         uSkyCol: { value: new T.Color(o.skyColor !== undefined ? o.skyColor : 0xfff5de) },
         uCamPos: { value: new T.Vector3(0, 4.5, 14.2) },
         uStatueContours: { value: contourArr },
+        uWaveTex: { value: waveSim ? waveSim.tex : dummyWaveTex },
+        uWaveBounds: { value: waveSim ? new T.Vector4(waveSim.minX, waveSim.minZ, 1.0 / waveSim.spanX, 1.0 / waveSim.spanZ) : new T.Vector4(-4, -4, 0.125, 0.125) },
+        uHasWaveSim: { value: waveSim ? 1.0 : 0.0 },
       }
       const statueSdfGlsl = [
         'uniform vec3 uStatueContours[12];',
@@ -2340,15 +2506,23 @@ export const AQUARIUM_SHADERS_JS = String.raw`
           uSkyCol: waterUniforms.uSkyCol,
           uCamPos: waterUniforms.uCamPos,
           uStatueContours: waterUniforms.uStatueContours,
+          uWaveTex: waterUniforms.uWaveTex,
+          uWaveBounds: waterUniforms.uWaveBounds,
+          uHasWaveSim: waterUniforms.uHasWaveSim,
         },
         vertex: [
-          ['#include <common>', WORLD_PARS + '\n' + UTIME_UNIFORM_GUARD + '\n' + statueSdfGlsl],
+          ['#include <common>', WORLD_PARS + '\n' + UTIME_UNIFORM_GUARD + '\nuniform sampler2D uWaveTex;\nuniform vec4 uWaveBounds;\nuniform float uHasWaveSim;\n' + statueSdfGlsl],
           [
             '#include <begin_vertex>',
             [
               '{',
               '  vec2 aqWxz = (modelMatrix * vec4(transformed, 1.0)).xz;',
               '  float aqRw = sin(length(aqWxz) * 5.2 - uTime * 2.0) * 0.011 + cos(aqWxz.x * 2.7 + aqWxz.y * 2.3 + uTime * 1.5) * 0.008;',
+              '  if (uHasWaveSim > 0.5) {',
+              '    vec2 wuvV = clamp((aqWxz - uWaveBounds.xy) * uWaveBounds.zw, 0.01, 0.99);',
+              '    vec4 wvV = texture2D(uWaveTex, wuvV);',
+              '    aqRw += (wvV.r - 0.5) * 2.0 * 0.048 * smoothstep(0.1, 0.65, wvV.a);',
+              '  }',
               '  vec3 aqSd = aqStatueSdf(aqWxz);',
               '  if (aqSd.x < 1.15) {',
               '    float dPos = max(0.0, aqSd.x);',
@@ -2364,7 +2538,7 @@ export const AQUARIUM_SHADERS_JS = String.raw`
         fragment: [
           [
             '#include <common>',
-            WORLD_PARS + '\n' + UTIME_UNIFORM_GUARD + '\nuniform vec3 uCol, uSkyCol, uSunDir, uCamPos;\n' + statueSdfGlsl,
+            WORLD_PARS + '\n' + UTIME_UNIFORM_GUARD + '\nuniform vec3 uCol, uSkyCol, uSunDir, uCamPos;\nuniform sampler2D uWaveTex;\nuniform vec4 uWaveBounds;\nuniform float uHasWaveSim;\n' + statueSdfGlsl,
           ],
           [
             '#include <opaque_fragment>',
@@ -2385,6 +2559,16 @@ export const AQUARIUM_SHADERS_JS = String.raw`
               '  vec3 L = normalize(uSunDir);',
               '  float dhx = cos(vAqWorld.x * 5.4 + uTime * 1.9) * 0.045 + cos(vAqWorld.x * 9.1 - vAqWorld.z * 6.4 - uTime * 2.2) * 0.028;',
               '  float dhz = sin(vAqWorld.z * 5.8 - uTime * 1.7) * 0.045 - sin(vAqWorld.x * 6.4 + vAqWorld.z * 8.6 + uTime * 2.0) * 0.028;',
+              '  float simSteep = 0.0;',
+              '  if (uHasWaveSim > 0.5) {',
+              '    vec2 wuvF = clamp((vAqWorld.xz - uWaveBounds.xy) * uWaveBounds.zw, 0.005, 0.995);',
+              '    vec4 wvF = texture2D(uWaveTex, wuvF);',
+              '    float sxSim = (wvF.g - 0.5) * 2.0;',
+              '    float szSim = (wvF.b - 0.5) * 2.0;',
+              '    dhx += sxSim * 1.45;',
+              '    dhz += szSim * 1.45;',
+              '    simSteep = clamp(length(vec2(sxSim, szSim)) * 1.65, 0.0, 1.0);',
+              '  }',
               '  float dPos = max(0.0, dStat);',
               '  float lapWave = 0.0;',
               '  if (dStat < 1.65) {',
@@ -2401,7 +2585,7 @@ export const AQUARIUM_SHADERS_JS = String.raw`
               '  float statMeniscus = exp(-dPos * 22.0) * smoothstep(-0.06, 0.01, dStat);',
               '  float statCrest = max(0.0, lapWave);',
               '  float outerMeniscus = smoothstep(3.53, 3.63, r);',
-              '  float meniscus = max(statMeniscus * 0.36 + statCrest * 0.24, outerMeniscus * 0.48);',
+              '  float meniscus = max(statMeniscus * 0.36 + statCrest * 0.24 + simSteep * 0.38, outerMeniscus * 0.48);',
               '  vec3 wCol = uCol;',
               '  float wAlpha = 0.22;',
               '  if (uCamPos.y >= 2.63) {',
@@ -2447,6 +2631,7 @@ export const AQUARIUM_SHADERS_JS = String.raw`
       addHallArchPatch,
       addMarbleColumnPatch,
       addSubmergedStatuePatch,
+      createShallowWaterSim,
       makeWaterSurfaceMat,
     }
 

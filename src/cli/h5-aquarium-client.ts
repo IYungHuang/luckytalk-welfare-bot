@@ -3128,6 +3128,134 @@ const AQUARIUM_BODY_JS = String.raw`
     return proto
   }
 
+  const FISH_GLB_ASSETS = {
+    neon_tetra: { assetId: 'fish-neon-tetra', headAxis: 'z' },
+    tetra: { assetId: 'fish-neon-tetra', headAxis: 'z' },
+    guppy: { assetId: 'fish-guppy', headAxis: 'z' },
+    clownfish: { assetId: 'fish-clownfish', headAxis: 'z' },
+    clown: { assetId: 'fish-clownfish', headAxis: 'z' },
+    betta: { assetId: 'fish-betta', headAxis: 'z' },
+    puffer: { assetId: 'fish-puffer', headAxis: 'z' },
+    angelfish: { assetId: 'fish-angelfish', headAxis: 'z' },
+    angel: { assetId: 'fish-angelfish', headAxis: 'z' },
+    koi: { assetId: 'fish-koi', headAxis: 'z' },
+    discus: { assetId: 'fish-discus', headAxis: 'z' },
+    golden_tuna: { assetId: 'fish-golden-tuna', headAxis: 'z' },
+    tuna: { assetId: 'fish-golden-tuna', headAxis: 'z' },
+    treasure_dragon: { assetId: 'fish-treasure-dragon', headAxis: 'x' },
+    dragon: { assetId: 'fish-treasure-dragon', headAxis: 'x' },
+    treasure: { assetId: 'fish-treasure-dragon', headAxis: 'x' },
+  }
+  const fishGlbPending = new Map()
+  let sharedGltfLoaderPromise = null
+  function getSharedFishGltfLoader() {
+    if (sharedGltfLoaderPromise) return sharedGltfLoaderPromise
+    sharedGltfLoaderPromise = import('/api/arcade/assets/jsm/loaders/GLTFLoader.js')
+      .then((mod) => {
+        const GLTFLoader = mod.GLTFLoader || mod.default
+        return GLTFLoader ? new GLTFLoader() : null
+      })
+      .catch(() => null)
+    return sharedGltfLoaderPromise
+  }
+  function getGlobalFishCache() {
+    if (typeof window === 'undefined') return null
+    if (!window.__LT_FISH_GLB_CACHE__) window.__LT_FISH_GLB_CACHE__ = {}
+    return window.__LT_FISH_GLB_CACHE__
+  }
+  function ensureFishUOnRoot(norm) {
+    if (!norm) return
+    norm.updateMatrixWorld(true)
+    const invMat = new THREE.Matrix4()
+    const wp = new THREE.Vector3()
+    norm.traverse((obj) => {
+      if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes || !obj.geometry.attributes.position) return
+      if (obj.geometry.attributes.aFishU) return
+      const pos = obj.geometry.attributes.position
+      const uArr = new Float32Array(pos.count)
+      invMat.copy(obj.matrixWorld)
+      for (let i = 0; i < pos.count; i++) {
+        wp.fromBufferAttribute(pos, i).applyMatrix4(invMat)
+        uArr[i] = Math.max(0, Math.min(1, 0.5 - wp.x))
+      }
+      obj.geometry.setAttribute('aFishU', new THREE.BufferAttribute(uArr, 1))
+      obj.geometry.userData.shared = true
+    })
+  }
+  function loadNormalizedFishGlb(speciesKey) {
+    const meta = FISH_GLB_ASSETS[speciesKey]
+    if (!meta || typeof fetch !== 'function') return Promise.resolve(null)
+    const gCache = getGlobalFishCache()
+    if (gCache && gCache[meta.assetId]) {
+      const hit = gCache[meta.assetId]
+      if (!hit.hasFishU) {
+        ensureFishUOnRoot(hit.root)
+        hit.hasFishU = true
+      }
+      return Promise.resolve(hit)
+    }
+    if (fishGlbPending.has(meta.assetId)) return fishGlbPending.get(meta.assetId)
+    const p = (async () => {
+      try {
+        const loader = await getSharedFishGltfLoader()
+        if (!loader || typeof loader.parse !== 'function') return null
+        let buf = null
+        if (shaders && typeof shaders.fetchCachedAquariumAsset === 'function') {
+          const res = await shaders.fetchCachedAquariumAsset(meta.assetId)
+          buf = res && res.buffer ? res.buffer : null
+        } else {
+          const res = await fetch('/api/arcade/assets/aquarium/' + meta.assetId)
+          if (res.ok) buf = await res.arrayBuffer()
+        }
+        if (!buf) return null
+        const gltf = await new Promise((resolve, reject) => {
+          loader.parse(buf, '/api/arcade/assets/aquarium/', resolve, reject)
+        })
+        const root = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]))
+        if (!root) return null
+        // 統一轉向魚頭朝 +X、魚身居中且最長邊正規化為 1.0
+        const holder = new THREE.Group()
+        holder.add(root)
+        if (meta.headAxis === 'z') root.rotation.y = Math.PI * 0.5
+        holder.updateMatrixWorld(true)
+        const box = new THREE.Box3().setFromObject(holder)
+        const size = new THREE.Vector3()
+        const center = new THREE.Vector3()
+        box.getSize(size)
+        box.getCenter(center)
+        const maxLen = Math.max(0.001, size.x)
+        const normScale = 1.0 / maxLen
+        root.position.sub(center)
+        const norm = new THREE.Group()
+        norm.add(holder)
+        norm.scale.setScalar(normScale)
+        norm.updateMatrixWorld(true)
+        const invMat = new THREE.Matrix4()
+        const wp = new THREE.Vector3()
+        norm.traverse((obj) => {
+          if (!obj.isMesh || !obj.geometry || !obj.geometry.attributes || !obj.geometry.attributes.position) return
+          const pos = obj.geometry.attributes.position
+          const uArr = new Float32Array(pos.count)
+          invMat.copy(obj.matrixWorld)
+          for (let i = 0; i < pos.count; i++) {
+            wp.fromBufferAttribute(pos, i).applyMatrix4(invMat)
+            // norm 正規化後魚頭在 +0.5，尾端在 -0.5 -> aFishU 0..1
+            uArr[i] = Math.max(0, Math.min(1, 0.5 - wp.x))
+          }
+          obj.geometry.setAttribute('aFishU', new THREE.BufferAttribute(uArr, 1))
+          obj.geometry.userData.shared = true
+        })
+        const entry = { root: norm, assetId: meta.assetId, headAxis: meta.headAxis, rawLen: maxLen }
+        if (gCache) gCache[meta.assetId] = entry
+        return entry
+      } catch {
+        return null
+      }
+    })()
+    fishGlbPending.set(meta.assetId, p)
+    return p
+  }
+
   function createFishMesh(f) {
     const spec = SPECIES_MAP[f.speciesId] || SPECIES_LIST[0]
     const sil = spec.silhouette
@@ -3359,7 +3487,96 @@ const AQUARIUM_BODY_JS = String.raw`
     g.scale.setScalar(stageScale)
     g.userData.swimUniforms = swimUniforms
     g.userData.speciesId = f.speciesId
+    const fallbackChildren = g.children.slice()
     const fishRadius = Math.max(0.09, Math.min(0.32, Math.max(proto.sy, proto.sz, proto.sx * 0.48) * stageScale))
+    const glbKey = FISH_GLB_ASSETS[f.speciesId] ? f.speciesId : sil
+    loadNormalizedFishGlb(glbKey).then((entry) => {
+      if (!entry || !entry.root || !g.parent) return
+      try {
+        const clone = entry.root.clone(true)
+        clone.scale.multiplyScalar(proto.fishLen)
+        const glbSwimUniforms = {
+          uSwimPhase: swimUniforms.uSwimPhase,
+          uSwimAmp: swimUniforms.uSwimAmp,
+          uIridescence: swimUniforms.uIridescence,
+          uIridescentCol: swimUniforms.uIridescentCol,
+          uFishKind: { value: 3.0 },
+          uScaleSheen: { value: f.mutation === 'golden' ? 0.24 : 0.14 },
+          uFishLen: { value: entry.rawLen || (FISH_GLB_ASSETS[glbKey] && FISH_GLB_ASSETS[glbKey].headAxis === 'x' ? 0.902 : 1.9) },
+          uTailFreqScale: swimUniforms.uTailFreqScale,
+          uLocalFwdZ: { value: (entry.headAxis || (FISH_GLB_ASSETS[glbKey] && FISH_GLB_ASSETS[glbKey].headAxis) || 'z') === 'z' ? 1.0 : 0.0 },
+          uGlbSwimProfile: {
+            value:
+              sil === 'koi'
+                ? new THREE.Vector3(0.54, 0.026, 0.039)
+                : sil === 'clown'
+                  ? new THREE.Vector3(0.40, 0.022, 0.034)
+                  : sil === 'angel' || sil === 'discus'
+                    ? new THREE.Vector3(0.46, 0.034, 0.036)
+                    : sil === 'puffer'
+                      ? new THREE.Vector3(0.28, 0.012, 0.030)
+                      : sil === 'tuna'
+                        ? new THREE.Vector3(0.50, 0.016, 0.026)
+                        : new THREE.Vector3(0.42, 0.022, 0.029),
+          },
+          uGlbFinMask: {
+            value:
+              sil === 'clown'
+                ? new THREE.Vector4(0.195, 0.275, 0.245, 0.345)
+                : sil === 'puffer'
+                  ? new THREE.Vector4(0.365, 0.42, 0.395, 0.46)
+                  : sil === 'koi'
+                    ? new THREE.Vector4(0.125, 0.26, 0.18, 0.285)
+                    : sil === 'angel'
+                      ? new THREE.Vector4(0.078, 0.128, 0.295, 0.46)
+                      : sil === 'discus'
+                        ? new THREE.Vector4(0.24, 0.305, 0.275, 0.365)
+                        : sil === 'betta'
+                          ? new THREE.Vector4(0.108, 0.158, 0.165, 0.36)
+                          : sil === 'tuna'
+                            ? new THREE.Vector4(0.092, 0.148, 0.145, 0.225)
+                            : new THREE.Vector4(0.115, 0.195, 0.155, 0.265),
+          },
+        }
+        clone.traverse((obj) => {
+          if (!obj.isMesh) return
+          obj.castShadow = true
+          obj.userData.focusRoot = g
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+          const nextMats = mats.map((srcMat) => {
+            if (!srcMat || !srcMat.isMeshStandardMaterial) return srcMat
+            const mt = srcMat.clone()
+            mt.envMapIntensity = f.mutation === 'golden' ? 1.85 : 1.35
+            mt.roughness = Math.max(0.18, Math.min(0.62, mt.roughness || 0.34))
+            mt.metalness = Math.min(0.45, mt.metalness || 0.08)
+            if (f.mutation === 'golden') {
+              mt.color = new THREE.Color('#ffd45c')
+              mt.metalness = 0.86
+              mt.roughness = 0.20
+              mt.emissive = new THREE.Color(0x854d0e)
+              mt.emissiveIntensity = 0.16
+            } else if (f.mutation === 'albino') {
+              mt.color = new THREE.Color('#fff1f2')
+              mt.emissive = new THREE.Color(0xfce7f3)
+              mt.emissiveIntensity = 0.16
+            } else if (f.mutation === 'iridescent') {
+              mt.emissive = new THREE.Color(0x22d3ee)
+              mt.emissiveIntensity = 0.12
+            }
+            if (shaders && shaders.patches && typeof shaders.patches.addFishSwimPatch === 'function') {
+              shaders.patches.addFishSwimPatch(mt, 'fish_glb_swim_v1', glbSwimUniforms)
+            }
+            mt.needsUpdate = true
+            return mt
+          })
+          obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0]
+        })
+        for (let ci = 0; ci < fallbackChildren.length; ci++) {
+          fallbackChildren[ci].visible = false
+        }
+        g.add(clone)
+      } catch {}
+    })
     return {
       group: g,
       tailPivot,
@@ -4715,9 +4932,12 @@ const AQUARIUM_BODY_JS = String.raw`
       const localFloorY = substrateHeight(rt.pos.x, rt.pos.z) + fRad + 0.08
       if (rt.pos.y < localFloorY + 0.18) steerY += (((localFloorY + 0.18) - rt.pos.y) / 0.18) * 2.8
 
-      // 速度與角速度平滑轉向
-      const targetSpd = rt.scare > 0 ? 2.10 * baseSpd : chasingFood ? 1.32 * baseSpd : (0.64 + 0.24 * Math.sin(simTime * 0.9 + rt.wanderPhase)) * baseSpd
-      rt.speed += (targetSpd - rt.speed) * Math.min(1, dt * (rt.scare > 0 ? 8.0 : 3.4))
+      // 速度與角速度平滑轉向（加入自然停游／衝滑 Burst-and-Glide 呼吸節奏）
+      const pBurstWave = Math.sin(simTime * 0.92 + rt.wanderPhase * 1.7)
+      const pBurst = pBurstWave > 0.12 ? 0.30 + 0.70 * Math.pow((pBurstWave - 0.12) / 0.88, 1.35) : 0.14
+      const targetSpd = rt.scare > 0 ? 2.10 * baseSpd : chasingFood ? 1.38 * baseSpd : (0.36 + 0.56 * pBurst) * baseSpd
+      if (!chasingFood && rt.scare <= 0) steerY += Math.sin(simTime * 1.9 + rt.wanderPhase) * 0.14
+      rt.speed += (targetSpd - rt.speed) * Math.min(1, dt * (rt.scare > 0 ? 8.0 : 3.6))
 
       let desX = rt.heading.x * rt.speed + steerX * dt * 2.1
       let desY = rt.heading.y * rt.speed + steerY * dt * 1.9

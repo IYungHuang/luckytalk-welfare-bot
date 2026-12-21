@@ -3847,15 +3847,54 @@ const AQUARIUM_ASSET_FILES = new Map<string, { file: string; contentType: string
 	['tex-sand-map', { file: 'tex_sand_map.bin', contentType: 'image/jpeg' }],
 	['tex-sand-nrm', { file: 'tex_sand_nrm.bin', contentType: 'image/png' }],
 	['tex-sand-rgh', { file: 'tex_sand_rgh.bin', contentType: 'image/jpeg' }],
+	['fish-neon-tetra', { file: 'fish_neon_tetra.bin', contentType: 'model/gltf-binary' }],
+	['fish-guppy', { file: 'fish_guppy.bin', contentType: 'model/gltf-binary' }],
+	['fish-clownfish', { file: 'fish_clownfish.bin', contentType: 'model/gltf-binary' }],
+	['fish-betta', { file: 'fish_betta.bin', contentType: 'model/gltf-binary' }],
+	['fish-puffer', { file: 'fish_puffer.bin', contentType: 'model/gltf-binary' }],
+	['fish-angelfish', { file: 'fish_angelfish.bin', contentType: 'model/gltf-binary' }],
+	['fish-koi', { file: 'fish_koi.bin', contentType: 'model/gltf-binary' }],
+	['fish-discus', { file: 'fish_discus.bin', contentType: 'model/gltf-binary' }],
+	['fish-golden-tuna', { file: 'fish_golden_tuna.bin', contentType: 'model/gltf-binary' }],
+	['fish-treasure-dragon', { file: 'fish_treasure_dragon.bin', contentType: 'model/gltf-binary' }],
 ])
 const aquariumStaticAssetCache = new Map<string, { asset: StaticAsset; contentType: string }>()
 function getAquariumStaticAsset(
 	assetId: string,
 ): { asset: StaticAsset; contentType: string } | null {
-	const spec = AQUARIUM_ASSET_FILES.get(assetId)
-	if (!spec) return null
 	const cached = aquariumStaticAssetCache.get(assetId)
 	if (cached) return cached
+	if (assetId === 'world-fish-catalog') {
+		try {
+			const buf = readFileSync(
+				new URL('../../assets/aquarium/world-fish/catalog.json', import.meta.url),
+			)
+			const entry = {
+				asset: createStaticAsset(buf),
+				contentType: 'application/json; charset=utf-8',
+			}
+			aquariumStaticAssetCache.set(assetId, entry)
+			return entry
+		} catch {
+			return null
+		}
+	}
+	if (assetId.startsWith('wf-')) {
+		const slug = assetId.slice(3)
+		if (!/^[a-z0-9_]+$/.test(slug)) return null
+		try {
+			const buf = readFileSync(
+				new URL(`../../assets/aquarium/world-fish/${slug}.bin`, import.meta.url),
+			)
+			const entry = { asset: createStaticAsset(buf), contentType: 'model/gltf-binary' }
+			aquariumStaticAssetCache.set(assetId, entry)
+			return entry
+		} catch {
+			return null
+		}
+	}
+	const spec = AQUARIUM_ASSET_FILES.get(assetId)
+	if (!spec) return null
 	try {
 		const buf = readFileSync(new URL(`../../assets/aquarium/${spec.file}`, import.meta.url))
 		const entry = { asset: createStaticAsset(buf), contentType: spec.contentType }

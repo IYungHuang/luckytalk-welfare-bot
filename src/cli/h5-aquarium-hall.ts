@@ -2406,12 +2406,33 @@ export const AQUARIUM_HALL_JS = String.raw`
       return { x, z }
     }
 
-    // 波動環狀水面半月板（受天光真實陰影 + 雙向 Snell's Window 物理光學 + 波塞頓輪廓拍岸漣漪）
+    // ── 環缸真實 2D 淺水波 PDE 物理場（與主島池塘同級：氣泡破泡／餵食真實擾動並撞擊波塞頓與玻璃壁反射）──
+    const ringWaveSim = patches && typeof patches.createShallowWaterSim === 'function'
+      ? patches.createShallowWaterSim(THREE, {
+        cols: 64,
+        rows: 64,
+        minX: -RING_R_OUT,
+        maxX: RING_R_OUT,
+        minZ: -RING_R_OUT,
+        maxZ: RING_R_OUT,
+        insideFn: (wx, wz) => {
+          if (Math.hypot(wx, wz) > RING_R_OUT - 0.08) return false
+          for (let ci = 0; ci < POSEIDON_WATERLINE_CIRCLES.length; ci++) {
+            const c = POSEIDON_WATERLINE_CIRCLES[ci]
+            if (Math.hypot(wx - c[0], wz - c[1]) < c[2] - 0.01) return false
+          }
+          return true
+        },
+      })
+      : null
+
+    // 波動環狀水面半月板（受天光真實陰影 + 2D 淺水波物理場 + 雙向 Snell's Window 光學 + 波塞頓輪廓拍岸漣漪）
     const ringWaterMat = patches && typeof patches.makeWaterSurfaceMat === 'function'
       ? markShared(patches.makeWaterSurfaceMat(THREE, sharedCaustics, {
         color: 0x52c8e8,
         skyColor: 0xfff5de,
         statueContours: POSEIDON_WATERLINE_CIRCLES,
+        waveSim: ringWaveSim,
         key: 'hall_water_surface_shadow_v2',
       }))
       : markShared(new THREE.MeshStandardMaterial({ color: 0x52c8e8, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide }))
@@ -2958,8 +2979,8 @@ export const AQUARIUM_HALL_JS = String.raw`
                 for (let mi = 0; mi < mats.length; mi++) {
                   const mt = mats[mi]
                   if (mt.isMeshStandardMaterial) {
-                    mt.envMapIntensity = 0.78
-                    mt.roughness = Math.min(0.62, Math.max(0.30, mt.roughness || 0.44))
+                    mt.envMapIntensity = 0.88
+                    mt.roughness = Math.min(0.68, Math.max(0.36, mt.roughness || 0.48))
                     if (patches && typeof patches.addSubmergedStatuePatch === 'function') {
                       patches.addSubmergedStatuePatch(mt, 'meshy_poseidon_wet_' + (matPatchIdx++), sharedCaustics, { waterLineY: 2.64 })
                     }
@@ -3172,7 +3193,7 @@ export const AQUARIUM_HALL_JS = String.raw`
         '  vec3 troughCol = vec3(0.05, 0.22, 0.32);',
         '  vec3 crestCol = vec3(0.62, 0.88, 0.96);',
         '  vec3 col = mix(troughCol, crestCol, clamp(crest / max(0.001, crest + trough), 0.0, 1.0));',
-        '  float alpha = clamp((crest * 0.24 + trough * 0.09) * fade * wallClip * statClip, 0.0, 0.28);',
+        '  float alpha = clamp((crest * 0.11 + trough * 0.05) * fade * wallClip * statClip, 0.0, 0.14);',
         '  if (alpha <= 0.003) discard;',
         '  gl_FragColor = vec4(col, alpha);',
         '}',
@@ -3196,6 +3217,9 @@ export const AQUARIUM_HALL_JS = String.raw`
     let hallRipCursor = 0
     function spawnHallRipple(rx, rz, scale) {
       const safe = pushOutOfPoseidonWaterline(rx, rz, 0.035)
+      if (ringWaveSim && typeof ringWaveSim.disturb === 'function') {
+        ringWaveSim.disturb(safe.x, safe.z, 0.24 + (scale || 1) * 0.10, 0.34)
+      }
       const r = hallRipples[hallRipCursor]
       hallRipCursor = (hallRipCursor + 1) % HALL_RIPPLES
       r.active = true
@@ -3386,6 +3410,9 @@ export const AQUARIUM_HALL_JS = String.raw`
         m.position.set(px, TANK_Y_TOP - 0.06, pz)
         poseidonCenterGroup.add(m)
         groupPellets.push({ mesh: m, vy: 0.20 + Math.random() * 0.14, life: 10, phase: Math.random() * 6.28 })
+        if (ringWaveSim && typeof ringWaveSim.disturb === 'function') {
+          ringWaveSim.disturb(px, pz, 0.34, 0.58)
+        }
       }
     }
 
@@ -4040,7 +4067,43 @@ export const AQUARIUM_HALL_JS = String.raw`
         bubbleEl.className = 'aq-chat-bubble'
         labelsHost.appendChild(bubbleEl)
       }
-      return { group: g, bodyRig, armL, armR, legL, legR, tagEl, bubbleEl, bubbleUntil: 0, waveTimer: 0, name: name || '你' }
+      return { group: g, bodyRig, armL, armR, legL, legR, shadow, tagEl, bubbleEl, bubbleUntil: 0, waveTimer: 0, name: name || '你' }
+    }
+
+    function applyMuseumGait(av, phase, moving, dt, amp) {
+      if (!av || !av.bodyRig) return
+      const a = amp !== undefined ? amp : 1.0
+      const baseSc = 0.86
+      const damp = 1 - Math.exp(-Math.min(0.1, dt || 0.016) * 14)
+      const targetBob = moving ? Math.abs(Math.sin(phase)) * 0.13 * a : (av.waveTimer > 0 ? Math.abs(Math.sin(av.waveTimer * 14)) * 0.12 : 0)
+      av.bodyRig.position.y += (targetBob - av.bodyRig.position.y) * damp
+      const targetSy = moving ? 1.0 + Math.sin(phase * 2) * 0.045 * a : 1.0
+      const sxz = 1.0 / Math.sqrt(Math.max(0.5, targetSy))
+      av.bodyRig.scale.set(baseSc * sxz, baseSc * targetSy, baseSc * sxz)
+      const targetLegLZ = moving ? Math.sin(phase) * 0.14 * a : 0.04
+      const targetLegRZ = moving ? -Math.sin(phase) * 0.14 * a : 0.04
+      const targetLegLY = moving ? 0.10 + Math.max(0, Math.sin(phase)) * 0.055 * a : 0.10
+      const targetLegRY = moving ? 0.10 + Math.max(0, -Math.sin(phase)) * 0.055 * a : 0.10
+      const targetLegLX = moving ? -Math.sin(phase) * 0.34 * a : 0
+      const targetLegRX = moving ? Math.sin(phase) * 0.34 * a : 0
+      av.legL.position.z += (targetLegLZ - av.legL.position.z) * damp
+      av.legR.position.z += (targetLegRZ - av.legR.position.z) * damp
+      av.legL.position.y += (targetLegLY - av.legL.position.y) * damp
+      av.legR.position.y += (targetLegRY - av.legR.position.y) * damp
+      av.legL.rotation.x += (targetLegLX - av.legL.rotation.x) * damp
+      av.legR.rotation.x += (targetLegRX - av.legR.rotation.x) * damp
+      const targetArmLX = moving ? -Math.sin(phase) * 0.65 * a : 0
+      av.armL.rotation.x += (targetArmLX - av.armL.rotation.x) * damp
+      if (av.waveTimer > 0) {
+        av.armR.rotation.x += (-2.05 - av.armR.rotation.x) * damp
+      } else {
+        const targetArmRX = moving ? Math.sin(phase) * 0.65 * a : 0
+        av.armR.rotation.x += (targetArmRX - av.armR.rotation.x) * damp
+      }
+      if (av.shadow) {
+        const shSc = moving ? 1.0 - Math.abs(Math.sin(phase)) * 0.12 * a : 1.0
+        av.shadow.scale.set(shSc, shSc, 1)
+      }
     }
 
     const visitorObj = createMuseumAvatar('#566b46', '#4a3324', '#c97a36', '你', true)
@@ -4718,6 +4781,9 @@ export const AQUARIUM_HALL_JS = String.raw`
       }
       bIM.instanceMatrix.needsUpdate = true
 
+      if (ringWaveSim && typeof ringWaveSim.step === 'function') {
+        ringWaveSim.step(stepDt)
+      }
       // 更新環缸水面毛細漣漪環與微水珠
       for (let i = 0; i < HALL_RIPPLES; i++) {
         const r = hallRipples[i]
@@ -4853,14 +4919,24 @@ export const AQUARIUM_HALL_JS = String.raw`
           }
         }
 
-        // 2. 切線環流巡航 + 半徑帶與物種泳層維持
+        // 2. 切線環流巡航（含停游／衝滑 Burst-and-Glide 呼吸節奏）+ 半徑帶與物種泳層維持
         if (!foraging) {
-          const cruiseTargetSpd = (0.58 + 0.10 * Math.sin(wrappedTime * 0.42 + rf.wanderSeed)) * rf.baseSpeed
+          const burstWave = Math.sin(wrappedTime * 0.88 + rf.wanderSeed * 2.1)
+          const burst = burstWave > 0.15 ? 0.35 + 0.65 * Math.pow((burstWave - 0.15) / 0.85, 1.35) : 0.12
+          const cruiseTargetSpd = (0.34 + 0.48 * burst) * rf.baseSpeed
           const wanderRad = rf.preferredRad + Math.sin(wrappedTime * 0.35 + rf.wanderSeed * 1.7) * 0.28
-          const targetY = rf.targetLayerY + Math.sin(wrappedTime * 0.65 + rf.wanderSeed) * 0.14
-          ax += (tx * cruiseTargetSpd - rf.vel.x) * 1.35 + (wanderRad - rNow) * rx * 0.75
-          az += (tz * cruiseTargetSpd - rf.vel.z) * 1.35 + (wanderRad - rNow) * rz * 0.75
+          const targetY = rf.targetLayerY + Math.sin(wrappedTime * 0.65 + rf.wanderSeed) * 0.14 + Math.sin(wrappedTime * 1.85 + rf.wanderSeed) * 0.032
+          ax += (tx * cruiseTargetSpd - rf.vel.x) * 1.45 + (wanderRad - rNow) * rx * 0.75
+          az += (tz * cruiseTargetSpd - rf.vel.z) * 1.45 + (wanderRad - rNow) * rz * 0.75
           ay += (targetY - py) * 1.45
+        }
+        // 近水面魚隻真實攪動 2D 淺水波尾跡
+        if (ringWaveSim && rf.pos.y > TANK_Y_TOP - 0.38) {
+          rf.wakeCd = (rf.wakeCd || 0) - stepDt
+          if (rf.wakeCd <= 0) {
+            rf.wakeCd = 0.28 + Math.random() * 0.18
+            ringWaveSim.disturb(rf.pos.x, rf.pos.z, 0.28, 0.22)
+          }
         }
 
         // 3. Boids 同種群游（分離 + 對齊 + 凝聚）與異種個人安全距
@@ -5136,13 +5212,10 @@ export const AQUARIUM_HALL_JS = String.raw`
       visitor.position.set(pState.x, 0, pState.z)
       visitor.rotation.y = pState.rot
       if (moving) {
-        pState.walkPhase += dt * 10
-        legL.rotation.x = Math.sin(pState.walkPhase) * 0.45
-        legR.rotation.x = -Math.sin(pState.walkPhase) * 0.45
-      } else {
-        legL.rotation.x *= 0.85
-        legR.rotation.x *= 0.85
+        pState.walkPhase += dt * 13
       }
+      if (visitorObj.waveTimer > 0) visitorObj.waveTimer = Math.max(0, visitorObj.waveTimer - dt)
+      applyMuseumGait(visitorObj, pState.walkPhase, moving, dt, 1.0)
       if (walkRipple.visible) {
         rippleT += dt
         const sc = 1 + rippleT * 2.2
@@ -5264,11 +5337,10 @@ export const AQUARIUM_HALL_JS = String.raw`
         r.z += dz * Math.min(1, dt * 8)
         r.av.group.position.set(r.x, 0, r.z)
         r.av.group.rotation.y = r.rot
-        if (dist > 0.05) {
-          r.walkPhase += dt * 10
-          r.av.legL.rotation.x = Math.sin(r.walkPhase) * 0.45
-          r.av.legR.rotation.x = -Math.sin(r.walkPhase) * 0.45
-        }
+        const rMoving = dist > 0.05
+        if (rMoving) r.walkPhase += dt * 12
+        if (r.av.waveTimer > 0) r.av.waveTimer = Math.max(0, r.av.waveTimer - dt)
+        applyMuseumGait(r.av, r.walkPhase, rMoving, dt, 0.95)
         if (r.av.tagEl) {
           tmpProj.set(r.x, 1.62, r.z).project(hallCam)
           if (tmpProj.z <= 1 && tmpProj.z >= -1) {
@@ -5284,10 +5356,9 @@ export const AQUARIUM_HALL_JS = String.raw`
       const npcCamDist = Math.hypot(npcCamX, npcCamZ)
       for (let i = 0; i < hallNpcs.length; i++) {
         const n = hallNpcs[i]
+        let nMoving = false
         if (n.pauseTimer > 0) {
           n.pauseTimer -= dt
-          n.av.legL.rotation.x *= 0.85
-          n.av.legR.rotation.x *= 0.85
           const lookRot = Math.atan2(-n.x, -n.z)
           let dRot = lookRot - n.rot
           while (dRot > Math.PI) dRot -= Math.PI * 2
@@ -5312,11 +5383,11 @@ export const AQUARIUM_HALL_JS = String.raw`
             n.z = safe.z
             n.ang = Math.atan2(n.z, n.x)
             n.rot = Math.atan2(ndx, ndz)
-            n.walkPhase += dt * 7.5
-            n.av.legL.rotation.x = Math.sin(n.walkPhase) * 0.36
-            n.av.legR.rotation.x = -Math.sin(n.walkPhase) * 0.36
+            n.walkPhase += dt * 8.6
+            nMoving = true
           }
         }
+        applyMuseumGait(n.av, n.walkPhase, nMoving, dt, 0.78)
         n.bubbleTimer -= dt
         if (n.bubbleTimer <= 0) {
           n.bubbleTimer = 9 + Math.random() * 8
