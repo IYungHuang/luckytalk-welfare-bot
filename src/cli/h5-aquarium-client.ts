@@ -2,7 +2,9 @@
 // 100% 純 Three.js 程序化幾何＋自訂 GLSL Shader，零外部貼圖或模型。
 // 重要：全檔位於 String.raw 內，請勿出現未轉義反引號或錢號加大括號插值。
 
-export const AQUARIUM_CLIENT_JS = String.raw`
+import { AQUARIUM_HALL_JS } from './h5-aquarium-hall.js'
+
+const AQUARIUM_BODY_JS = String.raw`
 ;(async function () {
   const host = document.getElementById('aq-stage')
   if (!host || host.dataset.booted === '1') return
@@ -1140,28 +1142,46 @@ export const AQUARIUM_CLIENT_JS = String.raw`
     hallView = makeLocalHallView()
   }
 
-  function renderHallCards() {
-    const box = $('aq-hall-cards')
-    if (!box || !hallView) return
-    let html = ''
-    for (const m of hallView.memberTanks || []) {
-      const icons = (m.fishPreview || []).map((p) => p.emoji || '🐠').join(' ')
-      const badge = m.isMe ? '✨ 我的專屬' : (m.isDemo ? '展示缸' : '成員')
-      const pearlTxt = m.isMe && m.pearlsCount > 0 ? ' · 🦪' + m.pearlsCount : ''
-      html += '<button type="button" class="aq-tank-card' + (m.isMe ? ' me' : '') + '" data-open-uid="' + m.uid + '" data-is-me="' + (m.isMe ? '1' : '0') + '" data-owner="' + m.ownerName + '" data-demo="' + (m.isDemo ? '1' : '0') + '">'
-      html += '<b>' + badge + '・' + m.ownerName + '</b>'
-      html += '<div>' + m.tankName + '</div>'
-      html += '<div class="aq-tc-sub">' + icons + ' · ' + m.fishCount + ' 條 · 清澈 ' + m.clarity + '%' + pearlTxt + '</div>'
-      html += '</button>'
-    }
-    box.innerHTML = html
-    box.querySelectorAll('[data-open-uid]').forEach((btn) => {
-      btn.onclick = () => {
-        const isMe = btn.dataset.isMe === '1'
-        const isDemo = btn.dataset.demo === '1'
-        openPersonalTank(btn.dataset.openUid, isMe, isDemo, btn.dataset.owner || '成員')
-      }
+  let hallCtrl = null
+  function ensureHallCtrl() {
+    if (hallCtrl) return hallCtrl
+    hallCtrl = createBaroqueAquariumHall(THREE, {
+      createFishMesh,
+      labelsHost: $('aq-hall-labels'),
+      domCanvas: renderer.domElement,
+      isHallMode: () => viewMode === 'hall' && isActive,
+      onOpenPersonalTank: (mt) => openPersonalTank(mt.uid, Boolean(mt.isMe), Boolean(mt.isDemo), mt.ownerName || '成員'),
+      onFeedGroupTank: () => triggerHallGroupFeed(),
+      toast,
     })
+    return hallCtrl
+  }
+
+  async function triggerHallGroupFeed() {
+    playWaterSfx('feed')
+    if (!useLocalFallback) {
+      const { uid, name, initData } = getAuthParams()
+      try {
+        const res = await fetch('/api/arcade/aquarium/hall/feed', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', ...(initData ? { 'x-lt-init-data': initData } : {}) },
+          body: JSON.stringify({ uid, name }),
+        })
+        if (res.ok) {
+          const d = await res.json()
+          if (d.message) toast(d.message)
+          return
+        }
+      } catch {}
+    }
+    toast('已撒下飼料，波塞頓環狀大魚缸的魚群正在同樂爭食！')
+  }
+
+  function renderHallCards() {
+    const hc = ensureHallCtrl()
+    if (!hallView) return
+    hc.syncGroupFish(hallView.groupTank ? hallView.groupTank.fish : [])
+    hc.rebuildMemberPedestals(hallView.memberTanks || [])
   }
 
   function syncModeChrome() {
@@ -1175,6 +1195,7 @@ export const AQUARIUM_CLIENT_JS = String.raw`
     if (backBtn) backBtn.classList.toggle('hidden', viewMode !== 'tank')
     if (wrap) wrap.classList.toggle('aq-readonly', viewMode === 'tank' && viewingReadOnly)
     if (viewMode === 'hall' && drawer) drawer.classList.add('hidden')
+    if (hallCtrl) hallCtrl.setLabelsVisible(viewMode === 'hall')
   }
 
   async function enterHallMode() {
@@ -1184,11 +1205,8 @@ export const AQUARIUM_CLIENT_JS = String.raw`
     renderer.domElement.style.cursor = 'grab'
     await loadHall()
     syncModeChrome()
-    applyEnvironmentVisuals()
-    syncFishMeshes()
     renderHallCards()
     updateHud()
-    targetDist = 8.4
   }
 
   async function openPersonalTank(targetUid, isMe, isDemo, ownerName) {
@@ -1371,37 +1389,16 @@ export const AQUARIUM_CLIENT_JS = String.raw`
     if (backHallBtn) backHallBtn.onclick = () => enterHallMode()
 
     const hallFeedBtn = $('aq-hall-feed-btn')
-    if (hallFeedBtn) hallFeedBtn.onclick = async () => {
-      spawnFoodPellets(10)
-      playWaterSfx('feed')
-      if (!useLocalFallback) {
-        const { uid, name, initData } = getAuthParams()
-        try {
-          const res = await fetch('/api/arcade/aquarium/hall/feed', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...(initData ? { 'x-lt-init-data': initData } : {}) },
-            body: JSON.stringify({ uid, name }),
-          })
-          if (res.ok) {
-            const d = await res.json()
-            if (d.message) toast(d.message)
-            return
-          }
-        } catch {}
-      }
-      toast('已撒下飼料，群組大魚缸的魚群正在同樂爭食！')
+    if (hallFeedBtn) hallFeedBtn.onclick = () => {
+      if (hallCtrl) hallCtrl.spawnGroupFeed()
+      triggerHallGroupFeed()
     }
-
-    const hallLightBtn = $('aq-hall-light-btn')
-    if (hallLightBtn) hallLightBtn.onclick = () => {
-      const order = ['day', 'sunset', 'moon', 'plant']
-      const cur = (hallView && hallView.groupTank ? hallView.groupTank.lightMode : 'day')
-      const next = order[(order.indexOf(cur) + 1) % order.length]
-      if (hallView && hallView.groupTank) hallView.groupTank.lightMode = next
-      if (tank) tank.equipment.lightMode = next
-      applyEnvironmentVisuals()
-      toast('大魚缸燈光：' + (LIGHT_CONFIG[next] ? LIGHT_CONFIG[next].label : next))
+    const hallMineBtn = $('aq-hall-mine-btn')
+    if (hallMineBtn) hallMineBtn.onclick = () => {
+      openPersonalTank(profile ? profile.uid : 'local', true, false, profile ? profile.name : '我')
     }
+    const hallResetBtn = $('aq-hall-reset-btn')
+    if (hallResetBtn) hallResetBtn.onclick = () => { if (hallCtrl) hallCtrl.resetCamera() }
 
     const feedBtn = $('aq-feed-btn')
     if (feedBtn) feedBtn.onclick = () => { spawnFoodPellets(8); playWaterSfx('feed'); dispatchAction({ type: 'feed' }) }
@@ -1509,11 +1506,13 @@ export const AQUARIUM_CLIENT_JS = String.raw`
   }
 
   renderer.domElement.addEventListener('pointerdown', (e) => {
+    if (viewMode === 'hall') return
     dragging = true; movedDist = 0; lastPx = e.clientX; lastPy = e.clientY
     if (toolMode === 'scrub') paintScrubAtPointer(e.clientX, e.clientY)
     else renderer.domElement.style.cursor = 'grabbing'
   })
   window.addEventListener('pointermove', (e) => {
+    if (viewMode === 'hall') return
     if (!dragging) {
       if (!zenMode) {
         const rect = renderer.domElement.getBoundingClientRect()
@@ -1538,6 +1537,7 @@ export const AQUARIUM_CLIENT_JS = String.raw`
     }
   })
   window.addEventListener('pointerup', (e) => {
+    if (viewMode === 'hall') return
     if (!dragging) return
     dragging = false
     renderer.domElement.style.cursor = toolMode === 'scrub' ? 'crosshair' : 'grab'
@@ -1574,6 +1574,7 @@ export const AQUARIUM_CLIENT_JS = String.raw`
     }
   })
   renderer.domElement.addEventListener('wheel', (e) => {
+    if (viewMode === 'hall') return
     e.preventDefault()
     targetDist = Math.max(4.1, Math.min(10.5, targetDist + e.deltaY * 0.004))
   }, { passive: false })
@@ -1601,6 +1602,13 @@ export const AQUARIUM_CLIENT_JS = String.raw`
     lastT = now
     const dt = timelapse ? rawDt * 4.0 : rawDt
     simTime += dt
+
+    if (viewMode === 'hall' && hallCtrl) {
+      const cw = host.clientWidth || 960
+      const ch = host.clientHeight || 540
+      hallCtrl.updateAndRender(renderer, simTime, rawDt, cw, ch)
+      return
+    }
 
     // Shader 時間推進
     substrateMat.uniforms.uTime.value = simTime
@@ -1744,3 +1752,5 @@ export const AQUARIUM_CLIENT_JS = String.raw`
   rafId = requestAnimationFrame(animate)
 })()
 `
+
+export const AQUARIUM_CLIENT_JS = AQUARIUM_HALL_JS + '\n' + AQUARIUM_BODY_JS

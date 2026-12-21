@@ -159,6 +159,9 @@ describe('aquarium client bundle', () => {
 	it('contains valid client JS markers without unescaped template interpolation', () => {
 		expect(AQUARIUM_CLIENT_JS).toContain('__AQUARIUM_CTRL__')
 		expect(AQUARIUM_CLIENT_JS).toContain('createFishMesh')
+		expect(AQUARIUM_CLIENT_JS).toContain('createBaroqueAquariumHall')
+		expect(AQUARIUM_CLIENT_JS).toContain('poseidonCenterGroup')
+		expect(AQUARIUM_CLIENT_JS).toContain('rebuildMemberPedestals')
 		expect(AQUARIUM_CLIENT_JS).toContain('scrubMaskTex')
 		expect(AQUARIUM_CLIENT_JS).toContain('/api/arcade/aquarium/action')
 		expect(AQUARIUM_CLIENT_JS).not.toContain('${')

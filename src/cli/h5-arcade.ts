@@ -1482,14 +1482,14 @@ const ARCADE_HTML = `<!doctype html>
   .aq-card.locked { opacity: 0.45; cursor: default; }
   #aq-wrap.aq-zen .aq-hud-top, #aq-wrap.aq-zen .aq-hud-bot .aq-nonzen { display: none; }
   #aq-wrap.aq-zen .aq-hud-bot { background: rgba(7,16,23,0.42); border-color: rgba(255,255,255,0.16); }
-  #aq-hall-bar { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 12; display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 14px; background: rgba(7,16,23,0.82); border: 1px solid rgba(125,211,252,0.28); color: #e2e8f0; }
-  #aq-hall-bar.hidden, .aq-hud-bot.hidden, #aq-back-hall-btn.hidden, #aq-hall-feed-btn.hidden { display: none; }
-  .aq-hall-hd { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-size: 12px; font-weight: 700; color: #bae6fd; }
-  .aq-hall-cards { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }
-  .aq-tank-card { flex: 0 0 auto; min-width: 176px; display: flex; flex-direction: column; gap: 3px; padding: 8px 10px; border-radius: 12px; background: rgba(255,255,255,0.06); border: 1px solid rgba(125,211,252,0.25); color: #f8fafc; cursor: pointer; text-align: left; font-size: 12px; }
-  .aq-tank-card:hover { background: rgba(56,189,248,0.18); border-color: rgba(125,211,252,0.65); }
-  .aq-tank-card.me { border-color: rgba(253,224,71,0.75); background: rgba(250,204,21,0.12); }
-  .aq-tank-card .aq-tc-sub { font-size: 11px; color: #94a3b8; }
+  #aq-hall-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 9; }
+  .aq-hall-label { position: absolute; top: 0; left: 0; display: none; flex-direction: column; align-items: center; gap: 1px; padding: 4px 10px; border-radius: 999px; background: rgba(42,31,20,0.86); border: 1px solid rgba(212,169,74,0.65); color: #fdf6e7; font-size: 11px; line-height: 1.25; cursor: pointer; pointer-events: auto; white-space: nowrap; box-shadow: 0 3px 10px rgba(0,0,0,0.35); }
+  .aq-hall-label b { font-size: 11px; color: #fde68a; }
+  .aq-hall-label span { font-size: 10px; color: #e7dac2; }
+  .aq-hall-label.me { background: rgba(82,56,18,0.94); border-color: #fde047; box-shadow: 0 0 12px rgba(250,204,21,0.45); }
+  .aq-hall-label.empty { pointer-events: none; opacity: 0.62; border-style: dashed; }
+  #aq-hall-bar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 10px; z-index: 12; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: rgba(36,26,18,0.84); border: 1px solid rgba(212,169,74,0.52); color: #f6ead4; font-size: 12px; max-width: calc(100% - 20px); flex-wrap: nowrap; white-space: nowrap; }
+  #aq-hall-bar.hidden, .aq-hud-bot.hidden, #aq-back-hall-btn.hidden { display: none; }
   #aq-wrap.aq-readonly .aq-owner-only { display: none; }
   /* ── 鋼鐵突擊 IRON SQUAD 樣式（桌機寬版＋手機多點觸控） ── */
   #p-metal.card{background:#0b0f17;color:#e2e8f0;border-color:#1e293b}
@@ -2153,26 +2153,23 @@ const ARCADE_HTML = `<!doctype html>
   <section class="panel card" id="p-aquarium">
     <div id="aq-wrap">
       <div id="aq-stage"></div>
-      <div id="aq-loading">🐠 正在注水與建立 3D 水草生態缸…</div>
+      <div id="aq-hall-labels"></div>
+      <div id="aq-loading">🏛️ 正在開啟巴洛克波塞頓海洋博物館…</div>
       <div class="aq-hud-top">
         <div class="aq-pill">
           <button class="btn sm hidden" id="aq-back-hall-btn" style="padding:3px 8px;font-size:11px">← 大廳</button>
-          <span id="aq-name" style="color:#fff">🏛️ 群組超大生態展示缸</span>
+          <span id="aq-name" style="color:#fff">🏛️ 波塞頓海神大廳</span>
           <span>⭐ <b id="aq-coins">45</b></span>
         </div>
         <div class="aq-pill" id="aq-stats">
-          <span>💧 清澈 96%</span><span>🐋 群組巨缸展廳</span>
+          <span>💧 清澈 96%</span><span>🐋 環狀群組巨缸</span>
         </div>
       </div>
       <div id="aq-hall-bar">
-        <div class="aq-hall-hd">
-          <span>🏛️ 水族館大廳 — 點擊任一座個人小魚缸進入參觀或管理</span>
-          <div style="display:flex;gap:6px">
-            <button class="btn sm pri" id="aq-hall-feed-btn">🌾 餵食群組大缸</button>
-            <button class="btn sm" id="aq-hall-light-btn">💡 切換燈光</button>
-          </div>
-        </div>
-        <div class="aq-hall-cards" id="aq-hall-cards"></div>
+        <span style="font-size:11px;color:#e7dac2">WASD／點擊地板走動・點擊展台進入個人魚缸</span>
+        <button class="btn sm pri" id="aq-hall-feed-btn">🌾 餵食波塞頓大缸</button>
+        <button class="btn sm" id="aq-hall-mine-btn">✨ 我的魚缸</button>
+        <button class="btn sm" id="aq-hall-reset-btn" title="重置視角">🎯</button>
       </div>
       <div id="aq-drawer" class="hidden">
         <div class="aq-drawer-hd">
