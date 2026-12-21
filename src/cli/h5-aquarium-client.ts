@@ -1514,12 +1514,34 @@ const AQUARIUM_BODY_JS = String.raw`
   shaders.patches.addWorldCausticsPatch(amphoraMat, 'tank_pot_caust_v1', tankCausticUniforms, { strength: 0.9 })
   amphoraMat.userData.shared = true
 
-  const anubMat = new THREE.MeshStandardMaterial({ color: 0x166534, roughness: 0.36, side: THREE.DoubleSide })
-  shaders.patches.addWorldCausticsPatch(anubMat, 'tank_anub_caust_v1', tankCausticUniforms, { strength: 0.65 })
+  const anubMat = new THREE.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.34, side: THREE.DoubleSide })
+  shaders.patches.addWorldCausticsPatch(anubMat, 'tank_anub_caust_v2', tankCausticUniforms, { strength: 0.65 })
   anubMat.userData.shared = true
 
-  const ANUBIAS_LEAF_GEO = new THREE.SphereGeometry(0.085, 8, 6)
+  const mossCushionMat = new THREE.MeshStandardMaterial({ color: 0x1a5328, roughness: 0.78 })
+  shaders.patches.addWorldCausticsPatch(mossCushionMat, 'tank_moss_caust_v1', tankCausticUniforms, { strength: 0.55 })
+  mossCushionMat.userData.shared = true
+
+  const ANUBIAS_LEAF_GEO = makeLeafBladeGeo(0.11, 0.19, 2, 5, 0.06, 0.15, 0.0, 0, 0.55, 0, 0, new THREE.Color('#0f4421'), new THREE.Color('#34a853'))
   ANUBIAS_LEAF_GEO.userData.shared = true
+
+  const coralForkMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: 0.44,
+    metalness: 0.03,
+    emissive: 0xd9468b,
+    emissiveIntensity: 0.10,
+  })
+  shaders.patches.addWorldCausticsPatch(coralForkMat, 'tank_coral_fork_caust_v1', tankCausticUniforms, { strength: 0.90 })
+  coralForkMat.userData.shared = true
+
+  const anemoneBaseMat = new THREE.MeshStandardMaterial({ color: 0x6d28d9, roughness: 0.48, emissive: 0x4c1d95, emissiveIntensity: 0.16 })
+  shaders.patches.addWorldCausticsPatch(anemoneBaseMat, 'tank_anemone_base_v1', tankCausticUniforms, { strength: 0.65 })
+  anemoneBaseMat.userData.shared = true
+
+  const anemoneTipMat = new THREE.MeshStandardMaterial({ color: 0xf5d0fe, emissive: 0xe879f9, emissiveIntensity: 0.65, roughness: 0.25 })
+  anemoneTipMat.userData.shared = true
 
   const anemoneMat = new THREE.MeshStandardMaterial({
     color: 0xa855f7,
@@ -1657,13 +1679,29 @@ const AQUARIUM_BODY_JS = String.raw`
         g.add(m)
         decorHitTargets.push(m)
       }
-      // 附生小水榕葉與莫絲點綴
-      for (let i = 0; i < 6; i++) {
-        const lf = new THREE.Mesh(ANUBIAS_LEAF_GEO, anubMat)
-        lf.scale.set(1.35, 0.16, 0.85)
-        lf.position.set(-0.24 + i * 0.10, 0.36 + (i % 3) * 0.09, 0.06 - (i % 2) * 0.08)
-        lf.rotation.set(0.35, i * 0.85, 0.22)
-        g.add(lf)
+      // 兩簇心形彎曲小水榕葉叢＋4 塊莫絲苔蘚墊
+      const tufts = [
+        [-0.22, 0.34, -0.02],
+        [0.14, 0.56, 0.08],
+      ]
+      for (let ti = 0; ti < tufts.length; ti++) {
+        const [tx, ty, tz] = tufts[ti]
+        for (let k = 0; k < 5; k++) {
+          const ka = (k / 5) * Math.PI * 2 + ti * 0.6
+          const lf = new THREE.Mesh(ANUBIAS_LEAF_GEO, anubMat)
+          lf.position.set(tx + Math.cos(ka) * 0.03, ty, tz + Math.sin(ka) * 0.03)
+          lf.rotation.set(0.28 + (k % 2) * 0.20, ka, (k % 2 ? 0.14 : -0.14))
+          lf.scale.setScalar(0.86 + (k % 3) * 0.16)
+          g.add(lf)
+        }
+      }
+      const mossPts = [[-0.42, 0.18, 0.06], [0.02, 0.46, -0.08], [0.34, 0.68, 0.14], [-0.54, 0.44, -0.18]]
+      for (let mi = 0; mi < mossPts.length; mi++) {
+        const [mx, my, mz] = mossPts[mi]
+        const ms = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), mossCushionMat)
+        ms.scale.set(1.4, 0.45, 1.1)
+        ms.position.set(mx, my, mz)
+        g.add(ms)
       }
       hardscapeObstacles.push({ x: item.x, z: item.z, r: 0.62 * sc })
     } else if (item.decorId === 'seiryu_stone' || item.decorId === 'dragon_stone') {
@@ -1683,40 +1721,101 @@ const AQUARIUM_BODY_JS = String.raw`
       hardscapeObstacles.push({ x: item.x, z: item.z, r: 0.56 * sc })
     } else if (def.category === 'coral') {
       if (item.decorId === 'glow_anemone') {
-        for (let i = 0; i < 12; i++) {
-          const ang = (i / 12) * Math.PI * 2
-          const h = 0.38 + (i % 3) * 0.09
-          const tGeo = new THREE.CylinderGeometry(0.015, 0.042, h, 8, 6)
-          tGeo.translate(Math.cos(ang) * 0.08, h * 0.5, Math.sin(ang) * 0.08)
-          const arm = new THREE.Mesh(tGeo, anemoneMat)
-          arm.rotation.z = Math.cos(ang) * 0.26
-          arm.rotation.x = Math.sin(ang) * 0.26
+        const pedalGeo = new THREE.LatheGeometry([
+          new THREE.Vector2(0.01, 0.0),
+          new THREE.Vector2(0.16, 0.02),
+          new THREE.Vector2(0.20, 0.11),
+          new THREE.Vector2(0.16, 0.18),
+          new THREE.Vector2(0.01, 0.16),
+        ], 16)
+        const pedal = new THREE.Mesh(pedalGeo, anemoneBaseMat)
+        pedal.userData.focusRoot = g
+        g.add(pedal)
+        decorHitTargets.push(pedal)
+        for (let i = 0; i < 20; i++) {
+          const ring = i < 12 ? 0 : 1
+          const ang = (ring === 0 ? (i / 12) : ((i - 12) / 8)) * Math.PI * 2 + ring * 0.35
+          const h = ring === 0 ? 0.38 + (i % 3) * 0.09 : 0.44 + (i % 2) * 0.08
+          const rBase = ring === 0 ? 0.11 : 0.055
+          const rSpread = ring === 0 ? 0.25 : 0.15
+          const armCurve = [
+            new THREE.Vector3(Math.cos(ang) * rBase, 0.14, Math.sin(ang) * rBase),
+            new THREE.Vector3(Math.cos(ang) * (rBase + rSpread * 0.45), 0.14 + h * 0.55, Math.sin(ang) * (rBase + rSpread * 0.45)),
+            new THREE.Vector3(Math.cos(ang + 0.18) * (rBase + rSpread), 0.14 + h, Math.sin(ang + 0.18) * (rBase + rSpread)),
+          ]
+          const armGeo = buildTaperedBranchGeo(armCurve, 0.028, 0.012, 7, 10)
+          const arm = new THREE.Mesh(armGeo, anemoneMat)
           arm.userData.focusRoot = g
           g.add(arm)
+          const tip = new THREE.Mesh(new THREE.SphereGeometry(0.024, 7, 6), anemoneTipMat)
+          tip.position.copy(armCurve[2])
+          g.add(tip)
           decorHitTargets.push(arm)
         }
       } else {
-        for (let i = 0; i < 7; i++) {
-          const ang = (i / 7) * Math.PI * 2
-          const h = 0.52 + (i % 2) * 0.22
-          const brCurve = new THREE.CatmullRomCurve3([
-            new THREE.Vector3(0, 0.02, 0),
-            new THREE.Vector3(Math.cos(ang) * 0.14, h * 0.55, Math.sin(ang) * 0.14),
-            new THREE.Vector3(Math.cos(ang + 0.25) * 0.24, h, Math.sin(ang + 0.25) * 0.24),
-          ])
-          const arm = new THREE.Mesh(new THREE.TubeGeometry(brCurve, 10, 0.036, 7, false), coralMat)
-          arm.userData.focusRoot = g
-          g.add(arm)
-          decorHitTargets.push(arm)
+        const reefBase = new THREE.Mesh(SEIRYU_SIDE_GEO, seiryuMat)
+        reefBase.scale.set(1.15, 0.52, 1.05)
+        reefBase.position.set(0, 0.06, 0)
+        g.add(reefBase)
+        const cBase = new THREE.Color('#db3e82')
+        const cTip = new THREE.Color('#fde2ee')
+        const addColoredBranch = (pts, r0, r1) => {
+          const bg = buildTaperedBranchGeo(pts, r0, r1, 7, 10)
+          const bp = bg.attributes.position
+          const bc = new Float32Array(bp.count * 3)
+          const tmp = new THREE.Color()
+          for (let k = 0; k < bp.count; k++) {
+            const frac = Math.max(0, Math.min(1, bp.getY(k) / 0.72))
+            tmp.copy(cBase).lerp(cTip, Math.pow(frac, 1.2))
+            bc[k * 3] = tmp.r; bc[k * 3 + 1] = tmp.g; bc[k * 3 + 2] = tmp.b
+          }
+          bg.setAttribute('color', new THREE.BufferAttribute(bc, 3))
+          const bm = new THREE.Mesh(bg, coralForkMat)
+          bm.userData.focusRoot = g
+          g.add(bm)
+          decorHitTargets.push(bm)
+        }
+        for (let i = 0; i < 6; i++) {
+          const ang = (i / 6) * Math.PI * 2 + 0.12
+          const h = 0.44 + (i % 3) * 0.11
+          const pMid = new THREE.Vector3(Math.cos(ang) * 0.14, 0.08 + h * 0.52, Math.sin(ang) * 0.14)
+          const pEnd = new THREE.Vector3(Math.cos(ang + 0.22) * 0.27, 0.08 + h, Math.sin(ang + 0.22) * 0.27)
+          addColoredBranch([new THREE.Vector3(Math.cos(ang) * 0.04, 0.06, Math.sin(ang) * 0.04), pMid, pEnd], 0.044, 0.015)
+          const forkAng = ang + (i % 2 ? 0.55 : -0.55)
+          const fEnd = new THREE.Vector3(
+            pMid.x + Math.cos(forkAng) * 0.16,
+            pMid.y + 0.20 + (i % 2) * 0.06,
+            pMid.z + Math.sin(forkAng) * 0.16,
+          )
+          addColoredBranch([pMid, fEnd], 0.028, 0.011)
         }
       }
       hardscapeObstacles.push({ x: item.x, z: item.z, r: 0.42 * sc })
     } else {
+      const potGrp = new THREE.Group()
+      potGrp.rotation.z = 1.25
+      potGrp.position.set(-0.22, 0.20, 0)
       const pot = new THREE.Mesh(AMPHORA_GEO, amphoraMat)
-      pot.rotation.z = 1.25
-      pot.position.set(-0.22, 0.20, 0)
       pot.userData.focusRoot = g
-      g.add(pot)
+      potGrp.add(pot)
+      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.018, 6, 16), amphoraMat)
+      collar.rotation.x = Math.PI * 0.5
+      collar.position.set(0, 0.50, 0)
+      potGrp.add(collar)
+      for (const sx of [-1, 1]) {
+        const hCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(sx * 0.09, 0.56, 0),
+          new THREE.Vector3(sx * 0.25, 0.52, 0),
+          new THREE.Vector3(sx * 0.26, 0.36, 0),
+          new THREE.Vector3(sx * 0.20, 0.28, 0),
+        ])
+        potGrp.add(new THREE.Mesh(new THREE.TubeGeometry(hCurve, 12, 0.022, 7, false), amphoraMat))
+      }
+      const potMoss = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 6), mossCushionMat)
+      potMoss.scale.set(1.2, 0.42, 1.5)
+      potMoss.position.set(-0.18, 0.26, 0.10)
+      potGrp.add(potMoss)
+      g.add(potGrp)
       decorHitTargets.push(pot)
       hardscapeObstacles.push({ x: item.x, z: item.z, r: 0.48 * sc })
     }
@@ -1839,11 +1938,13 @@ const AQUARIUM_BODY_JS = String.raw`
     return geo
   }
 
-  function buildLoftedFishSection(sil, sx, sy, sz, tailTipX, tStart, tEnd, tSegs, rSegs, inflate) {
+  function buildLoftedFishSection(sil, sx, sy, sz, tailTipX, tStart, tEnd, tSegs, rSegs, inflate, colorFn) {
     const positions = []
     const uvs = []
+    const colors = colorFn ? [] : null
     const indices = []
     const inf = inflate || 1.0
+    const tmpCol = colorFn ? new THREE.Color() : null
     for (let i = 0; i <= tSegs; i++) {
       const t = tStart + (tEnd - tStart) * (i / tSegs)
       const prof = evalFishProfile(sil, t, sx, sy, sz)
@@ -1856,6 +1957,10 @@ const AQUARIUM_BODY_JS = String.raw`
         const vz = cos * prof.rz * dorsalSharp * inf
         positions.push(prof.x, vy, vz)
         uvs.push(t, j / rSegs)
+        if (colorFn && tmpCol) {
+          tmpCol.set(colorFn(t, th, sin, cos))
+          colors.push(tmpCol.r, tmpCol.g, tmpCol.b)
+        }
       }
     }
     const stride = rSegs + 1
@@ -1871,11 +1976,118 @@ const AQUARIUM_BODY_JS = String.raw`
     const geo = new THREE.BufferGeometry()
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    if (colors) geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
     geo.setIndex(indices)
     geo.computeVertexNormals()
     assignFishU(geo, sx, tailTipX)
     geo.userData.shared = true
     return geo
+  }
+
+  function buildPectoralFinGeo(sx, sy) {
+    const segX = 4, segY = 3
+    const len = sx * 0.44
+    const hMax = sy * 0.46
+    const pos = [], uvs = [], idx = []
+    for (let i = 0; i <= segX; i++) {
+      const fx = i / segX
+      const x = -fx * len
+      const halfH = hMax * Math.sin(Math.pow(fx, 0.58) * Math.PI * 0.92) * (0.28 + 0.72 * fx)
+      for (let j = 0; j <= segY; j++) {
+        const fy = j / segY - 0.5
+        const y = fy * halfH * 2.0 - fx * sy * 0.08
+        const z = Math.sin(fx * Math.PI) * sx * 0.04
+        pos.push(x, y, z)
+        uvs.push(fx, j / segY)
+      }
+    }
+    const stride = segY + 1
+    for (let i = 0; i < segX; i++) {
+      for (let j = 0; j < segY; j++) {
+        const a = i * stride + j, b = a + stride, c = a + 1, d = b + 1
+        idx.push(a, b, c, c, b, d)
+      }
+    }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
+    geo.setIndex(idx)
+    geo.computeVertexNormals()
+    geo.userData.shared = true
+    return geo
+  }
+
+  function getSpeciesColorFn(sil) {
+    if (sil === 'tetra') {
+      return (t, _th, sin) => {
+        if (t > 0.06 && t < 0.84 && sin > -0.06 && sin < 0.48) return '#00d4ff'
+        if (t > 0.46 && sin <= 0.06) return '#ef4444'
+        if (sin < -0.14) return '#e2e8f0'
+        return '#1e3a5f'
+      }
+    }
+    if (sil === 'clown') {
+      return (t, _th, sin) => {
+        const inW = (t > 0.17 && t < 0.27) || (t > 0.45 && t < 0.57) || (t > 0.77 && t < 0.85)
+        const inB = (t > 0.15 && t < 0.17) || (t > 0.27 && t < 0.29) || (t > 0.43 && t < 0.45) || (t > 0.57 && t < 0.59) || (t > 0.75 && t < 0.77) || (t > 0.85 && t < 0.87)
+        if (inW) return '#fffbeb'
+        if (inB || sin > 0.82) return '#1e1b18'
+        return '#f97316'
+      }
+    }
+    if (sil === 'koi') {
+      return (t, _th, sin, cos) => {
+        const blotch = Math.sin(t * 14.0 + cos * 1.4) + sin * 0.55
+        if (sin > 0.05 && blotch > 0.42 && t > 0.08 && t < 0.82) return '#dc2626'
+        if (sin > 0.35 && Math.cos(t * 21.0 - cos * 2.2) > 0.84) return '#1e293b'
+        return '#faf5eb'
+      }
+    }
+    if (sil === 'angel') {
+      return (t, _th, sin) => {
+        const bar = (t > 0.19 && t < 0.25) || (t > 0.43 && t < 0.50) || (t > 0.69 && t < 0.76)
+        if (bar) return '#1f2937'
+        if (sin > 0.58) return '#eab308'
+        return '#cbd5e1'
+      }
+    }
+    if (sil === 'discus') {
+      return (t, _th, sin) => {
+        if (Math.abs(sin) > 0.78 || t < 0.12 || t > 0.82) return '#0369a1'
+        const wave = Math.sin(sin * 16.0 + Math.sin(t * 12.0) * 1.2)
+        return wave > 0.18 ? '#f97316' : '#0d9488'
+      }
+    }
+    if (sil === 'betta') {
+      return (_t, _th, sin) => (sin > 0.40 ? '#0284c7' : sin < -0.55 ? '#9f1239' : '#e11d48')
+    }
+    if (sil === 'guppy') {
+      return (t, _th, sin) => {
+        if (t > 0.44) return '#1e293b'
+        if (sin < -0.20) return '#fce7f3'
+        return '#cbd5e1'
+      }
+    }
+    if (sil === 'puffer') {
+      return (t, _th, sin, cos) => {
+        if (sin < -0.18) return '#fef3c7'
+        const dot = Math.sin(t * 28.0) * Math.sin(cos * 10.0)
+        if (dot > 0.62) return '#db7093'
+        return '#f9a8d4'
+      }
+    }
+    if (sil === 'tuna') {
+      return (_t, _th, sin) => {
+        if (sin > 0.22) return '#1e3a8a'
+        if (sin > -0.05) return '#facc15'
+        return '#e2e8f0'
+      }
+    }
+    return (_t, _th, sin) => {
+      if (sin > 0.35) return '#6b21a8'
+      if (sin > -0.12) return '#d97706'
+      return '#fef3c7'
+    }
   }
 
   function buildSubdividedFinGeo(x0, x1, yTopFn, yBotFn, segX, segY, sx, tailTipX) {
@@ -1922,18 +2134,10 @@ const AQUARIUM_BODY_JS = String.raw`
     const pedX = -sx * 0.90
     const tailTipX = pedX - sx * d.tailLen
 
-    const bodyGeo = buildLoftedFishSection(sil, sx, sy, sz, tailTipX, 0.0, 1.0, 24, 16, 1.0)
+    const bodyGeo = buildLoftedFishSection(sil, sx, sy, sz, tailTipX, 0.0, 1.0, 28, 18, 1.0, getSpeciesColorFn(sil))
 
-    // 貼合體型表面的條紋幾何
+    // 條紋花紋已直接烘焙至 bodyGeo 頂點色，避免外覆套環產生 Z-fighting
     const stripeGeos = []
-    if (sil === 'clown' || sil === 'angel' || sil === 'discus') {
-      const bands = sil === 'angel' ? [[0.34, 0.43], [0.60, 0.70]] : [[0.22, 0.30], [0.46, 0.56], [0.72, 0.80]]
-      for (let b = 0; b < bands.length; b++) {
-        stripeGeos.push(buildLoftedFishSection(sil, sx, sy, sz, tailTipX, bands[b][0], bands[b][1], 6, 16, 1.018))
-      }
-    } else if (sil === 'koi' || sil === 'tetra' || sil === 'tuna' || sil === 'dragon') {
-      stripeGeos.push(buildLoftedFishSection(sil, sx, sy, sz, tailTipX, 0.25, 0.72, 10, 14, 1.016))
-    }
 
     // 細分背鰭
     const dX0 = sx * 0.28, dX1 = -sx * 0.52
@@ -2006,9 +2210,30 @@ const AQUARIUM_BODY_JS = String.raw`
       tailGeo.computeVertexNormals()
     }
 
-    // 胸鰭
-    const finGeo = new THREE.PlaneGeometry(sx * 0.38, sy * 0.42, 2, 2)
-    finGeo.userData.shared = true
+    // 彎曲扇形胸鰭（根部錨定於魚體兩側）
+    const finGeo = buildPectoralFinGeo(sx, sy)
+
+    // 物種專屬特徵：錦鯉／龍魚雙鬚、神仙魚垂墜腹絲
+    const extrasGeos = []
+    if (sil === 'koi' || sil === 'dragon') {
+      for (const side of [-1, 1]) {
+        const bCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(sx * 0.92, -sy * 0.14, side * sz * 0.26),
+          new THREE.Vector3(sx * 1.08, -sy * 0.24, side * sz * 0.52),
+          new THREE.Vector3(sx * 1.18, -sy * 0.32, side * sz * 0.72),
+        ])
+        extrasGeos.push(assignFishU(new THREE.TubeGeometry(bCurve, 8, Math.max(0.004, sy * 0.032), 5, false), sx, tailTipX))
+      }
+    } else if (sil === 'angel') {
+      for (const side of [-1, 1]) {
+        const fCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(sx * 0.28, -sy * 0.65, side * sz * 0.16),
+          new THREE.Vector3(sx * 0.02, -sy * 1.25, side * sz * 0.10),
+          new THREE.Vector3(-sx * 0.34, -sy * 1.65, side * sz * 0.06),
+        ])
+        extrasGeos.push(assignFishU(new THREE.TubeGeometry(fCurve, 8, Math.max(0.004, sy * 0.024), 5, false), sx, tailTipX))
+      }
+    }
 
     // 雙眼幾何（縮小 28% 並沿側向壓扁 0.52 內嵌貼合魚頭兩側，搭配虹膜環＋瞳孔＋高光）
     const irisParts = []
@@ -2036,7 +2261,7 @@ const AQUARIUM_BODY_JS = String.raw`
     const eyeGeo = assignFishU(mergeIndexedGeos(eyeParts), sx, tailTipX)
     const glintGeo = assignFishU(mergeIndexedGeos(glintParts), sx, tailTipX)
 
-    const proto = { sx, sy, sz, bodyGeo, stripeGeos, dorsalGeo, ventralGeo, tailGeo, finGeo, irisGeo, eyeGeo, glintGeo }
+    const proto = { sx, sy, sz, bodyGeo, stripeGeos, dorsalGeo, ventralGeo, tailGeo, finGeo, extrasGeos, irisGeo, eyeGeo, glintGeo }
     FISH_PROTO_CACHE[sil] = proto
     return proto
   }
@@ -2090,15 +2315,27 @@ const AQUARIUM_BODY_JS = String.raw`
       uSwimAmp: { value: 0.85 },
       uIridescence: { value: iridVal },
       uIridescentCol: { value: new THREE.Color(iridCol) },
+      uFishKind: { value: 0.0 },
+      uScaleSheen: { value: f.mutation === 'golden' ? 0.24 : 0.16 },
     }
-    const SWIM_KEY = 'fish_swim_v1'
+    const finUniforms = {
+      uSwimPhase: swimUniforms.uSwimPhase,
+      uSwimAmp: swimUniforms.uSwimAmp,
+      uIridescence: swimUniforms.uIridescence,
+      uIridescentCol: swimUniforms.uIridescentCol,
+      uFishKind: { value: 1.0 },
+      uScaleSheen: swimUniforms.uScaleSheen,
+    }
+    const SWIM_KEY = 'fish_swim_v2'
+    const FIN_KEY = 'fish_fin_v1'
 
     const bodyMat = shaders.patches.addFishSwimPatch(
       new THREE.MeshStandardMaterial({
-        color: new THREE.Color(bodyHex),
+        color: f.mutation === 'normal' ? 0xffffff : new THREE.Color(bodyHex),
+        vertexColors: f.mutation === 'normal',
         roughness,
         metalness,
-        envMapIntensity: f.mutation === 'golden' ? 1.85 : 1.25,
+        envMapIntensity: f.mutation === 'golden' ? 1.85 : 1.32,
         emissive: emHex,
         emissiveIntensity: emInt,
       }),
@@ -2118,20 +2355,22 @@ const AQUARIUM_BODY_JS = String.raw`
     const finMat = shaders.patches.addFishSwimPatch(
       new THREE.MeshStandardMaterial({
         color: new THREE.Color(finHex),
-        roughness: 0.30,
-        metalness: 0.08,
+        roughness: 0.28,
+        metalness: 0.06,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.86,
+        depthWrite: false,
         side: THREE.DoubleSide,
       }),
-      SWIM_KEY,
-      swimUniforms,
+      FIN_KEY,
+      finUniforms,
     )
     const pectoralMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(finHex),
-      roughness: 0.32,
+      roughness: 0.30,
       transparent: true,
-      opacity: 0.76,
+      opacity: 0.82,
+      depthWrite: false,
       side: THREE.DoubleSide,
     })
     const irisMat = shaders.patches.addFishSwimPatch(
@@ -2151,25 +2390,31 @@ const AQUARIUM_BODY_JS = String.raw`
     )
 
     const body = new THREE.Mesh(proto.bodyGeo, bodyMat)
+    body.castShadow = true
     body.userData.focusRoot = g
     g.add(body)
 
-    for (let i = 0; i < proto.stripeGeos.length; i++) {
-      const st = new THREE.Mesh(proto.stripeGeos[i], accMat)
-      st.userData.focusRoot = g
-      g.add(st)
+    if (proto.extrasGeos && proto.extrasGeos.length) {
+      for (let i = 0; i < proto.extrasGeos.length; i++) {
+        const ex = new THREE.Mesh(proto.extrasGeos[i], accMat)
+        ex.userData.focusRoot = g
+        g.add(ex)
+      }
     }
 
     const dorsal = new THREE.Mesh(proto.dorsalGeo, finMat)
+    dorsal.renderOrder = 3
     dorsal.userData.focusRoot = g
     g.add(dorsal)
 
     const ventral = new THREE.Mesh(proto.ventralGeo, finMat)
+    ventral.renderOrder = 3
     ventral.userData.focusRoot = g
     g.add(ventral)
 
     // 尾鰭併入魚身局部座標系（與連續 aFishU 同步，避免 JS 旋轉 tailPivot 疊加造成接縫斷裂）
     const tail = new THREE.Mesh(proto.tailGeo, finMat)
+    tail.renderOrder = 3
     tail.userData.focusRoot = g
     g.add(tail)
 
@@ -2178,10 +2423,12 @@ const AQUARIUM_BODY_JS = String.raw`
     g.add(tailPivot)
 
     const finL = new THREE.Mesh(proto.finGeo, pectoralMat)
+    finL.renderOrder = 3
     finL.position.set(proto.sx * 0.16, -proto.sy * 0.24, proto.sz * 0.92)
     finL.rotation.y = 0.55
     g.add(finL)
     const finR = new THREE.Mesh(proto.finGeo, pectoralMat)
+    finR.renderOrder = 3
     finR.position.set(proto.sx * 0.16, -proto.sy * 0.24, -proto.sz * 0.92)
     finR.rotation.y = -0.55
     g.add(finR)

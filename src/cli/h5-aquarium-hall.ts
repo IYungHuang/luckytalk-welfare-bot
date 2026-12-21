@@ -127,23 +127,27 @@ export const AQUARIUM_HALL_JS = String.raw`
     }
 
     function createFlutedShaftGeo(rBot, rTop, height, flutes, radSegs, hSegs) {
-      const rSeg = radSegs || 64
-      const ySeg = hSegs || 14
-      const fluteCount = flutes || 16
+      const rSeg = radSegs || 160
+      const ySeg = hSegs || 22
+      const fluteCount = flutes || 20
       const cols = rSeg + 1
       const rows = ySeg + 1
       const pos = new Float32Array(cols * rows * 3)
       const uv = new Float32Array(cols * rows * 2)
+      const fluteDepth = new Float32Array(cols * rows)
       const indices = []
 
       for (let j = 0; j < rows; j++) {
         const v = j / ySeg
         const y = v * height
-        const entasis = Math.sin(v * Math.PI) * 0.015
-        const baseFlare = (1 - smoothstep(0.0, 0.045, v)) * 0.025
-        const neck = smoothstep(0.92, 0.98, v) * 0.012
+        const entasis = Math.sin(v * Math.PI) * 0.018
+        const baseFlare = (1 - smoothstep(0.0, 0.048, v)) * 0.032
+        const neck = smoothstep(0.92, 0.985, v) * 0.016
         const rBase = rBot + (rTop - rBot) * Math.pow(Math.max(0, v), 0.92) + entasis + baseFlare - neck
-        const fluteFade = smoothstep(0.045, 0.095, v) * (1 - smoothstep(0.89, 0.94, v))
+        // 半圓收尾（apophyge endings）
+        const botCap = smoothstep(0.042, 0.088, v)
+        const topCap = 1 - smoothstep(0.905, 0.948, v)
+        const fluteFade = Math.sqrt(Math.max(0, botCap * topCap))
 
         for (let i = 0; i < cols; i++) {
           const u = i / rSeg
@@ -151,16 +155,18 @@ export const AQUARIUM_HALL_JS = String.raw`
           const fRaw = (u * fluteCount) % 1
           const fFrac = fRaw < 0 ? fRaw + 1 : fRaw
           let carve = 0
-          if (fFrac > 0.14 && fFrac < 0.86) {
-            carve = Math.sin(((fFrac - 0.14) / 0.72) * Math.PI)
+          if (fFrac > 0.16 && fFrac < 0.84) {
+            carve = Math.pow(Math.sin(((fFrac - 0.16) / 0.68) * Math.PI), 0.78)
           }
-          const r = rBase - carve * 0.026 * fluteFade
+          const fd = carve * fluteFade
+          const r = rBase - fd * 0.040
           const idx = j * cols + i
           pos[idx * 3] = Math.cos(theta) * r
           pos[idx * 3 + 1] = y
           pos[idx * 3 + 2] = Math.sin(theta) * r
-          uv[idx * 2] = u * 2.0
-          uv[idx * 2 + 1] = v * 3.0
+          uv[idx * 2] = u * 2.5
+          uv[idx * 2 + 1] = v * 3.5
+          fluteDepth[idx] = fd
         }
       }
 
@@ -177,6 +183,7 @@ export const AQUARIUM_HALL_JS = String.raw`
       const geo = new THREE.BufferGeometry()
       geo.setAttribute('position', new THREE.BufferAttribute(pos, 3))
       geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2))
+      geo.setAttribute('aFluteDepth', new THREE.BufferAttribute(fluteDepth, 1))
       geo.setIndex(indices)
       geo.computeVertexNormals()
       return geo
@@ -377,6 +384,15 @@ export const AQUARIUM_HALL_JS = String.raw`
       { color: 0xf7efe2, roughness: 0.28, metalness: 0.02, envMapIntensity: 0.96, normalScale: new THREE.Vector2(0.85, 0.85) },
       { archKey: 'hall_carrara_arch_v2', arch: { ashlar: 0, creviceMode: 'column' } }
     )
+
+    const columnShaftMat = (() => {
+      const mOpts = { color: 0xffffff, roughness: 0.24, metalness: 0.02, envMapIntensity: 1.05 }
+      const mat = new THREE.MeshStandardMaterial(mOpts)
+      if (patches && typeof patches.addMarbleColumnPatch === 'function') {
+        patches.addMarbleColumnPatch(mat, 'hall_marble_column_v1', hallArchUniforms)
+      }
+      return markShared(mat)
+    })()
 
     const wallCarraraMat = makePbrOrFallback(
       tex ? tex.carrara : null,
@@ -739,38 +755,54 @@ export const AQUARIUM_HALL_JS = String.raw`
       hallScene.add(bay)
     }
 
-    // ── 12 根實體凹槽科林斯大理石柱（共用幾何 kit，降低 draw calls）──
+    // ── 12 根實體 20 凹槽 Calacatta 科林斯大理石柱（共用幾何 kit，降低 draw calls）──
     const colPlinthGeo = (() => {
-      const p1 = new THREE.BoxGeometry(1.42, 0.30, 1.42)
-      p1.translate(0, 0.15, 0)
-      const p2 = new THREE.BoxGeometry(1.26, 0.26, 1.26)
-      p2.translate(0, 0.43, 0)
-      const m = mergeGeos([p1, p2])
-      p1.dispose(); p2.dispose()
+      const p1 = new THREE.BoxGeometry(1.44, 0.24, 1.44)
+      p1.translate(0, 0.12, 0)
+      const p1b = new THREE.CylinderGeometry(0.95 * 1.414, 1.02 * 1.414, 0.07, 4)
+      p1b.rotateY(Math.PI * 0.25)
+      p1b.translate(0, 0.275, 0)
+      const p2 = new THREE.BoxGeometry(1.26, 0.22, 1.26)
+      p2.translate(0, 0.42, 0)
+      const p2b = new THREE.CylinderGeometry(0.84 * 1.414, 0.89 * 1.414, 0.05, 4)
+      p2b.rotateY(Math.PI * 0.25)
+      p2b.translate(0, 0.545, 0)
+      const m = mergeGeos([p1, p1b, p2, p2b])
+      p1.dispose(); p1b.dispose(); p2.dispose(); p2b.dispose()
       return markShared(m)
     })()
 
     const colBaseGoldGeo = (() => {
-      const fillet = new THREE.BoxGeometry(1.30, 0.04, 1.30)
-      fillet.translate(0, 0.57, 0)
-      const scotia = new THREE.CylinderGeometry(0.45, 0.48, 0.12, 24)
-      scotia.translate(0, 0.78, 0)
-      const torTop = new THREE.TorusGeometry(0.44, 0.065, 10, 28)
+      const fillet = new THREE.BoxGeometry(1.28, 0.04, 1.28)
+      fillet.translate(0, 0.585, 0)
+      const scotia = new THREE.TorusGeometry(0.455, 0.045, 10, 32)
+      scotia.rotateX(Math.PI * 0.5)
+      scotia.translate(0, 0.785, 0)
+      const torTop = new THREE.TorusGeometry(0.445, 0.055, 10, 32)
       torTop.rotateX(Math.PI * 0.5)
-      torTop.translate(0, 0.91, 0)
+      torTop.translate(0, 0.915, 0)
       const m = mergeGeos([fillet, scotia, torTop])
       fillet.dispose(); scotia.dispose(); torTop.dispose()
       return markShared(m)
     })()
 
     const colBaseMarbleGeo = (() => {
-      const torBot = new THREE.TorusGeometry(0.50, 0.085, 10, 28)
-      torBot.rotateX(Math.PI * 0.5)
-      torBot.translate(0, 0.67, 0)
-      return markShared(torBot)
+      // 古典 Attic 柱礎剖面（下凸圓 Torus → 內凹 Scotia → 上凸圓 Torus）
+      const prof = [
+        new THREE.Vector2(0.58, 0.60),
+        new THREE.Vector2(0.60, 0.65),
+        new THREE.Vector2(0.57, 0.71),
+        new THREE.Vector2(0.49, 0.74),
+        new THREE.Vector2(0.45, 0.79),
+        new THREE.Vector2(0.48, 0.84),
+        new THREE.Vector2(0.52, 0.89),
+        new THREE.Vector2(0.49, 0.95),
+        new THREE.Vector2(0.45, 0.98),
+      ]
+      return markShared(new THREE.LatheGeometry(prof, 32))
     })()
 
-    const colShaftGeo = markShared(createFlutedShaftGeo(0.44, 0.37, 6.68, 16, 64, 14))
+    const colShaftGeo = markShared(createFlutedShaftGeo(0.45, 0.38, 6.68, 20, 160, 22))
 
     // 巴洛克複合科林斯柱頭（雙層立體茛苕葉環＋四角渦卷 Volutes＋頂板 Abacus）
     const colCapGoldGeo = (() => {
@@ -818,26 +850,43 @@ export const AQUARIUM_HALL_JS = String.raw`
     })()
 
     const colAbacusGeo = (() => {
-      const ab1 = new THREE.BoxGeometry(1.16, 0.16, 1.16)
-      ab1.translate(0, 8.50, 0)
-      const ab2 = new THREE.BoxGeometry(1.26, 0.10, 1.26)
-      ab2.translate(0, 8.62, 0)
-      const m = mergeGeos([ab1, ab2])
-      ab1.dispose(); ab2.dispose()
+      const ech = new THREE.CylinderGeometry(0.58 * 1.414, 0.49 * 1.414, 0.09, 4)
+      ech.rotateY(Math.PI * 0.25)
+      ech.translate(0, 8.43, 0)
+      const ab1 = new THREE.BoxGeometry(1.18, 0.12, 1.18)
+      ab1.translate(0, 8.53, 0)
+      const ab2 = new THREE.CylinderGeometry(0.64 * 1.414, 0.60 * 1.414, 0.08, 4)
+      ab2.rotateY(Math.PI * 0.25)
+      ab2.translate(0, 8.63, 0)
+      const m = mergeGeos([ech, ab1, ab2])
+      ech.dispose(); ab1.dispose(); ab2.dispose()
       return markShared(m)
     })()
 
+    const hallColumns = []
+    const makeColFadeMat = (baseMat) => {
+      const fm = baseMat && typeof baseMat.clone === 'function' ? baseMat.clone() : Object.assign({}, baseMat)
+      fm.transparent = true
+      fm.opacity = 1
+      fm.depthWrite = false
+      if (baseMat && baseMat.onBeforeCompile) fm.onBeforeCompile = baseMat.onBeforeCompile
+      if (baseMat && baseMat.customProgramCacheKey) fm.customProgramCacheKey = baseMat.customProgramCacheKey
+      return fm
+    }
+
     for (let i = 0; i < COL_COUNT; i++) {
       const a = (i / COL_COUNT) * Math.PI * 2 + Math.PI / 12
+      const colX = Math.cos(a) * COL_R
+      const colZ = Math.sin(a) * COL_R
       const colGrp = new THREE.Group()
-      colGrp.position.set(Math.cos(a) * COL_R, 0, Math.sin(a) * COL_R)
+      colGrp.position.set(colX, 0, colZ)
       colGrp.rotation.y = -a
 
       const plinth = new THREE.Mesh(colPlinthGeo, portoroMat)
       plinth.castShadow = true; plinth.receiveShadow = true
       const baseM = new THREE.Mesh(colBaseMarbleGeo, carraraMat)
       const baseG = new THREE.Mesh(colBaseGoldGeo, goldMat)
-      const shaft = new THREE.Mesh(colShaftGeo, carraraMat)
+      const shaft = new THREE.Mesh(colShaftGeo, columnShaftMat)
       shaft.position.y = 0.96
       shaft.castShadow = true; shaft.receiveShadow = true
       const capG = new THREE.Mesh(colCapGoldGeo, goldMat)
@@ -845,6 +894,26 @@ export const AQUARIUM_HALL_JS = String.raw`
       const abacus = new THREE.Mesh(colAbacusGeo, carraraMat)
       abacus.castShadow = true; abacus.receiveShadow = true
       colGrp.add(plinth, baseM, baseG, shaft, capG, abacus)
+
+      const portoroFade = makeColFadeMat(portoroMat)
+      const carraraFade = makeColFadeMat(carraraMat)
+      const goldFade = makeColFadeMat(goldMat)
+      const shaftFade = makeColFadeMat(columnShaftMat)
+      hallColumns.push({
+        x: colX,
+        z: colZ,
+        alpha: 1,
+        faded: false,
+        fadeMats: [portoroFade, carraraFade, goldFade, shaftFade],
+        parts: [
+          { mesh: plinth, opaqueMat: portoroMat, fadeMat: portoroFade },
+          { mesh: baseM, opaqueMat: carraraMat, fadeMat: carraraFade },
+          { mesh: baseG, opaqueMat: goldMat, fadeMat: goldFade },
+          { mesh: shaft, opaqueMat: columnShaftMat, fadeMat: shaftFade },
+          { mesh: capG, opaqueMat: goldMat, fadeMat: goldFade },
+          { mesh: abacus, opaqueMat: carraraMat, fadeMat: carraraFade },
+        ],
+      })
 
       hallScene.add(colGrp)
     }
@@ -1273,20 +1342,62 @@ export const AQUARIUM_HALL_JS = String.raw`
     ringFloor.receiveShadow = true
     poseidonCenterGroup.add(ringFloor)
 
-    // 高細分平滑位移浸水礁岩（禁用 flatShading: true）＋ 多分支鹿角珊瑚與海扇
+    // ── 愛琴海沉沒遺蹟礁石、多品種珊瑚、搖曳海草、巨硨磲貝與細石造景（全區位於 r ∈ [1.45, 3.28]，留出正前視窗）──
     const coralPalette = [0xf472b6, 0x38bdf8, 0xfb923c, 0xc084fc]
-    const coralMats = coralPalette.map((hex) =>
-      makePbrOrFallback(null, { color: hex, roughness: 0.48, metalness: 0.02, envMapIntensity: 0.85 }, {
-        causticsKey: 'hall_coral_caust_v1',
-        caustics: { waterLineY: 2.66, wetBand: 0.2, wetDarken: 0.72, wetRough: 0.25, strength: 1.0, maxDepth: 2.4, scale: 1.8 },
+    const coralMats = coralPalette.map((hex, idx) =>
+      makePbrOrFallback(null, { color: hex, roughness: 0.44, metalness: 0.02, envMapIntensity: 0.90 }, {
+        causticsKey: 'hall_coral_caust_v2_' + idx,
+        caustics: { waterLineY: 2.66, wetBand: 0.22, wetDarken: 0.72, wetRough: 0.22, strength: 1.05, maxDepth: 2.4, scale: 1.85 },
       })
     )
+    const tableCoralMat = makePbrOrFallback(null, { color: 0xe879a0, roughness: 0.46, metalness: 0.02, envMapIntensity: 0.85, side: THREE.DoubleSide }, {
+      causticsKey: 'hall_table_coral_v1',
+      caustics: { waterLineY: 2.66, wetBand: 0.20, wetDarken: 0.70, wetRough: 0.24, strength: 1.1, maxDepth: 2.4, scale: 1.9 },
+    })
+    const brainCoralMats = [
+      makePbrOrFallback(null, { color: 0x2d8a7e, roughness: 0.60, metalness: 0.02 }, {
+        causticsKey: 'hall_brain_teal_v1',
+        caustics: { waterLineY: 2.66, wetBand: 0.18, wetDarken: 0.74, wetRough: 0.26, strength: 1.1, maxDepth: 2.4, scale: 1.9 },
+      }),
+      makePbrOrFallback(null, { color: 0xc28a3a, roughness: 0.58, metalness: 0.02 }, {
+        causticsKey: 'hall_brain_amber_v1',
+        caustics: { waterLineY: 2.66, wetBand: 0.18, wetDarken: 0.74, wetRough: 0.26, strength: 1.1, maxDepth: 2.4, scale: 1.9 },
+      }),
+    ]
+    const hallAmphoraMat = makePbrOrFallback(tex ? tex.seiryu : null, { color: 0xb66c4a, roughness: 0.84, metalness: 0.02 }, {
+      causticsKey: 'hall_amphora_v1',
+      caustics: { waterLineY: 2.66, wetBand: 0.20, wetDarken: 0.68, wetRough: 0.26, strength: 1.1, maxDepth: 2.4, scale: 1.85 },
+    })
+    const kelpMat = markShared(new THREE.MeshStandardMaterial({ color: 0x1e6f4a, roughness: 0.48, metalness: 0.02, side: THREE.DoubleSide }))
+    if (patches && typeof patches.addPlantSwayPatch === 'function') {
+      patches.addPlantSwayPatch(kelpMat, 'hall_kelp_sway_v1', {
+        uTime: sharedCaustics.uTime,
+        uSwayAmp: { value: 0.16 },
+        uPlantH: { value: 1.15 },
+        uBaseY: { value: 0.0 },
+        uSssCol: { value: new THREE.Color('#6ee7b7') },
+        uSssStr: { value: 0.30 },
+      })
+    }
+    const hallAnemoneMat = markShared(new THREE.MeshStandardMaterial({ color: 0x9333ea, emissive: 0xc084fc, emissiveIntensity: 0.26, roughness: 0.38 }))
+    if (patches && typeof patches.addPlantSwayPatch === 'function') {
+      patches.addPlantSwayPatch(hallAnemoneMat, 'hall_anemone_sway_v1', {
+        uTime: sharedCaustics.uTime,
+        uSwayAmp: { value: 0.10 },
+        uPlantH: { value: 0.45 },
+        uBaseY: { value: 0.0 },
+        uSssCol: { value: new THREE.Color('#f0abfc') },
+        uSssStr: { value: 0.45 },
+      })
+    }
+
+    // 礁石基礎群＋6 座分叉鹿角珊瑚群落
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2 + 0.16
-      const rr = i % 2 === 0 ? 1.58 : 2.64
-      const rockGeo = createSculptedRockGeo(0.32 + (i % 3) * 0.09, 3, i * 2.1 + 0.7, 0.72)
+      const rr = i % 2 === 0 ? 1.62 : 2.68
+      const rockGeo = createSculptedRockGeo(0.30 + (i % 3) * 0.08, 3, i * 2.1 + 0.7, 0.70)
       const rock = new THREE.Mesh(rockGeo, reefMat)
-      rock.position.set(Math.cos(a) * rr, TANK_Y_BOT + 0.18, Math.sin(a) * rr)
+      rock.position.set(Math.cos(a) * rr, TANK_Y_BOT + 0.16, Math.sin(a) * rr)
       rock.rotation.y = a + i * 0.5
       rock.castShadow = true
       rock.receiveShadow = true
@@ -1295,20 +1406,195 @@ export const AQUARIUM_HALL_JS = String.raw`
       if (i % 2 === 0) {
         const cm = coralMats[(i / 2) % coralMats.length]
         const coralGrp = new THREE.Group()
-        coralGrp.position.set(Math.cos(a) * (rr + 0.20), TANK_Y_BOT + 0.16, Math.sin(a) * (rr + 0.20))
-        for (let b = 0; b < 4; b++) {
-          const ba = (b / 4) * Math.PI * 2 + i * 0.4
-          const brCurve = new THREE.CatmullRomCurve3([
-            new THREE.Vector3(0, 0, 0),
-            new THREE.Vector3(Math.cos(ba) * 0.10, 0.20 + (b % 2) * 0.08, Math.sin(ba) * 0.10),
-            new THREE.Vector3(Math.cos(ba) * 0.18, 0.40 + (b % 2) * 0.12, Math.sin(ba) * 0.18),
-          ])
-          const branch = new THREE.Mesh(createTaperedTubeGeo(brCurve, 10, 6, (t) => 0.055 * (1 - t * 0.65), true), cm)
+        coralGrp.position.set(Math.cos(a) * (rr + 0.20), TANK_Y_BOT + 0.14, Math.sin(a) * (rr + 0.20))
+        for (let b = 0; b < 5; b++) {
+          const ba = (b / 5) * Math.PI * 2 + i * 0.4
+          const pMid = new THREE.Vector3(Math.cos(ba) * 0.12, 0.22 + (b % 2) * 0.07, Math.sin(ba) * 0.12)
+          const pTop = new THREE.Vector3(Math.cos(ba) * 0.22, 0.44 + (b % 2) * 0.12, Math.sin(ba) * 0.22)
+          const brCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), pMid, pTop])
+          const branch = new THREE.Mesh(createTaperedTubeGeo(brCurve, 10, 6, (t) => 0.052 * (1 - t * 0.68), true), cm)
           branch.receiveShadow = true
           coralGrp.add(branch)
+          // 次級 Y 形分叉
+          const fa = ba + (b % 2 ? 0.58 : -0.58)
+          const fCurve = new THREE.CatmullRomCurve3([
+            pMid,
+            new THREE.Vector3(pMid.x + Math.cos(fa) * 0.14, pMid.y + 0.18, pMid.z + Math.sin(fa) * 0.14),
+          ])
+          const subBr = new THREE.Mesh(createTaperedTubeGeo(fCurve, 7, 5, (t) => 0.030 * (1 - t * 0.65), true), cm)
+          subBr.receiveShadow = true
+          coralGrp.add(subBr)
         }
         poseidonCenterGroup.add(coralGrp)
       }
+    }
+
+    // 2 座半埋傾斜希臘凹槽大理石殘柱（愛琴海神廟遺蹟）
+    const makeFlutedDrumGeo = (r, h) => {
+      const g = new THREE.CylinderGeometry(r, r * 1.03, h, 36, 4)
+      const gp = g.attributes.position
+      for (let k = 0; k < gp.count; k++) {
+        const vx = gp.getX(k), vz = gp.getZ(k)
+        const rad = Math.hypot(vx, vz)
+        if (rad > r * 0.65) {
+          const ang = Math.atan2(vz, vx)
+          const flute = Math.sin(ang * 14.0) * 0.022
+          const nr = rad + flute
+          gp.setX(k, (vx / rad) * nr)
+          gp.setZ(k, (vz / rad) * nr)
+        }
+      }
+      g.computeVertexNormals()
+      return markShared(g)
+    }
+    const drumGeoA = makeFlutedDrumGeo(0.28, 0.72)
+    for (const [ra, rr, rx, rz] of [[0.58, 2.48, 0.92, 0.35], [3.72, 2.62, -0.78, 0.42]]) {
+      const colDrum = new THREE.Mesh(drumGeoA, statueWetMat)
+      colDrum.position.set(Math.cos(ra) * rr, TANK_Y_BOT + 0.18, Math.sin(ra) * rr)
+      colDrum.rotation.set(rx, ra, rz)
+      colDrum.castShadow = true
+      colDrum.receiveShadow = true
+      poseidonCenterGroup.add(colDrum)
+    }
+
+    // 2 只沉沒雙耳赤陶古希臘陶罐
+    const hallAmphoraGeo = markShared(new THREE.LatheGeometry([
+      new THREE.Vector2(0.01, 0.0),
+      new THREE.Vector2(0.08, 0.04),
+      new THREE.Vector2(0.19, 0.18),
+      new THREE.Vector2(0.18, 0.30),
+      new THREE.Vector2(0.08, 0.40),
+      new THREE.Vector2(0.075, 0.48),
+      new THREE.Vector2(0.11, 0.52),
+      new THREE.Vector2(0.06, 0.49),
+    ], 18))
+    for (const [aa, rr, ry] of [[2.18, 2.68, 0.4], [5.12, 2.58, 2.1]]) {
+      const ag = new THREE.Group()
+      ag.position.set(Math.cos(aa) * rr, TANK_Y_BOT + 0.16, Math.sin(aa) * rr)
+      ag.rotation.set(0.15, ry, 1.18)
+      const pot = new THREE.Mesh(hallAmphoraGeo, hallAmphoraMat)
+      pot.castShadow = true; pot.receiveShadow = true
+      ag.add(pot)
+      for (const sx of [-1, 1]) {
+        const hc = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(sx * 0.075, 0.46, 0),
+          new THREE.Vector3(sx * 0.20, 0.42, 0),
+          new THREE.Vector3(sx * 0.17, 0.25, 0),
+        ])
+        ag.add(new THREE.Mesh(new THREE.TubeGeometry(hc, 10, 0.018, 6, false), hallAmphoraMat))
+      }
+      poseidonCenterGroup.add(ag)
+    }
+
+    // 5 座層疊波浪桌形盤珊瑚（Montipora）
+    for (let t = 0; t < 5; t++) {
+      const ta = (t / 5) * Math.PI * 2 + 0.85
+      const tr = 2.18 + (t % 2) * 0.32
+      const tg = new THREE.Group()
+      tg.position.set(Math.cos(ta) * tr, TANK_Y_BOT + 0.20, Math.sin(ta) * tr)
+      for (let ly = 0; ly < 2; ly++) {
+        const pR = ly === 0 ? 0.34 : 0.22
+        const dGeo = new THREE.CylinderGeometry(pR, pR * 0.45, 0.06, 24, 1)
+        const dp = dGeo.attributes.position
+        for (let k = 0; k < dp.count; k++) {
+          const vx = dp.getX(k), vz = dp.getZ(k)
+          const r = Math.hypot(vx, vz)
+          if (r > pR * 0.5) dp.setY(k, dp.getY(k) + Math.sin(Math.atan2(vz, vx) * 7.0 + ly * 1.4) * 0.032)
+        }
+        dGeo.computeVertexNormals()
+        const disc = new THREE.Mesh(dGeo, tableCoralMat)
+        disc.position.y = ly * 0.16
+        disc.castShadow = true; disc.receiveShadow = true
+        tg.add(disc)
+      }
+      poseidonCenterGroup.add(tg)
+    }
+
+    // 4 顆迷宮溝槽腦珊瑚（Brain Coral）
+    const makeBrainGeo = (rad) => {
+      const g = new THREE.SphereGeometry(rad, 24, 18)
+      const gp = g.attributes.position
+      for (let k = 0; k < gp.count; k++) {
+        const vx = gp.getX(k), vy = gp.getY(k), vz = gp.getZ(k)
+        const ridge = Math.sin(vx * 24.0 + Math.sin(vz * 18.0)) * Math.cos(vy * 22.0)
+        const sc = 1.0 + ridge * 0.08
+        gp.setXYZ(k, vx * sc * 1.08, Math.max(-rad * 0.35, vy * sc * 0.78), vz * sc * 1.08)
+      }
+      g.computeVertexNormals()
+      return g
+    }
+    for (let b = 0; b < 4; b++) {
+      const ba = (b / 4) * Math.PI * 2 + 0.42
+      const br = 2.42 + (b % 2) * 0.45
+      const bm = new THREE.Mesh(makeBrainGeo(0.22 + (b % 2) * 0.05), brainCoralMats[b % 2])
+      bm.position.set(Math.cos(ba) * br, TANK_Y_BOT + 0.14, Math.sin(ba) * br)
+      bm.receiveShadow = true
+      poseidonCenterGroup.add(bm)
+    }
+
+    // 4 朵搖曳海葵
+    for (let aIdx = 0; aIdx < 4; aIdx++) {
+      const aa = (aIdx / 4) * Math.PI * 2 + 1.18
+      const ar = 2.02 + (aIdx % 2) * 0.54
+      const ag = new THREE.Group()
+      ag.position.set(Math.cos(aa) * ar, TANK_Y_BOT + 0.10, Math.sin(aa) * ar)
+      for (let k = 0; k < 12; k++) {
+        const ka = (k / 12) * Math.PI * 2
+        const tc = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(Math.cos(ka) * 0.08, 0, Math.sin(ka) * 0.08),
+          new THREE.Vector3(Math.cos(ka) * 0.16, 0.22, Math.sin(ka) * 0.16),
+          new THREE.Vector3(Math.cos(ka + 0.18) * 0.22, 0.38 + (k % 3) * 0.06, Math.sin(ka + 0.18) * 0.22),
+        ])
+        ag.add(new THREE.Mesh(createTaperedTubeGeo(tc, 7, 5, (t) => 0.025 * (1 - t * 0.58), true), hallAnemoneMat))
+      }
+      poseidonCenterGroup.add(ag)
+    }
+
+    // 8 叢搖曳長葉海帶／水蘭（刻意避開 +Z 正前方觀賞軸線，讓波塞頓雙腿清晰無遮蔽）
+    const kelpAngles = [0.22, 0.78, 2.38, 2.95, 3.55, 4.18, 4.82, 5.58]
+    for (let ki = 0; ki < kelpAngles.length; ki++) {
+      const ka = kelpAngles[ki]
+      const kr = 2.25 + (ki % 3) * 0.30
+      const kg = new THREE.Group()
+      kg.position.set(Math.cos(ka) * kr, TANK_Y_BOT + 0.06, Math.sin(ka) * kr)
+      for (let bl = 0; bl < 5; bl++) {
+        const bh = 0.85 + (bl % 3) * 0.24
+        const bg = new THREE.PlaneGeometry(0.11, bh, 2, 10)
+        bg.translate(0, bh * 0.5, 0)
+        const bp = bg.attributes.position
+        for (let v = 0; v < bp.count; v++) {
+          const ly = bp.getY(v)
+          const f = ly / bh
+          bp.setX(v, bp.getX(v) * (1.0 - f * 0.45))
+          bp.setZ(v, Math.sin(f * Math.PI * 2.5 + bl) * 0.06 * f)
+        }
+        bg.computeVertexNormals()
+        const blade = new THREE.Mesh(bg, kelpMat)
+        blade.rotation.y = (bl / 5) * Math.PI * 2 + ki * 0.5
+        blade.position.set(Math.cos(bl * 1.4) * 0.08, 0, Math.sin(bl * 1.4) * 0.08)
+        kg.add(blade)
+      }
+      poseidonCenterGroup.add(kg)
+    }
+
+    // 3 顆巨硨磲貝＋發光小珍珠
+    const clamPearlMat = markShared(new THREE.MeshPhysicalMaterial({ color: 0xfff8e8, emissive: 0xffe6a8, emissiveIntensity: 0.55, roughness: 0.12, metalness: 0.15 }))
+    for (let c = 0; c < 3; c++) {
+      const ca = c * 2.08 + 1.02
+      const cr = 2.86
+      const cg = new THREE.Group()
+      cg.position.set(Math.cos(ca) * cr, TANK_Y_BOT + 0.09, Math.sin(ca) * cr)
+      cg.rotation.y = -ca + Math.PI * 0.5
+      for (const sgn of [-1, 1]) {
+        const shell = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), statueWetMat)
+        shell.scale.set(1.25, 0.55, 0.90)
+        shell.rotation.x = sgn > 0 ? 0.55 : Math.PI - 0.18
+        cg.add(shell)
+      }
+      const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.055, 10, 8), clamPearlMat)
+      pearl.position.set(0, 0.09, 0.02)
+      cg.add(pearl)
+      poseidonCenterGroup.add(cg)
     }
 
     // 外圈雙面壁厚感超白玻璃牆（僅於 R_out = 3.65m 形成內外壁厚，不阻隔中央水體與波塞頓雙腿）
@@ -1792,7 +2078,7 @@ export const AQUARIUM_HALL_JS = String.raw`
       trident.add(barb)
     }
     poseidon.add(trident)
-    poseidon.visible = true
+    poseidon.visible = false
     poseidonCenterGroup.add(poseidon)
 
     // ── 載入 Meshy AI 高精度波塞頓大理石雕塑 (.bin Binary glTF 2.0，附 4 張 PBR 貼圖) ──
@@ -1802,13 +2088,21 @@ export const AQUARIUM_HALL_JS = String.raw`
       try {
         const mod = await import('/api/arcade/assets/jsm/loaders/GLTFLoader.js')
         const GLTFLoader = mod.GLTFLoader || mod.default
-        if (!GLTFLoader) return
+        if (!GLTFLoader) {
+          poseidon.visible = true
+          return
+        }
         const loader = new GLTFLoader()
         loader.load(
           '/api/arcade/assets/aquarium/poseidon',
           (gltf) => {
             const root = gltf.scene || (gltf.scenes && gltf.scenes[0])
-            if (!root) return
+            if (!root) {
+              poseidon.visible = true
+              return
+            }
+            const pedNode = root.getObjectByName && root.getObjectByName('MarblePedestal')
+            if (pedNode && pedNode.parent) pedNode.parent.remove(pedNode)
             const box = new THREE.Box3().setFromObject(root)
             const size = new THREE.Vector3()
             box.getSize(size)
@@ -1822,6 +2116,7 @@ export const AQUARIUM_HALL_JS = String.raw`
             root.position.z -= center.z
             // 底部海浪與海豚基座貼入環狀魚缸水底，讓小腿至腳底真實浸沒水中
             root.position.y += (TANK_Y_BOT + 0.02) - box.min.y
+            let matPatchIdx = 0
             root.traverse((obj) => {
               if (obj.isMesh) {
                 obj.castShadow = true
@@ -1834,7 +2129,7 @@ export const AQUARIUM_HALL_JS = String.raw`
                       mt.envMapIntensity = 1.05
                       mt.roughness = Math.min(0.68, Math.max(0.32, mt.roughness || 0.48))
                       if (patches && typeof patches.addSubmergedStatuePatch === 'function') {
-                        patches.addSubmergedStatuePatch(mt, 'meshy_poseidon_wet_' + mi, sharedCaustics, { waterLineY: 2.64 })
+                        patches.addSubmergedStatuePatch(mt, 'meshy_poseidon_wet_' + (matPatchIdx++), sharedCaustics, { waterLineY: 2.64 })
                       }
                       mt.needsUpdate = true
                     }
@@ -1847,10 +2142,13 @@ export const AQUARIUM_HALL_JS = String.raw`
           },
           undefined,
           () => {
-            // 載入失敗自動保留程序化 fallback 雕塑
+            // 載入失敗自動顯示程序化 fallback 雕塑
+            poseidon.visible = true
           }
         )
-      } catch {}
+      } catch {
+        poseidon.visible = true
+      }
     })()
 
     // ── 4. 環狀大魚缸內 360° 雙層氣泡幕＋群組魚群＋下沉飼料 ──
@@ -2903,6 +3201,8 @@ export const AQUARIUM_HALL_JS = String.raw`
         const tx = -Math.sin(rf.ang) * rf.dir
         const tz = Math.cos(rf.ang) * rf.dir
         rf.group.rotation.y = Math.atan2(-tz, tx)
+        rf.group.rotation.z = rf.dir * 0.13 + Math.sin(wrappedTime * 1.4 + rf.phase * 0.15) * 0.05
+        rf.group.rotation.x = Math.cos(wrappedTime * 1.1 + rf.phase * 0.1) * 0.07
         if (rf.swimUniforms) {
           if (rf.swimUniforms.uSwimPhase) rf.swimUniforms.uSwimPhase.value = rf.phase
           if (rf.swimUniforms.uSwimAmp) rf.swimUniforms.uSwimAmp.value = 1.05
@@ -2992,6 +3292,58 @@ export const AQUARIUM_HALL_JS = String.raw`
         Math.cos(camState.yaw) * Math.cos(camState.pitch) * camState.dist
       )
       hallCam.lookAt(0, lookY, 0)
+
+      // 第三人稱鏡頭遮蔽平滑透明化：僅淡化位於鏡頭與中央魚缸視線錐體內的前景大理石柱
+      const occCamX = hallCam.position.x
+      const occCamZ = hallCam.position.z
+      const occCamR = Math.hypot(occCamX, occCamZ)
+      const occFx = occCamR > 0.01 ? -occCamX / occCamR : 0
+      const occFz = occCamR > 0.01 ? -occCamZ / occCamR : -1
+      const occDamp = 1 - Math.exp(-Math.min(0.1, Math.max(0.001, dt || 0.016)) * 12)
+      for (let i = 0; i < hallColumns.length; i++) {
+        const col = hallColumns[i]
+        const dx = col.x - occCamX
+        const dz = col.z - occCamZ
+        const along = dx * occFx + dz * occFz
+        const perp = Math.abs(dx * -occFz + dz * occFx)
+        const distCam = Math.hypot(dx, dz)
+        let targetAlpha = 1.0
+        if (occCamR > 3.5 && along > -0.65 && along < Math.min(6.2, occCamR - 2.6)) {
+          const coneMax = Math.min(3.45, Math.max(2.35, Math.max(0, along) * 0.82 + 1.35))
+          const coneInner = coneMax * 0.65
+          if (perp < coneMax) {
+            const tCone = Math.max(0, Math.min(1, (perp - coneInner) / Math.max(0.01, coneMax - coneInner)))
+            const sCone = tCone * tCone * (3 - 2 * tCone)
+            targetAlpha = Math.min(targetAlpha, 0.14 + 0.86 * sCone)
+          }
+        }
+        if (distCam < 3.55 && along > -0.85) {
+          const tNear = Math.max(0, Math.min(1, (distCam - 2.35) / 1.2))
+          const sNear = tNear * tNear * (3 - 2 * tNear)
+          targetAlpha = Math.min(targetAlpha, 0.14 + 0.86 * sNear)
+        }
+        col.alpha += (targetAlpha - col.alpha) * occDamp
+        if (col.alpha < 0.99) {
+          if (!col.faded) {
+            for (let j = 0; j < col.parts.length; j++) {
+              col.parts[j].mesh.material = col.parts[j].fadeMat
+              col.parts[j].mesh.renderOrder = 8
+            }
+            col.faded = true
+          }
+          for (let j = 0; j < col.fadeMats.length; j++) {
+            col.fadeMats[j].opacity = col.alpha
+          }
+        } else if (col.faded) {
+          for (let j = 0; j < col.parts.length; j++) {
+            col.parts[j].mesh.material = col.parts[j].opaqueMat
+            col.parts[j].mesh.renderOrder = 0
+          }
+          col.alpha = 1
+          col.faded = false
+        }
+      }
+
       ringWaterUniforms.uCamPos.value.copy(hallCam.position)
       skyDomeMat.uniforms.uTime.value = wrappedTime
 
@@ -3104,6 +3456,14 @@ export const AQUARIUM_HALL_JS = String.raw`
         domCanvas.removeEventListener('wheel', onCanvasWheel)
       }
       safeDisposeGroup(hallScene)
+      for (let i = 0; i < hallColumns.length; i++) {
+        const col = hallColumns[i]
+        for (let j = 0; j < col.fadeMats.length; j++) {
+          const fm = col.fadeMats[j]
+          if (fm && typeof fm.dispose === 'function') fm.dispose()
+        }
+      }
+      hallColumns.length = 0
       if (labelsHost) labelsHost.innerHTML = ''
       pedHitMeshes.length = 0
       pedLabels.length = 0
