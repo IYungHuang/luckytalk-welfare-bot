@@ -1907,9 +1907,9 @@ const ARCADE_HTML = `<!doctype html>
         <div class="av-card">
           <div class="av-crest">🏝️</div>
           <div class="av-title">幸運群島 3D 世界</div>
-          <div class="av-status">正在啟動 3D 浮空群島引擎…</div>
+          <div class="av-status">晨風正輕輕拂過幸運群島…</div>
           <div class="av-bar"><div class="av-fill"></div></div>
-          <div class="av-meta">10% · 初始化中</div>
+          <div class="av-meta">10% · 揚帆靠岸中</div>
         </div>
       </div>
     </div>
@@ -2119,9 +2119,9 @@ const ARCADE_HTML = `<!doctype html>
         <div class="av-card">
           <div class="av-crest">✨</div>
           <div class="av-title">方塊 Effect · Synesthesia</div>
-          <div class="av-status">正在載入 3D 聯覺引擎與光影舞台…</div>
+          <div class="av-status">霓虹燈帶正隨著節拍一盞盞亮起…</div>
           <div class="av-bar"><div class="av-fill"></div></div>
-          <div class="av-meta">8% · 初始化中</div>
+          <div class="av-meta">8% · 調音中</div>
         </div>
       </div>
       <!-- 賽後毛玻璃結算彈窗 -->
@@ -2212,9 +2212,9 @@ const ARCADE_HTML = `<!doctype html>
         <div class="av-card">
           <div class="av-crest">🏎️</div>
           <div class="av-title">城市競速 GT3</div>
-          <div class="av-status">正在載入 3D 賽道與物理引擎…</div>
+          <div class="av-status">賽道維修區已點亮綠燈…</div>
           <div class="av-bar"><div class="av-fill"></div></div>
-          <div class="av-meta">8% · 初始化中</div>
+          <div class="av-meta">8% · 車隊整備中</div>
         </div>
       </div>
     </div>
@@ -2285,9 +2285,9 @@ const ARCADE_HTML = `<!doctype html>
         <div class="av-card">
           <div class="av-crest">🪖</div>
           <div class="av-title">鋼鐵突擊 IRON SQUAD</div>
-          <div class="av-status">正在空投戰場資源與像素精靈…</div>
+          <div class="av-status">空投運輸機正飛越島嶼上空…</div>
           <div class="av-bar"><div class="av-fill"></div></div>
-          <div class="av-meta">8% · 初始化中</div>
+          <div class="av-meta">8% · 前線集結中</div>
         </div>
       </div>
     </div>
@@ -2350,9 +2350,9 @@ const ARCADE_HTML = `<!doctype html>
         <div class="aq-ld-card">
           <div class="aq-ld-crest">🔱</div>
           <div class="aq-ld-title">波塞頓巴洛克海洋博物館</div>
-          <div id="aq-ld-status">正在啟動 3D 光影引擎與環狀生態缸…</div>
+          <div id="aq-ld-status">正在推開海洋博物館的銅製大門…</div>
           <div class="aq-ld-bar"><div id="aq-ld-fill"></div></div>
-          <div id="aq-ld-meta">準備載入館藏資產…</div>
+          <div id="aq-ld-meta">陽光正穿透玻璃穹頂灑落水面…</div>
         </div>
       </div>
       <div class="aq-hud-top">
@@ -2925,13 +2925,13 @@ function veilStart(id, status, meta) {
     el.classList.remove('av-done')
     el.style.display = 'flex'
   }
-  veilSet(id, 12, status, meta || '12% · 載入引擎中')
+  veilSet(id, 12, status, meta || '12% · 正在前往島嶼')
   if (veilTimers[id]) clearInterval(veilTimers[id])
   veilTimers[id] = setInterval(() => {
     const cur = veilPctMap[id] || 12
     if (cur >= 86) return
     const next = cur + Math.max(1.2, (86 - cur) * 0.14)
-    veilSet(id, next, null, Math.round(next) + '% · 載入資源中…')
+    veilSet(id, next, null, Math.round(next) + '% · 正在靠近目的地…')
   }, 140)
   setTimeout(() => { if (!veilDoneMap[id]) veilDone(id) }, 10000)
 }
@@ -2942,12 +2942,12 @@ function ensureIslandScript() {
   if (islandScriptLoaded) return
   islandScriptLoaded = true
   ensureArcadeBridge()
-  veilStart('isl-loading', '正在啟動 3D 浮空群島引擎…', '12% · 載入島嶼模組中')
+  veilStart('isl-loading', '遠方海面浮現幸運群島的輪廓…', '12% · 順著海風靠岸中')
   const sc = document.createElement('script')
   sc.src = '/api/arcade/assets/island.js?v=__ISLAND_VER__'
   sc.onerror = () => {
     islandScriptLoaded = false
-    veilError('isl-loading', '⚠️ 3D 島嶼載入失敗', '請重新整理或改用上方「📋 選單」')
+    veilError('isl-loading', '海霧有點太濃了，暫時靠不了岸', '請重新整理或改用上方「📋 選單」')
   }
   document.body.appendChild(sc)
 }
@@ -2956,16 +2956,16 @@ function ensureRaceScript() {
   if (raceScriptLoaded) return
   raceScriptLoaded = true
   ensureArcadeBridge()
-  veilStart('race-loading', '正在載入 3D 賽道與物理引擎…', '12% · 下載引擎與貼圖中')
+  veilStart('race-loading', '技師正在檢查胎壓與暖胎…', '12% · 駛向起跑格')
   const sc = document.createElement('script')
   sc.src = '/api/arcade/assets/racing.js?v=__RACING_VER__'
   sc.onload = () => {
-    veilSet('race-loading', 92, '正在組裝 GT3 賽車與光影…', '92% · 準備發車')
-    requestAnimationFrame(() => requestAnimationFrame(() => veilDone('race-loading', '賽道已就緒！')))
+    veilSet('race-loading', 92, '引擎低鳴，準備迎接起跑燈號…', '92% · 準備發車')
+    requestAnimationFrame(() => requestAnimationFrame(() => veilDone('race-loading', '起跑線已就緒！')))
   }
   sc.onerror = () => {
     raceScriptLoaded = false
-    veilError('race-loading', '⚠️ 3D 賽道載入失敗', '請重新整理或切換分頁重試')
+    veilError('race-loading', '賽道目前封閉維護中', '請重新整理或切換分頁重試')
   }
   document.body.appendChild(sc)
 }
@@ -2974,16 +2974,16 @@ function ensureMetalScript() {
   if (metalScriptLoaded) return
   metalScriptLoaded = true
   ensureArcadeBridge()
-  veilStart('metal-loading', '正在空投戰場資源與像素精靈…', '12% · 下載關卡資料中')
+  veilStart('metal-loading', '降落傘緩緩落下，補給箱已就位…', '12% · 偵察前線營地')
   const sc = document.createElement('script')
   sc.src = '/api/arcade/assets/metalslug.js?v=__METALSLUG_VER__'
   sc.onload = () => {
-    veilSet('metal-loading', 92, '正在整備小隊與載具…', '92% · 準備出擊')
-    requestAnimationFrame(() => requestAnimationFrame(() => veilDone('metal-loading', '任務已就緒！')))
+    veilSet('metal-loading', 92, '小隊整裝完畢，戰車啟動中…', '92% · 準備出擊')
+    requestAnimationFrame(() => requestAnimationFrame(() => veilDone('metal-loading', '行動開始！')))
   }
   sc.onerror = () => {
     metalScriptLoaded = false
-    veilError('metal-loading', '⚠️ 鋼鐵突擊載入失敗', '請重新整理或切換分頁重試')
+    veilError('metal-loading', '前線通訊暫時中斷', '請重新整理或切換分頁重試')
   }
   document.body.appendChild(sc)
 }
@@ -2992,16 +2992,16 @@ function ensureTetrisScript() {
   if (tetrisScriptLoaded) return
   tetrisScriptLoaded = true
   ensureArcadeBridge()
-  veilStart('tet-loading', '正在載入 3D 聯覺引擎與光影舞台…', '12% · 初始化著色器中')
+  veilStart('tet-loading', '舞台音響緩緩升起，旋律正在醞釀…', '12% · 準備開場節拍')
   const sc = document.createElement('script')
   sc.src = '/api/arcade/assets/tetris.js?v=__TETRIS_VER__'
   sc.onload = () => {
-    veilSet('tet-loading', 92, '正在校正音畫聯覺頻譜…', '92% · 準備開始')
+    veilSet('tet-loading', 92, '聚光燈已鎖定中央舞台…', '92% · 準備開始')
     requestAnimationFrame(() => requestAnimationFrame(() => veilDone('tet-loading', '舞台已就緒！')))
   }
   sc.onerror = () => {
     tetrisScriptLoaded = false
-    veilError('tet-loading', '⚠️ 方塊遊戲載入失敗', '請重新整理或切換分頁重試')
+    veilError('tet-loading', '舞台燈光暫時故障', '請重新整理或切換分頁重試')
   }
   document.body.appendChild(sc)
 }
@@ -3017,7 +3017,7 @@ function ensureAquariumScript() {
     const ld = $('aq-loading')
     if (ld) {
       ld.style.display = 'flex'
-      ld.textContent = '⚠️ 3D 水族箱載入失敗，請切換分頁重試或重新整理頁面'
+      ld.textContent = '館門暫時打不開，請切換分頁重試或重新整理頁面'
     }
   }
   document.body.appendChild(sc)

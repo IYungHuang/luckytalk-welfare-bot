@@ -43,7 +43,7 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
   try {
     THREE = await import('/api/arcade/assets/three.module.js?v=1')
     if (window.__ARCADE_VEIL__ && typeof window.__ARCADE_VEIL__.set === 'function') {
-      window.__ARCADE_VEIL__.set('isl-loading', 42, '正在建置 3D 浮空群島與海面…', '42% · 雕刻地形與建築中')
+      window.__ARCADE_VEIL__.set('isl-loading', 42, '熱氣球緩緩升起，橋樑與燈塔亮起微光…', '42% · 島嶼正甦醒中')
     }
   } catch (err) {
     showLoadingError('⚠️ 3D 島嶼載入失敗', String(err && err.message ? err.message : err))

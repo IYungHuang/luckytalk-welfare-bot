@@ -3954,17 +3954,15 @@ const AQUARIUM_BODY_JS = String.raw`
         if (!p) return
         const pct = Math.round((p.ratio || 0) * 100)
         if (p.done) {
-          setLoadingProgress(100, '館藏已就緒，正在揭幕大廳…', p.fromCache ? '⚡ 已從本機快取極速載入' : '✅ 已完成載入並寫入本機快取')
+          setLoadingProgress(100, '歡迎蒞臨波塞頓海洋博物館', '海神大廳已敞開，祝您觀賞愉快！')
           finishLoadingVeil()
         } else if (p.stage === 'poseidon') {
-          const mbLoaded = p.loaded ? (p.loaded / 1048576).toFixed(1) : '0.0'
-          const mbTotal = p.total ? (p.total / 1048576).toFixed(1) : ''
           const meta = p.fromCache
-            ? '⚡ 命中本機快取・極速讀取中…'
-            : (mbTotal ? pct + '% · ' + mbLoaded + ' / ' + mbTotal + ' MB（首次載入後將快取於本機）' : pct + '% · 正在下載海神雕塑…')
-          setLoadingProgress(pct, '正在喚醒海神波塞頓大理石巨像…', meta)
+            ? '熟悉的海神大廳正為您敞開…'
+            : (p.total ? pct + '% · 潮水漸漸退去，輪廓越來越清晰…' : pct + '% · 正在擦亮大理石巨像…')
+          setLoadingProgress(pct, '海神波塞頓的巨像正緩緩浮現…', meta)
         } else if (p.stage === 'parse') {
-          setLoadingProgress(96, '正在組裝雕塑 PBR 材質與水下焦散…', p.fromCache ? '⚡ 本機快取命中・解析模型中' : '96% · 解析 3D 模型中')
+          setLoadingProgress(96, '波光映在雕像與魚群之間，準備開館…', p.fromCache ? '魚群正游向玻璃牆邊…' : '96% · 水波輕輕蕩漾…')
         }
       },
       onSyncState: (st) => {
@@ -5125,9 +5123,9 @@ const AQUARIUM_BODY_JS = String.raw`
   }
 
   bindUi()
-  setLoadingProgress(10, '正在讀取館藏與成員魚缸資料…', '10% · 初始化中')
+  setLoadingProgress(10, '正循著潮聲走進海神大廳…', '10% · 踏上大理石迴廊')
   await loadProfile()
-  setLoadingProgress(16, '正在建置巴洛克波塞頓大廳…', '16% · 準備載入雕塑與 PBR 材質')
+  setLoadingProgress(16, '穹頂日光灑向環狀魚缸，魚群準備迎接您…', '16% · 微風拂過水面')
   await enterHallMode()
   rebuildDecor()
   rebuildPearlsAndEggs()

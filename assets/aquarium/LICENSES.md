@@ -57,6 +57,14 @@ All external PBR textures in this directory are sourced from **Poly Haven** unde
 - **License**: **CC0 1.0 Universal (Public Domain)**
 - **Download Date**: 2026-12-22
 
+## Marine Invertebrates & Reef Decor Batch 1 (`assets/aquarium/inverts/`)
+
+- **14 CC0 marine mollusk, cephalopod, jellyfish, and reef models** (`10.51 MB` total after 512px JPEG q76 texture compression, down from `23.42 MB` raw). Currently staged locally and pending aquarium scene integration.
+- **Files**: `moon_jellyfish.bin`, `pink_jellyfish.bin`, `chambered_nautilus.bin`, `cuttlefish.bin`, `blue_ringed_octopus.bin`, `nudibranch_sea_slug.bin`, `giant_clam.bin`, `oyster_with_pearl.bin`, `queen_conch_shell.bin`, `abalone_shell.bin`, `blue_linckia_starfish.bin`, `sea_anemone.bin`, `brain_coral.bin`, `table_coral.bin`
+- **Source**: https://github.com/mintdotgg/free-3d-models (`https://mint.gg/free-3d-models`)
+- **License**: **CC0 1.0 Universal (Public Domain)**
+- **Download Date**: 2026-12-22
+
 ## Future Expansion Candidate Sources (Recorded, Not Bulk-Bundled)
 
 - **Mint Open 3D Models (`mintdotgg/free-3d-models`)**
