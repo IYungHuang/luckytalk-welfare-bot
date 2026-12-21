@@ -1,5 +1,11 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import vm from 'node:vm'
 import { describe, expect, it } from 'vitest'
+import { renderArcadeHtml } from '../../src/cli/h5-arcade.js'
 import { AQUARIUM_CLIENT_JS } from '../../src/cli/h5-aquarium-client.js'
+import { AQUARIUM_HALL_JS } from '../../src/cli/h5-aquarium-hall.js'
+import { AQUARIUM_SHADERS_JS } from '../../src/cli/h5-aquarium-shaders.js'
 import {
 	applyAquariumAction,
 	AquariumStore,
@@ -166,5 +172,455 @@ describe('aquarium client bundle', () => {
 		expect(AQUARIUM_CLIENT_JS).toContain('/api/arcade/aquarium/action')
 		expect(AQUARIUM_CLIENT_JS).not.toContain('${')
 		expect(AQUARIUM_CLIENT_JS).not.toContain('`')
+	})
+
+	it('keeps String.raw modules free of interpolation, parses cleanly, and exposes HDR/sync symbols without manual light toggle', () => {
+		for (const bundle of [AQUARIUM_SHADERS_JS, AQUARIUM_HALL_JS, AQUARIUM_CLIENT_JS]) {
+			expect(bundle).not.toContain('${')
+			expect(bundle).not.toContain('`')
+		}
+		expect(() => new Function(AQUARIUM_CLIENT_JS)).not.toThrow()
+
+		expect(AQUARIUM_CLIENT_JS).toContain('createAquariumShaders')
+		expect(AQUARIUM_CLIENT_JS).toContain('createAquariumTimeSync')
+		expect(AQUARIUM_CLIENT_JS).toContain('addFishSwimPatch')
+		expect(AQUARIUM_CLIENT_JS).toContain('addWorldCausticsPatch')
+		expect(AQUARIUM_CLIENT_JS).toContain('hdrPipeline')
+		expect(AQUARIUM_CLIENT_JS).toContain('HdrAquariumPipeline')
+		expect(AQUARIUM_CLIENT_JS).toContain('aq-macro-btn')
+		expect(AQUARIUM_CLIENT_JS).not.toContain('aq-light-btn')
+
+		const arcadeHtml = readFileSync(resolve(process.cwd(), 'src/cli/h5-arcade.ts'), 'utf8')
+		expect(arcadeHtml).toContain('id="aq-macro-btn"')
+		expect(arcadeHtml).not.toContain('aq-light-btn')
+	})
+
+	it('avoids top-level identifier collisions with h5-arcade.ts global <script> declarations', () => {
+		const html = renderArcadeHtml()
+		const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/)
+		expect(scriptMatch).toBeTruthy()
+		const arcadeScript = scriptMatch![1]
+
+		expect(() => new Function(arcadeScript + '\n' + AQUARIUM_CLIENT_JS)).not.toThrow()
+		expect(
+			() =>
+				new Function(
+					'const $ = (id) => null; const api = {}; let state = null;\n' + AQUARIUM_CLIENT_JS,
+				),
+		).not.toThrow()
+
+		const declLines = arcadeScript
+			.split('\n')
+			.filter((l) => /^(const|let|var|function|async function)\s+[A-Za-z_$]/.test(l))
+			.map((l) => {
+				if (l.startsWith('function ') || l.startsWith('async function ')) {
+					const name = l.match(/(?:async\s+)?function\s+([A-Za-z0-9_$]+)/)?.[1]
+					return `function ${name}() {}`
+				}
+				const m = l.match(/^(const|let|var)\s+([A-Za-z0-9_$]+)/)
+				return m ? `${m[1]} ${m[2]} = undefined;` : ''
+			})
+			.join('\n')
+
+		const ctx = vm.createContext({
+			window: {},
+			document: {
+				documentElement: { dataset: {} },
+				getElementById: () => null,
+				querySelectorAll: () => [],
+				createElement: () => ({ style: {}, dataset: {}, appendChild: () => {} }),
+				body: { appendChild: () => {} },
+			},
+			location: {
+				hash: '',
+				search: '',
+				hostname: 'localhost',
+				protocol: 'http:',
+				host: 'localhost:8787',
+			},
+			localStorage: { getItem: () => null, setItem: () => {} },
+			navigator: {},
+			matchMedia: () => ({ matches: false }),
+			addEventListener: () => {},
+			URLSearchParams,
+			console,
+			setTimeout,
+			clearTimeout,
+			setInterval,
+			clearInterval,
+			performance,
+			Math,
+			Date,
+			JSON,
+			Set,
+			Map,
+			Promise,
+		})
+		ctx.window = ctx
+		expect(() => {
+			vm.runInContext(declLines, ctx)
+			vm.runInContext(AQUARIUM_CLIENT_JS, ctx)
+		}).not.toThrow()
+	})
+
+	it('normalizes malformed/alias TIME_STAGES in luckytalk_island_v1, produces finite interpolation, and cleans up listeners on dispose', () => {
+		const storageMap = new Map<string, string>()
+		const listeners = new Map<string, Set<(ev: unknown) => void>>()
+		const fakeWindow: {
+			__ISLAND_EVENTS__: unknown
+			addEventListener: (type: string, fn: (ev: unknown) => void) => void
+			removeEventListener: (type: string, fn: (ev: unknown) => void) => void
+			dispatchEvent: (ev: { type: string; [k: string]: unknown }) => boolean
+		} = {
+			__ISLAND_EVENTS__: null,
+			addEventListener(type, fn) {
+				if (!listeners.has(type)) listeners.set(type, new Set())
+				listeners.get(type)!.add(fn)
+			},
+			removeEventListener(type, fn) {
+				listeners.get(type)?.delete(fn)
+			},
+			dispatchEvent(ev) {
+				for (const fn of listeners.get(ev.type) || []) fn(ev)
+				return true
+			},
+		}
+		const fakeStorage = {
+			getItem: (k: string) => (storageMap.has(k) ? storageMap.get(k)! : null),
+			setItem: (k: string, v: string) => storageMap.set(k, String(v)),
+		}
+		const bcInstances: Array<{ closed: boolean }> = []
+		class FakeBroadcastChannel {
+			onmessage: ((ev: unknown) => void) | null = null
+			closed = false
+			constructor() {
+				bcInstances.push(this)
+			}
+			close() {
+				this.closed = true
+			}
+		}
+
+		const createAquariumTimeSync = new Function(
+			'window',
+			'localStorage',
+			'BroadcastChannel',
+			AQUARIUM_SHADERS_JS + '\nreturn createAquariumTimeSync;',
+		)(fakeWindow, fakeStorage, FakeBroadcastChannel) as () => {
+			getTargetStage: () => string
+			refreshFromStorage: () => string
+			step: (dt: number, reducedMotion: boolean) => Record<string, unknown>
+			dispose: () => void
+		}
+
+		const assertAllFinite = (val: unknown): void => {
+			if (typeof val === 'number') {
+				expect(Number.isFinite(val)).toBe(true)
+			} else if (Array.isArray(val)) {
+				for (const item of val) assertAllFinite(item)
+			} else if (val && typeof val === 'object') {
+				for (const v of Object.values(val)) assertAllFinite(v)
+			}
+		}
+
+		const cases: Array<[string, string]> = [
+			['{bad json', 'day'],
+			['', 'day'],
+			[JSON.stringify({ coins: 100 }), 'day'],
+			[JSON.stringify({ timeStage: 'sunset' }), 'dusk'],
+			[JSON.stringify({ timeStage: 'moon' }), 'night'],
+			[JSON.stringify({ timeStage: 'DAY' }), 'day'],
+			[JSON.stringify({ timeStage: 'midnight' }), 'day'],
+		]
+
+		for (const [raw, expectedStage] of cases) {
+			storageMap.set('luckytalk_island_v1', raw)
+			const ts = createAquariumTimeSync()
+			expect(ts.getTargetStage()).toBe(expectedStage)
+			assertAllFinite(ts.step(0, false))
+			assertAllFinite(ts.step(10, false))
+			assertAllFinite(ts.step(0.016, true))
+			ts.dispose()
+		}
+
+		const islandHandlers = new Map<string, Set<(payload: unknown) => void>>()
+		const islandEvents = {
+			on(evt: string, fn: (payload: unknown) => void) {
+				if (!islandHandlers.has(evt)) islandHandlers.set(evt, new Set())
+				islandHandlers.get(evt)!.add(fn)
+				return () => islandHandlers.get(evt)?.delete(fn)
+			},
+			emit(evt: string, payload: unknown) {
+				for (const fn of islandHandlers.get(evt) || []) fn(payload)
+			},
+		}
+
+		storageMap.set('luckytalk_island_v1', JSON.stringify({ timeStage: 'day' }))
+		fakeWindow.__ISLAND_EVENTS__ = islandEvents
+		const ts = createAquariumTimeSync()
+
+		islandEvents.emit('time:change', { stage: { id: 'dusk' } })
+		expect(ts.getTargetStage()).toBe('dusk')
+
+		fakeWindow.dispatchEvent({ type: 'luckytalk:island-time', detail: { stage: { id: 'night' } } })
+		expect(ts.getTargetStage()).toBe('night')
+
+		storageMap.set('luckytalk_island_v1', JSON.stringify({ timeStage: 'sunset' }))
+		fakeWindow.dispatchEvent({
+			type: 'storage',
+			key: 'luckytalk_island_v1',
+			newValue: JSON.stringify({ timeStage: 'sunset' }),
+		})
+		expect(ts.getTargetStage()).toBe('dusk')
+
+		ts.dispose()
+		expect(listeners.get('luckytalk:island-time')?.size ?? 0).toBe(0)
+		expect(listeners.get('storage')?.size ?? 0).toBe(0)
+		expect(islandHandlers.get('time:change')?.size ?? 0).toBe(0)
+		expect(bcInstances[bcInstances.length - 1]!.closed).toBe(true)
+	})
+
+	it('keeps String.raw templates safe and loads zero external 3D models or raster textures', () => {
+		const rawFiles = [
+			'src/cli/h5-aquarium-shaders.ts',
+			'src/cli/h5-aquarium-hall.ts',
+			'src/cli/h5-aquarium-client.ts',
+			'src/cli/h5-island-client.ts',
+		]
+		for (const rel of rawFiles) {
+			const src = readFileSync(resolve(process.cwd(), rel), 'utf8')
+			const marker = 'String.raw`'
+			let idx = 0
+			let count = 0
+			while (true) {
+				const start = src.indexOf(marker, idx)
+				if (start < 0) break
+				const end = src.indexOf('`', start + marker.length)
+				expect(end).toBeGreaterThan(start)
+				const body = src.slice(start + marker.length, end)
+				expect(body).not.toContain('${')
+				count++
+				idx = end + 1
+			}
+			expect(count).toBeGreaterThan(0)
+		}
+
+		const extAssetRe = /\.(?:glb|gltf|png|jpg|jpeg|webp|ktx2|basis|hdr|exr|dds)\b/i
+		expect(extAssetRe.test(AQUARIUM_CLIENT_JS)).toBe(false)
+
+		const html = renderArcadeHtml()
+		const aqStart = html.indexOf('id="p-aquarium"')
+		const aqEnd = html.indexOf('</section>', aqStart)
+		expect(aqStart).toBeGreaterThan(-1)
+		expect(extAssetRe.test(html.slice(aqStart, aqEnd))).toBe(false)
+	})
+
+	it('ships valid Binary glTF Poseidon model asset and wires transparent dome, close-up inspect, and multiplayer sync', () => {
+		const binPath = resolve(import.meta.dirname, '../../assets/aquarium/poseidon.bin')
+		const buf = readFileSync(binPath)
+		expect(buf.byteLength).toBeGreaterThan(100_000)
+		expect(buf.subarray(0, 4).toString('utf8')).toBe('glTF')
+		expect(AQUARIUM_CLIENT_JS).toContain('/api/arcade/assets/aquarium/poseidon')
+		expect(AQUARIUM_CLIENT_JS).toContain('skyDomeMat')
+		expect(AQUARIUM_CLIENT_JS).toContain('glassDomeMat')
+		expect(AQUARIUM_CLIENT_JS).toContain('ringInspectMode')
+		expect(AQUARIUM_CLIENT_JS).toContain('upsertRemotePlayer')
+		expect(AQUARIUM_CLIENT_JS).toContain('aquarium/sync')
+		expect(AQUARIUM_CLIENT_JS).toContain('PCFSoftShadowMap')
+		expect(AQUARIUM_CLIENT_JS).toContain('hallMoteMat')
+		expect(AQUARIUM_CLIENT_JS).toContain('addBaroqueFloorPatch')
+		expect(AQUARIUM_CLIENT_JS).toContain('addHallArchPatch')
+		expect(AQUARIUM_CLIENT_JS).toContain('addSubmergedStatuePatch')
+		expect(AQUARIUM_CLIENT_JS).toContain('makeWaterSurfaceMat')
+	})
+
+	it('executes createAquariumShaders, shader patches, and createBaroqueAquariumHall without ReferenceError', async () => {
+		const THREE = (await import('three' as string)) as Record<string, any>
+		const mockCtx2d = () => ({
+			fillStyle: '',
+			strokeStyle: '',
+			lineWidth: 1,
+			fillRect() {},
+			strokeRect() {},
+			beginPath() {},
+			closePath() {},
+			moveTo() {},
+			lineTo() {},
+			arc() {},
+			fill() {},
+			stroke() {},
+			getImageData: (_x: number, _y: number, w: number, h: number) => ({
+				data: new Uint8ClampedArray(w * h * 4),
+			}),
+		})
+		const makeEl = (tag: string) => ({
+			tagName: tag,
+			width: 512,
+			height: 512,
+			style: {},
+			className: '',
+			classList: { contains: () => false, add: () => {}, remove: () => {} },
+			dataset: {},
+			getContext: () => mockCtx2d(),
+			appendChild: () => {},
+			addEventListener: () => {},
+			removeEventListener: () => {},
+		})
+		const mockDoc = { createElement: (tag: string) => makeEl(tag) }
+		const mockRenderer = {
+			capabilities: { isWebGL2: true, maxSamples: 4, getMaxAnisotropy: () => 8 },
+			extensions: { has: () => true },
+			getPixelRatio: () => 2,
+			setRenderTarget() {},
+			render() {},
+			setSize() {},
+		}
+		const THREE_TEST: Record<string, unknown> = { ...THREE }
+		THREE_TEST.PMREMGenerator = class {
+			fromScene() {
+				return { texture: { userData: {} }, dispose() {} }
+			}
+			dispose() {}
+		}
+		THREE_TEST.WebGLRenderTarget = class {
+			width: number
+			height: number
+			texture = { userData: {} }
+			constructor(w: number, h: number) {
+				this.width = w
+				this.height = h
+			}
+			setSize(w: number, h: number) {
+				this.width = w
+				this.height = h
+			}
+			dispose() {}
+		}
+
+		const factory = new Function(
+			'document',
+			'window',
+			'localStorage',
+			'BroadcastChannel',
+			AQUARIUM_SHADERS_JS +
+				'\n' +
+				AQUARIUM_HALL_JS +
+				'\nreturn { createAquariumShaders, createAquariumTimeSync, createBaroqueAquariumHall };',
+		)
+		const { createAquariumShaders, createAquariumTimeSync, createBaroqueAquariumHall } = factory(
+			mockDoc,
+			{
+				addEventListener: () => {},
+				removeEventListener: () => {},
+				matchMedia: () => ({ matches: false }),
+			},
+			{ getItem: () => null, setItem: () => {} },
+			undefined,
+		) as {
+			createAquariumShaders: (
+				t: unknown,
+				r: unknown,
+			) => {
+				hdrPipeline: unknown
+				patches: {
+					addTriplanarDetailPatch: (m: unknown, k: string) => void
+					addWorldCausticsPatch: (m: unknown, k: string, u: unknown) => void
+					addBaroqueFloorPatch: (m: unknown, k: string, u: unknown) => void
+					addHallArchPatch: (m: unknown, k: string, u: unknown, o: unknown) => void
+					addSubmergedStatuePatch: (m: unknown, k: string, u: unknown, o: unknown) => void
+					makeWaterSurfaceMat: (
+						t: unknown,
+						u: unknown,
+						o: unknown,
+					) => { onBeforeCompile: (sh: unknown, r: unknown) => void }
+					addPlantSwayPatch: (m: unknown, k: string) => void
+					addFishSwimPatch: (m: unknown, k: string, u: unknown) => void
+					makeGlassFresnelMat: (
+						t: unknown,
+						o: unknown,
+					) => { onBeforeCompile: (sh: unknown, r: unknown) => void }
+				}
+				causticUniforms: unknown
+				dispose: () => void
+			}
+			createAquariumTimeSync: () => { dispose: () => void }
+			createBaroqueAquariumHall: (
+				t: unknown,
+				o: unknown,
+			) => {
+				updateAndRender: (r: unknown, t: number, dt: number, w: number, h: number) => void
+				dispose: () => void
+			}
+		}
+
+		const shaders = createAquariumShaders(THREE_TEST, mockRenderer)
+		const ts = createAquariumTimeSync()
+
+		const stdMat = new THREE.MeshStandardMaterial()
+		shaders.patches.addTriplanarDetailPatch(stdMat, 'tri_reg')
+		shaders.patches.addWorldCausticsPatch(stdMat, 'caust_reg', shaders.causticUniforms)
+		const stdSh = {
+			uniforms: {},
+			vertexShader: THREE.ShaderLib.standard.vertexShader,
+			fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+		}
+		stdMat.onBeforeCompile(stdSh, mockRenderer)
+
+		for (const patchFn of [
+			(m: unknown) => shaders.patches.addBaroqueFloorPatch(m, 'floor_reg', {}),
+			(m: unknown) =>
+				shaders.patches.addHallArchPatch(m, 'arch_reg', {}, { ashlar: 1, creviceMode: 'wall' }),
+			(m: unknown) =>
+				shaders.patches.addSubmergedStatuePatch(m, 'statue_reg', shaders.causticUniforms, {
+					waterLineY: 2.64,
+				}),
+		]) {
+			const m = new THREE.MeshStandardMaterial()
+			patchFn(m)
+			const sh = {
+				uniforms: {},
+				vertexShader: THREE.ShaderLib.standard.vertexShader,
+				fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+			}
+			m.onBeforeCompile(sh, mockRenderer)
+		}
+
+		const glassMat = shaders.patches.makeGlassFresnelMat(THREE_TEST, { key: 'glass_reg' })
+		const physSh = {
+			uniforms: {},
+			vertexShader: THREE.ShaderLib.physical.vertexShader,
+			fragmentShader: THREE.ShaderLib.physical.fragmentShader,
+		}
+		glassMat.onBeforeCompile(physSh, mockRenderer)
+
+		const waterMat = shaders.patches.makeWaterSurfaceMat(THREE_TEST, shaders.causticUniforms, {
+			key: 'water_reg',
+		})
+		const waterSh = {
+			uniforms: {},
+			vertexShader: THREE.ShaderLib.standard.vertexShader,
+			fragmentShader: THREE.ShaderLib.standard.fragmentShader,
+		}
+		waterMat.onBeforeCompile(waterSh, mockRenderer)
+
+		const hall = createBaroqueAquariumHall(THREE_TEST, {
+			shaders,
+			timeSync: ts,
+			createFishMesh: () => ({
+				group: new THREE.Group(),
+				tailPivot: new THREE.Group(),
+				finL: new THREE.Mesh(),
+				finR: new THREE.Mesh(),
+				speciesId: 'neon_tetra',
+				swimUniforms: { uSwimPhase: { value: 0 }, uSwimAmp: { value: 1 } },
+			}),
+			isHallMode: () => true,
+			labelsHost: makeEl('div'),
+			domCanvas: makeEl('canvas'),
+		})
+		hall.updateAndRender(mockRenderer, 1.0, 0.016, 800, 500)
+		hall.dispose()
+		ts.dispose()
+		shaders.dispose()
 	})
 })

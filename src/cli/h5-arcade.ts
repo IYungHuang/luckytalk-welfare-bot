@@ -1012,6 +1012,26 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						}
 					}
 				}
+				if (msg.type === 'aquarium/sync') {
+					const payload = JSON.stringify({
+						type: 'aquarium',
+						uid: player.uid,
+						name: player.name,
+						x: Math.max(-13, Math.min(13, Number(body.x) || 0)),
+						z: Math.max(-13, Math.min(13, Number(body.z) || 0)),
+						rot: Number(body.rot) || 0,
+						bubble: typeof body.bubble === 'string' ? body.bubble.slice(0, 48) : '',
+						ts: now,
+					})
+					for (const c of gh.wsClients) {
+						if (c === client || c.ws.readyState !== 1) continue
+						try {
+							c.ws.send(payload)
+						} catch {
+							// ignore
+						}
+					}
+				}
 			})
 
 			const cleanup = () => {
@@ -1465,10 +1485,10 @@ const ARCADE_HTML = `<!doctype html>
   #aq-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: #071017; color: #dbeafe; z-index: 20; font-size: 14px; }
   .aq-hud-top { position: absolute; top: 10px; left: 10px; right: 10px; display: flex; align-items: center; justify-content: space-between; gap: 8px; z-index: 10; pointer-events: none; flex-wrap: wrap; }
   .aq-pill { pointer-events: auto; display: inline-flex; align-items: center; gap: 8px; background: rgba(7,16,23,0.72); border: 1px solid rgba(125,211,252,0.28); color: #e0f2fe; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 600; }
-  .aq-hud-bot { position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; padding: 5px 8px; background: rgba(7,16,23,0.82); border: 1px solid rgba(125,211,252,0.28); border-radius: 999px; z-index: 10; max-width: calc(100% - 16px); flex-wrap: nowrap; overflow-x: auto; justify-content: center; }
+  .aq-hud-bot { position: absolute; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 5px; padding: 5px 8px; background: rgba(7,16,23,0.82); border: 1px solid rgba(125,211,252,0.28); border-radius: 999px; z-index: 10; max-width: calc(100% - 16px); flex-wrap: nowrap; overflow-x: auto; justify-content: center; }
   .aq-hud-bot .btn.sm { white-space: nowrap; padding: 5px 9px; font-size: 12px; }
   .aq-pulse { box-shadow: 0 0 0 2px rgba(253,224,71,0.55); }
-  #aq-drawer { position: absolute; top: 52px; right: 10px; bottom: 62px; width: min(330px, calc(100% - 20px)); background: rgba(8,18,28,0.94); border: 1px solid rgba(125,211,252,0.3); border-radius: 14px; z-index: 15; display: flex; flex-direction: column; overflow: hidden; color: #e2e8f0; }
+  #aq-drawer { position: absolute; top: 52px; right: 10px; bottom: calc(62px + env(safe-area-inset-bottom, 0px)); width: min(330px, calc(100% - 20px)); background: rgba(8,18,28,0.94); border: 1px solid rgba(125,211,252,0.3); border-radius: 14px; z-index: 15; display: flex; flex-direction: column; overflow: hidden; color: #e2e8f0; }
   #aq-drawer.hidden { display: none; }
   .aq-drawer-hd { display: flex; align-items: center; gap: 4px; padding: 8px; border-bottom: 1px solid rgba(148,163,184,0.2); flex-wrap: wrap; }
   #aq-drawer-body { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
@@ -1488,9 +1508,15 @@ const ARCADE_HTML = `<!doctype html>
   .aq-hall-label span { font-size: 10px; color: #e7dac2; }
   .aq-hall-label.me { background: rgba(82,56,18,0.94); border-color: #fde047; box-shadow: 0 0 12px rgba(250,204,21,0.45); }
   .aq-hall-label.empty { pointer-events: none; opacity: 0.62; border-style: dashed; }
-  #aq-hall-bar { position: absolute; left: 50%; transform: translateX(-50%); bottom: 10px; z-index: 12; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: rgba(36,26,18,0.84); border: 1px solid rgba(212,169,74,0.52); color: #f6ead4; font-size: 12px; max-width: calc(100% - 20px); flex-wrap: nowrap; white-space: nowrap; }
+  .aq-player-tag { position: absolute; top: 0; left: 0; display: none; padding: 2px 8px; border-radius: 999px; background: rgba(15,23,42,0.8); border: 1px solid rgba(255,255,255,0.28); color: #f8fafc; font-size: 11px; font-weight: 600; white-space: nowrap; pointer-events: none; }
+  .aq-chat-bubble { position: absolute; top: 0; left: 0; display: none; max-width: 180px; padding: 4px 10px; border-radius: 12px; background: rgba(255,252,244,0.96); border: 1px solid rgba(180,148,88,0.65); color: #1e293b; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
+  #aq-hall-bar { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 12; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; background: rgba(36,26,18,0.84); border: 1px solid rgba(212,169,74,0.52); color: #f6ead4; font-size: 12px; max-width: calc(100% - 20px); flex-wrap: nowrap; white-space: nowrap; overflow-x: auto; }
   #aq-hall-bar.hidden, .aq-hud-bot.hidden, #aq-back-hall-btn.hidden { display: none; }
   #aq-wrap.aq-readonly .aq-owner-only { display: none; }
+  @media (pointer: coarse) {
+    .aq-hud-bot .btn.sm, #aq-hall-bar .btn.sm, #aq-back-hall-btn { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+    #aq-drawer { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
+  }
   /* ── 鋼鐵突擊 IRON SQUAD 樣式（桌機寬版＋手機多點觸控） ── */
   #p-metal.card{background:#0b0f17;color:#e2e8f0;border-color:#1e293b}
   #p-metal .btn{background:#151c28;color:#e2e8f0;border-color:#263142}
@@ -2166,8 +2192,10 @@ const ARCADE_HTML = `<!doctype html>
         </div>
       </div>
       <div id="aq-hall-bar">
-        <span style="font-size:11px;color:#e7dac2">WASD／點擊地板走動・點擊展台進入個人魚缸</span>
-        <button class="btn sm pri" id="aq-hall-feed-btn">🌾 餵食波塞頓大缸</button>
+        <span style="font-size:11px;color:#e7dac2">WASD／點擊地板走動・點大缸觀賞</span>
+        <button class="btn sm pri" id="aq-hall-ring-btn">🔍 觀賞波塞頓大缸</button>
+        <button class="btn sm" id="aq-hall-feed-btn">🌾 餵食大缸</button>
+        <button class="btn sm" id="aq-hall-emote-btn">💬 打招呼</button>
         <button class="btn sm" id="aq-hall-mine-btn">✨ 我的魚缸</button>
         <button class="btn sm" id="aq-hall-reset-btn" title="重置視角">🎯</button>
       </div>
@@ -2187,8 +2215,8 @@ const ARCADE_HTML = `<!doctype html>
         <button class="btn sm aq-nonzen aq-owner-only" id="aq-wc-btn">💧 換水</button>
         <button class="btn sm aq-nonzen aq-owner-only" id="aq-breed-btn">🥚 繁殖</button>
         <button class="btn sm aq-nonzen aq-owner-only" id="aq-pearl-btn">🦪 珍珠</button>
-        <button class="btn sm aq-nonzen aq-owner-only" id="aq-light-btn">💡 日光</button>
         <button class="btn sm aq-nonzen aq-owner-only" id="aq-shop-btn">🛍️ 商店/圖鑑</button>
+        <button class="btn sm aq-nonzen" id="aq-macro-btn">🔍 微距</button>
         <button class="btn sm" id="aq-timelapse-btn">⏱ 縮時</button>
         <button class="btn sm" id="aq-zen-btn">🧘 觀賞</button>
       </div>
@@ -2734,6 +2762,14 @@ function ensureAquariumScript() {
   ensureArcadeBridge()
   const sc = document.createElement('script')
   sc.src = '/api/arcade/assets/aquarium.js?v=__AQUARIUM_VER__'
+  sc.onerror = () => {
+    aquariumScriptLoaded = false
+    const ld = $('aq-loading')
+    if (ld) {
+      ld.style.display = 'flex'
+      ld.textContent = '⚠️ 3D 水族箱載入失敗，請切換分頁重試或重新整理頁面'
+    }
+  }
   document.body.appendChild(sc)
 }
 function updateHeaderPill() {
@@ -3510,6 +3546,39 @@ function getThreeAsset(file: 'three.module.js' | 'three.core.js'): StaticAsset {
 	threeAssetCache.set(file, asset)
 	return asset
 }
+const threeJsmCache = new Map<string, StaticAsset>()
+function getThreeJsmAsset(relPath: string): StaticAsset | null {
+	const allowed = new Set([
+		'loaders/GLTFLoader.js',
+		'utils/BufferGeometryUtils.js',
+		'utils/SkeletonUtils.js',
+	])
+	if (!allowed.has(relPath)) return null
+	const cached = threeJsmCache.get(relPath)
+	if (cached) return cached
+	let content = readFileSync(
+		new URL(`../../node_modules/three/examples/jsm/${relPath}`, import.meta.url),
+		'utf8',
+	)
+	content = content
+		.replace(/from\s+['"]three['"]/g, "from '/api/arcade/assets/three.module.js'")
+		.replace(/from\s+['"]\.\.\/utils\/BufferGeometryUtils\.js['"]/g, "from '/api/arcade/assets/jsm/utils/BufferGeometryUtils.js'")
+		.replace(/from\s+['"]\.\.\/utils\/SkeletonUtils\.js['"]/g, "from '/api/arcade/assets/jsm/utils/SkeletonUtils.js'")
+	const asset = createStaticAsset(content)
+	threeJsmCache.set(relPath, asset)
+	return asset
+}
+let poseidonAssetCache: StaticAsset | null = null
+function getPoseidonModelAsset(): StaticAsset | null {
+	if (poseidonAssetCache) return poseidonAssetCache
+	try {
+		const buf = readFileSync(new URL('../../assets/aquarium/poseidon.bin', import.meta.url))
+		poseidonAssetCache = createStaticAsset(buf)
+		return poseidonAssetCache
+	} catch {
+		return null
+	}
+}
 const metalStaticAssetCache = new Map<string, StaticAsset>()
 function getMetalStaticAsset(file: string): StaticAsset | null {
 	const cached = metalStaticAssetCache.get(file)
@@ -3941,6 +4010,37 @@ export async function handleArcadeRequest(
 			contentType: 'application/javascript; charset=utf-8',
 			cacheControl: staticAssetCacheControl(u),
 			compress: true,
+		})
+		return true
+	}
+
+	if (isGetOrHead && u.pathname.startsWith('/api/arcade/assets/jsm/')) {
+		const rel = u.pathname.slice('/api/arcade/assets/jsm/'.length)
+		const asset = getThreeJsmAsset(rel)
+		if (!asset) {
+			res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+			res.end('jsm asset not found')
+			return true
+		}
+		sendStaticAsset(req, res, asset, {
+			contentType: 'application/javascript; charset=utf-8',
+			cacheControl: staticAssetCacheControl(u),
+			compress: true,
+		})
+		return true
+	}
+
+	if (isGetOrHead && u.pathname === '/api/arcade/assets/aquarium/poseidon') {
+		const asset = getPoseidonModelAsset()
+		if (!asset) {
+			res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+			res.end('model not found')
+			return true
+		}
+		sendStaticAsset(req, res, asset, {
+			contentType: 'model/gltf-binary',
+			cacheControl: staticAssetCacheControl(u),
+			compress: false,
 		})
 		return true
 	}

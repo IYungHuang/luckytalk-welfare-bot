@@ -49,7 +49,8 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
 
   // ── 存檔狀態（星幣、釣魚、漂流瓶、飼料、已解鎖建設）──
   const SAVE_KEY = 'luckytalk_island_v1'
-  let save = { coins: 25, fish: 0, bottles: 0, feed: 0, upgrades: {} }
+  const normalizeStageId = (raw) => (raw === 'dusk' || raw === 'night' || raw === 'day' ? raw : 'day')
+  let save = { coins: 25, fish: 0, bottles: 0, feed: 0, upgrades: {}, timeStage: 'day' }
   try {
     const raw = localStorage.getItem(SAVE_KEY)
     if (raw) {
@@ -61,7 +62,9 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
           bottles: typeof parsed.bottles === 'number' ? Math.max(0, Math.floor(parsed.bottles)) : 0,
           feed: typeof parsed.feed === 'number' ? Math.max(0, Math.floor(parsed.feed)) : 0,
           upgrades: parsed.upgrades && typeof parsed.upgrades === 'object' ? parsed.upgrades : {},
+          timeStage: normalizeStageId(parsed.timeStage),
         }
+        if (Array.isArray(parsed.caughtFish)) save.caughtFish = parsed.caughtFish
       }
     }
   } catch {}
@@ -2050,7 +2053,33 @@ const ISLAND_CLIENT_BODY = String.raw`
       try { timeHooks[i](stageCfg, timeState) } catch {}
     }
   }
-  applyAtmosphereAtPos(0)
+  const initStageIdx = TIME_STAGES.findIndex((s) => s.id === save.timeStage)
+  if (initStageIdx >= 0) {
+    timeState.modeIdx = initStageIdx
+    timeState.targetStep = initStageIdx
+    timeState.pos = TIME_STAGES[initStageIdx].pos
+    timeState.fromPos = timeState.pos
+    timeState.toPos = timeState.pos
+  }
+  applyAtmosphereAtPos(TIME_STAGES[timeState.modeIdx].pos)
+
+  let islandSyncChannel = null
+  try {
+    if (typeof BroadcastChannel !== 'undefined') islandSyncChannel = new BroadcastChannel('luckytalk_island_sync')
+  } catch {}
+  window.__ISLAND_EVENTS__ = islandEvents
+  islandEvents.on('time:change', (payload) => {
+    const stg = payload && payload.stage
+    if (!stg || !stg.id) return
+    save.timeStage = normalizeStageId(stg.id)
+    persistSave()
+    try {
+      window.dispatchEvent(new CustomEvent('luckytalk:island-time', { detail: { stage: stg } }))
+    } catch {}
+    if (islandSyncChannel) {
+      try { islandSyncChannel.postMessage({ type: 'time:change', stage: stg }) } catch {}
+    }
+  })
 
   // ── Q 版黏土人偶（15 束波浪髮絲＋層次大衣＋針織圍巾）──
   function createClayAvatar(coatHex, hairHex, scarfHex, name, isMe) {
@@ -3842,7 +3871,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   // ── HUD 按鈕綁定 ──
   const timeBtn = $('isl-time-btn')
   if (timeBtn) {
-    timeBtn.textContent = TIME_STAGES[0].btnText
+    timeBtn.textContent = TIME_STAGES[timeState.modeIdx].btnText
     timeBtn.onclick = () => advanceTimeStage()
   }
   const shopBtn = $('isl-shop-btn')
