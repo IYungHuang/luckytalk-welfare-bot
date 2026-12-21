@@ -2356,17 +2356,73 @@ export const AQUARIUM_HALL_JS = String.raw`
     volWaterCyl.renderOrder = 2
     poseidonCenterGroup.add(volWaterCyl)
 
-    // 波動環狀水面半月板（受天光真實陰影 + 雙向 Snell's Window 物理光學）
+    // 波塞頓雕塑於水位線（y ≈ 2.64m）之 12 圓內縮貼合橫截面 SDF（前 11 圓為雙腿／衣褶／海豚浪座，第 12 圓為三叉戟長柄）
+    const POSEIDON_WATERLINE_CIRCLES = [
+      [0.869, 0.66, 0.295],
+      [-1.237, -0.567, 0.255],
+      [0.188, -0.801, 0.305],
+      [1.807, -0.607, 0.298],
+      [-0.036, 0.377, 0.345],
+      [1.006, -0.142, 0.29],
+      [-0.518, -0.487, 0.325],
+      [1.696, -0.083, 0.24],
+      [1.057, -0.943, 0.302],
+      [0.628, 1.069, 0.248],
+      [0.42, 0.233, 0.29],
+      [-0.714, 0.244, 0.078],
+    ]
+    const poseidonContourUniformVecs = POSEIDON_WATERLINE_CIRCLES.map(
+      (c) => new THREE.Vector3(c[0], c[1], c[2]),
+    )
+    function pushOutOfPoseidonWaterline(px, pz, pad) {
+      let x = px
+      let z = pz
+      for (let pass = 0; pass < 2; pass++) {
+        for (let ci = 0; ci < POSEIDON_WATERLINE_CIRCLES.length; ci++) {
+          const c = POSEIDON_WATERLINE_CIRCLES[ci]
+          const minR = c[2] + pad
+          const dx = x - c[0]
+          const dz = z - c[1]
+          const dSq = dx * dx + dz * dz
+          if (dSq < minR * minR) {
+            const d = Math.sqrt(dSq)
+            if (d > 1e-4) {
+              x = c[0] + (dx / d) * minR
+              z = c[1] + (dz / d) * minR
+            } else {
+              const or = Math.hypot(c[0], c[1]) || 1
+              x = c[0] + (c[0] / or) * minR
+              z = c[1] + (c[1] / or) * minR
+            }
+          }
+        }
+      }
+      const sr = Math.hypot(x, z) || 1
+      if (sr > RING_R_OUT - 0.16) {
+        const k = (RING_R_OUT - 0.16) / sr
+        x *= k
+        z *= k
+      }
+      return { x, z }
+    }
+
+    // 波動環狀水面半月板（受天光真實陰影 + 雙向 Snell's Window 物理光學 + 波塞頓輪廓拍岸漣漪）
     const ringWaterMat = patches && typeof patches.makeWaterSurfaceMat === 'function'
-      ? markShared(patches.makeWaterSurfaceMat(THREE, sharedCaustics, { color: 0x52c8e8, skyColor: 0xfff5de, key: 'hall_water_surface_shadow_v1' }))
+      ? markShared(patches.makeWaterSurfaceMat(THREE, sharedCaustics, {
+        color: 0x52c8e8,
+        skyColor: 0xfff5de,
+        statueContours: POSEIDON_WATERLINE_CIRCLES,
+        key: 'hall_water_surface_shadow_v2',
+      }))
       : markShared(new THREE.MeshStandardMaterial({ color: 0x52c8e8, transparent: true, opacity: 0.26, depthWrite: false, side: THREE.DoubleSide }))
     const ringWaterUniforms = (ringWaterMat.userData && ringWaterMat.userData.waterUniforms) || {
       uCol: { value: new THREE.Color(0x52c8e8) },
       uSkyCol: { value: new THREE.Color(0xfff5de) },
       uCamPos: { value: new THREE.Vector3(0, 4.5, 14.2) },
+      uStatueContours: { value: poseidonContourUniformVecs },
     }
     const waterSurfaceRing = new THREE.Mesh(
-      markShared(new THREE.RingGeometry(0.28, RING_R_OUT - 0.04, 96, 24)),
+      markShared(new THREE.RingGeometry(0.18, RING_R_OUT - 0.04, 112, 32)),
       ringWaterMat
     )
     waterSurfaceRing.rotation.x = -Math.PI * 0.5
@@ -2944,15 +3000,43 @@ export const AQUARIUM_HALL_JS = String.raw`
 
     // ── 4. 環狀大魚缸內物理浮力氣泡幕＋3D 避障群游魚群＋下沉飼料 ──
     const HALL_BUBBLES = 96
-    const bGeo = markShared(new THREE.SphereGeometry(0.036, 8, 6))
-    const bMat = markShared(new THREE.MeshPhysicalMaterial({
-      color: 0xe8fcff,
+    const bGeo = markShared(new THREE.SphereGeometry(0.034, 10, 8))
+    const bMat = markShared(new THREE.ShaderMaterial({
+      uniforms: {
+        uCol: { value: new THREE.Color(0x9be6fa) },
+      },
+      vertexShader: [
+        'varying vec3 vN;',
+        'varying vec3 vV;',
+        'void main(){',
+        '  vec4 lp = vec4(position, 1.0);',
+        '  vec3 ln = normal;',
+        '  #ifdef USE_INSTANCING',
+        '    lp = instanceMatrix * lp;',
+        '    ln = mat3(instanceMatrix) * ln;',
+        '  #endif',
+        '  vec4 mv = modelViewMatrix * lp;',
+        '  vN = normalize(normalMatrix * ln);',
+        '  vV = normalize(-mv.xyz);',
+        '  gl_Position = projectionMatrix * mv;',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uCol;',
+        'varying vec3 vN, vV;',
+        'void main(){',
+        '  vec3 n = normalize(vN);',
+        '  vec3 v = normalize(vV);',
+        '  float nv = clamp(abs(dot(n, v)), 0.0, 1.0);',
+        '  float fres = pow(max(0.0001, 1.0 - nv), 2.35);',
+        '  float spec = pow(max(0.0, dot(n, normalize(vec3(-0.35, 0.72, 0.60)))), 26.0);',
+        '  vec3 col = mix(uCol * 0.55, vec3(0.76, 0.93, 0.98), clamp(fres + spec * 0.75, 0.0, 1.0));',
+        '  float alpha = clamp(0.06 + fres * 0.50 + spec * 0.36, 0.05, 0.68);',
+        '  gl_FragColor = vec4(col, alpha);',
+        '}',
+      ].join('\n'),
       transparent: true,
-      opacity: 0.56,
-      roughness: 0.05,
-      metalness: 0.05,
-      clearcoat: 1.0,
-      envMapIntensity: 1.6,
+      depthWrite: false,
     }))
     const bIM = new THREE.InstancedMesh(bGeo, bMat, HALL_BUBBLES)
     const bData = []
@@ -2993,10 +3077,166 @@ export const AQUARIUM_HALL_JS = String.raw`
         sz: i % 3 === 0 ? 0.52 + (i % 4) * 0.16 : 0.86 + (i % 3) * 0.20,
         wob: i * 0.73,
         wobFreq: 2.4 + (i % 4) * 0.55,
+        surfTimer: 0,
+        surfDur: 0,
+        surfX: vx,
+        surfZ: vz,
+        surfVx: 0,
+        surfVz: 0,
       })
     }
     bIM.renderOrder = 3
     poseidonCenterGroup.add(bIM)
+
+    // ── 環缸破泡水面物理：柔和雙波峰折射毛細漣漪（遇波塞頓雕塑與三叉戟自動截斷並反射回波）＋微水珠噴濺 ──
+    const HALL_RIPPLES = 42
+    const hRipGeo = markShared(new THREE.PlaneGeometry(0.18, 0.18))
+    hRipGeo.rotateX(-Math.PI * 0.5)
+    const hRipLives = new Float32Array(HALL_RIPPLES)
+    hRipLives.fill(1)
+    if (typeof THREE.InstancedBufferAttribute === 'function') {
+      hRipGeo.setAttribute('aLife', new THREE.InstancedBufferAttribute(hRipLives, 1))
+    }
+    const hRipMat = markShared(new THREE.ShaderMaterial({
+      uniforms: {
+        uStatueContours: { value: poseidonContourUniformVecs },
+      },
+      vertexShader: [
+        'attribute float aLife;',
+        'varying float vLife;',
+        'varying vec2 vLocalXZ;',
+        'varying vec2 vWorldXZ;',
+        'varying vec2 vCenterXZ;',
+        'varying float vScale;',
+        'void main(){',
+        '  vLife = aLife;',
+        '  vLocalXZ = position.xz;',
+        '  vec4 lp = vec4(position, 1.0);',
+        '  vec2 cXZ = vec2(0.0);',
+        '  float sc = 1.0;',
+        '  #ifdef USE_INSTANCING',
+        '    lp = instanceMatrix * lp;',
+        '    cXZ = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);',
+        '    sc = length(vec2(instanceMatrix[0][0], instanceMatrix[0][2]));',
+        '  #endif',
+        '  vWorldXZ = lp.xz;',
+        '  vCenterXZ = cXZ;',
+        '  vScale = max(0.001, sc);',
+        '  gl_Position = projectionMatrix * modelViewMatrix * lp;',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uStatueContours[12];',
+        'varying float vLife;',
+        'varying vec2 vLocalXZ;',
+        'varying vec2 vWorldXZ;',
+        'varying vec2 vCenterXZ;',
+        'varying float vScale;',
+        'float aqRipStatueD(highp vec2 p) {',
+        '  float d = 99.0;',
+        '  for (int i = 0; i < 12; i++) {',
+        '    vec3 c = uStatueContours[i];',
+        '    if (c.z <= 0.001) continue;',
+        '    float di = length(p - c.xy) - c.z;',
+        '    float k = (i == 11) ? 0.025 : 0.13;',
+        '    if (d > 50.0) d = di;',
+        '    else {',
+        '      float h = clamp(0.5 + 0.5 * (di - d) / k, 0.0, 1.0);',
+        '      d = mix(di, d, h) - k * h * (1.0 - h);',
+        '    }',
+        '  }',
+        '  return d;',
+        '}',
+        'void main(){',
+        '  if (vLife >= 0.999) discard;',
+        '  float u = length(vLocalXZ) / 0.09;',
+        '  if (u > 1.0) discard;',
+        '  float wallClip = smoothstep(3.60, 3.51, length(vWorldXZ));',
+        '  if (wallClip <= 0.002) discard;',
+        '  float dStat = aqRipStatueD(vWorldXZ);',
+        '  float statClip = smoothstep(-0.025, 0.015, dStat);',
+        '  if (statClip <= 0.002) discard;',
+        '  float crest1 = exp(-pow((u - 0.84) / 0.055, 2.0));',
+        '  float crest2 = exp(-pow((u - 0.56) / 0.050, 2.0)) * 0.48 * (1.0 - vLife * 0.35);',
+        '  float trough = exp(-pow((u - 0.70) / 0.055, 2.0)) * 0.34;',
+        '  float rMaxW = max(0.02, 0.09 * vScale);',
+        '  float dCenter = max(0.0, aqRipStatueD(vCenterXZ));',
+        '  float reflCrest = 0.0;',
+        '  if (0.84 * rMaxW > dCenter && dStat < 0.28) {',
+        '    float uRefl = (dCenter + max(0.0, dStat)) / rMaxW;',
+        '    reflCrest = exp(-pow((uRefl - 0.84) / 0.068, 2.0)) * exp(-max(0.0, dStat) * 7.5) * 0.65;',
+        '  }',
+        '  float contactRim = (crest1 + crest2) * exp(-max(0.0, dStat) * 26.0) * 0.55;',
+        '  float fade = smoothstep(0.0, 0.10, vLife) * pow(max(0.0, 1.0 - vLife), 1.58);',
+        '  float crest = clamp(crest1 + crest2 + reflCrest + contactRim, 0.0, 1.25);',
+        '  vec3 troughCol = vec3(0.05, 0.22, 0.32);',
+        '  vec3 crestCol = vec3(0.62, 0.88, 0.96);',
+        '  vec3 col = mix(troughCol, crestCol, clamp(crest / max(0.001, crest + trough), 0.0, 1.0));',
+        '  float alpha = clamp((crest * 0.24 + trough * 0.09) * fade * wallClip * statClip, 0.0, 0.28);',
+        '  if (alpha <= 0.003) discard;',
+        '  gl_FragColor = vec4(col, alpha);',
+        '}',
+      ].join('\n'),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.NormalBlending,
+      side: THREE.DoubleSide,
+    }))
+    const hallRippleIM = new THREE.InstancedMesh(hRipGeo, hRipMat, HALL_RIPPLES)
+    hallRippleIM.renderOrder = 5
+    const hallRipples = []
+    for (let i = 0; i < HALL_RIPPLES; i++) {
+      hallRipples.push({ active: false, x: 0, z: 0, life: 1, dur: 0.7, scale: 1 })
+      tmpObj.scale.setScalar(0)
+      tmpObj.updateMatrix()
+      hallRippleIM.setMatrixAt(i, tmpObj.matrix)
+    }
+    hallRippleIM.instanceMatrix.needsUpdate = true
+    poseidonCenterGroup.add(hallRippleIM)
+    let hallRipCursor = 0
+    function spawnHallRipple(rx, rz, scale) {
+      const safe = pushOutOfPoseidonWaterline(rx, rz, 0.035)
+      const r = hallRipples[hallRipCursor]
+      hallRipCursor = (hallRipCursor + 1) % HALL_RIPPLES
+      r.active = true
+      r.x = safe.x
+      r.z = safe.z
+      r.life = 0
+      r.dur = 0.62 + Math.random() * 0.36
+      r.scale = scale || 1
+    }
+
+    const HALL_DROPLETS = 32
+    const hDropGeo = markShared(new THREE.SphereGeometry(0.011, 6, 5))
+    const hDropMat = markShared(new THREE.MeshBasicMaterial({ color: 0xbfefff, transparent: true, opacity: 0.52, depthWrite: false }))
+    const hallDropletIM = new THREE.InstancedMesh(hDropGeo, hDropMat, HALL_DROPLETS)
+    hallDropletIM.renderOrder = 5
+    const hallDroplets = []
+    for (let i = 0; i < HALL_DROPLETS; i++) {
+      hallDroplets.push({ active: false, x: 0, y: TANK_Y_TOP, z: 0, vx: 0, vy: 0, vz: 0, sz: 1 })
+      tmpObj.scale.setScalar(0)
+      tmpObj.updateMatrix()
+      hallDropletIM.setMatrixAt(i, tmpObj.matrix)
+    }
+    hallDropletIM.instanceMatrix.needsUpdate = true
+    poseidonCenterGroup.add(hallDropletIM)
+    let hallDropCursor = 0
+    function spawnHallDroplets(dx, dz, count) {
+      for (let k = 0; k < count; k++) {
+        const d = hallDroplets[hallDropCursor]
+        hallDropCursor = (hallDropCursor + 1) % HALL_DROPLETS
+        const ang = Math.random() * Math.PI * 2
+        const hSpd = 0.12 + Math.random() * 0.28
+        d.active = true
+        d.x = dx
+        d.y = TANK_Y_TOP - 0.025
+        d.z = dz
+        d.vx = Math.cos(ang) * hSpd
+        d.vy = 0.72 + Math.random() * 0.68
+        d.vz = Math.sin(ang) * hSpd
+        d.sz = 0.65 + Math.random() * 0.65
+      }
+    }
 
     const ringFishGroup = new THREE.Group()
     poseidonCenterGroup.add(ringFishGroup)
@@ -4412,7 +4652,35 @@ export const AQUARIUM_HALL_JS = String.raw`
       for (let i = 0; i < HALL_BUBBLES; i++) {
         const b = bData[i]
         if (i >= activeBubbles) {
+          b.surfTimer = 0
           tmpObj.scale.setScalar(0)
+          tmpObj.updateMatrix()
+          bIM.setMatrixAt(i, tmpObj.matrix)
+          continue
+        }
+        if (b.surfTimer > 0) {
+          b.surfTimer += stepDt
+          let sx = b.surfX + b.surfVx * stepDt
+          let sz = b.surfZ + b.surfVz * stepDt
+          const pushedSurf = pushOutOfPoseidonWaterline(sx, sz, 0.05)
+          b.surfX = pushedSurf.x
+          b.surfZ = pushedSurf.z
+          const sp = Math.min(1, b.surfTimer / Math.max(0.06, b.surfDur))
+          const bs = b.sz * 1.18
+          tmpObj.position.set(b.surfX, TANK_Y_TOP - 0.042, b.surfZ)
+          tmpObj.scale.set(bs * (1.18 + sp * 0.24), bs * Math.max(0.16, 0.36 - sp * 0.18), bs * (1.18 + sp * 0.24))
+          if (b.surfTimer >= b.surfDur) {
+            spawnHallRipple(b.surfX, b.surfZ, 0.58 + b.sz * 0.52)
+            if (b.sz > 0.84) spawnHallDroplets(b.surfX, b.surfZ, b.sz > 1.04 ? 2 : 1)
+            b.surfTimer = 0
+            const jAng = Math.random() * Math.PI * 2
+            const jR = Math.random() * b.rSpread
+            b.x = b.baseX + Math.cos(jAng) * jR
+            b.z = b.baseZ + Math.sin(jAng) * jR
+            b.y = b.baseY
+            b.ang = Math.atan2(b.z, b.x)
+            b.rad = Math.hypot(b.x, b.z)
+          }
           tmpObj.updateMatrix()
           bIM.setMatrixAt(i, tmpObj.matrix)
           continue
@@ -4420,28 +4688,82 @@ export const AQUARIUM_HALL_JS = String.raw`
         const frac = Math.max(0, Math.min(1, (b.y - b.baseY) / hSpan))
         const riseV = (b.v0 + frac * 0.44) * flowScale
         b.y += riseV * stepDt
-        if (b.y > TANK_Y_TOP - 0.06) {
-          const jAng = Math.random() * Math.PI * 2
-          const jR = Math.random() * b.rSpread
-          b.x = b.baseX + Math.cos(jAng) * jR
-          b.z = b.baseZ + Math.sin(jAng) * jR
-          b.y = b.baseY
-          b.ang = Math.atan2(b.z, b.x)
-          b.rad = Math.hypot(b.x, b.z)
-        }
         const newFrac = Math.max(0, Math.min(1, (b.y - b.baseY) / hSpan))
         const driftAng = b.ang + newFrac * 0.22 * flowScale + Math.sin(wrappedTime * 1.45 + b.wob) * 0.042 + Math.cos(wrappedTime * 2.9 + b.wob * 1.7) * 0.018
         const driftRad = Math.max(getRingInnerR(b.y) + 0.14, Math.min(RING_R_OUT - 0.18, b.rad + Math.cos(wrappedTime * 1.85 + b.wob) * 0.032))
-        const expand = 1.0 + newFrac * 0.52
+        let wx = Math.cos(driftAng) * driftRad
+        let wz = Math.sin(driftAng) * driftRad
+        if (b.y > TANK_Y_TOP - 0.42) {
+          const blend = Math.min(1, (b.y - (TANK_Y_TOP - 0.42)) / 0.36)
+          const pushed = pushOutOfPoseidonWaterline(wx, wz, 0.05)
+          wx += (pushed.x - wx) * blend
+          wz += (pushed.z - wz) * blend
+        }
+        if (b.y > TANK_Y_TOP - 0.06) {
+          b.surfTimer = 0.001
+          b.surfDur = (i % 4 === 0 ? 0.24 : 0.09) + Math.random() * 0.16
+          b.surfX = wx
+          b.surfZ = wz
+          b.surfVx = (Math.random() - 0.5) * 0.16
+          b.surfVz = (Math.random() - 0.5) * 0.16
+        }
+        const expand = 1.0 + newFrac * 0.46
         const oblate = Math.sin(wrappedTime * b.wobFreq + b.wob) * 0.16
         const scXZ = b.sz * expand * (1.0 + oblate)
         const scY = b.sz * expand * (1.0 - oblate * 0.45)
-        tmpObj.position.set(Math.cos(driftAng) * driftRad, b.y, Math.sin(driftAng) * driftRad)
+        tmpObj.position.set(wx, Math.min(TANK_Y_TOP - 0.044, b.y), wz)
         tmpObj.scale.set(scXZ, scY, scXZ)
         tmpObj.updateMatrix()
         bIM.setMatrixAt(i, tmpObj.matrix)
       }
       bIM.instanceMatrix.needsUpdate = true
+
+      // 更新環缸水面毛細漣漪環與微水珠
+      for (let i = 0; i < HALL_RIPPLES; i++) {
+        const r = hallRipples[i]
+        if (!r.active) {
+          hRipLives[i] = 1
+          tmpObj.scale.setScalar(0)
+        } else {
+          r.life += stepDt / r.dur
+          if (r.life >= 1) {
+            r.active = false
+            hRipLives[i] = 1
+            tmpObj.scale.setScalar(0)
+          } else {
+            hRipLives[i] = r.life
+            const expand = (0.45 + (1 - Math.pow(1 - r.life, 2.05)) * 1.65) * r.scale
+            tmpObj.position.set(r.x, TANK_Y_TOP - 0.035, r.z)
+            tmpObj.scale.set(expand, 1, expand)
+          }
+        }
+        tmpObj.updateMatrix()
+        hallRippleIM.setMatrixAt(i, tmpObj.matrix)
+      }
+      hallRippleIM.instanceMatrix.needsUpdate = true
+      if (hRipGeo.attributes && hRipGeo.attributes.aLife) hRipGeo.attributes.aLife.needsUpdate = true
+
+      for (let i = 0; i < HALL_DROPLETS; i++) {
+        const d = hallDroplets[i]
+        if (!d.active) {
+          tmpObj.scale.setScalar(0)
+        } else {
+          d.vy -= 9.2 * stepDt
+          d.x += d.vx * stepDt
+          d.y += d.vy * stepDt
+          d.z += d.vz * stepDt
+          if (d.y <= TANK_Y_TOP - 0.042) {
+            d.active = false
+            tmpObj.scale.setScalar(0)
+          } else {
+            tmpObj.position.set(d.x, d.y, d.z)
+            tmpObj.scale.setScalar(d.sz)
+          }
+        }
+        tmpObj.updateMatrix()
+        hallDropletIM.setMatrixAt(i, tmpObj.matrix)
+      }
+      hallDropletIM.instanceMatrix.needsUpdate = true
 
       // 巨硨磲貝緩慢開合呼吸動態（魚隻近距經過時微幅收合反應）
       for (let ci = 0; ci < clamRuntimes.length; ci++) {

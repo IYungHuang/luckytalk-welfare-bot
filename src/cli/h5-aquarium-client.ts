@@ -1027,9 +1027,131 @@ const AQUARIUM_BODY_JS = String.raw`
       wobPhase: Math.random() * Math.PI * 2,
       spreadAng: Math.random() * Math.PI * 2,
       spiralR: 0.025 + Math.random() * 0.055,
+      surfTimer: 0,
+      surfDur: 0,
+      surfX: DIFF_X,
+      surfZ: DIFF_Z,
+      surfVx: 0,
+      surfVz: 0,
     })
   }
   tankGroup.add(bubbleIM)
+
+  // ── 破泡水面物理：柔和雙波峰折射毛細漣漪（Capillary Ripple，玻璃壁內裁切與接觸回波）＋拋物線微水珠噴濺 ──
+  const RIPPLE_COUNT = 36
+  const rippleGeo = new THREE.PlaneGeometry(0.14, 0.14)
+  rippleGeo.rotateX(-Math.PI * 0.5)
+  const rippleLives = new Float32Array(RIPPLE_COUNT)
+  rippleLives.fill(1)
+  if (typeof THREE.InstancedBufferAttribute === 'function') {
+    rippleGeo.setAttribute('aLife', new THREE.InstancedBufferAttribute(rippleLives, 1))
+  }
+  const rippleMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uHalfXZ: { value: new THREE.Vector2(HALF_W - 0.035, HALF_D - 0.035) },
+    },
+    vertexShader: [
+      'attribute float aLife;',
+      'varying float vLife;',
+      'varying vec2 vLocalXZ;',
+      'varying vec2 vWorldXZ;',
+      'void main(){',
+      '  vLife = aLife;',
+      '  vLocalXZ = position.xz;',
+      '  vec4 lp = vec4(position, 1.0);',
+      '  #ifdef USE_INSTANCING',
+      '    lp = instanceMatrix * lp;',
+      '  #endif',
+      '  vWorldXZ = lp.xz;',
+      '  gl_Position = projectionMatrix * modelViewMatrix * lp;',
+      '}',
+    ].join('\n'),
+    fragmentShader: [
+      'uniform vec2 uHalfXZ;',
+      'varying float vLife;',
+      'varying vec2 vLocalXZ;',
+      'varying vec2 vWorldXZ;',
+      'void main(){',
+      '  if (vLife >= 0.999) discard;',
+      '  float u = length(vLocalXZ) / 0.07;',
+      '  if (u > 1.0) discard;',
+      '  vec2 wallGap = uHalfXZ - abs(vWorldXZ);',
+      '  float wallDist = min(wallGap.x, wallGap.y);',
+      '  float wallClip = smoothstep(-0.005, 0.035, wallDist);',
+      '  if (wallClip <= 0.002) discard;',
+      '  float crest1 = exp(-pow((u - 0.84) / 0.058, 2.0));',
+      '  float crest2 = exp(-pow((u - 0.55) / 0.052, 2.0)) * 0.48 * (1.0 - vLife * 0.35);',
+      '  float trough = exp(-pow((u - 0.70) / 0.056, 2.0)) * 0.34;',
+      '  float wallRim = (crest1 + crest2) * exp(-max(0.0, wallDist) * 28.0) * 0.45;',
+      '  float fade = smoothstep(0.0, 0.10, vLife) * pow(max(0.0, 1.0 - vLife), 1.65);',
+      '  float crest = clamp(crest1 + crest2 + wallRim, 0.0, 1.2);',
+      '  vec3 troughCol = vec3(0.05, 0.22, 0.32);',
+      '  vec3 crestCol = vec3(0.58, 0.86, 0.95);',
+      '  vec3 col = mix(troughCol, crestCol, clamp(crest / max(0.001, crest + trough), 0.0, 1.0));',
+      '  float alpha = clamp((crest * 0.21 + trough * 0.08) * fade * wallClip, 0.0, 0.26);',
+      '  if (alpha <= 0.003) discard;',
+      '  gl_FragColor = vec4(col, alpha);',
+      '}',
+    ].join('\n'),
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+    side: THREE.DoubleSide,
+  })
+  const rippleIM = new THREE.InstancedMesh(rippleGeo, rippleMat, RIPPLE_COUNT)
+  rippleIM.renderOrder = 5
+  const ripples = []
+  for (let i = 0; i < RIPPLE_COUNT; i++) {
+    ripples.push({ active: false, x: 0, z: 0, life: 1, dur: 0.65, scale: 1 })
+    tmpObj.scale.setScalar(0)
+    tmpObj.updateMatrix()
+    rippleIM.setMatrixAt(i, tmpObj.matrix)
+  }
+  rippleIM.instanceMatrix.needsUpdate = true
+  tankGroup.add(rippleIM)
+  let rippleCursor = 0
+  function spawnSurfaceRipple(rx, rz, scale) {
+    const r = ripples[rippleCursor]
+    rippleCursor = (rippleCursor + 1) % RIPPLE_COUNT
+    r.active = true
+    r.x = rx
+    r.z = rz
+    r.life = 0
+    r.dur = 0.56 + Math.random() * 0.34
+    r.scale = scale || 1
+  }
+
+  const DROPLET_COUNT = 28
+  const dropletGeo = new THREE.SphereGeometry(0.009, 6, 5)
+  const dropletMat = new THREE.MeshBasicMaterial({ color: 0xbfefff, transparent: true, opacity: 0.52, depthWrite: false })
+  const dropletIM = new THREE.InstancedMesh(dropletGeo, dropletMat, DROPLET_COUNT)
+  dropletIM.renderOrder = 5
+  const droplets = []
+  for (let i = 0; i < DROPLET_COUNT; i++) {
+    droplets.push({ active: false, x: 0, y: WATER_TOP_Y, z: 0, vx: 0, vy: 0, vz: 0, sz: 1 })
+    tmpObj.scale.setScalar(0)
+    tmpObj.updateMatrix()
+    dropletIM.setMatrixAt(i, tmpObj.matrix)
+  }
+  dropletIM.instanceMatrix.needsUpdate = true
+  tankGroup.add(dropletIM)
+  let dropletCursor = 0
+  function spawnBurstDroplets(dx, dz, count) {
+    for (let k = 0; k < count; k++) {
+      const d = droplets[dropletCursor]
+      dropletCursor = (dropletCursor + 1) % DROPLET_COUNT
+      const ang = Math.random() * Math.PI * 2
+      const hSpd = 0.08 + Math.random() * 0.24
+      d.active = true
+      d.x = dx
+      d.y = WATER_TOP_Y + 0.008
+      d.z = dz
+      d.vx = Math.cos(ang) * hSpd
+      d.vy = 0.65 + Math.random() * 0.62
+      d.vz = Math.sin(ang) * hSpd
+      d.sz = 0.65 + Math.random() * 0.65
+    }
+  }
 
   // ── 微景深散景泡泡與懸浮微粒（160 顆 Points + 環流渦旋流場 + CoC 散景光圈 Shader, renderOrder = 3）──
   const BOKEH_COUNT = 160
@@ -4296,23 +4418,35 @@ const AQUARIUM_BODY_JS = String.raw`
     rayMat.uniforms.uTime.value = wrappedTime
     bokehMat.uniforms.uTime.value = wrappedTime
 
-    // 細化器氣泡物理（浮力加速、減壓膨脹、扁球擺動、雙頻湍流羽流擴散）
+    // 細化器氣泡物理（浮力加速、減壓膨脹、觸面壓扁貼浮、破泡漣漪與微水珠噴濺）
     const activeBubbles = tank ? Math.min(BUBBLE_COUNT, 36 + (bLv - 1) * 38) : 45
     const bubbleSpanY = Math.max(0.2, WATER_TOP_Y - DIFF_BASE_Y)
     for (let i = 0; i < BUBBLE_COUNT; i++) {
       const b = bubbles[i]
       if (i >= activeBubbles) {
+        b.surfTimer = 0
         tmpObj.scale.setScalar(0)
-      } else {
-        const maxVy = (0.68 + b.speed * 0.56) * (1 + (bLv - 1) * 0.14)
-        b.vy = Math.min(maxVy, b.vy + 1.15 * dt)
-        b.y += b.vy * dt
-        if (b.y > WATER_TOP_Y - 0.04) {
+      } else if (b.surfTimer > 0) {
+        b.surfTimer += dt
+        b.surfX = Math.max(-HALF_W + 0.14, Math.min(HALF_W - 0.14, b.surfX + b.surfVx * dt))
+        b.surfZ = Math.max(-HALF_D + 0.14, Math.min(HALF_D - 0.14, b.surfZ + b.surfVz * dt))
+        const sp = Math.min(1, b.surfTimer / Math.max(0.06, b.surfDur))
+        const bs = b.size * 1.15
+        tmpObj.position.set(b.surfX, WATER_TOP_Y - 0.014, b.surfZ)
+        tmpObj.scale.set(bs * (1.16 + sp * 0.24), bs * Math.max(0.16, 0.38 - sp * 0.20), bs * (1.16 + sp * 0.24))
+        if (b.surfTimer >= b.surfDur) {
+          spawnSurfaceRipple(b.surfX, b.surfZ, 0.56 + b.size * 0.55)
+          if (b.size > 0.72) spawnBurstDroplets(b.surfX, b.surfZ, b.size > 0.96 ? 2 : 1)
+          b.surfTimer = 0
           b.y = DIFF_BASE_Y + 0.12
           b.vy = 0.34 + Math.random() * 0.22
           b.x = DIFF_X + (Math.random() - 0.5) * 0.11
           b.z = DIFF_Z + (Math.random() - 0.5) * 0.11
         }
+      } else {
+        const maxVy = (0.68 + b.speed * 0.56) * (1 + (bLv - 1) * 0.14)
+        b.vy = Math.min(maxVy, b.vy + 1.15 * dt)
+        b.y += b.vy * dt
         const hFrac = Math.max(0, Math.min(1, (b.y - DIFF_BASE_Y) / bubbleSpanY))
         const plumeR = b.spiralR * 0.5 + hFrac * (0.14 + (bLv - 1) * 0.04)
         const turbX =
@@ -4322,11 +4456,17 @@ const AQUARIUM_BODY_JS = String.raw`
           Math.cos(simTime * 2.3 + b.phase * 1.3 + b.y * 2.7) * (0.022 + hFrac * 0.055) +
           Math.sin(simTime * 4.5 + b.wobPhase) * 0.011
         const flowDriftX = -hFrac * 0.10 * tankFlowUniforms.uFlowStrength.value
-        tmpObj.position.set(
-          b.x + Math.cos(b.spreadAng) * plumeR + turbX + flowDriftX,
-          b.y,
-          b.z + Math.sin(b.spreadAng) * plumeR + turbZ,
-        )
+        const bx = b.x + Math.cos(b.spreadAng) * plumeR + turbX + flowDriftX
+        const bz = b.z + Math.sin(b.spreadAng) * plumeR + turbZ
+        if (b.y > WATER_TOP_Y - 0.045) {
+          b.surfTimer = 0.001
+          b.surfDur = (i % 4 === 0 ? 0.24 : 0.09) + Math.random() * 0.16
+          b.surfX = bx
+          b.surfZ = bz
+          b.surfVx = (Math.random() - 0.5) * 0.14 - 0.06 * tankFlowUniforms.uFlowStrength.value
+          b.surfVz = (Math.random() - 0.5) * 0.14
+        }
+        tmpObj.position.set(bx, Math.min(WATER_TOP_Y - 0.018, b.y), bz)
         const decomp = 1.0 + hFrac * 0.38
         const wob = Math.sin(simTime * 7.2 + b.wobPhase + b.y * 5.0) * 0.14
         const bs = b.size * decomp
@@ -4336,6 +4476,53 @@ const AQUARIUM_BODY_JS = String.raw`
       bubbleIM.setMatrixAt(i, tmpObj.matrix)
     }
     bubbleIM.instanceMatrix.needsUpdate = true
+
+    // 更新水面毛細漣漪環與微水珠拋物線噴濺
+    for (let i = 0; i < RIPPLE_COUNT; i++) {
+      const r = ripples[i]
+      if (!r.active) {
+        rippleLives[i] = 1
+        tmpObj.scale.setScalar(0)
+      } else {
+        r.life += dt / r.dur
+        if (r.life >= 1) {
+          r.active = false
+          rippleLives[i] = 1
+          tmpObj.scale.setScalar(0)
+        } else {
+          rippleLives[i] = r.life
+          const expand = (0.48 + (1 - Math.pow(1 - r.life, 2.05)) * 1.75) * r.scale
+          tmpObj.position.set(r.x, WATER_TOP_Y + 0.004, r.z)
+          tmpObj.scale.set(expand, 1, expand)
+        }
+      }
+      tmpObj.updateMatrix()
+      rippleIM.setMatrixAt(i, tmpObj.matrix)
+    }
+    rippleIM.instanceMatrix.needsUpdate = true
+    if (rippleGeo.attributes && rippleGeo.attributes.aLife) rippleGeo.attributes.aLife.needsUpdate = true
+
+    for (let i = 0; i < DROPLET_COUNT; i++) {
+      const d = droplets[i]
+      if (!d.active) {
+        tmpObj.scale.setScalar(0)
+      } else {
+        d.vy -= 9.2 * dt
+        d.x += d.vx * dt
+        d.y += d.vy * dt
+        d.z += d.vz * dt
+        if (d.y <= WATER_TOP_Y - 0.012) {
+          d.active = false
+          tmpObj.scale.setScalar(0)
+        } else {
+          tmpObj.position.set(d.x, d.y, d.z)
+          tmpObj.scale.setScalar(d.sz)
+        }
+      }
+      tmpObj.updateMatrix()
+      dropletIM.setMatrixAt(i, tmpObj.matrix)
+    }
+    dropletIM.instanceMatrix.needsUpdate = true
 
     // 飼料下沉
     for (let i = pellets.length - 1; i >= 0; i--) {
