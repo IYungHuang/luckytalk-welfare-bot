@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { renderArcadeHtml } from '../../src/cli/h5-arcade.js'
 import { RACING_CLIENT_JS } from '../../src/cli/h5-racing-client.js'
 import { MemoryKvBackend } from '../../src/cloud/kvBackend.js'
 import { LeaderboardStore } from '../../src/cloud/leaderboard.js'
@@ -260,5 +261,10 @@ describe('racing room engine', () => {
 		resetRaceToLobby(room)
 		expect(room.players.u2?.name).toBe('晚來')
 		expect(Object.keys(room.queuedPlayers ?? {})).toHaveLength(0)
+
+		// 切離遊戲分頁時自動退出起跑線／預約席位
+		const html = renderArcadeHtml()
+		expect(html).toContain("prevTab === 'race' && t !== 'race'")
+		expect(html).toContain("post('race/leave')")
 	})
 })

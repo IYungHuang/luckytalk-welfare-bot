@@ -2838,7 +2838,16 @@ function updateNavBadges(s) {
   })
 }
 function switchTab(t) {
+  const prevTab = currentTab
   currentTab = t
+  if (hubId && initData && state && me && me.uid) {
+    if (prevTab === 'race' && t !== 'race' && ((state.race && state.race.players && state.race.players[me.uid]) || (state.race && state.race.queuedPlayers && state.race.queuedPlayers[me.uid]))) {
+      post('race/leave').catch(() => {})
+    }
+    if (prevTab === 'metal' && t !== 'metal' && state.metal && state.metal.players && state.metal.players[me.uid]) {
+      post('metal/leave').catch(() => {})
+    }
+  }
   document.querySelectorAll('button[data-t]').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
   document.body.classList.toggle('race-wide', t === 'island' || t === 'race' || t === 'metal' || t === 'tetris' || t === 'aquarium')
