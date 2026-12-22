@@ -431,6 +431,54 @@ describe('aquarium client bundle', () => {
 		expect(yMax - yMin).toBeLessThan(1.4)
 	})
 
+	it('jellyfish water only starts behind the glass, also when the hall camera is outside its radius', () => {
+		const glsl = new Function(AQUARIUM_JELLY_JS + '\nreturn JELLY_WATER_GLSL')() as string
+		const body = glsl.slice(glsl.indexOf('float jwPath'), glsl.indexOf('vec3 jwAbsorb'))
+		// 把這一小段 GLSL 轉成 JS 直接算
+		const js = body
+			.replace(/float jwPath\([^)]*\) \{/, '')
+			.replace(/\}\s*$/, '')
+			.replace('vec3 d = p - cam;', 'const d = [p[0] - cam[0], p[1] - cam[1], p[2] - cam[2]];')
+			.replace(/float /g, 'let ')
+			.replace(/(\w+)\.xz/g, '[$1[0], $1[2]]')
+		const path = new Function(
+			'cam',
+			'p',
+			'rGlass',
+			`const dot = (a, b) => a[0] * b[0] + a[1] * b[1], { max, min, sqrt, exp } = Math
+			const length = (v) => Math.hypot(...v), clamp = (x, a, b) => min(b, max(a, x))
+			${js}`,
+		) as (cam: number[], p: number[], r: number) => number
+		const jelly = [0, 4, -15.2]
+		const inside = path([0, 4, 13], jelly, 13.72)
+		const outside = path([0, 4, 14.13], jelly, 13.72)
+		expect(inside).toBeGreaterThan(1)
+		expect(inside).toBeLessThan(1.6)
+		expect(outside).toBeCloseTo(inside, 5)
+		expect(path([0, 4, 0], [0, 4, -13], 13.72)).toBe(0)
+	})
+
+	it('hall camera stays in front of the jellyfish tank glass and its end walls at every angle', () => {
+		const src = AQUARIUM_HALL_JS.replace(/\r\n/g, '\n')
+		const start = src.indexOf('    const JWALL_THETA_START =')
+		const fn = src.indexOf('const hallCamMaxR =')
+		const end = src.indexOf('\n    }\n', fn) + 6
+		expect(start).toBeGreaterThan(0)
+		expect(fn).toBeGreaterThan(start)
+		const { maxR, front, half } = new Function(
+			src.slice(start, end) +
+				'\nreturn { maxR: hallCamMaxR, front: JWALL_R_FRONT, half: JWALL_THETA_LEN / 2 }',
+		)() as { maxR: (x: number, z: number) => number; front: number; half: number }
+		for (let a = -Math.PI; a <= Math.PI; a += 0.01) {
+			const r = maxR(Math.sin(a), Math.cos(a))
+			const offTank = Math.PI - Math.abs(a) - half
+			if (offTank < 0.1) expect(r).toBeLessThan(front - 0.3)
+			expect(r).toBeLessThan(14.21)
+		}
+		// 預設視角（正對水母牆）不受影響
+		expect(maxR(0, 1)).toBeGreaterThan(14.13)
+	})
+
 	it('keeps String.raw templates safe and loads zero external 3D models or raster textures', () => {
 		const rawFiles = [
 			'src/cli/h5-aquarium-shaders.ts',

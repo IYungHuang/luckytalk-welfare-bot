@@ -585,6 +585,12 @@ export const AQUARIUM_HALL_JS = String.raw`
     const JWALL_R_FRONT = 13.72
     const JWALL_R_BACK = 18.3
     const JWALL_DEPTH = JWALL_R_BACK - JWALL_R_FRONT
+    // 大廳鏡頭的最大水平半徑：水母牆那一側停在玻璃前，否則會退進缸內，被端牆與邊框擋住；其餘角度停在門框前
+    const hallCamMaxR = (x, z) => {
+      const off = Math.abs(Math.atan2(x, -z)) - JWALL_THETA_LEN / 2
+      const t = Math.max(0, Math.min(1, (off - 0.10) / 0.24))
+      return JWALL_R_FRONT - 0.37 + 0.85 * t * t * (3 - 2 * t)
+    }
     const JWALL_Y_BOT = 0.35
     const JWALL_Y_TOP = 8.15
     // 圓筒的一段弧；貼圖座標維持整圈時的比例
@@ -7431,6 +7437,11 @@ export const AQUARIUM_HALL_JS = String.raw`
       camPosCur.lerp(camPosTgt, damp)
       camLookCur.lerp(camLookTgt, damp)
       hallCam.position.copy(camPosCur)
+      const camR = Math.hypot(camPosCur.x, camPosCur.z), camMaxR = hallCamMaxR(camPosCur.x, camPosCur.z)
+      if (camR > camMaxR) {
+        hallCam.position.x *= camMaxR / camR
+        hallCam.position.z *= camMaxR / camR
+      }
       hallCam.lookAt(camLookCur)
 
       // 第三人稱鏡頭遮蔽平滑透明化：沿鏡頭至目標點的實際視線段淡化前景大理石柱（支援中央大缸與水母牆觀賞）
