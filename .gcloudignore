@@ -21,7 +21,6 @@ firebase.json
 *.db-wal
 *.db-shm
 assets/aquarium/inverts/abalone_shell.bin
-assets/aquarium/inverts/blue_linckia_starfish.bin
 assets/aquarium/inverts/blue_ringed_octopus.bin
 assets/aquarium/inverts/brain_coral.bin
 assets/aquarium/inverts/chambered_nautilus.bin
@@ -30,5 +29,4 @@ assets/aquarium/inverts/giant_clam.bin
 assets/aquarium/inverts/nudibranch_sea_slug.bin
 assets/aquarium/inverts/oyster_with_pearl.bin
 assets/aquarium/inverts/queen_conch_shell.bin
-assets/aquarium/inverts/sea_anemone.bin
 assets/aquarium/inverts/table_coral.bin

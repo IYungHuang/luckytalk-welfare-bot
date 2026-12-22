@@ -2462,7 +2462,7 @@ const AQUARIUM_BODY_JS = String.raw`
   function getSilhouetteDims(sil) {
     if (sil === 'tetra') return { sx: 0.16, sy: 0.066, sz: 0.044, tailLen: 0.74, schooling: true, preferredLayer: 'top', baseSpeed: 1.12, tailFreqScale: 1.24 }
     if (sil === 'guppy') return { sx: 0.17, sy: 0.074, sz: 0.046, tailLen: 1.18, schooling: true, preferredLayer: 'top', baseSpeed: 1.00, tailFreqScale: 1.16 }
-    if (sil === 'clown') return { sx: 0.22, sy: 0.135, sz: 0.082, tailLen: 0.72, schooling: false, preferredLayer: 'mid', baseSpeed: 0.88, tailFreqScale: 1.05 }
+    if (sil === 'clown') return { sx: 0.11, sy: 0.068, sz: 0.041, tailLen: 0.72, schooling: false, preferredLayer: 'mid', baseSpeed: 0.88, tailFreqScale: 1.05 }
     if (sil === 'betta') return { sx: 0.20, sy: 0.115, sz: 0.062, tailLen: 1.22, schooling: false, preferredLayer: 'top', baseSpeed: 0.78, tailFreqScale: 0.86 }
     if (sil === 'puffer') return { sx: 0.19, sy: 0.185, sz: 0.175, tailLen: 0.54, schooling: false, preferredLayer: 'low', baseSpeed: 0.72, tailFreqScale: 1.32 }
     if (sil === 'angel') return { sx: 0.20, sy: 0.25, sz: 0.054, tailLen: 0.88, schooling: false, preferredLayer: 'mid', baseSpeed: 0.82, tailFreqScale: 0.90 }
@@ -3946,6 +3946,7 @@ const AQUARIUM_BODY_JS = String.raw`
       timeSync,
       labelsHost: $('aq-hall-labels'),
       domCanvas: renderer.domElement,
+      renderer,
       isHallMode: () => viewMode === 'hall' && isActive,
       onOpenPersonalTank: (mt) => openPersonalTank(mt.uid, Boolean(mt.isMe), Boolean(mt.isDemo), mt.ownerName || '成員'),
       onFeedGroupTank: () => triggerHallGroupFeed(),
@@ -4281,6 +4282,8 @@ const AQUARIUM_BODY_JS = String.raw`
 
     const hallRingBtn = $('aq-hall-ring-btn')
     if (hallRingBtn) hallRingBtn.onclick = () => { if (hallCtrl) hallCtrl.toggleRingInspect() }
+    const hallJellyBtn = $('aq-hall-jelly-btn')
+    if (hallJellyBtn) hallJellyBtn.onclick = () => { if (hallCtrl && typeof hallCtrl.toggleJellyInspect === 'function') hallCtrl.toggleJellyInspect() }
     const hallEmoteBtn = $('aq-hall-emote-btn')
     if (hallEmoteBtn) hallEmoteBtn.onclick = () => { if (hallCtrl) hallCtrl.triggerGreeting() }
     const hallFeedBtn = $('aq-hall-feed-btn')

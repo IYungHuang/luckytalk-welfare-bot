@@ -2366,8 +2366,9 @@ const ARCADE_HTML = `<!doctype html>
         </div>
       </div>
       <div id="aq-hall-bar">
-        <span style="font-size:11px;color:#e7dac2">WASD／點擊地板走動・點大缸觀賞</span>
+        <span style="font-size:11px;color:#e7dac2">WASD／點擊地板走動・點大缸／水母牆觀賞</span>
         <button class="btn sm pri" id="aq-hall-ring-btn">🔍 觀賞波塞頓大缸</button>
+        <button class="btn sm" id="aq-hall-jelly-btn">🪼 觀賞水母牆</button>
         <button class="btn sm" id="aq-hall-feed-btn">🌾 餵食大缸</button>
         <button class="btn sm" id="aq-hall-emote-btn">💬 打招呼</button>
         <button class="btn sm" id="aq-hall-mine-btn">✨ 我的魚缸</button>
@@ -3809,16 +3810,28 @@ const threeJsmCache = new Map<string, StaticAsset>()
 function getThreeJsmAsset(relPath: string): StaticAsset | null {
 	const allowed = new Set([
 		'loaders/GLTFLoader.js',
+		'loaders/KTX2Loader.js',
 		'utils/BufferGeometryUtils.js',
 		'utils/SkeletonUtils.js',
+		'utils/WorkerPool.js',
+		'math/ColorSpaces.js',
+		'libs/ktx-parse.module.js',
+		'libs/zstddec.module.js',
+		'libs/meshopt_decoder.module.js',
+		'libs/basis/basis_transcoder.js',
+		'libs/basis/basis_transcoder.wasm',
 	])
 	if (!allowed.has(relPath)) return null
 	const cached = threeJsmCache.get(relPath)
 	if (cached) return cached
-	let content = readFileSync(
-		new URL(`../../node_modules/three/examples/jsm/${relPath}`, import.meta.url),
-		'utf8',
-	)
+	const fileUrl = new URL(`../../node_modules/three/examples/jsm/${relPath}`, import.meta.url)
+	if (relPath.endsWith('.wasm')) {
+		const buf = readFileSync(fileUrl)
+		const asset = createStaticAsset(buf)
+		threeJsmCache.set(relPath, asset)
+		return asset
+	}
+	let content = readFileSync(fileUrl, 'utf8')
 	content = content
 		.replace(/from\s+['"]three['"]/g, "from '/api/arcade/assets/three.module.js'")
 		.replace(
@@ -3828,6 +3841,22 @@ function getThreeJsmAsset(relPath: string): StaticAsset | null {
 		.replace(
 			/from\s+['"]\.\.\/utils\/SkeletonUtils\.js['"]/g,
 			"from '/api/arcade/assets/jsm/utils/SkeletonUtils.js'",
+		)
+		.replace(
+			/from\s+['"]\.\.\/utils\/WorkerPool\.js['"]/g,
+			"from '/api/arcade/assets/jsm/utils/WorkerPool.js'",
+		)
+		.replace(
+			/from\s+['"]\.\.\/libs\/ktx-parse\.module\.js['"]/g,
+			"from '/api/arcade/assets/jsm/libs/ktx-parse.module.js'",
+		)
+		.replace(
+			/from\s+['"]\.\.\/libs\/zstddec\.module\.js['"]/g,
+			"from '/api/arcade/assets/jsm/libs/zstddec.module.js'",
+		)
+		.replace(
+			/from\s+['"]\.\.\/math\/ColorSpaces\.js['"]/g,
+			"from '/api/arcade/assets/jsm/math/ColorSpaces.js'",
 		)
 	const asset = createStaticAsset(content)
 	threeJsmCache.set(relPath, asset)
@@ -3860,6 +3889,11 @@ const AQUARIUM_ASSET_FILES = new Map<string, { file: string; contentType: string
 	['inv-moon-jellyfish', { file: 'inverts/moon_jellyfish.bin', contentType: 'model/gltf-binary' }],
 	['inv-pink-jellyfish', { file: 'inverts/pink_jellyfish.bin', contentType: 'model/gltf-binary' }],
 	['inv-box-jellyfish', { file: 'inverts/box_jellyfish.bin', contentType: 'model/gltf-binary' }],
+	['inv-sea-anemone', { file: 'inverts/sea_anemone.bin', contentType: 'model/gltf-binary' }],
+	[
+		'inv-blue-linckia-starfish',
+		{ file: 'inverts/blue_linckia_starfish.bin', contentType: 'model/gltf-binary' },
+	],
 ])
 const aquariumStaticAssetCache = new Map<string, { asset: StaticAsset; contentType: string }>()
 function getAquariumStaticAsset(
@@ -4351,14 +4385,16 @@ export async function handleArcadeRequest(
 			return true
 		}
 		sendStaticAsset(req, res, asset, {
-			contentType: 'application/javascript; charset=utf-8',
+			contentType: rel.endsWith('.wasm')
+				? 'application/wasm'
+				: 'application/javascript; charset=utf-8',
 			cacheControl: staticAssetCacheControl(u),
 			compress: true,
 		})
 		return true
 	}
 
-	const aquariumMatch = u.pathname.match(/^\/api\/arcade\/assets\/aquarium\/([a-z0-9-]+)$/)
+	const aquariumMatch = u.pathname.match(/^\/api\/arcade\/assets\/aquarium\/([a-z0-9_-]+)$/)
 	if (isGetOrHead && aquariumMatch) {
 		const entry = getAquariumStaticAsset(aquariumMatch[1])
 		if (!entry) {

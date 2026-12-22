@@ -1085,10 +1085,13 @@ export const AQUARIUM_HALL_JS = String.raw`
     const jellyWallGroup = new THREE.Group()
     hallScene.add(jellyWallGroup)
 
-    // 經典深海靛藍冷光背板（動態體積光束＋焦散波紋＋隨日／黃昏／夜色溫微調，零新增動態光源）
+    // 經典深海靛藍冷光背板（接入 sharedCaustics：同步太陽／月光角度 uSunDir、uCausticCol 與日／黃昏／夜色溫）
     const jellyBackMat = new THREE.ShaderMaterial({
       uniforms: {
-        uTime: { value: 0 },
+        uTime: sharedCaustics.uTime,
+        uSunDir: sharedCaustics.uSunDir,
+        uCausticCol: sharedCaustics.uCausticCol,
+        uCausticStr: sharedCaustics.uCausticStr,
         uDayMix: { value: 1.0 },
       },
       vertexShader: [
@@ -1100,6 +1103,9 @@ export const AQUARIUM_HALL_JS = String.raw`
       ].join('\n'),
       fragmentShader: [
         'uniform float uTime;',
+        'uniform vec3 uSunDir;',
+        'uniform vec3 uCausticCol;',
+        'uniform float uCausticStr;',
         'uniform float uDayMix;',
         'varying vec2 vUv;',
         'float jCaustic(vec2 p, float t) {',
@@ -1116,25 +1122,26 @@ export const AQUARIUM_HALL_JS = String.raw`
         '  vec3 topCyan = mix(vec3(0.020, 0.175, 0.385), vec3(0.036, 0.235, 0.445), dm);',
         '  vec3 col = mix(deepBot, midBlue, smoothstep(0.0, 0.56, h));',
         '  col = mix(col, topCyan, pow(h, 1.55));',
-        '  // 多層斜射冷光水下體積光束（Volumetric God-Rays）',
-        '  float slant = vUv.x * 18.0 + (1.0 - h) * 2.6;',
+        '  // 多層斜射冷光水下體積光束（傾角同步 uSunDir.x）',
+        '  float sunTilt = clamp(uSunDir.x * 4.2, -3.2, 3.2);',
+        '  float slant = vUv.x * 18.0 + (1.0 - h) * (1.8 + sunTilt);',
         '  float cur1 = pow(0.5 + 0.5 * sin(slant * 1.05 + uTime * 0.26), 5.0);',
         '  float cur2 = pow(0.5 + 0.5 * sin(slant * 1.95 - uTime * 0.19 + 1.4), 6.0);',
         '  float cur3 = pow(0.5 + 0.5 * sin(slant * 3.10 + uTime * 0.15 + 2.8), 7.0);',
         '  float edgeVignette = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);',
         '  float rayFade = smoothstep(0.08, 0.96, h) * (0.45 + 0.55 * edgeVignette);',
-        '  vec3 rayCol = mix(vec3(0.06, 0.32, 0.62), vec3(0.10, 0.40, 0.64), dm);',
+        '  vec3 causTint = mix(vec3(0.14, 0.56, 0.88), uCausticCol, 0.45);',
+        '  vec3 rayCol = mix(vec3(0.05, 0.28, 0.58), causTint * 0.72, dm) * (0.72 + 0.34 * clamp(uCausticStr, 0.2, 1.2));',
         '  col += rayCol * (cur1 * 0.52 + cur2 * 0.34 + cur3 * 0.20) * rayFade;',
         '  // 背板細緻波動焦散紋理',
         '  float cBack = jCaustic(vec2(vUv.x * 22.0, h * 9.0), uTime * 0.85);',
-        '  col += vec3(0.06, 0.24, 0.42) * cBack * smoothstep(0.15, 0.95, h) * 0.26;',
+        '  col += causTint * cBack * smoothstep(0.15, 0.95, h) * 0.24 * clamp(uCausticStr, 0.35, 1.25);',
         '  // 頂部冷光折射亮緣與底部幽藍反光',
         '  float rimGlow = exp(-pow((h - 0.985) * 13.0, 2.0));',
         '  float surfShimmer = 0.84 + 0.16 * sin(vUv.x * 38.0 + uTime * 1.65);',
-        '  col += vec3(0.16, 0.58, 0.90) * rimGlow * 0.72 * surfShimmer;',
+        '  col += mix(vec3(0.16, 0.58, 0.90), uCausticCol, 0.32) * rimGlow * 0.74 * surfShimmer;',
         '  float botGlow = exp(-pow((h - 0.025) * 11.0, 2.0));',
         '  col += vec3(0.03, 0.16, 0.34) * botGlow * 0.34;',
-        '  // 微幅深海兩端景深漸暗（凸顯中央巨幕立體感）',
         '  col *= 0.80 + 0.20 * edgeVignette;',
         '  float lum = mix(1.18, 0.94, dm);',
         '  gl_FragColor = vec4(col * lum, 1.0);',
@@ -1152,7 +1159,7 @@ export const AQUARIUM_HALL_JS = String.raw`
     jBackMesh.position.y = JWALL_Y_MID
     jellyWallGroup.add(jBackMesh)
 
-    // 底部細膩深海細砂墊層（自訂動態水下焦散 Shader）
+    // 底部細膩深海細砂墊層（同步 sharedCaustics 雙層干涉焦散）
     const jFloorFixedGeo = markShared(new THREE.BufferGeometry())
     {
       const segs = 56
@@ -1178,7 +1185,12 @@ export const AQUARIUM_HALL_JS = String.raw`
       jFloorFixedGeo.computeVertexNormals()
     }
     const jFloorMat = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 }, uDayMix: { value: 1.0 } },
+      uniforms: {
+        uTime: sharedCaustics.uTime,
+        uCausticCol: sharedCaustics.uCausticCol,
+        uCausticStr: sharedCaustics.uCausticStr,
+        uDayMix: { value: 1.0 },
+      },
       vertexShader: [
         'varying vec2 vUv;',
         'void main() {',
@@ -1187,7 +1199,8 @@ export const AQUARIUM_HALL_JS = String.raw`
         '}',
       ].join('\n'),
       fragmentShader: [
-        'uniform float uTime, uDayMix;',
+        'uniform float uTime, uCausticStr, uDayMix;',
+        'uniform vec3 uCausticCol;',
         'varying vec2 vUv;',
         'void main() {',
         '  vec2 p = vec2(vUv.x * 28.0, vUv.y * 3.8);',
@@ -1196,7 +1209,8 @@ export const AQUARIUM_HALL_JS = String.raw`
         '  float c = pow(clamp(1.0 - abs(a + b) * 0.48, 0.0, 1.0), 4.5);',
         '  float d = pow(clamp(1.0 - abs(sin((p.x - p.y) * 1.7 + uTime * 0.55)), 0.0, 1.0), 5.0);',
         '  vec3 baseSand = mix(vec3(0.014, 0.048, 0.115), vec3(0.025, 0.075, 0.145), vUv.y);',
-        '  vec3 causCol = vec3(0.16, 0.56, 0.86) * (c * 0.68 + d * 0.34);',
+        '  vec3 causTint = mix(vec3(0.14, 0.56, 0.88), uCausticCol, 0.45);',
+        '  vec3 causCol = causTint * (c * 0.72 + d * 0.36) * clamp(uCausticStr, 0.35, 1.25);',
         '  float edgeFade = smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.76, vUv.y);',
         '  vec3 col = baseSand + causCol * (0.45 + 0.55 * edgeFade) * mix(1.18, 0.88, clamp(uDayMix, 0.0, 1.0));',
         '  gl_FragColor = vec4(col, 1.0);',
@@ -1206,7 +1220,73 @@ export const AQUARIUM_HALL_JS = String.raw`
     })
     jellyWallGroup.add(new THREE.Mesh(jFloorFixedGeo, jFloorMat))
 
-    // 頂部動態波光水面（從大廳仰望水母牆頂端可見波光粼粼折射天花板）
+    // 水母牆前方大理石地板的冷藍焦散倒影弧帶（呼應波塞頓大缸 floorCausticMat）
+    const jHallFloorSpillGeo = markShared(new THREE.BufferGeometry())
+    {
+      const segs = 56
+      const rIn = 11.35
+      const rOut = JWALL_R_FRONT - 0.04
+      const posArr = []
+      const uvArr = []
+      const idxArr = []
+      for (let i = 0; i <= segs; i++) {
+        const u = i / segs
+        const th = JWALL_THETA_START + u * JWALL_THETA_LEN
+        const s = Math.sin(th), c = Math.cos(th)
+        posArr.push(s * rIn, 0.018, c * rIn)
+        uvArr.push(u, 0)
+        posArr.push(s * rOut, 0.018, c * rOut)
+        uvArr.push(u, 1)
+        if (i < segs) {
+          const a = i * 2
+          idxArr.push(a, a + 2, a + 1, a + 1, a + 2, a + 3)
+        }
+      }
+      jHallFloorSpillGeo.setAttribute('position', new THREE.Float32BufferAttribute(posArr, 3))
+      jHallFloorSpillGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvArr, 2))
+      jHallFloorSpillGeo.setIndex(idxArr)
+      jHallFloorSpillGeo.computeVertexNormals()
+    }
+    const jHallFloorSpillMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: sharedCaustics.uTime,
+        uCausticCol: sharedCaustics.uCausticCol,
+        uDayMix: { value: 1.0 },
+      },
+      vertexShader: [
+        'varying vec2 vUv;',
+        'void main() {',
+        '  vUv = uv;',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform float uTime, uDayMix;',
+        'uniform vec3 uCausticCol;',
+        'varying vec2 vUv;',
+        'void main() {',
+        '  vec2 p = vec2(vUv.x * 26.0, vUv.y * 5.2);',
+        '  float a = sin(p.x * 1.15 + uTime * 0.72 + sin(p.y * 2.0 - uTime * 0.48));',
+        '  float b = sin(p.x * 1.85 - uTime * 0.56 + cos(p.y * 2.5 + uTime * 0.62));',
+        '  float c = pow(clamp(1.0 - abs(a + b) * 0.46, 0.0, 1.0), 4.0);',
+        '  float edgeX = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);',
+        '  float spillY = smoothstep(0.0, 0.96, vUv.y) * smoothstep(1.0, 0.92, vUv.y);',
+        '  vec3 col = mix(vec3(0.08, 0.44, 0.78), uCausticCol, 0.35);',
+        '  float nightBoost = 1.0 - clamp(uDayMix, 0.0, 1.0) * 0.55;',
+        '  float alpha = clamp((0.045 + c * 0.12) * spillY * edgeX * nightBoost, 0.0, 0.16);',
+        '  gl_FragColor = vec4(col, alpha);',
+        '}',
+      ].join('\n'),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+    })
+    const jHallFloorSpillMesh = new THREE.Mesh(jHallFloorSpillGeo, jHallFloorSpillMat)
+    jHallFloorSpillMesh.renderOrder = 1
+    jellyWallGroup.add(jHallFloorSpillMesh)
+
+    // 頂部動態波光水面（多向毛細氣泡破水漣漪，呼應下方 360 顆上升微氣泡）
     const jTopWaterGeo = markShared(new THREE.BufferGeometry())
     {
       const segs = 56
@@ -1232,7 +1312,10 @@ export const AQUARIUM_HALL_JS = String.raw`
       jTopWaterGeo.computeVertexNormals()
     }
     const jTopWaterMat = new THREE.ShaderMaterial({
-      uniforms: { uTime: { value: 0 } },
+      uniforms: {
+        uTime: sharedCaustics.uTime,
+        uCausticCol: sharedCaustics.uCausticCol,
+      },
       vertexShader: [
         'uniform float uTime;',
         'varying vec2 vUv;',
@@ -1241,20 +1324,28 @@ export const AQUARIUM_HALL_JS = String.raw`
         '  vUv = uv;',
         '  vec3 p = position;',
         '  float w = sin(uv.x * 46.0 + uTime * 1.45) * 0.022 + cos(uv.y * 12.0 - uTime * 1.1) * 0.018;',
-        '  p.y += w;',
-        '  vWave = w;',
+        '  float rip = sin(uv.x * 84.0 - uTime * 2.4 + uv.y * 18.0) * 0.008;',
+        '  p.y += w + rip;',
+        '  vWave = w + rip;',
         '  gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);',
         '}',
       ].join('\n'),
       fragmentShader: [
         'uniform float uTime;',
+        'uniform vec3 uCausticCol;',
         'varying vec2 vUv;',
         'varying float vWave;',
         'void main() {',
         '  float r1 = pow(0.5 + 0.5 * sin(vUv.x * 54.0 + uTime * 1.8 + vUv.y * 10.0), 4.0);',
         '  float r2 = pow(0.5 + 0.5 * sin(vUv.x * 32.0 - uTime * 1.35 + vUv.y * 16.0), 5.0);',
-        '  vec3 col = mix(vec3(0.08, 0.42, 0.68), vec3(0.68, 0.94, 1.0), clamp(r1 * 0.6 + r2 * 0.45, 0.0, 1.0));',
-        '  float alpha = clamp(0.40 + r1 * 0.25 + r2 * 0.18 + vWave * 3.0, 0.28, 0.85);',
+        '  // 對齊左(0.17)、中(0.50)、右(0.83)三座高速噴發泡泡柱的破水毛細漣漪中心',
+        '  float b1 = sin(length((vUv - vec2(0.17, 0.82)) * vec2(14.0, 4.0)) * 9.0 - uTime * 5.0) * 0.5 + 0.5;',
+        '  float b2 = sin(length((vUv - vec2(0.50, 0.82)) * vec2(14.0, 4.0)) * 10.0 - uTime * 4.6 + 1.7) * 0.5 + 0.5;',
+        '  float b3 = sin(length((vUv - vec2(0.83, 0.82)) * vec2(14.0, 4.0)) * 9.5 - uTime * 5.2 + 3.1) * 0.5 + 0.5;',
+        '  float bubRip = pow(max(b1 * 0.55, max(b2 * 0.58, b3 * 0.55)), 2.8) * 0.55;',
+        '  vec3 hiCol = mix(vec3(0.68, 0.94, 1.0), uCausticCol, 0.35);',
+        '  vec3 col = mix(vec3(0.08, 0.42, 0.68), hiCol, clamp(r1 * 0.55 + r2 * 0.40 + bubRip, 0.0, 1.0));',
+        '  float alpha = clamp(0.42 + r1 * 0.24 + r2 * 0.16 + bubRip * 0.26 + vWave * 3.0, 0.28, 0.88);',
         '  gl_FragColor = vec4(col, alpha);',
         '}',
       ].join('\n'),
@@ -1369,24 +1460,82 @@ export const AQUARIUM_HALL_JS = String.raw`
       jGlassMat
     )
     jGlassMesh.position.y = JWALL_Y_MID
+    jGlassMesh.renderOrder = 5
     jellyWallGroup.add(jGlassMesh)
 
-    // 雙層微小氣泡簾幕（360 顆：底層細如香檳的霧化氣泡簾＋中前層減壓膨脹結晶氣泡，單一 Draw Call）
+    // 中層與後層半透明冷光體積光幕（插在水母群之間，讓前排水母游在光束前、後排半隱於光霧中）
+    const jVolLayerMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: sharedCaustics.uTime,
+        uSunDir: sharedCaustics.uSunDir,
+        uCausticCol: sharedCaustics.uCausticCol,
+        uDayMix: jellyBackMat.uniforms.uDayMix,
+      },
+      vertexShader: [
+        'varying vec2 vUv;',
+        'void main() {',
+        '  vUv = uv;',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform float uTime, uDayMix;',
+        'uniform vec3 uSunDir, uCausticCol;',
+        'varying vec2 vUv;',
+        'void main() {',
+        '  float h = clamp(vUv.y, 0.0, 1.0);',
+        '  float sunTilt = clamp(uSunDir.x * 4.0, -3.0, 3.0);',
+        '  float s = vUv.x * 16.0 + (1.0 - h) * (1.7 + sunTilt);',
+        '  float r1 = pow(0.5 + 0.5 * sin(s * 1.10 + uTime * 0.24), 5.0);',
+        '  float r2 = pow(0.5 + 0.5 * sin(s * 2.15 - uTime * 0.18 + 1.9), 6.0);',
+        '  float edgeX = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);',
+        '  float vFade = smoothstep(0.04, 0.42, h) * smoothstep(1.0, 0.82, h);',
+        '  vec3 col = mix(vec3(0.04, 0.26, 0.52), uCausticCol, 0.35);',
+        '  float haze = 0.038 * (1.0 - h * 0.45);',
+        '  float ray = (r1 * 0.085 + r2 * 0.050) * smoothstep(0.18, 0.96, h);',
+        '  float alpha = clamp((haze + ray) * edgeX * vFade * mix(1.22, 0.92, clamp(uDayMix, 0.0, 1.0)), 0.0, 0.16);',
+        '  gl_FragColor = vec4(col, alpha);',
+        '}',
+      ].join('\n'),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.BackSide,
+    })
+    const jVolDeepMesh = new THREE.Mesh(
+      markShared(new THREE.CylinderGeometry(14.82, 14.82, JWALL_H, 48, 1, true, JWALL_THETA_START, JWALL_THETA_LEN)),
+      jVolLayerMat
+    )
+    jVolDeepMesh.position.y = JWALL_Y_MID
+    jVolDeepMesh.renderOrder = 1
+    jellyWallGroup.add(jVolDeepMesh)
+    const jVolMidMesh = new THREE.Mesh(
+      markShared(new THREE.CylinderGeometry(14.32, 14.32, JWALL_H, 48, 1, true, JWALL_THETA_START, JWALL_THETA_LEN)),
+      jVolLayerMat
+    )
+    jVolMidMesh.position.y = JWALL_Y_MID
+    jVolMidMesh.renderOrder = 3
+    jellyWallGroup.add(jVolMidMesh)
+
+    // 雙層微小氣泡簾幕（360 顆：前景視差柔焦氣泡＋中前層結晶氣泡＋底層霧化氣泡簾，單一 Draw Call）
     const JWALL_BUB_COUNT = 360
     const jbPos = new Float32Array(JWALL_BUB_COUNT * 3)
     const jbSeed = new Float32Array(JWALL_BUB_COUNT * 3)
     for (let i = 0; i < JWALL_BUB_COUNT; i++) {
-      const isCurtain = i < 220
+      const isFg = i < 65
+      const isCurtain = !isFg && i < 250
       const th = JWALL_THETA_START + 0.025 + Math.random() * (JWALL_THETA_LEN - 0.05)
-      const rad = isCurtain
-        ? JWALL_R_BACK - 0.09 - Math.random() * 0.24
-        : JWALL_R_FRONT + 0.16 + Math.random() * (JWALL_R_BACK - JWALL_R_FRONT - 0.42)
+      const rad = isFg
+        ? JWALL_R_FRONT + 0.08 + Math.random() * 0.14
+        : isCurtain
+          ? JWALL_R_BACK - 0.09 - Math.random() * 0.24
+          : JWALL_R_FRONT + 0.26 + Math.random() * (JWALL_R_BACK - JWALL_R_FRONT - 0.56)
       jbPos[i * 3] = Math.sin(th) * rad
       jbPos[i * 3 + 1] = JWALL_Y_BOT + 0.08 + Math.random() * (JWALL_H - 0.16)
       jbPos[i * 3 + 2] = Math.cos(th) * rad
       jbSeed[i * 3] = Math.random() * 6.28318
-      jbSeed[i * 3 + 1] = isCurtain ? 0.34 + Math.random() * 0.46 : 0.18 + Math.random() * 0.32
-      jbSeed[i * 3 + 2] = isCurtain ? 0.42 + Math.random() * 0.72 : 0.72 + Math.random() * 1.45
+      jbSeed[i * 3 + 1] = isFg ? 0.24 + Math.random() * 0.28 : isCurtain ? 0.34 + Math.random() * 0.46 : 0.18 + Math.random() * 0.32
+      jbSeed[i * 3 + 2] = isFg ? (0.85 + Math.random() * 1.15) * 1.35 : isCurtain ? 0.42 + Math.random() * 0.72 : 0.72 + Math.random() * 1.45
     }
     const jbGeo = markShared(new THREE.BufferGeometry())
     jbGeo.setAttribute('position', new THREE.BufferAttribute(jbPos, 3))
@@ -1437,21 +1586,26 @@ export const AQUARIUM_HALL_JS = String.raw`
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     })
-    jellyWallGroup.add(new THREE.Points(jbGeo, jbMat))
+    const jbPts = new THREE.Points(jbGeo, jbMat)
+    jbPts.renderOrder = 4
+    jellyWallGroup.add(jbPts)
 
-    // 深海懸浮微粒／海洋雪（180 顆星塵感浮游微粒，單一 Draw Call 營造真實水體景深）
+    // 深海懸浮微粒／海洋雪（180 顆：前景柔焦視差微粒＋深層星塵微粒）
     const JWALL_SNOW_COUNT = 180
     const jsPos = new Float32Array(JWALL_SNOW_COUNT * 3)
     const jsSeed = new Float32Array(JWALL_SNOW_COUNT * 3)
     for (let i = 0; i < JWALL_SNOW_COUNT; i++) {
+      const isFg = i < 34
       const th = JWALL_THETA_START + 0.03 + Math.random() * (JWALL_THETA_LEN - 0.06)
-      const rad = JWALL_R_FRONT + 0.24 + Math.random() * (JWALL_R_BACK - JWALL_R_FRONT - 0.48)
+      const rad = isFg
+        ? JWALL_R_FRONT + 0.08 + Math.random() * 0.14
+        : JWALL_R_FRONT + 0.26 + Math.random() * (JWALL_R_BACK - JWALL_R_FRONT - 0.50)
       jsPos[i * 3] = Math.sin(th) * rad
       jsPos[i * 3 + 1] = JWALL_Y_BOT + 0.25 + Math.random() * (JWALL_H - 0.5)
       jsPos[i * 3 + 2] = Math.cos(th) * rad
       jsSeed[i * 3] = Math.random() * 6.28318
       jsSeed[i * 3 + 1] = 0.04 + Math.random() * 0.08
-      jsSeed[i * 3 + 2] = 0.45 + Math.random() * 0.95
+      jsSeed[i * 3 + 2] = isFg ? (0.65 + Math.random() * 0.85) * 1.35 : 0.45 + Math.random() * 0.95
     }
     const jsGeo = markShared(new THREE.BufferGeometry())
     jsGeo.setAttribute('position', new THREE.BufferAttribute(jsPos, 3))
@@ -1490,30 +1644,166 @@ export const AQUARIUM_HALL_JS = String.raw`
       depthWrite: false,
       blending: THREE.AdditiveBlending,
     })
-    jellyWallGroup.add(new THREE.Points(jsGeo, jsMat))
+    const jsPts = new THREE.Points(jsGeo, jsMat)
+    jsPts.renderOrder = 4
+    jellyWallGroup.add(jsPts)
 
-    // 水母牆內的 156 隻 CC0 可愛小水母（海月／粉紅／箱水母各 52 隻，3 個 InstancedMesh 僅 3 draw calls）
+    // 左(0.17)、中(0.50)、右(0.83) 三座綿密細緻且較快速噴發的泡泡柱（共 1350 顆，單一 GPU Draw Call）
+    const JCOL_COUNT = 1350
+    const jColPos = new Float32Array(JCOL_COUNT * 3)
+    const jColAttr = new Float32Array(JCOL_COUNT * 4)
+    const jColFracs = [0.17, 0.50, 0.83]
+    for (let i = 0; i < JCOL_COUNT; i++) {
+      const colFrac = jColFracs[i % 3]
+      const th = JWALL_THETA_START + colFrac * JWALL_THETA_LEN
+      const rad = JWALL_R_BACK - 0.32 + (Math.random() - 0.5) * 0.14
+      jColPos[i * 3] = Math.sin(th) * rad
+      jColPos[i * 3 + 1] = JWALL_Y_BOT + 0.05 + Math.random() * (JWALL_H - 0.12)
+      jColPos[i * 3 + 2] = Math.cos(th) * rad
+      jColAttr[i * 4] = Math.random() * 6.28318 // phase
+      jColAttr[i * 4 + 1] = 1.35 + Math.random() * 0.85 // brisker upward jet
+      jColAttr[i * 4 + 2] = 0.34 + Math.random() * 0.58 // ultra-fine mist + crisp tiny bubbles
+      jColAttr[i * 4 + 3] = (Math.random() - 0.5) * 1.15 // tighter cohesive column plume
+    }
+    const jColGeo = markShared(new THREE.BufferGeometry())
+    jColGeo.setAttribute('position', new THREE.BufferAttribute(jColPos, 3))
+    jColGeo.setAttribute('aCol', new THREE.BufferAttribute(jColAttr, 4))
+    const jColBubMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: sharedCaustics.uTime,
+        uYBot: { value: JWALL_Y_BOT + 0.04 },
+        uH: { value: JWALL_H - 0.10 },
+        uPixelRatio: { value: Math.min(2, window.devicePixelRatio || 1) },
+      },
+      vertexShader: [
+        'uniform float uTime, uYBot, uH, uPixelRatio;',
+        'attribute vec4 aCol;',
+        'varying float vAlpha;',
+        'void main() {',
+        '  vec3 p = position;',
+        '  float span = max(1.0, uH);',
+        '  float yRel = mod(p.y - uYBot + uTime * aCol.y, span);',
+        '  float hFrac = yRel / span;',
+        '  p.y = uYBot + yRel;',
+        '  // 底部緊密噴嘴向上呈羽狀微散開＋渦流輕搖',
+        '  float plume = aCol.w * (0.04 + hFrac * 0.24);',
+        '  float turb = sin(uTime * 3.1 + aCol.x + yRel * 2.2) * (0.02 + hFrac * 0.09);',
+        '  float turbZ = cos(uTime * 2.6 + aCol.x * 1.3 + yRel * 1.8) * (0.02 + hFrac * 0.06);',
+        '  p.x += plume + turb;',
+        '  p.z += turbZ;',
+        '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+        '  float depth = max(1.5, -mv.z);',
+        '  float expand = 0.72 + hFrac * 0.55;',
+        '  gl_PointSize = clamp((24.0 * aCol.z * expand * uPixelRatio) / depth, 1.8, 7.2);',
+        '  float fade = smoothstep(0.0, 0.08, hFrac) * smoothstep(1.0, 0.88, hFrac);',
+        '  vAlpha = fade * (0.52 + 0.30 * sin(uTime * 4.4 + aCol.x));',
+        '  gl_Position = projectionMatrix * mv;',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'varying float vAlpha;',
+        'void main() {',
+        '  float d = length(gl_PointCoord - vec2(0.5));',
+        '  if (d > 0.5) discard;',
+        '  float core = smoothstep(0.5, 0.10, d);',
+        '  float spec = smoothstep(0.24, 0.0, length(gl_PointCoord - vec2(0.36, 0.34)));',
+        '  vec3 col = mix(vec3(0.76, 0.96, 1.0), vec3(1.0, 1.0, 1.0), spec);',
+        '  gl_FragColor = vec4(col, vAlpha * (core * 0.85 + spec * 0.95));',
+        '}',
+      ].join('\n'),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+    const jColBubPts = new THREE.Points(jColGeo, jColBubMat)
+    jColBubPts.renderOrder = 4
+    jellyWallGroup.add(jColBubPts)
+
+    // 水母牆內的 206 隻 CC0 水母（7 個自然聚落 Smack ＋ 18 隻獨行個體；隨機 50 隻前後景深度漫遊）
     const jellyTimeUniform = { value: 0 }
     const jellyInstBatches = []
     const JELLY_SPECS = []
     {
       const kinds = ['moon', 'pink', 'box']
-      const total = 156
-      for (let i = 0; i < total; i++) {
-        const u = (i + 0.5) / total
-        // 黃金比例低差異分佈，108 隻均勻錯落、零死角
-        const h1 = (i * 0.61803398875 + 0.13) % 1
-        const h2 = (i * 0.38196601125 + 0.27) % 1
-        const h3 = (i * 0.75487766625 + 0.09) % 1
-        const kind = kinds[i % 3]
+      const JELLY_CLUSTERS = [
+        { frac: 0.14, y: 5.5, rBase: 0.58, tier: 0.5, sFrac: 0.085, sY: 1.15, dom: 'moon', count: 32, dir: 1 },
+        { frac: 0.20, y: 2.3, rBase: 0.34, tier: 0.0, sFrac: 0.075, sY: 0.95, dom: 'pink', count: 24, dir: 1 },
+        { frac: 0.36, y: 4.2, rBase: 1.08, tier: 1.0, sFrac: 0.080, sY: 1.25, dom: 'box', count: 28, dir: -1 },
+        { frac: 0.52, y: 6.1, rBase: 0.72, tier: 0.5, sFrac: 0.085, sY: 0.95, dom: 'moon', count: 26, dir: 1 },
+        { frac: 0.68, y: 3.6, rBase: 0.36, tier: 0.0, sFrac: 0.085, sY: 1.15, dom: 'pink', count: 32, dir: -1 },
+        { frac: 0.84, y: 5.7, rBase: 1.12, tier: 1.0, sFrac: 0.075, sY: 1.10, dom: 'box', count: 26, dir: -1 },
+        { frac: 0.82, y: 2.1, rBase: 0.66, tier: 0.5, sFrac: 0.075, sY: 0.85, dom: 'box', count: 20, dir: 1 },
+      ]
+      const countsLeft = { moon: 69, pink: 69, box: 68 }
+      const pickKind = (dom, idx) => {
+        if (countsLeft[dom] > 0 && idx % 5 !== 0) {
+          countsLeft[dom]--
+          return dom
+        }
+        const alt = kinds.find((k) => countsLeft[k] > 0) || dom
+        countsLeft[alt]--
+        return alt
+      }
+      const pseudo = (seed) => {
+        const x = Math.sin(seed * 127.1 + 311.7) * 43758.5453
+        return x - Math.floor(x)
+      }
+      let idx = 0
+      for (let c = 0; c < JELLY_CLUSTERS.length; c++) {
+        const cl = JELLY_CLUSTERS[c]
+        for (let k = 0; k < cl.count; k++) {
+          const i = idx++
+          // 三個均勻亂數相加模擬高斯核心群聚（中心密、外圍疏）
+          const gF = (pseudo(i * 3.1 + 1.2) + pseudo(i * 5.7 + 4.3) + pseudo(i * 7.3 + 2.1) - 1.5) * 0.68
+          const gY = (pseudo(i * 2.9 + 6.4) + pseudo(i * 4.3 + 0.8) + pseudo(i * 8.1 + 3.5) - 1.5) * 0.68
+          const gR = (pseudo(i * 6.1 + 1.7) + pseudo(i * 3.7 + 5.2) - 1.0) * 0.55
+          const h3 = pseudo(i * 9.3 + 0.5)
+          const kind = pickKind(cl.dom, k)
+          const depthRover = (i * 13 + 5) % 206 < 50
+          const scMult = depthRover ? 0.96 : cl.tier === 0.0 ? 1.18 : cl.tier === 0.5 ? 0.94 : 0.58
+          const baseSc = kind === 'moon' ? 0.24 + h3 * 0.14 : kind === 'box' ? 0.22 + h3 * 0.12 : 0.20 + h3 * 0.11
+          JELLY_SPECS.push({
+            kind,
+            depthTier: depthRover ? -1.0 : cl.tier,
+            depthRover,
+            roverFreq: 0.18 + h3 * 0.13,
+            roverPhase: (i * 2.39) % 6.28318,
+            frac: Math.max(0.03, Math.min(0.97, cl.frac + gF * cl.sFrac)),
+            rOff: Math.max(0.22, Math.min(1.36, cl.rBase + gR * 0.22)),
+            y: Math.max(0.88, Math.min(7.52, cl.y + gY * cl.sY)),
+            sc: baseSc * scMult,
+            ph: (i * 1.93) % 6.28318,
+            spd: 0.78 + h3 * 0.44,
+            dir: cl.dir,
+          })
+        }
+      }
+      // 剩餘 18 隻獨行漫遊個體，自然穿過聚落之間的深藍光束留白通道
+      const remaining = 206 - JELLY_SPECS.length
+      for (let s = 0; s < remaining; s++) {
+        const i = idx++
+        const h1 = pseudo(i * 4.1 + 2.3)
+        const h2 = pseudo(i * 6.7 + 1.1)
+        const h3 = pseudo(i * 8.9 + 3.7)
+        const kind = kinds.find((k) => countsLeft[k] > 0) || kinds[s % 3]
+        countsLeft[kind]--
+        const depthRover = (i * 13 + 5) % 206 < 50
+        const tier = s % 3 === 0 ? 0.0 : s % 3 === 1 ? 0.5 : 1.0
+        const scMult = depthRover ? 0.96 : tier === 0.0 ? 1.18 : tier === 0.5 ? 0.94 : 0.58
+        const baseSc = kind === 'moon' ? 0.24 + h3 * 0.14 : kind === 'box' ? 0.22 + h3 * 0.12 : 0.20 + h3 * 0.11
         JELLY_SPECS.push({
           kind,
-          frac: 0.03 + u * 0.94 + (h3 - 0.5) * 0.016,
-          rOff: 0.38 + h1 * 0.80,
-          y: 0.88 + h2 * 6.65,
-          sc: kind === 'moon' ? 0.24 + h3 * 0.14 : kind === 'box' ? 0.22 + h3 * 0.12 : 0.20 + h3 * 0.11,
+          depthTier: depthRover ? -1.0 : tier,
+          depthRover,
+          roverFreq: 0.18 + h3 * 0.13,
+          roverPhase: (i * 2.39) % 6.28318,
+          frac: 0.05 + h1 * 0.90,
+          rOff: tier === 0.0 ? 0.26 + h2 * 0.22 : tier === 0.5 ? 0.58 + h2 * 0.30 : 0.96 + h2 * 0.38,
+          y: 1.05 + h2 * 6.35,
+          sc: baseSc * scMult,
           ph: (i * 1.93) % 6.28318,
-          spd: 0.80 + h1 * 0.42,
+          spd: 0.78 + h3 * 0.44,
+          dir: s % 2 === 0 ? 1 : -1,
         })
       }
     }
@@ -1576,12 +1866,17 @@ export const AQUARIUM_HALL_JS = String.raw`
           const specs = JELLY_SPECS.filter((s) => s.kind === kind)
           if (!specs.length) continue
           const geo = asset.geo.clone()
-          const instData = new Float32Array(specs.length * 2)
+          const instData = new Float32Array(specs.length * 3)
           for (let i = 0; i < specs.length; i++) {
-            instData[i * 2] = specs[i].ph
-            instData[i * 2 + 1] = specs[i].spd
+            instData[i * 3] = specs[i].ph
+            instData[i * 3 + 1] = specs[i].spd
+            instData[i * 3 + 2] = specs[i].depthTier
           }
-          geo.setAttribute('aJellyInst', new THREE.InstancedBufferAttribute(instData, 2))
+          geo.setAttribute('aJellyInst', new THREE.InstancedBufferAttribute(instData, 3))
+          const dynData = new Float32Array(specs.length * 4)
+          const dynAttr = new THREE.InstancedBufferAttribute(dynData, 4)
+          dynAttr.setUsage(THREE.DynamicDrawUsage)
+          geo.setAttribute('aJellyDyn', dynAttr)
           const srcMat = Array.isArray(asset.mat) ? asset.mat[0] : asset.mat
           const mt = srcMat.clone()
           const glowTint = kind === 'pink' ? 0xf9a8d4 : kind === 'box' ? 0x67e8f9 : 0xe0f2fe
@@ -1592,47 +1887,155 @@ export const AQUARIUM_HALL_JS = String.raw`
           mt.emissive = new THREE.Color(glowTint)
           mt.emissiveIntensity = kind === 'pink' ? 0.52 : kind === 'box' ? 0.62 : 0.66
           mt.depthWrite = false
+          const bellSpecsByKind = {
+            moon: new THREE.Vector4(0.02, 0.89, 0.14, 0.72),
+            pink: new THREE.Vector4(-0.02, 0.95, 0.12, 1.15),
+            box: new THREE.Vector4(-0.28, 0.95, -0.18, 1.05),
+          }
           mt.onBeforeCompile = (shader) => {
             shader.uniforms.uJellyTime = jellyTimeUniform
+            shader.uniforms.uBellSpec = { value: bellSpecsByKind[kind] || bellSpecsByKind.moon }
+            shader.uniforms.uSunDir = sharedCaustics.uSunDir
+            shader.uniforms.uCausticCol = sharedCaustics.uCausticCol
+            shader.uniforms.uCausticStr = sharedCaustics.uCausticStr
+            shader.uniforms.uDayMix = jellyBackMat.uniforms.uDayMix
             shader.vertexShader =
-              'uniform float uJellyTime;\nattribute vec2 aJellyInst;\n' + shader.vertexShader
+              'uniform float uJellyTime;\nuniform vec4 uBellSpec;\nattribute vec3 aJellyInst;\nattribute vec4 aJellyDyn;\nvarying vec3 vJellyWPos;\nvarying float vJellyDepth;\nvarying float vJellyTier;\n' +
+              shader.vertexShader
             shader.vertexShader = shader.vertexShader.replace(
               '#include <begin_vertex>',
               [
                 '#include <begin_vertex>',
-                'float jPh = uJellyTime * (1.75 * aJellyInst.y) + aJellyInst.x;',
-                'float jPulse = 0.5 + 0.5 * sin(jPh);',
-                'float jBell = smoothstep(-0.35, 0.35, position.y);',
-                'float jTail = smoothstep(0.05, -0.85, position.y);',
-                'float jRad = 1.0 + (jPulse - 0.5) * 0.26 * jBell;',
-                'transformed.xz *= jRad;',
-                'transformed.y += (0.5 - jPulse) * 0.14 * jBell;',
-                'float jWave = sin(jPh * 1.15 - position.y * 5.2 + position.x * 2.4) * 0.095 * jTail;',
-                'transformed.x += jWave;',
-                'transformed.z += cos(jPh * 0.95 - position.y * 4.8 + position.z * 2.2) * 0.075 * jTail;',
+                'vJellyTier = aJellyInst.z;',
+                // 由狀態機驅動：x=bellContract, y=tailLag(慣性延遲), z=surge(推進速度), w=restCalm(滑行休息)
+                'float bell = aJellyDyn.x;',
+                'float tailLag = aJellyDyn.y;',
+                'float surge = aJellyDyn.z;',
+                'float restCalm = aJellyDyn.w;',
+                // 傘蓋：由傘頂(bH=1)向傘緣(bH=0)傳遞的彈性收縮波；休息時(bell=0)維持自然張傘
+                'float bH = clamp((position.y - uBellSpec.x) / max(0.1, uBellSpec.y - uBellSpec.x), 0.0, 1.0);',
+                'float bellWave = mix(mix(bell, tailLag, 0.45), bell, bH);',
+                'float jBell = smoothstep(uBellSpec.x - 0.12, uBellSpec.x + 0.12, position.y);',
+                'float marginW = sin(clamp(1.0 - bH, 0.0, 1.0) * 2.2) * (1.0 - smoothstep(0.78, 1.0, bH));',
+                'float radScale = 1.0 - bellWave * 0.36 * marginW * jBell;',
+                'transformed.xz *= radScale;',
+                'transformed.y += bellWave * 0.12 * jBell * (0.35 + 0.65 * bH);',
+                // 觸腳：純被動流體二次運動（無主動肌肉）
+                'float jTail = smoothstep(uBellSpec.x + 0.08, uBellSpec.x - 0.14, position.y);',
+                'float tDist = clamp((uBellSpec.x - position.y) / max(0.35, uBellSpec.x + 0.95), 0.0, 1.0);',
+                'float tRadLen = length(position.xz);',
+                'vec2 tRadDir = tRadLen > 0.001 ? (position.xz / tRadLen) : vec2(1.0, 0.0);',
+                'float tAng = atan(position.z, position.x);',
+                // 1) 噴射收縮推動時：被動拉直並向中軸收束成流線拖尾
+                'float tPinch = clamp(bell * 0.65 + surge * 0.45, 0.0, 1.0);',
+                'transformed.y -= tPinch * (0.32 * uBellSpec.w) * pow(tDist, 1.1) * jTail;',
+                'transformed.xz -= tRadDir * (tPinch * (0.24 * uBellSpec.w) * pow(tDist, 1.15) * jTail);',
+                // 2) 回彈減速與滑行休息時：慣性追上並柔和向外綻開成漂浮網
+                'float tBloom = clamp((tailLag - bell) * 1.35 + restCalm * 0.42, 0.0, 1.0);',
+                'transformed.xz += tRadDir * (tBloom * (0.26 * uBellSpec.w) * pow(tDist, 1.25) * jTail);',
+                // 3) 極輕柔失重洋流擺動（不亂甩）
+                'float slowPh = uJellyTime * 0.85 + aJellyInst.x - tDist * 3.6 + tAng * 1.6;',
+                'vec2 tTanDir = vec2(-tRadDir.y, tRadDir.x);',
+                'float swayAmp = (0.075 + 0.055 * tailLag) * uBellSpec.w * pow(tDist, 1.45) * jTail;',
+                'transformed.xz += tRadDir * (sin(slowPh) * swayAmp * 0.68) + tTanDir * (cos(slowPh * 0.88) * swayAmp * 0.62);',
+              ].join('\n')
+            )
+            shader.vertexShader = shader.vertexShader.replace(
+              '#include <worldpos_vertex>',
+              [
+                '#include <worldpos_vertex>',
+                'vec4 jWp4 = vec4(transformed, 1.0);',
+                '#ifdef USE_INSTANCING',
+                'jWp4 = instanceMatrix * jWp4;',
+                '#endif',
+                'jWp4 = modelMatrix * jWp4;',
+                'vJellyWPos = jWp4.xyz;',
+                'vJellyDepth = clamp((length(jWp4.xz) - 13.72) / 1.46, 0.0, 1.0);',
+              ].join('\n')
+            )
+            shader.fragmentShader =
+              'uniform float uJellyTime;\nuniform vec3 uSunDir;\nuniform vec3 uCausticCol;\nuniform float uCausticStr;\nuniform float uDayMix;\nvarying vec3 vJellyWPos;\nvarying float vJellyDepth;\nvarying float vJellyTier;\n' +
+              shader.fragmentShader
+            shader.fragmentShader = shader.fragmentShader.replace(
+              '#include <emissivemap_fragment>',
+              [
+                '#include <emissivemap_fragment>',
+                'float jc1 = sin(vJellyWPos.x * 3.1 + vJellyWPos.z * 1.9 + uJellyTime * 1.35 + sin(vJellyWPos.y * 2.4 - uJellyTime * 0.85));',
+                'float jc2 = sin(vJellyWPos.x * 2.2 - vJellyWPos.z * 2.8 - uJellyTime * 1.1 + cos(vJellyWPos.y * 3.1 + uJellyTime * 0.72));',
+                'float jc = pow(clamp(1.0 - abs(jc1 + jc2) * 0.5, 0.0, 1.0), 3.6);',
+                'float jcSun = clamp(0.45 + 0.55 * dot(normalize(vec3(0.0, 1.0, 0.0)), normalize(uSunDir + vec3(0.0, 0.25, 0.0))), 0.35, 1.0);',
+                'totalEmissiveRadiance += uCausticCol * jc * (0.28 * jcSun * clamp(uCausticStr, 0.35, 1.25)) * (1.0 - vJellyTier * 0.45);',
+              ].join('\n')
+            )
+            shader.fragmentShader = shader.fragmentShader.replace(
+              '#include <dithering_fragment>',
+              [
+                'float dFac = vJellyTier < 0.0 ? clamp(vJellyDepth * 1.05, 0.0, 1.0) : clamp(vJellyDepth * 0.65 + vJellyTier * 0.45, 0.0, 1.0);',
+                'float jLuma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));',
+                'gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(jLuma), dFac * 0.45);',
+                'vec3 jFogCol = mix(vec3(0.008, 0.056, 0.195), vec3(0.018, 0.115, 0.275), clamp(uDayMix, 0.0, 1.0));',
+                'gl_FragColor.rgb = mix(gl_FragColor.rgb, jFogCol, dFac * 0.76);',
+                'gl_FragColor.a *= mix(1.0, 0.40, dFac);',
+                '#include <dithering_fragment>',
               ].join('\n')
             )
           }
-          mt.customProgramCacheKey = () => 'jelly_inst_pulse_v2_' + kind
+          mt.customProgramCacheKey = () => 'jelly_inst_bio_v7_' + kind
           mt.needsUpdate = true
           const im = new THREE.InstancedMesh(geo, mt, specs.length)
           im.frustumCulled = false
+          im.renderOrder = 2
           const items = []
           for (let i = 0; i < specs.length; i++) {
             const sp = specs[i]
             const baseTh = JWALL_THETA_START + sp.frac * JWALL_THETA_LEN
             const baseR = JWALL_R_FRONT + sp.rOff
             const s = asset.normScale * sp.sc * 1.45
-            items.push({ baseTh, baseR, baseY: sp.y, ph: sp.ph, spd: sp.spd, scale: s })
+            // 初始約 35% 在拍打推進、65% 在張傘滑行休息
+            const startPulse = (i * 7 + (kind === 'pink' ? 2 : kind === 'box' ? 5 : 0)) % 10 < 3.5
+            const initBell = startPulse ? 0.45 : 0.0
+            const initLag = startPulse ? 0.22 : 0.06
+            const initVel = startPulse ? 0.16 : 0.03
+            dynData[i * 4] = initBell
+            dynData[i * 4 + 1] = initLag
+            dynData[i * 4 + 2] = Math.min(1, initVel * 2.2)
+            dynData[i * 4 + 3] = startPulse ? 0.0 : 1.0
+            items.push({
+              homeTh: baseTh,
+              homeR: baseR,
+              homeY: sp.y,
+              curTh: baseTh,
+              curR: baseR,
+              curY: sp.y,
+              headingTh: (sp.dir || 1) * (0.008 + Math.random() * 0.012),
+              headingY: 0.22 + Math.random() * 0.18,
+              mode: startPulse ? 'pulse' : 'glide',
+              pulsesLeft: startPulse ? 1 + (i % 3) : 0,
+              pulseT: startPulse ? Math.random() * 0.8 : 0,
+              timer: startPulse ? 0 : 1.0 + Math.random() * 4.5,
+              bell: initBell,
+              tailLag: initLag,
+              surgeVel: initVel,
+              aimX: 0,
+              aimZ: 0,
+              ph: sp.ph,
+              spd: sp.spd,
+              dir: sp.dir || 1,
+              scale: s,
+              depthRover: Boolean(sp.depthRover),
+              roverFreq: sp.roverFreq || 0.22,
+              roverPhase: sp.roverPhase || 0,
+            })
             tmpObj.position.set(Math.sin(baseTh) * baseR, sp.y, Math.cos(baseTh) * baseR)
             tmpObj.rotation.set(0, baseTh + Math.PI, 0)
             tmpObj.scale.setScalar(s)
             tmpObj.updateMatrix()
             im.setMatrixAt(i, tmpObj.matrix)
           }
+          dynAttr.needsUpdate = true
           im.instanceMatrix.needsUpdate = true
           jellyWallGroup.add(im)
-          jellyInstBatches.push({ im, items })
+          jellyInstBatches.push({ im, items, dynAttr })
         }
       } catch {}
     })()
@@ -3679,6 +4082,137 @@ export const AQUARIUM_HALL_JS = String.raw`
     bIM.renderOrder = 3
     poseidonCenterGroup.add(bIM)
 
+    // ── 障礙避讓佈點求解器（避免氣泡柱、海葵、海星與珊瑚／陶罐／礁石穿模） ──
+    function findClearReefSpot(prefAng, prefR, footprintR, extraList) {
+      const angOffsets = [0, 0.08, -0.08, 0.16, -0.16, 0.25, -0.25, 0.36, -0.36, 0.50, -0.50, 0.68, -0.68, 0.90, -0.90]
+      const rCandidates = [prefR, prefR + 0.25, prefR - 0.25, 2.95, 2.55, 2.15, 3.18]
+      const rMin = 1.82 + footprintR * 0.5
+      const rMax = RING_R_OUT - footprintR - 0.18
+      let bestX = Math.cos(prefAng) * Math.max(rMin, Math.min(rMax, prefR))
+      let bestZ = Math.sin(prefAng) * Math.max(rMin, Math.min(rMax, prefR))
+      let bestClear = -1e9
+      for (let ri = 0; ri < rCandidates.length; ri++) {
+        const rr = rCandidates[ri]
+        if (rr < rMin || rr > rMax) continue
+        for (let ai = 0; ai < angOffsets.length; ai++) {
+          const aa = prefAng + angOffsets[ai]
+          const cx = Math.cos(aa) * rr
+          const cz = Math.sin(aa) * rr
+          let minClear = 1e9
+          let ok = true
+          for (let oi = 0; oi < ringObstacles.length; oi++) {
+            const ob = ringObstacles[oi]
+            if (ob.kind === 'poseidon_base' || ob.kind === 'poseidon_legs') continue
+            const clear = Math.hypot(cx - ob.x, cz - ob.z) - (ob.r + footprintR + 0.14)
+            if (clear < minClear) minClear = clear
+            if (clear < 0) ok = false
+          }
+          if (extraList) {
+            for (let ei = 0; ei < extraList.length; ei++) {
+              const ex = extraList[ei]
+              const clear = Math.hypot(cx - ex.x, cz - ex.z) - (ex.r + footprintR + 0.16)
+              if (clear < minClear) minClear = clear
+              if (clear < 0) ok = false
+            }
+          }
+          if (ok) return { x: cx, z: cz }
+          if (minClear > bestClear) {
+            bestClear = minClear
+            bestX = cx
+            bestZ = cz
+          }
+        }
+      }
+      return { x: bestX, z: bestZ }
+    }
+
+    // ── 主大缸 3 道綿密細緻氣泡柱（左前 / 後中 / 右前，單一 GPU Draw Call） ──
+    const placedMegaCols = []
+    const megaColOrigins = [
+      { ang: 2.28, r: 2.68 },
+      { ang: -Math.PI * 0.5, r: 2.68 },
+      { ang: 0.86, r: 2.68 },
+    ].map((c) => {
+      const p = findClearReefSpot(c.ang, c.r, 0.14, placedMegaCols)
+      placedMegaCols.push({ x: p.x, z: p.z, r: 0.14 })
+      return p
+    })
+    const MCOL_COUNT = 720
+    const mColPos = new Float32Array(MCOL_COUNT * 3)
+    const mColAttr = new Float32Array(MCOL_COUNT * 4)
+    const mColSpan = new Float32Array(MCOL_COUNT * 2)
+    for (let i = 0; i < MCOL_COUNT; i++) {
+      const co = megaColOrigins[i % 3]
+      const ox = co.x + (Math.random() - 0.5) * 0.08
+      const oz = co.z + (Math.random() - 0.5) * 0.08
+      const y0 = localRingFloorY(ox, oz) + 0.04
+      const yTop = TANK_Y_TOP - 0.05
+      const span = Math.max(0.5, yTop - y0)
+      mColPos[i * 3] = ox
+      mColPos[i * 3 + 1] = y0 + Math.random() * span
+      mColPos[i * 3 + 2] = oz
+      mColAttr[i * 4] = Math.random() * 6.28318
+      mColAttr[i * 4 + 1] = 0.68 + Math.random() * 0.50
+      mColAttr[i * 4 + 2] = 0.32 + Math.random() * 0.54
+      mColAttr[i * 4 + 3] = (Math.random() - 0.5) * 1.0
+      mColSpan[i * 2] = y0
+      mColSpan[i * 2 + 1] = span
+    }
+    const mColGeo = markShared(new THREE.BufferGeometry())
+    mColGeo.setAttribute('position', new THREE.BufferAttribute(mColPos, 3))
+    mColGeo.setAttribute('aCol', new THREE.BufferAttribute(mColAttr, 4))
+    mColGeo.setAttribute('aSpan', new THREE.BufferAttribute(mColSpan, 2))
+    const mColBubMat = new THREE.ShaderMaterial({
+      uniforms: {
+        uTime: sharedCaustics.uTime,
+        uPixelRatio: { value: Math.min(2, window.devicePixelRatio || 1) },
+      },
+      vertexShader: [
+        'uniform float uTime, uPixelRatio;',
+        'attribute vec4 aCol;',
+        'attribute vec2 aSpan;',
+        'varying float vAlpha;',
+        'void main() {',
+        '  vec3 p = position;',
+        '  float span = max(0.5, aSpan.y);',
+        '  float yRel = mod(p.y - aSpan.x + uTime * aCol.y, span);',
+        '  float hFrac = yRel / span;',
+        '  p.y = aSpan.x + yRel;',
+        '  float plume = aCol.w * (0.015 + hFrac * 0.13);',
+        '  float turbX = sin(uTime * 3.0 + aCol.x + yRel * 2.8) * (0.012 + hFrac * 0.045);',
+        '  float turbZ = cos(uTime * 2.5 + aCol.x * 1.3 + yRel * 2.4) * (0.012 + hFrac * 0.045);',
+        '  p.x += plume + turbX;',
+        '  p.z += plume * 0.6 + turbZ;',
+        '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+        '  float depth = max(1.2, -mv.z);',
+        '  float expand = 0.72 + hFrac * 0.50;',
+        '  gl_PointSize = clamp((19.0 * aCol.z * expand * uPixelRatio) / depth, 1.6, 6.0);',
+        '  float fade = smoothstep(0.0, 0.08, hFrac) * smoothstep(1.0, 0.88, hFrac);',
+        '  vAlpha = fade * (0.50 + 0.28 * sin(uTime * 4.2 + aCol.x));',
+        '  gl_Position = projectionMatrix * mv;',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'varying float vAlpha;',
+        'void main() {',
+        '  float d = length(gl_PointCoord - vec2(0.5));',
+        '  if (d > 0.5) discard;',
+        '  float core = smoothstep(0.5, 0.10, d);',
+        '  float spec = smoothstep(0.24, 0.0, length(gl_PointCoord - vec2(0.36, 0.34)));',
+        '  vec3 col = mix(vec3(0.76, 0.96, 1.0), vec3(1.0, 1.0, 1.0), spec);',
+        '  gl_FragColor = vec4(col, vAlpha * (core * 0.82 + spec * 0.92));',
+        '}',
+      ].join('\n'),
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+    const megaColBubPts = new THREE.Points(mColGeo, mColBubMat)
+    megaColBubPts.renderOrder = 4
+    poseidonCenterGroup.add(megaColBubPts)
+    let megaColRipTimer = 0
+    let megaColRipIdx = 0
+
     // ── 環缸破泡水面物理：柔和雙波峰折射毛細漣漪（遇波塞頓雕塑與三叉戟自動截斷並反射回波）＋微水珠噴濺 ──
     const HALL_RIPPLES = 42
     const hRipGeo = markShared(new THREE.PlaneGeometry(0.18, 0.18))
@@ -4024,7 +4558,7 @@ export const AQUARIUM_HALL_JS = String.raw`
         const startY = getSpeciesLayerY(preferredLayer, i)
         const startR = Math.min(RING_R_OUT - effRadius - 0.25, Math.max(2.74 + effRadius * 0.5, 2.80 + (i % 3) * 0.11))
         const pos = new THREE.Vector3(Math.cos(ang) * startR, startY, Math.sin(ang) * startR)
-        const spdInit = (0.58 + (i % 4) * 0.08) * baseSpeed
+        const spdInit = (0.30 + (i % 4) * 0.05) * baseSpeed
         const vel = new THREE.Vector3(-Math.sin(ang) * orbitDir * spdInit, 0, Math.cos(ang) * orbitDir * spdInit)
         clampRingFishPos(pos, vel, effRadius)
         const clampedRad = Math.hypot(pos.x, pos.z)
@@ -4063,6 +4597,488 @@ export const AQUARIUM_HALL_JS = String.raw`
         })
       }
     }
+
+    // ── 4b. 主大缸 3 群動態變換隊形小小魚（沙丁魚 18 + 日光燈魚 16 + 四線笛鯛 14 = 48 隻，3 個 InstancedMesh Draw Call）──
+    const MEGA_SCHOOL_SPECS = [
+      { key: 'sardine', assetId: 'wf-sardina_pilchardus', headAxis: 'x', count: 18, fishLen: 0.145, yMin: 2.02, yMax: 2.44, rMin: 1.85, rMax: 3.28, orbitDir: 1, initAng: 0.4 },
+      { key: 'tetra', assetId: 'fish-neon-tetra', headAxis: 'z', count: 16, fishLen: 0.135, yMin: 1.45, yMax: 1.98, rMin: 1.75, rMax: 3.22, orbitDir: -1, initAng: 2.5 },
+      { key: 'snapper', assetId: 'wf-lutjanus_kasmira', headAxis: 'x', count: 14, fishLen: 0.165, yMin: 1.05, yMax: 1.56, rMin: 1.85, rMax: 3.22, orbitDir: 1, initAng: 4.6 },
+    ]
+    const SCHOOL_FORMATIONS = [
+      { name: 'cloud', stretchFwd: 0.44, stretchSide: 0.36, stretchVert: 0.24, cohesionW: 1.15, alignW: 0.55 },
+      { name: 'ribbon', stretchFwd: 0.88, stretchSide: 0.18, stretchVert: 0.14, cohesionW: 1.35, alignW: 1.05 },
+      { name: 'ball', stretchFwd: 0.26, stretchSide: 0.26, stretchVert: 0.26, cohesionW: 1.65, alignW: 0.72 },
+      { name: 'fan', stretchFwd: 0.34, stretchSide: 0.62, stretchVert: 0.16, cohesionW: 1.20, alignW: 0.88 },
+    ]
+    const megaSchoolGroup = new THREE.Group()
+    poseidonCenterGroup.add(megaSchoolGroup)
+    const megaSchools = []
+    for (let si = 0; si < MEGA_SCHOOL_SPECS.length; si++) {
+      const sp = MEGA_SCHOOL_SPECS[si]
+      const midY = (sp.yMin + sp.yMax) * 0.5
+      const midR = (sp.rMin + sp.rMax) * 0.52
+      const lPos = new THREE.Vector3(Math.cos(sp.initAng) * midR, midY, Math.sin(sp.initAng) * midR)
+      const tx0 = -Math.sin(sp.initAng) * sp.orbitDir
+      const tz0 = Math.cos(sp.initAng) * sp.orbitDir
+      const lVel = new THREE.Vector3(tx0 * 0.26, 0, tz0 * 0.26)
+      const fishes = []
+      for (let fi = 0; fi < sp.count; fi++) {
+        const sTheta = Math.random() * Math.PI * 2
+        const sPhi = Math.acos(2 * Math.random() - 1)
+        const sR = 0.22 + Math.random() * 0.78
+        const fx = lPos.x + Math.sin(sPhi) * Math.cos(sTheta) * 0.35
+        const fy = Math.max(sp.yMin, Math.min(sp.yMax, lPos.y + Math.cos(sPhi) * 0.18))
+        const fz = lPos.z + Math.sin(sPhi) * Math.sin(sTheta) * 0.35
+        const fPos = new THREE.Vector3(fx, fy, fz)
+        const fVel = lVel.clone()
+        clampRingFishPos(fPos, fVel, 0.06)
+        fishes.push({
+          pos: fPos,
+          vel: fVel,
+          yaw: Math.atan2(-fVel.z, fVel.x),
+          roll: 0,
+          pitch: 0,
+          phase: Math.random() * 6.28318,
+          slotTheta: sTheta,
+          slotPhi: sPhi,
+          slotR: sR,
+          slotDrift: 0.25 + Math.random() * 0.55,
+          slotSeed: fi * 1.37 + si * 7.1,
+          scaleVar: 0.84 + Math.random() * 0.32,
+          spdVar: 0.88 + Math.random() * 0.26,
+        })
+      }
+      const f0 = SCHOOL_FORMATIONS[si % SCHOOL_FORMATIONS.length]
+      megaSchools.push({
+        spec: sp,
+        fishes,
+        ang: sp.initAng,
+        rad: midR,
+        y: midY,
+        targetRad: midR,
+        targetY: midY,
+        orbitDir: sp.orbitDir,
+        pos: lPos,
+        vel: lVel,
+        mode: si === 1 ? 'active' : 'calm',
+        modeTimer: si === 1 ? 2.4 : 4.2 + si * 1.1,
+        burstIntensity: si === 1 ? 1.0 : 0.0,
+        formIdx: si % SCHOOL_FORMATIONS.length,
+        formTimer: 5.2 + si * 1.6,
+        formCur: {
+          stretchFwd: f0.stretchFwd,
+          stretchSide: f0.stretchSide,
+          stretchVert: f0.stretchVert,
+          cohesionW: f0.cohesionW,
+          alignW: f0.alignW,
+        },
+        mesh: null,
+        swimArr: null,
+        swimAttr: null,
+      })
+    }
+    const schoolTmpObj = new THREE.Object3D()
+    const schoolFwd = new THREE.Vector3()
+    const schoolRight = new THREE.Vector3()
+    const schoolUp = new THREE.Vector3(0, 1, 0)
+    const schoolTarget = new THREE.Vector3()
+    let schoolKtx2Loader = null
+    let schoolLoaderPromise = null
+    let schoolDisposed = false
+    function getSchoolGltfLoader() {
+      if (schoolLoaderPromise) return schoolLoaderPromise
+      schoolLoaderPromise = Promise.all([
+        import('/api/arcade/assets/jsm/loaders/GLTFLoader.js'),
+        import('/api/arcade/assets/jsm/loaders/KTX2Loader.js'),
+        import('/api/arcade/assets/jsm/libs/meshopt_decoder.module.js'),
+      ])
+        .then(([gltfMod, ktxMod, meshoptMod]) => {
+          const GLTFLoader = gltfMod.GLTFLoader || gltfMod.default
+          const KTX2Loader = ktxMod.KTX2Loader || ktxMod.default
+          const MeshoptDecoder = meshoptMod.MeshoptDecoder || meshoptMod.default
+          if (!GLTFLoader) return null
+          const loader = new GLTFLoader()
+          if (KTX2Loader && opts && opts.renderer) {
+            try {
+              schoolKtx2Loader = new KTX2Loader()
+              schoolKtx2Loader.setTranscoderPath('/api/arcade/assets/jsm/libs/basis/')
+              schoolKtx2Loader.detectSupport(opts.renderer)
+              loader.setKTX2Loader(schoolKtx2Loader)
+            } catch {}
+          }
+          if (MeshoptDecoder && typeof loader.setMeshoptDecoder === 'function') {
+            loader.setMeshoptDecoder(MeshoptDecoder)
+          }
+          return loader
+        })
+        .catch(() => null)
+      return schoolLoaderPromise
+    }
+    function loadMegaSchools() {
+      if (typeof fetch !== 'function' || typeof window === 'undefined') return
+      getSchoolGltfLoader().then((loader) => {
+        if (!loader || schoolDisposed) return
+        for (let si = 0; si < megaSchools.length; si++) {
+          const sc = megaSchools[si]
+          const sp = sc.spec
+          ;(async () => {
+            try {
+              let buf = null
+              if (shaders && typeof shaders.fetchCachedAquariumAsset === 'function') {
+                const res = await shaders.fetchCachedAquariumAsset(sp.assetId)
+                buf = res && res.buffer ? res.buffer : null
+              }
+              if (!buf) {
+                const res = await fetch('/api/arcade/assets/aquarium/' + sp.assetId)
+                if (res.ok) buf = await res.arrayBuffer()
+              }
+              if (!buf || schoolDisposed) return
+              const gltf = await new Promise((resolve, reject) => {
+                loader.parse(buf, '/api/arcade/assets/aquarium/', resolve, reject)
+              })
+              if (schoolDisposed) return
+              const root = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]))
+              if (!root) return
+              let srcMesh = null
+              root.traverse((obj) => {
+                if (!srcMesh && obj.isMesh && obj.geometry) srcMesh = obj
+              })
+              if (!srcMesh) return
+              root.updateMatrixWorld(true)
+              const geo = srcMesh.geometry.clone()
+              geo.applyMatrix4(srcMesh.matrixWorld)
+              if (sp.headAxis === 'z') geo.rotateY(Math.PI * 0.5)
+              geo.computeBoundingBox()
+              const bb = geo.boundingBox
+              const size = new THREE.Vector3()
+              const center = new THREE.Vector3()
+              bb.getSize(size)
+              bb.getCenter(center)
+              geo.translate(-center.x, -center.y, -center.z)
+              const normScale = 1.0 / Math.max(0.001, size.x)
+              geo.scale(normScale, normScale, normScale)
+              const posAttr = geo.attributes.position
+              const uArr = new Float32Array(posAttr.count)
+              for (let vi = 0; vi < posAttr.count; vi++) {
+                uArr[vi] = Math.max(0, Math.min(1, 0.5 - posAttr.getX(vi)))
+              }
+              geo.setAttribute('aFishU', new THREE.BufferAttribute(uArr, 1))
+              const swimArr = new Float32Array(sp.count * 3)
+              const swimAttr = new THREE.InstancedBufferAttribute(swimArr, 3)
+              geo.setAttribute('aSwim', swimAttr)
+
+              const srcMat = Array.isArray(srcMesh.material) ? srcMesh.material[0] : srcMesh.material
+              const mat = srcMat && typeof srcMat.clone === 'function'
+                ? srcMat.clone()
+                : new THREE.MeshStandardMaterial({ color: 0xe2e8f0 })
+              mat.roughness = Math.max(0.18, Math.min(0.44, Number.isFinite(mat.roughness) ? mat.roughness : 0.30))
+              mat.envMapIntensity = 1.45
+              if (typeof mat.onBeforeCompile === 'function') {
+                mat.customProgramCacheKey = () => 'school_fish_inst_v1_' + sp.key
+                mat.onBeforeCompile = (shader) => {
+                  shader.vertexShader = shader.vertexShader
+                    .replace(
+                      '#include <common>',
+                      '#include <common>\nattribute float aFishU;\nattribute vec3 aSwim;\n'
+                    )
+                    .replace(
+                      '#include <begin_vertex>',
+                      [
+                        '#include <begin_vertex>',
+                        'float sfU = aFishU;',
+                        'float sfEnv = pow(smoothstep(0.06, 1.0, sfU), 1.65);',
+                        'transformed.z += sin(aSwim.x - sfU * 5.2) * (0.075 * aSwim.y) * sfEnv + aSwim.z * (sfU * sfU) * 0.24;',
+                        'transformed.y += sin(aSwim.x - sfU * 4.2) * 0.010 * sfEnv;',
+                        'float sfGill = smoothstep(0.08, 0.22, sfU) * (1.0 - smoothstep(0.26, 0.42, sfU));',
+                        'transformed.z *= 1.0 + sin(aSwim.x * 0.42) * 0.018 * sfGill;',
+                      ].join('\n')
+                    )
+                }
+              }
+              mat.needsUpdate = true
+
+              const im = new THREE.InstancedMesh(geo, mat, sp.count)
+              im.frustumCulled = false
+              im.castShadow = false
+              im.receiveShadow = false
+              megaSchoolGroup.add(im)
+              sc.mesh = im
+              sc.swimArr = swimArr
+              sc.swimAttr = swimAttr
+            } catch {}
+          })()
+        }
+      })
+    }
+    loadMegaSchools()
+
+    // ── 4c. 主大缸 4 座不同品種海葵、4 隻不同品種海星與 4 隻寄生悠遊小小丑魚 ──
+    const HALL_GLB_ANEMONES = [
+      { key: 'rose', ang: 2.52, r: 2.52, scale: [0.44, 0.42, 0.44], tint: 0xf472b6, emissive: 0xc084fc, emInt: 0.26, phase: 0.0 },
+      { key: 'green', ang: 0.62, r: 2.48, scale: [0.54, 0.30, 0.54], tint: 0x4ade80, emissive: 0x2dd4bf, emInt: 0.24, phase: 1.7 },
+      { key: 'amber', ang: 1.92, r: 2.24, scale: [0.40, 0.50, 0.40], tint: 0xfbbf24, emissive: 0xf59e0b, emInt: 0.22, phase: 3.1 },
+      { key: 'crimson', ang: -0.68, r: 2.55, scale: [0.42, 0.38, 0.42], tint: 0xfb7185, emissive: 0xe11d48, emInt: 0.22, phase: 4.8 },
+    ]
+    const placedInverts = []
+    const anemoneHomes = HALL_GLB_ANEMONES.map((sp) => {
+      const footprintR = sp.scale[0] * 0.56
+      const spot = findClearReefSpot(sp.ang, sp.r, footprintR, placedInverts)
+      const ay = localRingFloorY(spot.x, spot.z) - 0.015
+      placedInverts.push({ x: spot.x, z: spot.z, r: footprintR })
+      ringObstacles.push({ kind: 'anemone_glb', x: spot.x, z: spot.z, yMin: TANK_Y_BOT, yMax: ay + sp.scale[1] * 0.94, r: footprintR })
+      return { x: spot.x, y: ay, z: spot.z, topY: ay + sp.scale[1] * 0.96, rad: sp.scale[0] * 0.55 }
+    })
+    const HALL_GLB_STARFISH = [
+      { key: 'blue_linckia', ang: 2.15, r: 2.95, scale: [0.28, 0.28, 0.28], tint: 0xffffff, emissive: 0x000000, emInt: 0.0, yaw: 0.55, tiltX: 0.05, tiltZ: -0.04 },
+      { key: 'red_fromia', ang: 0.98, r: 2.88, scale: [0.22, 0.24, 0.22], tint: 0xff5a5f, emissive: 0x991b1b, emInt: 0.10, yaw: 1.85, tiltX: -0.04, tiltZ: 0.06 },
+      { key: 'golden_chip', ang: 0.18, r: 2.82, scale: [0.30, 0.44, 0.30], tint: 0xf59e0b, emissive: 0x78350f, emInt: 0.08, yaw: 3.12, tiltX: 0.06, tiltZ: 0.03 },
+      { key: 'purple_bat', ang: -2.35, r: 2.78, scale: [0.26, 0.34, 0.26], tint: 0xc084fc, emissive: 0x6b21a8, emInt: 0.10, yaw: 4.45, tiltX: -0.05, tiltZ: -0.05 },
+    ]
+    const starfishSpots = HALL_GLB_STARFISH.map((sp) => {
+      const footprintR = sp.scale[0] * 0.56
+      const spot = findClearReefSpot(sp.ang, sp.r, footprintR, placedInverts)
+      const sy = localRingFloorY(spot.x, spot.z) + 0.012
+      placedInverts.push({ x: spot.x, z: spot.z, r: footprintR })
+      ringObstacles.push({ kind: 'starfish_glb', x: spot.x, z: spot.z, yMin: TANK_Y_BOT, yMax: sy + 0.10, r: sp.scale[0] * 0.52 })
+      return { x: spot.x, y: sy, z: spot.z }
+    })
+    const anemoneClowns = anemoneHomes.map((h, i) => ({
+      homeIdx: i,
+      pos: new THREE.Vector3(h.x + h.rad + 0.10, h.topY + 0.14, h.z),
+      vel: new THREE.Vector3(0.08, 0, -0.06),
+      yaw: 0,
+      roll: 0,
+      pitch: 0,
+      phase: i * 1.65,
+      orbitT: i * 1.57,
+      scale: 0.12 + (i % 3) * 0.007,
+      dartSeed: i * 2.31 + 0.7,
+    }))
+    let anemoneClownMesh = null
+    let anemoneClownSwimArr = null
+    let anemoneClownSwimAttr = null
+    const reefInvertGroup = new THREE.Group()
+    poseidonCenterGroup.add(reefInvertGroup)
+    function loadHallReefInvertsAndClowns() {
+      if (typeof fetch !== 'function' || typeof window === 'undefined') return
+      getSchoolGltfLoader().then((loader) => {
+        if (!loader || schoolDisposed) return
+        const loadAssetBuf = async (assetId) => {
+          let buf = null
+          if (shaders && typeof shaders.fetchCachedAquariumAsset === 'function') {
+            const res = await shaders.fetchCachedAquariumAsset(assetId)
+            buf = res && res.buffer ? res.buffer : null
+          }
+          if (!buf) {
+            const res = await fetch('/api/arcade/assets/aquarium/' + assetId)
+            if (res.ok) buf = await res.arrayBuffer()
+          }
+          return buf
+        }
+        // 1) 4 座不同品種海葵
+        ;(async () => {
+          try {
+            const buf = await loadAssetBuf('inv-sea-anemone')
+            if (!buf || schoolDisposed) return
+            const gltf = await new Promise((resolve, reject) => {
+              loader.parse(buf, '/api/arcade/assets/aquarium/', resolve, reject)
+            })
+            if (schoolDisposed) return
+            const root = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]))
+            if (!root) return
+            let srcMesh = null
+            root.traverse((obj) => {
+              if (!srcMesh && obj.isMesh && obj.geometry) srcMesh = obj
+            })
+            if (!srcMesh) return
+            root.updateMatrixWorld(true)
+            const geo = srcMesh.geometry.clone()
+            geo.applyMatrix4(srcMesh.matrixWorld)
+            geo.computeBoundingBox()
+            const bb = geo.boundingBox
+            const size = new THREE.Vector3()
+            const center = new THREE.Vector3()
+            bb.getSize(size)
+            bb.getCenter(center)
+            geo.translate(-center.x, -bb.min.y, -center.z)
+            const normScale = 1.0 / Math.max(0.001, Math.max(size.x, size.y, size.z))
+            geo.scale(normScale, normScale, normScale)
+            const srcMat = Array.isArray(srcMesh.material) ? srcMesh.material[0] : srcMesh.material
+            for (let i = 0; i < HALL_GLB_ANEMONES.length; i++) {
+              const sp = HALL_GLB_ANEMONES[i]
+              const h = anemoneHomes[i]
+              const mat =
+                srcMat && typeof srcMat.clone === 'function'
+                  ? srcMat.clone()
+                  : new THREE.MeshStandardMaterial({ color: sp.tint })
+              mat.color = new THREE.Color(sp.tint)
+              mat.emissive = new THREE.Color(sp.emissive)
+              mat.emissiveIntensity = sp.emInt
+              mat.roughness = 0.56
+              mat.envMapIntensity = 0.85
+              if (typeof mat.onBeforeCompile === 'function') {
+                mat.customProgramCacheKey = () => 'anemone_glb_sway_v1_' + i
+                const uPhaseVal = sp.phase
+                mat.onBeforeCompile = (shader) => {
+                  shader.uniforms.uTime = sharedCaustics.uTime
+                  shader.uniforms.uPhase = { value: uPhaseVal }
+                  shader.vertexShader = shader.vertexShader
+                    .replace('#include <common>', '#include <common>\nuniform float uTime;\nuniform float uPhase;\n')
+                    .replace(
+                      '#include <begin_vertex>',
+                      [
+                        '#include <begin_vertex>',
+                        'float anSway = smoothstep(0.12, 0.95, position.y);',
+                        'transformed.x += sin(uTime * 1.45 + uPhase + position.z * 3.8 + position.y * 2.2) * 0.085 * anSway;',
+                        'transformed.z += cos(uTime * 1.22 + uPhase * 1.3 + position.x * 3.6 + position.y * 2.0) * 0.075 * anSway;',
+                        'transformed.y += sin(uTime * 1.85 + uPhase + position.x * 4.0) * 0.024 * anSway;',
+                      ].join('\n'),
+                    )
+                }
+              }
+              mat.needsUpdate = true
+              const mesh = new THREE.Mesh(geo, mat)
+              mesh.position.set(h.x, h.y, h.z)
+              mesh.scale.set(sp.scale[0], sp.scale[1], sp.scale[2])
+              mesh.rotation.y = i * 1.6 + 0.3
+              mesh.castShadow = false
+              mesh.receiveShadow = true
+              reefInvertGroup.add(mesh)
+            }
+          } catch {}
+        })()
+        // 2) 4 隻不同品種海星
+        ;(async () => {
+          try {
+            const buf = await loadAssetBuf('inv-blue-linckia-starfish')
+            if (!buf || schoolDisposed) return
+            const gltf = await new Promise((resolve, reject) => {
+              loader.parse(buf, '/api/arcade/assets/aquarium/', resolve, reject)
+            })
+            if (schoolDisposed) return
+            const root = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]))
+            if (!root) return
+            let srcMesh = null
+            root.traverse((obj) => {
+              if (!srcMesh && obj.isMesh && obj.geometry) srcMesh = obj
+            })
+            if (!srcMesh) return
+            root.updateMatrixWorld(true)
+            const geo = srcMesh.geometry.clone()
+            geo.applyMatrix4(srcMesh.matrixWorld)
+            geo.computeBoundingBox()
+            const bb = geo.boundingBox
+            const size = new THREE.Vector3()
+            const center = new THREE.Vector3()
+            bb.getSize(size)
+            bb.getCenter(center)
+            geo.translate(-center.x, -bb.min.y, -center.z)
+            const normScale = 1.0 / Math.max(0.001, Math.max(size.x, size.z))
+            geo.scale(normScale, normScale, normScale)
+            const srcMat = Array.isArray(srcMesh.material) ? srcMesh.material[0] : srcMesh.material
+            for (let i = 0; i < HALL_GLB_STARFISH.length; i++) {
+              const sp = HALL_GLB_STARFISH[i]
+              const sx = starfishSpots[i].x
+              const sy = starfishSpots[i].y
+              const sz = starfishSpots[i].z
+              const mat =
+                srcMat && typeof srcMat.clone === 'function'
+                  ? srcMat.clone()
+                  : new THREE.MeshStandardMaterial({ color: sp.tint })
+              mat.color = new THREE.Color(sp.tint)
+              if (sp.emInt > 0) {
+                mat.emissive = new THREE.Color(sp.emissive)
+                mat.emissiveIntensity = sp.emInt
+              }
+              mat.roughness = 0.72
+              mat.envMapIntensity = 0.78
+              mat.needsUpdate = true
+              const mesh = new THREE.Mesh(geo, mat)
+              mesh.position.set(sx, sy, sz)
+              mesh.scale.set(sp.scale[0], sp.scale[1], sp.scale[2])
+              mesh.rotation.set(sp.tiltX, sp.yaw, sp.tiltZ)
+              mesh.castShadow = false
+              mesh.receiveShadow = true
+              reefInvertGroup.add(mesh)
+            }
+          } catch {}
+        })()
+        // 3) 4 隻寄生海葵的小小小丑魚（單一 InstancedMesh Draw Call）
+        ;(async () => {
+          try {
+            const buf = await loadAssetBuf('fish-clownfish')
+            if (!buf || schoolDisposed) return
+            const gltf = await new Promise((resolve, reject) => {
+              loader.parse(buf, '/api/arcade/assets/aquarium/', resolve, reject)
+            })
+            if (schoolDisposed) return
+            const root = gltf && (gltf.scene || (gltf.scenes && gltf.scenes[0]))
+            if (!root) return
+            let srcMesh = null
+            root.traverse((obj) => {
+              if (!srcMesh && obj.isMesh && obj.geometry) srcMesh = obj
+            })
+            if (!srcMesh) return
+            root.updateMatrixWorld(true)
+            const geo = srcMesh.geometry.clone()
+            geo.applyMatrix4(srcMesh.matrixWorld)
+            geo.rotateY(Math.PI * 0.5)
+            geo.computeBoundingBox()
+            const bb = geo.boundingBox
+            const size = new THREE.Vector3()
+            const center = new THREE.Vector3()
+            bb.getSize(size)
+            bb.getCenter(center)
+            geo.translate(-center.x, -center.y, -center.z)
+            const normScale = 1.0 / Math.max(0.001, size.x)
+            geo.scale(normScale, normScale, normScale)
+            const posAttr = geo.attributes.position
+            const uArr = new Float32Array(posAttr.count)
+            for (let vi = 0; vi < posAttr.count; vi++) {
+              uArr[vi] = Math.max(0, Math.min(1, 0.5 - posAttr.getX(vi)))
+            }
+            geo.setAttribute('aFishU', new THREE.BufferAttribute(uArr, 1))
+            const swimArr = new Float32Array(anemoneClowns.length * 3)
+            const swimAttr = new THREE.InstancedBufferAttribute(swimArr, 3)
+            geo.setAttribute('aSwim', swimAttr)
+            const srcMat = Array.isArray(srcMesh.material) ? srcMesh.material[0] : srcMesh.material
+            const mat =
+              srcMat && typeof srcMat.clone === 'function'
+                ? srcMat.clone()
+                : new THREE.MeshStandardMaterial({ color: 0xf97316 })
+            mat.roughness = 0.30
+            mat.envMapIntensity = 1.35
+            if (typeof mat.onBeforeCompile === 'function') {
+              mat.customProgramCacheKey = () => 'anemone_clown_inst_v1'
+              mat.onBeforeCompile = (shader) => {
+                shader.vertexShader = shader.vertexShader
+                  .replace('#include <common>', '#include <common>\nattribute float aFishU;\nattribute vec3 aSwim;\n')
+                  .replace(
+                    '#include <begin_vertex>',
+                    [
+                      '#include <begin_vertex>',
+                      'float acU = aFishU;',
+                      'float acEnv = pow(smoothstep(0.08, 1.0, acU), 1.65);',
+                      'transformed.z += sin(aSwim.x - acU * 5.0) * (0.072 * aSwim.y) * acEnv + aSwim.z * (acU * acU) * 0.22;',
+                      'transformed.y += sin(aSwim.x - acU * 4.0) * 0.008 * acEnv;',
+                    ].join('\n'),
+                  )
+              }
+            }
+            mat.needsUpdate = true
+            const im = new THREE.InstancedMesh(geo, mat, anemoneClowns.length)
+            im.frustumCulled = false
+            im.castShadow = false
+            im.receiveShadow = false
+            reefInvertGroup.add(im)
+            anemoneClownMesh = im
+            anemoneClownSwimArr = swimArr
+            anemoneClownSwimAttr = swimAttr
+          } catch {}
+        })()
+      })
+    }
+    loadHallReefInvertsAndClowns()
 
     // ── 5. 外圈 8 座巴洛克三段式大理石展台＋微縮 3D 超白玻璃水草缸（PED_R = 9.2m，偏移 PI/8 留出正前宮殿走道）──
     const PED_COUNT = 8
@@ -4270,8 +5286,77 @@ export const AQUARIUM_HALL_JS = String.raw`
     const miniLedPostGeo = markShared(new THREE.CylinderGeometry(0.012, 0.014, 0.11, 8))
     const miniLedGlowGeo = markShared(new THREE.PlaneGeometry(miniW - 0.22, 0.042))
     const miniCrestGeo = markShared(new THREE.OctahedronGeometry(0.085, 0))
-
+    const miniAirStoneGeo = markShared(new THREE.CylinderGeometry(0.042, 0.048, 0.018, 12))
+    const miniAirStoneMat = markShared(
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.85, metalness: 0.12 }),
+    )
     const MINI_BOT_Y = 1.35
+    // 每個個人小魚缸共用的小而綿密氣泡柱（180 顆＝主大缸單柱 240 顆少 25%，單一 GPU Draw Call）
+    const MINI_COL_COUNT = 180
+    const miniColSpan = Math.max(0.3, miniH - 0.22)
+    const miniColY0 = MINI_BOT_Y + 0.12
+    const miniColPos = new Float32Array(MINI_COL_COUNT * 3)
+    const miniColAttr = new Float32Array(MINI_COL_COUNT * 4)
+    for (let i = 0; i < MINI_COL_COUNT; i++) {
+      miniColPos[i * 3] = 0.50 + (Math.random() - 0.5) * 0.04
+      miniColPos[i * 3 + 1] = miniColY0 + Math.random() * miniColSpan
+      miniColPos[i * 3 + 2] = -0.22 + (Math.random() - 0.5) * 0.04
+      miniColAttr[i * 4] = Math.random() * 6.28318
+      miniColAttr[i * 4 + 1] = 0.42 + Math.random() * 0.32
+      miniColAttr[i * 4 + 2] = 0.26 + Math.random() * 0.44
+      miniColAttr[i * 4 + 3] = (Math.random() - 0.5) * 1.0
+    }
+    const miniColGeo = markShared(new THREE.BufferGeometry())
+    miniColGeo.setAttribute('position', new THREE.BufferAttribute(miniColPos, 3))
+    miniColGeo.setAttribute('aCol', new THREE.BufferAttribute(miniColAttr, 4))
+    const miniColBubMat = markShared(
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: sharedCaustics.uTime,
+          uYBot: { value: miniColY0 },
+          uH: { value: miniColSpan },
+          uPixelRatio: { value: Math.min(2, window.devicePixelRatio || 1) },
+        },
+        vertexShader: [
+          'uniform float uTime, uYBot, uH, uPixelRatio;',
+          'attribute vec4 aCol;',
+          'varying float vAlpha;',
+          'void main() {',
+          '  vec3 p = position;',
+          '  float span = max(0.3, uH);',
+          '  float yRel = mod(p.y - uYBot + uTime * aCol.y, span);',
+          '  float hFrac = yRel / span;',
+          '  p.y = uYBot + yRel;',
+          '  float plume = aCol.w * (0.008 + hFrac * 0.055);',
+          '  float turbX = sin(uTime * 3.2 + aCol.x + yRel * 5.0) * (0.008 + hFrac * 0.025);',
+          '  float turbZ = cos(uTime * 2.7 + aCol.x * 1.3 + yRel * 4.4) * (0.008 + hFrac * 0.025);',
+          '  p.x += plume + turbX;',
+          '  p.z += plume * 0.6 + turbZ;',
+          '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
+          '  float depth = max(1.0, -mv.z);',
+          '  float expand = 0.72 + hFrac * 0.45;',
+          '  gl_PointSize = clamp((13.5 * aCol.z * expand * uPixelRatio) / depth, 1.3, 4.5);',
+          '  float fade = smoothstep(0.0, 0.08, hFrac) * smoothstep(1.0, 0.88, hFrac);',
+          '  vAlpha = fade * (0.48 + 0.28 * sin(uTime * 4.4 + aCol.x));',
+          '  gl_Position = projectionMatrix * mv;',
+          '}',
+        ].join('\n'),
+        fragmentShader: [
+          'varying float vAlpha;',
+          'void main() {',
+          '  float d = length(gl_PointCoord - vec2(0.5));',
+          '  if (d > 0.5) discard;',
+          '  float core = smoothstep(0.5, 0.10, d);',
+          '  float spec = smoothstep(0.24, 0.0, length(gl_PointCoord - vec2(0.36, 0.34)));',
+          '  vec3 col = mix(vec3(0.76, 0.96, 1.0), vec3(1.0, 1.0, 1.0), spec);',
+          '  gl_FragColor = vec4(col, vAlpha * (core * 0.80 + spec * 0.90));',
+          '}',
+        ].join('\n'),
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      }),
+    )
     const miniLocalObstacles = [
       { x: -0.34, yMin: MINI_BOT_Y, yMax: MINI_BOT_Y + 0.36, z: -0.10, r: 0.22 },
       { x: 0.32, yMin: MINI_BOT_Y, yMax: MINI_BOT_Y + 0.28, z: -0.06, r: 0.17 },
@@ -4353,6 +5438,14 @@ export const AQUARIUM_HALL_JS = String.raw`
         leafR.rotation.set(0.12, -ang, -0.08)
         pg.add(leafR)
       }
+
+      // 微縮陶瓷氣泡石與小而綿密氣泡柱（renderOrder = 5，位於玻璃箱內）
+      const airStone = new THREE.Mesh(miniAirStoneGeo, miniAirStoneMat)
+      airStone.position.set(0.50, miniBotY + 0.11, -0.22)
+      pg.add(airStone)
+      const miniBubPts = new THREE.Points(miniColGeo, miniColBubMat)
+      miniBubPts.renderOrder = 5
+      pg.add(miniBubPts)
 
       // 微縮水面與博物館黃銅纖細後置燈軌（雙細柱穩固支撐於後方玻璃緣）
       const miniWater = new THREE.Mesh(miniWaterGeo, miniWaterMat)
@@ -4899,6 +5992,23 @@ export const AQUARIUM_HALL_JS = String.raw`
     const pState = { x: 0, z: 7.0, rot: Math.PI, target: null, walkPhase: 0 }
     const keys = { w: 0, a: 0, s: 0, d: 0 }
     let ringInspectMode = false
+    let jellyInspectMode = false
+    const jellyCam = {
+      theta: Math.PI,
+      targetTheta: Math.PI,
+      y: 5.4,
+      targetY: 5.4,
+      dist: 3.2,
+      targetDist: 3.2,
+      lookYaw: 0,
+      targetLookYaw: 0,
+      pitch: 0,
+      targetPitch: 0,
+    }
+    const camPosCur = new THREE.Vector3(0, 4.6, 14.0)
+    const camLookCur = new THREE.Vector3(0, 3.35, 0)
+    const camPosTgt = new THREE.Vector3()
+    const camLookTgt = new THREE.Vector3()
     const camState = { yaw: 0, pitch: 0.16, dist: 14.2, targetYaw: 0, targetPitch: 0.16, targetDist: 14.2, lookY: 3.35, targetLookY: 3.35 }
     let wsSyncAcc = 0
     const walkRipple = new THREE.Mesh(
@@ -4939,6 +6049,10 @@ export const AQUARIUM_HALL_JS = String.raw`
     const hallRay = new THREE.Raycaster()
     const hallNdc = new THREE.Vector2()
     let dragging = false, moved = 0, lastX = 0, lastY = 0
+    let lastHoverMs = 0
+    function setCursor(c) {
+      if (domCanvas && domCanvas.style.cursor !== c) domCanvas.style.cursor = c
+    }
     const tmpProj = new THREE.Vector3()
     const tmpVec = new THREE.Vector3()
     const DOWN_VEC = new THREE.Vector3(0, -1, 0)
@@ -4947,6 +6061,7 @@ export const AQUARIUM_HALL_JS = String.raw`
       keys.w = 0; keys.a = 0; keys.s = 0; keys.d = 0
       dragging = false
       moved = 0
+      setCursor('grab')
     }
 
     function setKeyState(e, down) {
@@ -4957,9 +6072,24 @@ export const AQUARIUM_HALL_JS = String.raw`
       if (k === 'd' || k === 'arrowright') keys.d = down ? 1 : 0
     }
 
+    function syncInspectButtons() {
+      if (typeof document === 'undefined') return
+      const jellyBtn = document.getElementById('aq-hall-jelly-btn')
+      const ringBtn = document.getElementById('aq-hall-ring-btn')
+      if (jellyBtn) {
+        jellyBtn.textContent = jellyInspectMode ? '← 退出水母牆' : '🪼 觀賞水母牆'
+        jellyBtn.classList.toggle('pri', jellyInspectMode)
+      }
+      if (ringBtn) {
+        ringBtn.textContent = ringInspectMode ? '← 退出大缸' : '🔍 觀賞波塞頓大缸'
+        ringBtn.classList.toggle('pri', !jellyInspectMode)
+      }
+    }
+
     function setRingInspect(on) {
       ringInspectMode = Boolean(on)
       if (ringInspectMode) {
+        jellyInspectMode = false
         const bayStep = Math.PI / 4
         const bayPhase = ((camState.targetYaw % bayStep) + bayStep) % bayStep
         if (Math.abs(bayPhase - Math.PI / 8) < 0.14) {
@@ -4974,11 +6104,45 @@ export const AQUARIUM_HALL_JS = String.raw`
         camState.targetPitch = 0.16
         camState.targetLookY = 3.35
       }
+      syncInspectButtons()
+    }
+
+    function setJellyInspect(on, hitPoint) {
+      jellyInspectMode = Boolean(on)
+      if (jellyInspectMode) {
+        ringInspectMode = false
+        if (hitPoint && typeof hitPoint.x === 'number' && typeof hitPoint.z === 'number') {
+          let th = Math.atan2(hitPoint.x, hitPoint.z)
+          if (th < 0) th += Math.PI * 2
+          jellyCam.targetTheta = Math.max(JWALL_THETA_START + 0.10, Math.min(JWALL_THETA_START + JWALL_THETA_LEN - 0.10, th))
+          jellyCam.targetY = Math.max(1.8, Math.min(5.8, hitPoint.y || 3.9))
+        } else {
+          jellyCam.targetTheta = Math.PI
+          jellyCam.targetY = 5.4
+        }
+        jellyCam.targetDist = 3.2
+        jellyCam.targetLookYaw = 0
+        jellyCam.targetPitch = 0
+        onToast('🪼 近景觀賞冷光水母牆中（拖曳抓移瀏覽・滾輪貼近玻璃・按 Esc 或移動退出）')
+      } else {
+        camState.targetDist = 14.2
+        camState.targetPitch = 0.16
+        camState.targetLookY = 3.35
+      }
+      syncInspectButtons()
     }
 
     const onWindowKeyDown = (e) => {
       if (!isHallActive()) return
-      if (e.key === 'Escape' && ringInspectMode) { setRingInspect(false); return }
+      if (e.key === 'Escape' && (ringInspectMode || jellyInspectMode)) {
+        if (jellyInspectMode) setJellyInspect(false)
+        else setRingInspect(false)
+        return
+      }
+      const k = (e.key || '').toLowerCase()
+      if (jellyInspectMode && (k === 'w' || k === 'a' || k === 's' || k === 'd' || k.startsWith('arrow'))) {
+        setJellyInspect(false)
+      }
       setKeyState(e, true)
     }
     const onWindowKeyUp = (e) => {
@@ -4991,18 +6155,52 @@ export const AQUARIUM_HALL_JS = String.raw`
     const onPointerDown = (e) => {
       if (!isHallActive()) return
       dragging = true; moved = 0; lastX = e.clientX; lastY = e.clientY
+      setCursor('grabbing')
     }
     const onWindowPointerMove = (e) => {
-      if (!dragging || !isHallActive()) return
+      if (!isHallActive()) return
+      if (!dragging) {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
+        if (domCanvas && now - lastHoverMs >= 80) {
+          lastHoverMs = now
+          const rect = domCanvas.getBoundingClientRect()
+          if (rect.width && rect.height && e.clientX >= rect.left && e.clientX <= rect.right && e.clientY >= rect.top && e.clientY <= rect.bottom) {
+            hallNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1
+            hallNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1
+            hallRay.setFromCamera(hallNdc, hallCam)
+            let isHover = false
+            const pHits = hallRay.intersectObjects(pedHitMeshes, false)
+            if (pHits.length && pHits[0].object.userData.memberTank) isHover = true
+            else if (portalHitMesh && hallRay.intersectObject(portalHitMesh, false).length) isHover = true
+            else if (!ringInspectMode && hallRay.intersectObject(waterWall, false).length) isHover = true
+            else if (!jellyInspectMode && jGlassMesh && hallRay.intersectObject(jGlassMesh, false).length) isHover = true
+            setCursor(isHover ? 'pointer' : 'grab')
+          }
+        }
+        return
+      }
+      setCursor('grabbing')
       const dx = e.clientX - lastX, dy = e.clientY - lastY
       moved += Math.hypot(dx, dy)
       lastX = e.clientX; lastY = e.clientY
+      if (jellyInspectMode) {
+        // 直覺抓取拖曳：向右拖將牆面往右拉、向下拖仰望上方水面／向下壓低視角
+        jellyCam.targetTheta = Math.max(
+          JWALL_THETA_START + 0.10,
+          Math.min(JWALL_THETA_START + JWALL_THETA_LEN - 0.10, jellyCam.targetTheta + dx * 0.0024)
+        )
+        jellyCam.targetLookYaw = Math.max(-0.28, Math.min(0.28, jellyCam.targetLookYaw - dx * 0.0012))
+        jellyCam.targetPitch = Math.max(-0.38, Math.min(0.42, jellyCam.targetPitch + dy * 0.0022))
+        jellyCam.targetY = Math.max(1.8, Math.min(5.8, jellyCam.targetY + dy * 0.006))
+        return
+      }
       camState.targetYaw -= dx * 0.005
       camState.targetPitch = Math.max(0.06, Math.min(0.62, camState.targetPitch + dy * 0.004))
     }
     const onWindowPointerUp = (e) => {
       if (!dragging || !isHallActive()) return
       dragging = false
+      setCursor('grab')
       if (moved >= 7 || !domCanvas) return
       const rect = domCanvas.getBoundingClientRect()
       if (!rect.width || !rect.height) return
@@ -5012,9 +6210,11 @@ export const AQUARIUM_HALL_JS = String.raw`
       const pHits = hallRay.intersectObjects(pedHitMeshes, false)
       const portalHits = portalHitMesh ? hallRay.intersectObject(portalHitMesh, false) : []
       const tankHits = hallRay.intersectObject(waterWall, false)
+      const jellyHits = jGlassMesh ? hallRay.intersectObject(jGlassMesh, false) : []
       const pHit = pHits.length && pHits[0].object.userData.memberTank ? pHits[0] : null
       const exitHit = portalHits.length ? portalHits[0] : null
       const tHit = tankHits.length ? tankHits[0] : null
+      const jHit = jellyHits.length ? jellyHits[0] : null
       if (exitHit && (!pHit || exitHit.distance <= pHit.distance) && (!tHit || exitHit.distance <= tHit.distance)) {
         onExitToIsland()
         return
@@ -5023,7 +6223,7 @@ export const AQUARIUM_HALL_JS = String.raw`
         onOpenPersonalTank(pHit.object.userData.memberTank)
         return
       }
-      if (tHit) {
+      if (tHit && (!jHit || tHit.distance <= jHit.distance)) {
         if (!ringInspectMode) {
           setRingInspect(true)
         } else {
@@ -5032,8 +6232,13 @@ export const AQUARIUM_HALL_JS = String.raw`
         }
         return
       }
+      if (jHit) {
+        setJellyInspect(true, jHit.point)
+        return
+      }
       const fHits = hallRay.intersectObject(floorMesh, false)
       if (fHits.length) {
+        if (jellyInspectMode) setJellyInspect(false)
         const safe = clampHallPos(fHits[0].point.x, fHits[0].point.z)
         pState.target = safe
         walkRipple.position.set(safe.x, 0.03, safe.z)
@@ -5044,10 +6249,15 @@ export const AQUARIUM_HALL_JS = String.raw`
     const onWindowPointerCancel = () => {
       if (!isHallActive()) return
       dragging = false
+      setCursor('grab')
     }
     const onCanvasWheel = (e) => {
       if (!isHallActive()) return
       e.preventDefault()
+      if (jellyInspectMode) {
+        jellyCam.targetDist = Math.max(1.35, Math.min(6.5, jellyCam.targetDist + e.deltaY * 0.006))
+        return
+      }
       const minD = ringInspectMode ? 3.95 : 5.8
       camState.targetDist = Math.max(minD, Math.min(14.8, camState.targetDist + e.deltaY * 0.008))
     }
@@ -5131,6 +6341,7 @@ export const AQUARIUM_HALL_JS = String.raw`
       oculusSkyMat.uniforms.uNight.value = nightWeight
       jellyBackMat.uniforms.uDayMix.value = Math.max(0, Math.min(1, 1.0 - nightWeight))
       jFloorMat.uniforms.uDayMix.value = Math.max(0, Math.min(1, 1.0 - nightWeight))
+      jHallFloorSpillMat.uniforms.uDayMix.value = Math.max(0, Math.min(1, 1.0 - nightWeight))
 
       // 同步透明玻璃穹頂外的 360° 天空球色溫
       if (dominant === 'night') {
@@ -5276,39 +6487,98 @@ export const AQUARIUM_HALL_JS = String.raw`
       for (let jb = 0; jb < jellyInstBatches.length; jb++) {
         const batch = jellyInstBatches[jb]
         const items = batch.items
+        const dynArr = batch.dynAttr ? batch.dynAttr.array : null
+        const bellEase = 1 - Math.exp(-stepDt * 10.0)
+        const lagEase = 1 - Math.exp(-stepDt * 2.4)
+        const oriEase = 1 - Math.exp(-stepDt * 3.2)
+        const glideDrag = Math.exp(-stepDt * 1.15)
         for (let ji = 0; ji < items.length; ji++) {
           const jr = items[ji]
-          const jPh = wrappedTime * (1.75 * jr.spd) + jr.ph
-          // 噴射收縮推動＋滑行減速（非死板正弦直上直下）
-          const surge = 0.5 + 0.5 * Math.sin(jPh - 0.55)
-          const tSlow = wrappedTime * (0.14 + (jr.spd - 0.8) * 0.09) + jr.ph * 1.37
-          const tCross = wrappedTime * (0.09 + (jr.spd - 0.8) * 0.06) + jr.ph * 2.13
-          // 寬幅李薩如（Lissajous）曲線弧形漫遊（水平＋斜向起伏＋前後層次）
-          const thOff = Math.sin(tSlow) * 0.088 + Math.sin(tCross * 1.7 + jr.ph) * 0.028
-          const jDriftTh = Math.max(
-            JWALL_THETA_START + 0.03,
-            Math.min(JWALL_THETA_START + JWALL_THETA_LEN - 0.03, jr.baseTh + thOff)
-          )
-          // 水平瞬時速度切線 → 用來驅動身體傾斜與轉向
-          const vTh =
-            Math.cos(tSlow) * 0.088 * (0.14 + (jr.spd - 0.8) * 0.09) +
-            Math.cos(tCross * 1.7 + jr.ph) * 0.028 * 1.7 * (0.09 + (jr.spd - 0.8) * 0.06)
-          const rOff = Math.sin(tCross * 1.15) * 0.24
-          const curR = Math.max(JWALL_R_FRONT + 0.28, Math.min(JWALL_R_BACK - 0.28, jr.baseR + rOff))
-          const yWander = Math.sin(tSlow * 0.82 + 1.1) * 0.52 + Math.cos(tCross * 1.3) * 0.26
-          const yPulse = (surge - 0.5) * 0.19
-          const curY = Math.max(JWALL_Y_BOT + 0.42, Math.min(JWALL_Y_TOP - 0.42, jr.baseY + yWander + yPulse))
-          tmpObj.position.set(Math.sin(jDriftTh) * curR, curY, Math.cos(jDriftTh) * curR)
-          // 自然斜姿：隨橫向漂移方向微傾，搭配前後輕俯仰
-          const bankZ = Math.max(-0.42, Math.min(0.42, -vTh * 18.0 + Math.sin(jPh * 0.42) * 0.10))
-          const pitchX = Math.cos(tCross * 1.15) * 0.22 + (surge - 0.5) * 0.08
-          const yawY = jDriftTh + Math.PI + Math.sin(tSlow * 0.7) * 0.48
-          tmpObj.rotation.set(pitchX, yawY, bankZ)
-          tmpObj.scale.setScalar(jr.scale)
+          let targetBell = 0
+          if (jr.mode === 'pulse') {
+            jr.pulseT += stepDt * (0.62 * jr.spd)
+            if (jr.pulseT < 0.36) {
+              const pNorm = jr.pulseT / 0.36
+              const snap = Math.sin(pNorm * Math.PI * 0.5)
+              targetBell = snap * snap
+              jr.surgeVel = Math.min(0.42, jr.surgeVel + stepDt * 0.85 * snap)
+            } else if (jr.pulseT < 1.0) {
+              const rNorm = (jr.pulseT - 0.36) / 0.64
+              targetBell = Math.pow(1 - rNorm, 1.55)
+              jr.surgeVel *= Math.exp(-stepDt * 0.65)
+            } else {
+              jr.pulsesLeft -= 1
+              if (jr.pulsesLeft > 0) {
+                jr.pulseT = 0
+              } else {
+                jr.mode = 'glide'
+                jr.timer = 2.4 + Math.random() * 3.8
+                jr.pulseT = 0
+                targetBell = 0
+              }
+            }
+          } else {
+            jr.timer -= stepDt
+            jr.surgeVel *= glideDrag
+            // 滑行休息時柔和微沉，接近缸底或時間到再啟動下一次推進
+            jr.curY -= 0.028 * stepDt
+            if (jr.timer <= 0 || jr.curY < JWALL_Y_BOT + 0.65) {
+              jr.mode = 'pulse'
+              jr.pulsesLeft = 1 + Math.floor(Math.random() * 3)
+              jr.pulseT = 0
+              // 溫柔引導回各自聚落區域，避免長期分散或貼牆
+              const dTh = jr.homeTh - jr.curTh
+              const dY = jr.homeY - jr.curY
+              jr.headingTh = dTh * 0.14 + jr.dir * 0.008 + (Math.random() - 0.5) * 0.014
+              jr.headingY = Math.max(0.08, Math.min(0.45, 0.22 + dY * 0.18 + (Math.random() - 0.5) * 0.08))
+            }
+          }
+
+          // 推進與緩慢洋流漂移（含隨機 50 隻前景 ↔ 背景緩慢深度漫遊）
+          jr.curTh += jr.headingTh * (0.28 + jr.surgeVel * 4.2) * stepDt
+          jr.curTh += Math.sin(wrappedTime * 0.11 + jr.ph) * 0.0028 * stepDt
+          jr.curY += (jr.headingY * jr.surgeVel) * stepDt
+          let curScale = jr.scale
+          if (jr.depthRover) {
+            const rFrac = 0.5 + 0.5 * Math.sin(wrappedTime * jr.roverFreq + jr.roverPhase)
+            jr.curR = JWALL_R_FRONT + 0.24 + rFrac * (JWALL_R_BACK - JWALL_R_FRONT - 0.48)
+            curScale = jr.scale * (1.16 - rFrac * 0.46)
+          } else {
+            jr.curR += (jr.homeR - jr.curR) * stepDt * 0.15 + Math.cos(wrappedTime * 0.09 + jr.ph * 1.3) * 0.015 * stepDt
+          }
+
+          jr.curTh = Math.max(JWALL_THETA_START + 0.04, Math.min(JWALL_THETA_START + JWALL_THETA_LEN - 0.04, jr.curTh))
+          jr.curR = Math.max(JWALL_R_FRONT + 0.24, Math.min(JWALL_R_BACK - 0.24, jr.curR))
+          jr.curY = Math.max(JWALL_Y_BOT + 0.45, Math.min(JWALL_Y_TOP - 0.48, jr.curY))
+
+          // 傘蓋與觸腳真實慣性延遲
+          jr.bell += (targetBell - jr.bell) * bellEase
+          jr.tailLag += (jr.bell - jr.tailLag) * lagEase
+
+          const sTh = Math.sin(jr.curTh), cTh = Math.cos(jr.curTh)
+          tmpObj.position.set(sTh * jr.curR, jr.curY, cTh * jr.curR)
+
+          // 推進時微傾朝前進方向，滑行休息時柔和回正
+          const leanAmt = jr.mode === 'pulse' ? Math.min(1, 0.45 + jr.surgeVel * 1.8) : 0.22
+          const tgtAimX = Math.max(-0.42, Math.min(0.42, -sTh * jr.headingTh * 14.0 * leanAmt))
+          const tgtAimZ = Math.max(-0.42, Math.min(0.42, -cTh * jr.headingTh * 14.0 * leanAmt))
+          jr.aimX += (tgtAimX - jr.aimX) * oriEase
+          jr.aimZ += (tgtAimZ - jr.aimZ) * oriEase
+          const yawY = jr.curTh + Math.PI + Math.sin(wrappedTime * 0.12 + jr.ph) * 0.26
+          tmpObj.rotation.set(jr.aimX, yawY, jr.aimZ)
+          tmpObj.scale.setScalar(curScale)
           tmpObj.updateMatrix()
           batch.im.setMatrixAt(ji, tmpObj.matrix)
+
+          if (dynArr) {
+            dynArr[ji * 4] = jr.bell
+            dynArr[ji * 4 + 1] = jr.tailLag
+            dynArr[ji * 4 + 2] = Math.min(1, jr.surgeVel * 2.2)
+            dynArr[ji * 4 + 3] = jr.mode === 'glide' ? 1.0 : 0.0
+          }
         }
         batch.im.instanceMatrix.needsUpdate = true
+        if (batch.dynAttr) batch.dynAttr.needsUpdate = true
       }
 
       if (timeSync && typeof timeSync.step === 'function') {
@@ -5398,6 +6668,20 @@ export const AQUARIUM_HALL_JS = String.raw`
       }
       bIM.instanceMatrix.needsUpdate = true
 
+      if (ringWaveSim && typeof ringWaveSim.disturb === 'function') {
+        megaColRipTimer += stepDt
+        if (megaColRipTimer >= 0.18) {
+          megaColRipTimer = 0
+          const co = megaColOrigins[megaColRipIdx % megaColOrigins.length]
+          megaColRipIdx = (megaColRipIdx + 1) % megaColOrigins.length
+          ringWaveSim.disturb(
+            co.x + (Math.random() - 0.5) * 0.12,
+            co.z + (Math.random() - 0.5) * 0.12,
+            0.20,
+            0.16,
+          )
+        }
+      }
       if (ringWaveSim && typeof ringWaveSim.step === 'function') {
         ringWaveSim.step(stepDt)
       }
@@ -5538,14 +6822,14 @@ export const AQUARIUM_HALL_JS = String.raw`
 
         // 2. 切線環流巡航（含停游／衝滑 Burst-and-Glide 呼吸節奏）+ 半徑帶與物種泳層維持
         if (!foraging) {
-          const burstWave = Math.sin(wrappedTime * 0.88 + rf.wanderSeed * 2.1)
-          const burst = burstWave > 0.15 ? 0.35 + 0.65 * Math.pow((burstWave - 0.15) / 0.85, 1.35) : 0.12
-          const cruiseTargetSpd = (0.34 + 0.48 * burst) * rf.baseSpeed
-          const wanderRad = rf.preferredRad + Math.sin(wrappedTime * 0.35 + rf.wanderSeed * 1.7) * 0.28
-          const targetY = rf.targetLayerY + Math.sin(wrappedTime * 0.65 + rf.wanderSeed) * 0.14 + Math.sin(wrappedTime * 1.85 + rf.wanderSeed) * 0.032
-          ax += (tx * cruiseTargetSpd - rf.vel.x) * 1.45 + (wanderRad - rNow) * rx * 0.75
-          az += (tz * cruiseTargetSpd - rf.vel.z) * 1.45 + (wanderRad - rNow) * rz * 0.75
-          ay += (targetY - py) * 1.45
+          const burstWave = Math.sin(wrappedTime * 0.46 + rf.wanderSeed * 2.1)
+          const burst = burstWave > 0.38 ? 0.25 + 0.75 * Math.pow((burstWave - 0.38) / 0.62, 1.5) : 0.06
+          const cruiseTargetSpd = (0.16 + 0.28 * burst) * rf.baseSpeed
+          const wanderRad = rf.preferredRad + Math.sin(wrappedTime * 0.20 + rf.wanderSeed * 1.7) * 0.26
+          const targetY = rf.targetLayerY + Math.sin(wrappedTime * 0.36 + rf.wanderSeed) * 0.13 + Math.sin(wrappedTime * 1.05 + rf.wanderSeed) * 0.025
+          ax += (tx * cruiseTargetSpd - rf.vel.x) * 1.05 + (wanderRad - rNow) * rx * 0.55
+          az += (tz * cruiseTargetSpd - rf.vel.z) * 1.05 + (wanderRad - rNow) * rz * 0.55
+          ay += (targetY - py) * 1.05
         }
         // 近水面魚隻真實攪動 2D 淺水波尾跡
         if (ringWaveSim && rf.pos.y > TANK_Y_TOP - 0.38) {
@@ -5666,16 +6950,16 @@ export const AQUARIUM_HALL_JS = String.raw`
         const desiredVy = (rf.vel.y + ay * stepDt) * (1 - Math.min(0.4, stepDt * 0.8))
         const desiredVz = rf.vel.z + az * stepDt
         const desiredYaw = Math.atan2(-desiredVz, desiredVx)
-        const maxTurn = (foraging ? 4.8 : 3.2) * stepDt
+        const maxTurn = (foraging ? 3.8 : 2.1) * stepDt
         const dYaw = Math.max(-maxTurn, Math.min(maxTurn, wrapAngleDelta(desiredYaw - prevYaw)))
         const nextYaw = prevYaw + dYaw
         const horizSpd = Math.hypot(desiredVx, desiredVz)
         rf.vel.x = Math.cos(nextYaw) * horizSpd
         rf.vel.z = -Math.sin(nextYaw) * horizSpd
-        rf.vel.y = Math.max(-0.65, Math.min(0.65, desiredVy))
+        rf.vel.y = Math.max(-0.42, Math.min(0.42, desiredVy))
 
-        const minSpd = 0.28 * rf.baseSpeed
-        const maxSpd = (foraging ? 1.52 : 1.05) * rf.baseSpeed
+        const minSpd = 0.12 * rf.baseSpeed
+        const maxSpd = (foraging ? 1.15 : 0.58) * rf.baseSpeed
         const spd = Math.hypot(rf.vel.x, rf.vel.y, rf.vel.z) || 0.01
         if (spd > maxSpd) rf.vel.multiplyScalar(maxSpd / spd)
         else if (spd < minSpd) rf.vel.multiplyScalar(minSpd / spd)
@@ -5697,9 +6981,208 @@ export const AQUARIUM_HALL_JS = String.raw`
         rf.pitch += (targetPitch - rf.pitch) * oriDamp
         rf.group.rotation.set(rf.roll, rf.yaw, rf.pitch)
 
-        rf.phase = (rf.phase + stepDt * (6.2 + finalSpd * 5.2)) % 628.3185
-        const swimAmp = Math.min(1.85, 0.64 + finalSpd * 0.62 + Math.abs(turnRate) * 0.08)
+        rf.phase = (rf.phase + stepDt * (3.6 + finalSpd * 4.4)) % 628.3185
+        const swimAmp = Math.min(1.55, 0.44 + finalSpd * 0.65 + Math.abs(turnRate) * 0.07)
         syncFishFinsAndUniforms(rf, swimAmp)
+      }
+
+      // 3 群動態變換隊形小小魚（間歇性積極衝刺 / 悠閒懸停 + 變形陣列 + Boids + S 彎與 C 彎游姿）
+      for (let si = 0; si < megaSchools.length; si++) {
+        const sc = megaSchools[si]
+        const sp = sc.spec
+        sc.modeTimer -= stepDt
+        if (sc.modeTimer <= 0) {
+          if (sc.mode === 'calm') {
+            sc.mode = 'active'
+            sc.modeTimer = 2.2 + Math.random() * 2.0
+            if (Math.random() < 0.28) sc.orbitDir = -sc.orbitDir
+            sc.targetRad = sp.rMin + Math.random() * (sp.rMax - sp.rMin)
+            sc.targetY = sp.yMin + Math.random() * (sp.yMax - sp.yMin)
+          } else {
+            sc.mode = 'calm'
+            sc.modeTimer = 4.0 + Math.random() * 3.5
+            sc.targetRad = Math.max(sp.rMin, Math.min(sp.rMax, sc.rad + (Math.random() - 0.5) * 0.5))
+            sc.targetY = Math.max(sp.yMin, Math.min(sp.yMax, sc.y + (Math.random() - 0.5) * 0.22))
+          }
+        }
+        const targetBurst = sc.mode === 'active' ? 1.0 : 0.0
+        sc.burstIntensity += (targetBurst - sc.burstIntensity) * (1 - Math.exp(-stepDt * 2.2))
+
+        sc.formTimer -= stepDt
+        if (sc.formTimer <= 0) {
+          sc.formTimer = 5.0 + Math.random() * 4.0
+          if (sc.mode === 'active') {
+            sc.formIdx = Math.random() < 0.62 ? 1 : 2
+          } else {
+            sc.formIdx = Math.random() < 0.55 ? 0 : 3
+          }
+        }
+        const ft = SCHOOL_FORMATIONS[sc.formIdx]
+        const fDamp = 1 - Math.exp(-stepDt * 0.85)
+        sc.formCur.stretchFwd += (ft.stretchFwd - sc.formCur.stretchFwd) * fDamp
+        sc.formCur.stretchSide += (ft.stretchSide - sc.formCur.stretchSide) * fDamp
+        sc.formCur.stretchVert += (ft.stretchVert - sc.formCur.stretchVert) * fDamp
+        sc.formCur.cohesionW += (ft.cohesionW - sc.formCur.cohesionW) * fDamp
+        sc.formCur.alignW += (ft.alignW - sc.formCur.alignW) * fDamp
+
+        const leaderSpd = (0.20 + sc.burstIntensity * 0.92) + Math.sin(wrappedTime * 1.4 + si * 2.3) * (0.06 + sc.burstIntensity * 0.14)
+        sc.rad += (sc.targetRad - sc.rad) * (1 - Math.exp(-stepDt * (0.45 + sc.burstIntensity * 0.9)))
+        sc.y += (sc.targetY - sc.y) * (1 - Math.exp(-stepDt * (0.55 + sc.burstIntensity * 1.0)))
+        sc.ang += (sc.orbitDir * leaderSpd * stepDt) / Math.max(1.2, sc.rad)
+        const nextLx = Math.cos(sc.ang) * sc.rad
+        const nextLz = Math.sin(sc.ang) * sc.rad
+        const nextLy = sc.y + Math.sin(wrappedTime * 0.72 + si * 1.9) * 0.06
+        sc.vel.set((nextLx - sc.pos.x) / Math.max(0.008, stepDt), (nextLy - sc.pos.y) / Math.max(0.008, stepDt), (nextLz - sc.pos.z) / Math.max(0.008, stepDt))
+        sc.pos.set(nextLx, nextLy, nextLz)
+
+        schoolFwd.copy(sc.vel)
+        if (schoolFwd.lengthSq() < 1e-5) schoolFwd.set(-Math.sin(sc.ang) * sc.orbitDir, 0, Math.cos(sc.ang) * sc.orbitDir)
+        schoolFwd.normalize()
+        schoolRight.crossVectors(schoolFwd, schoolUp)
+        if (schoolRight.lengthSq() < 1e-5) schoolRight.set(1, 0, 0)
+        else schoolRight.normalize()
+
+        const fishes = sc.fishes
+        for (let fi = 0; fi < fishes.length; fi++) {
+          const sf = fishes[fi]
+          sf.slotTheta += stepDt * sf.slotDrift * (0.65 + sc.burstIntensity * 0.9)
+          const sinPhi = Math.sin(sf.slotPhi)
+          const offF = Math.cos(sf.slotTheta) * sinPhi * sf.slotR * sc.formCur.stretchFwd
+          const offS = Math.sin(sf.slotTheta) * sinPhi * sf.slotR * sc.formCur.stretchSide
+          const offV = (Math.cos(sf.slotPhi) + Math.sin(wrappedTime * 0.9 + sf.slotSeed) * 0.25) * sf.slotR * sc.formCur.stretchVert
+          schoolTarget.copy(sc.pos)
+            .addScaledVector(schoolFwd, offF)
+            .addScaledVector(schoolRight, offS)
+          schoolTarget.y += offV
+
+          let ax = (schoolTarget.x - sf.pos.x) * (1.55 * sc.formCur.cohesionW)
+          let ay = (schoolTarget.y - sf.pos.y) * (1.85 * sc.formCur.cohesionW)
+          let az = (schoolTarget.z - sf.pos.z) * (1.55 * sc.formCur.cohesionW)
+
+          let sepX = 0, sepY = 0, sepZ = 0
+          let aliX = 0, aliY = 0, aliZ = 0, aliCnt = 0
+          for (let j = 0; j < fishes.length; j++) {
+            if (j === fi) continue
+            const o = fishes[j]
+            const dx = sf.pos.x - o.pos.x
+            const dy = sf.pos.y - o.pos.y
+            const dz = sf.pos.z - o.pos.z
+            const dSq = dx * dx + dy * dy + dz * dz
+            if (dSq < 1e-6 || dSq > 0.36) continue
+            const d = Math.sqrt(dSq)
+            if (d < 0.13) {
+              const w = (0.13 - d) / 0.13
+              const inv = 1 / d
+              sepX += dx * inv * w * 2.8
+              sepY += dy * inv * w * 2.0
+              sepZ += dz * inv * w * 2.8
+            }
+            if (d < 0.52) {
+              aliX += o.vel.x; aliY += o.vel.y; aliZ += o.vel.z
+              aliCnt++
+            }
+          }
+          ax += sepX; ay += sepY; az += sepZ
+          if (aliCnt > 0) {
+            const aw = sc.formCur.alignW * (0.85 + sc.burstIntensity * 0.9)
+            ax += (aliX / aliCnt - sf.vel.x) * aw
+            ay += (aliY / aliCnt - sf.vel.y) * (aw * 0.6)
+            az += (aliZ / aliCnt - sf.vel.z) * aw
+          } else {
+            ax += (sc.vel.x - sf.vel.x) * 0.9
+            az += (sc.vel.z - sf.vel.z) * 0.9
+          }
+
+          sf.vel.x += ax * stepDt
+          sf.vel.y += ay * stepDt
+          sf.vel.z += az * stepDt
+          const maxSpd = (0.36 + sc.burstIntensity * 1.15) * sf.spdVar
+          const minSpd = 0.14 * sf.spdVar
+          const curS = Math.hypot(sf.vel.x, sf.vel.y, sf.vel.z) || 0.01
+          if (curS > maxSpd) sf.vel.multiplyScalar(maxSpd / curS)
+          else if (curS < minSpd) sf.vel.multiplyScalar(minSpd / curS)
+
+          sf.pos.addScaledVector(sf.vel, stepDt)
+          clampRingFishPos(sf.pos, sf.vel, 0.06)
+
+          const vYaw = Math.atan2(-sf.vel.z, sf.vel.x)
+          const dYaw = Math.max(-7.5 * stepDt, Math.min(7.5 * stepDt, wrapAngleDelta(vYaw - sf.yaw)))
+          sf.yaw += dYaw
+          const turnRate = dYaw / Math.max(0.008, stepDt)
+          const fSpd = Math.hypot(sf.vel.x, sf.vel.y, sf.vel.z)
+          const tRoll = Math.max(-0.42, Math.min(0.42, -turnRate * 0.16))
+          const tPitch = Math.max(-0.42, Math.min(0.42, Math.atan2(sf.vel.y, Math.max(0.08, Math.hypot(sf.vel.x, sf.vel.z)))))
+          const sDamp = 1 - Math.exp(-stepDt * 10.5)
+          sf.roll += (tRoll - sf.roll) * sDamp
+          sf.pitch += (tPitch - sf.pitch) * sDamp
+          sf.phase = (sf.phase + stepDt * (5.5 + fSpd * 11.5)) % 628.3185
+
+          if (sc.mesh) {
+            schoolTmpObj.position.copy(sf.pos)
+            schoolTmpObj.rotation.set(sf.roll, sf.yaw, sf.pitch, 'YZX')
+            schoolTmpObj.scale.setScalar(sp.fishLen * sf.scaleVar)
+            schoolTmpObj.updateMatrix()
+            sc.mesh.setMatrixAt(fi, schoolTmpObj.matrix)
+            const sAmp = Math.min(1.85, 0.55 + fSpd * 1.1 + sc.burstIntensity * 0.35)
+            const tBend = Math.max(-0.85, Math.min(0.85, turnRate * 0.22))
+            sc.swimArr[fi * 3] = sf.phase
+            sc.swimArr[fi * 3 + 1] = sAmp
+            sc.swimArr[fi * 3 + 2] = tBend
+          }
+        }
+        if (sc.mesh) {
+          sc.mesh.instanceMatrix.needsUpdate = true
+          sc.swimAttr.needsUpdate = true
+        }
+      }
+
+      // 4 隻小小丑魚在各自海葵觸手旁俏皮 8 字悠遊（偶爾探頭衝出再鑽回）
+      if (anemoneClownMesh) {
+        for (let ci = 0; ci < anemoneClowns.length; ci++) {
+          const cf = anemoneClowns[ci]
+          const home = anemoneHomes[cf.homeIdx]
+          const dart = Math.max(0, Math.sin(wrappedTime * 0.52 + cf.dartSeed))
+          cf.orbitT += stepDt * (0.68 + dart * 0.55)
+          const rOrbit = home.rad * 0.85 + 0.12 + 0.12 * Math.sin(cf.orbitT * 0.7 + cf.dartSeed) + dart * 0.16
+          const tx = home.x + Math.cos(cf.orbitT) * rOrbit
+          const tz = home.z + Math.sin(cf.orbitT * 2.0) * rOrbit * 0.65
+          const ty = home.topY + 0.08 + 0.12 * Math.sin(cf.orbitT * 1.4 + cf.dartSeed) + dart * 0.14
+          const ax = (tx - cf.pos.x) * 3.2
+          const ay = (ty - cf.pos.y) * 3.4
+          const az = (tz - cf.pos.z) * 3.2
+          cf.vel.x += ax * stepDt
+          cf.vel.y += ay * stepDt
+          cf.vel.z += az * stepDt
+          const damping = 1 - Math.min(0.45, stepDt * 2.8)
+          cf.vel.multiplyScalar(damping)
+          const spd = Math.hypot(cf.vel.x, cf.vel.y, cf.vel.z) || 0.01
+          if (spd > 0.55) cf.vel.multiplyScalar(0.55 / spd)
+          cf.pos.addScaledVector(cf.vel, stepDt)
+          clampRingFishPos(cf.pos, cf.vel, 0.05)
+
+          const vYaw = Math.atan2(-cf.vel.z, cf.vel.x)
+          const dYaw = Math.max(-6.5 * stepDt, Math.min(6.5 * stepDt, wrapAngleDelta(vYaw - cf.yaw)))
+          cf.yaw += dYaw
+          const turnRate = dYaw / Math.max(0.008, stepDt)
+          const fSpd = Math.hypot(cf.vel.x, cf.vel.y, cf.vel.z)
+          const tRoll = Math.max(-0.34, Math.min(0.34, -turnRate * 0.13))
+          const tPitch = Math.max(-0.38, Math.min(0.38, Math.atan2(cf.vel.y, Math.max(0.06, Math.hypot(cf.vel.x, cf.vel.z)))))
+          const cDamp = 1 - Math.exp(-stepDt * 10.0)
+          cf.roll += (tRoll - cf.roll) * cDamp
+          cf.pitch += (tPitch - cf.pitch) * cDamp
+          cf.phase = (cf.phase + stepDt * (7.2 + fSpd * 10.5)) % 628.3185
+
+          schoolTmpObj.position.copy(cf.pos)
+          schoolTmpObj.rotation.set(cf.roll, cf.yaw, cf.pitch, 'YZX')
+          schoolTmpObj.scale.setScalar(cf.scale)
+          schoolTmpObj.updateMatrix()
+          anemoneClownMesh.setMatrixAt(ci, schoolTmpObj.matrix)
+          anemoneClownSwimArr[ci * 3] = cf.phase
+          anemoneClownSwimArr[ci * 3 + 1] = Math.min(1.6, 0.65 + fSpd * 1.4)
+          anemoneClownSwimArr[ci * 3 + 2] = Math.max(-0.75, Math.min(0.75, turnRate * 0.18))
+        }
+        anemoneClownMesh.instanceMatrix.needsUpdate = true
+        anemoneClownSwimAttr.needsUpdate = true
       }
 
       // 個人小魚缸內迷你魚群（pg 局部空間避障游動 + 側傾 + 擺尾耦合）
@@ -5841,26 +7324,49 @@ export const AQUARIUM_HALL_JS = String.raw`
         if (rippleT > 0.65) walkRipple.visible = false
       }
 
-      // 攝影機平滑環繞波塞頓中央大廳（完整收納波塞頓三叉戟＋環缸＋外圈展台）
+      // 攝影機平滑環繞波塞頓中央大廳，或平滑滑軌至水母牆中／近景觀賞
       const damp = Math.min(1, dt * 6.5)
-      camState.yaw += (camState.targetYaw - camState.yaw) * damp
-      camState.pitch += (camState.targetPitch - camState.pitch) * damp
-      camState.dist += (camState.targetDist - camState.dist) * damp
-      const lookY = camState.lookY + (camState.targetLookY - camState.lookY) * damp
-      camState.lookY = lookY
-      hallCam.position.set(
-        Math.sin(camState.yaw) * Math.cos(camState.pitch) * camState.dist,
-        Math.sin(camState.pitch) * camState.dist + (ringInspectMode ? 1.55 : 2.35),
-        Math.cos(camState.yaw) * Math.cos(camState.pitch) * camState.dist
-      )
-      hallCam.lookAt(0, lookY, 0)
+      if (jellyInspectMode) {
+        jellyCam.theta += (jellyCam.targetTheta - jellyCam.theta) * damp
+        jellyCam.y += (jellyCam.targetY - jellyCam.y) * damp
+        jellyCam.dist += (jellyCam.targetDist - jellyCam.dist) * damp
+        jellyCam.targetLookYaw *= Math.pow(0.28, dt)
+        jellyCam.lookYaw += (jellyCam.targetLookYaw - jellyCam.lookYaw) * damp
+        jellyCam.pitch += (jellyCam.targetPitch - jellyCam.pitch) * damp
+        const jLookR = JWALL_R_FRONT + 0.55
+        const jCamR = Math.max(5.8, JWALL_R_FRONT - jellyCam.dist)
+        camPosTgt.set(Math.sin(jellyCam.theta) * jCamR, jellyCam.y, Math.cos(jellyCam.theta) * jCamR)
+        const lookTh = jellyCam.theta + jellyCam.lookYaw
+        const lookDist = Math.max(1.2, jLookR - jCamR)
+        const lookYOff = Math.tan(jellyCam.pitch) * lookDist
+        camLookTgt.set(Math.sin(lookTh) * jLookR, Math.max(0.55, Math.min(7.85, jellyCam.y + lookYOff)), Math.cos(lookTh) * jLookR)
+      } else {
+        camState.yaw += (camState.targetYaw - camState.yaw) * damp
+        camState.pitch += (camState.targetPitch - camState.pitch) * damp
+        camState.dist += (camState.targetDist - camState.dist) * damp
+        const lookY = camState.lookY + (camState.targetLookY - camState.lookY) * damp
+        camState.lookY = lookY
+        camPosTgt.set(
+          Math.sin(camState.yaw) * Math.cos(camState.pitch) * camState.dist,
+          Math.sin(camState.pitch) * camState.dist + (ringInspectMode ? 1.55 : 2.35),
+          Math.cos(camState.yaw) * Math.cos(camState.pitch) * camState.dist
+        )
+        camLookTgt.set(0, lookY, 0)
+      }
+      camPosCur.lerp(camPosTgt, damp)
+      camLookCur.lerp(camLookTgt, damp)
+      hallCam.position.copy(camPosCur)
+      hallCam.lookAt(camLookCur)
 
-      // 第三人稱鏡頭遮蔽平滑透明化：僅淡化位於鏡頭與中央魚缸視線錐體內的前景大理石柱
+      // 第三人稱鏡頭遮蔽平滑透明化：沿鏡頭至目標點的實際視線段淡化前景大理石柱（支援中央大缸與水母牆觀賞）
       const occCamX = hallCam.position.x
       const occCamZ = hallCam.position.z
+      const segDx = camLookCur.x - occCamX
+      const segDz = camLookCur.z - occCamZ
+      const segLen = Math.hypot(segDx, segDz)
       const occCamR = Math.hypot(occCamX, occCamZ)
-      const occFx = occCamR > 0.01 ? -occCamX / occCamR : 0
-      const occFz = occCamR > 0.01 ? -occCamZ / occCamR : -1
+      const occFx = segLen > 0.01 ? segDx / segLen : (occCamR > 0.01 ? -occCamX / occCamR : 0)
+      const occFz = segLen > 0.01 ? segDz / segLen : (occCamR > 0.01 ? -occCamZ / occCamR : -1)
       const occDamp = 1 - Math.exp(-Math.min(0.1, Math.max(0.001, dt || 0.016)) * 12)
       for (let i = 0; i < hallColumns.length; i++) {
         const col = hallColumns[i]
@@ -5870,7 +7376,10 @@ export const AQUARIUM_HALL_JS = String.raw`
         const perp = Math.abs(dx * -occFz + dz * occFx)
         const distCam = Math.hypot(dx, dz)
         let targetAlpha = 1.0
-        if (occCamR > 3.5 && along > -0.65 && along < Math.min(6.2, occCamR - 2.6)) {
+        if (jellyInspectMode && along > 0.35 && along < segLen - 0.35 && perp < 1.45) {
+          const tCol = Math.max(0, Math.min(1, (perp - 0.72) / 0.73))
+          targetAlpha = Math.min(targetAlpha, 0.12 + 0.88 * tCol * tCol * (3 - 2 * tCol))
+        } else if (!jellyInspectMode && occCamR > 3.5 && along > -0.65 && along < Math.min(6.2, occCamR - 2.6)) {
           const coneMax = Math.min(3.45, Math.max(2.35, Math.max(0, along) * 0.82 + 1.35))
           const coneInner = coneMax * 0.65
           if (perp < coneMax) {
@@ -6112,6 +7621,11 @@ export const AQUARIUM_HALL_JS = String.raw`
     }
 
     function dispose() {
+      schoolDisposed = true
+      if (schoolKtx2Loader && typeof schoolKtx2Loader.dispose === 'function') {
+        try { schoolKtx2Loader.dispose() } catch {}
+        schoolKtx2Loader = null
+      }
       clearInputs()
       if (typeof window !== 'undefined') {
         window.removeEventListener('keydown', onWindowKeyDown)
@@ -6122,6 +7636,7 @@ export const AQUARIUM_HALL_JS = String.raw`
         window.removeEventListener('pointercancel', onWindowPointerCancel)
       }
       if (domCanvas) {
+        domCanvas.style.cursor = ''
         domCanvas.removeEventListener('pointerdown', onPointerDown)
         domCanvas.removeEventListener('wheel', onCanvasWheel)
       }
@@ -6167,9 +7682,11 @@ export const AQUARIUM_HALL_JS = String.raw`
       },
       resetCamera() {
         setRingInspect(false)
+        setJellyInspect(false)
         camState.targetYaw = 0; camState.targetPitch = 0.16; camState.targetDist = 14.2
       },
       toggleRingInspect() { setRingInspect(!ringInspectMode) },
+      toggleJellyInspect() { setJellyInspect(!jellyInspectMode) },
       triggerGreeting,
       upsertRemotePlayer,
       applyTimeLighting,

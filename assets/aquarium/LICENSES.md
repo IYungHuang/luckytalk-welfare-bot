@@ -59,11 +59,13 @@ All external PBR textures in this directory are sourced from **Poly Haven** unde
 
 ## Marine Invertebrates & Reef Decor Batch 1 (`assets/aquarium/inverts/`)
 
-- **Active in Hall Jellyfish Wall (2 models, served via `/api/arcade/assets/aquarium/<assetId>`)**:
+- **Active in Hall Jellyfish Wall & Central Reef Tank (5 models, served via `/api/arcade/assets/aquarium/<assetId>`)**:
   - `inv-moon-jellyfish` → `inverts/moon_jellyfish.bin` (Moon Jellyfish, CC0 1.0, https://mint.gg/free-3d-models/moon-jellyfish)
   - `inv-pink-jellyfish` → `inverts/pink_jellyfish.bin` (Pink Jellyfish, CC0 1.0, https://mint.gg/free-3d-models/pink-jellyfish)
   - `inv-box-jellyfish` → `inverts/box_jellyfish.bin` (Box Jellyfish, CC0 1.0, https://mint.gg/free-3d-models/box-jellyfish)
-- **Staged Locally Pending Integration (12 models)**: `chambered_nautilus.bin`, `cuttlefish.bin`, `blue_ringed_octopus.bin`, `nudibranch_sea_slug.bin`, `giant_clam.bin`, `oyster_with_pearl.bin`, `queen_conch_shell.bin`, `abalone_shell.bin`, `blue_linckia_starfish.bin`, `sea_anemone.bin`, `brain_coral.bin`, `table_coral.bin`
+  - `inv-sea-anemone` → `inverts/sea_anemone.bin` (Sea Anemone, CC0 1.0, https://mint.gg/free-3d-models/sea-anemone)
+  - `inv-blue-linckia-starfish` → `inverts/blue_linckia_starfish.bin` (Blue Linckia Starfish, CC0 1.0, https://mint.gg/free-3d-models/blue-linckia-starfish)
+- **Staged Locally Pending Integration (10 models)**: `chambered_nautilus.bin`, `cuttlefish.bin`, `blue_ringed_octopus.bin`, `nudibranch_sea_slug.bin`, `giant_clam.bin`, `oyster_with_pearl.bin`, `queen_conch_shell.bin`, `abalone_shell.bin`, `brain_coral.bin`, `table_coral.bin`
 - **Total Size**: `10.51 MB` after 512px JPEG q76 texture compression (down from `23.42 MB` raw).
 - **Source**: https://github.com/mintdotgg/free-3d-models (`https://mint.gg/free-3d-models`)
 - **License**: **CC0 1.0 Universal (Public Domain)**
