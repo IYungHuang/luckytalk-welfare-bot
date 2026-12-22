@@ -17,21 +17,23 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
 
   // ── 卡牌（與 src/cloud/tugboss.ts 的 BOSS_CARDS 鏡像）──
   const CARDS = [
-    { id: 'steady', name: '疾風連斬', emoji: '⚔️', slots: 3, accuracy: 0.8, pullPerHit: 0.75, cooldownMs: 1800, cost: 0, color: '#4fc08d', short: '短冷卻快攻', desc: '3格高命中快攻，冷卻短', glb: 'card_steady.glb' },
-    { id: 'power', name: '全力重擊', emoji: '💥', slots: 4, accuracy: 0.65, pullPerHit: 1.05, cooldownMs: 2500, cost: 0, color: '#ff6b57', short: '高爆重擊', desc: '4格高爆發重擊，配專注極強', glb: 'card_power.glb' },
-    { id: 'smash', name: '破盾重錘', emoji: '🔨', slots: 3, accuracy: 0.75, pullPerHit: 0.85, cooldownMs: 2200, cost: 0, color: '#ffd166', short: '破盾＋打斷', desc: '≥2中擊碎護盾×1.5並打斷蓄力', glb: 'card_smash.glb' },
-    { id: 'guard', name: '守護結界', emoji: '🛡️', slots: 3, accuracy: 0.75, pullPerHit: 0.35, cooldownMs: 2000, cost: 0, color: '#5aa9e6', short: '5.5s 格擋', desc: '≥2中展開護盾完全格擋下擊', glb: 'card_guard.glb' },
-    { id: 'rally', name: '戰吼鼓舞', emoji: '🔥', slots: 4, accuracy: 0.65, pullPerHit: 0.8, cooldownMs: 2600, cost: 1, color: '#ff922b', short: '回血＋增傷', desc: '≥3中全隊回血+12、+1⚡且增傷7秒', glb: 'card_rally.glb' },
+    { id: 'steady', name: '疾風連斬', emoji: '⚔️', slots: 3, accuracy: 0.8, pullPerHit: 0.75, cost: 0, color: '#4fc08d', short: '穩定快攻', desc: '3格高命中快攻，配完美QTE超穩', glb: 'card_steady.glb' },
+    { id: 'power', name: '全力重擊', emoji: '💥', slots: 4, accuracy: 0.65, pullPerHit: 1.05, cost: 0, color: '#ff6b57', short: '高爆重擊', desc: '4格高爆發重擊，配專注與QTE極痛', glb: 'card_power.glb' },
+    { id: 'smash', name: '破盾重錘', emoji: '🔨', slots: 3, accuracy: 0.75, pullPerHit: 0.85, cost: 0, color: '#ffd166', short: '破盾×1.5', desc: '≥2中擊碎Boss護盾並造成1.5×傷害', glb: 'card_smash.glb' },
+    { id: 'guard', name: '守護姿態', emoji: '🛡️', slots: 3, accuracy: 0.75, pullPerHit: 0.35, cost: 0, color: '#5aa9e6', short: '放寬格擋', desc: '≥2中大幅放寬格擋判定且減傷50%', glb: 'card_guard.glb' },
+    { id: 'rally', name: '遠征戰吼', emoji: '🔥', slots: 4, accuracy: 0.65, pullPerHit: 0.8, cost: 1, color: '#ff922b', short: '回血＋增傷', desc: '≥3中回血+15、全員+1AP並增傷2回', glb: 'card_rally.glb' },
   ]
   const CARD_MAP = {}
   for (const c of CARDS) CARD_MAP[c.id] = c
   const INTENT_META = {
-    strike: { text: '橫掃蓄力', cls: 'boss-intent-banner' },
-    slam: { text: '⚠ 震地重擊', cls: 'boss-intent-banner slam' },
-    shield: { text: '🛡 岩甲護盾', cls: 'boss-intent-banner shield' },
-    rage: { text: '🔥 狂暴連擊', cls: 'boss-intent-banner rage' },
+    strike: { text: '橫掃二連', cls: 'boss-intent-banner' },
+    slam: { text: '⚠ 延遲重砸', cls: 'boss-intent-banner slam' },
+    shield: { text: '🛡 岩甲衝擊', cls: 'boss-intent-banner shield' },
+    rage: { text: '🔥 虛空三連', cls: 'boss-intent-banner rage' },
   }
   const SLAM_PENALTY = 0.2
+  const QTE_DURATION_MS = 1050
+  const QTE_TARGET_MS = 760
 
   let S = null
   let myUid = ''
@@ -44,12 +46,15 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
   let resolveFlipIdx = -1
   let resolveClashed = false
   let lastActionSeq = 0
-  let lastBossEventSeq = 0
+  let lastDefenseSeq = 0
   let villageLunge = 0
+  let heroDodgeX = 0
   let bossLunge = 0
   let slamWave = 0
   let guardFlash = 0
   let castInFlight = false
+  let qteActive = null
+  let defSession = null
   let assetsLoaded = 0
   const assetsTotal = 11
   let stage3d = null
@@ -95,7 +100,9 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     flipFocus() { tone(1046, 0.12, 0.15, 'sine', 1568); tone(1318, 0.14, 0.09, 'triangle', null, 0.025) },
     flipHit() { tone(784, 0.1, 0.12, 'triangle', 988) },
     flipMiss() { tone(155, 0.13, 0.11, 'sawtooth', 92) },
-    parry() { tone(660, 0.12, 0.16, 'triangle', 1320); tone(990, 0.2, 0.14, 'sine', 1480, 0.04) },
+    parry() { tone(740, 0.1, 0.18, 'triangle', 1480); tone(1180, 0.18, 0.14, 'sine', 1760, 0.03) },
+    dodge() { tone(420, 0.14, 0.11, 'sine', 180) },
+    windup() { tone(520, 0.12, 0.09, 'triangle', 880) },
     slam() { tone(85, 0.45, 0.25, 'sawtooth', 36); tone(58, 0.55, 0.18, 'sine', 28, 0.05) },
     clash() { tone(140, 0.2, 0.17, 'sawtooth', 62); tone(260, 0.14, 0.1, 'triangle', 100, 0.02) },
     win() { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, 0.22, 0.16, 'triangle', null, i * 0.1)) },
@@ -103,10 +110,9 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
   }
 
   function getMe() { return S && S.players ? S.players[myUid] || null : null }
-  function myCdLeftMs() {
-    const me = getMe()
-    if (!me || !me.cooldownUntil) return 0
-    return Math.max(0, me.cooldownUntil - serverNow())
+  function isMyTurnReady() {
+    if (!S || S.status !== 'playing' || S.phase !== 'player_turn' || !getMe()) return false
+    return !(S.actedUids && S.actedUids.includes(myUid)) && !castInFlight && !qteActive
   }
   function maxAllocFor(cardId) {
     const me = getMe(), meta = CARD_MAP[cardId] || CARDS[0]
@@ -115,46 +121,166 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
   }
   function effectiveAcc(meta) {
     const me = getMe()
-    const debuff = me && me.debuffUntil && me.debuffUntil > serverNow()
-    return clamp(meta.accuracy - (debuff ? SLAM_PENALTY : 0), 0.15, 0.98)
+    return clamp(meta.accuracy - (me && me.debuffTurns > 0 ? SLAM_PENALTY : 0), 0.15, 0.98)
   }
   function clampFocusAlloc() { focusAlloc = clamp(focusAlloc, 0, maxAllocFor(selectedCard)) }
 
   function selectCard(cardId, allowCastIfSame) {
-    if (!CARD_MAP[cardId]) return
+    if (!CARD_MAP[cardId] || qteActive || defSession) return
     const me = getMe(), meta = CARD_MAP[cardId]
     if (S && S.status === 'playing' && me && me.focus < meta.cost) {
-      setCallout('⚡ 專注不足，需要 ' + meta.cost + ' 點「' + meta.name + '」', 'dim')
+      setCallout('⚡ AP 不足，需要 ' + meta.cost + ' 點「' + meta.name + '」', 'dim')
       return
     }
-    if (allowCastIfSame && selectedCard === cardId && S && S.status === 'playing') {
-      castCard()
+    if (allowCastIfSame && selectedCard === cardId && isMyTurnReady()) {
+      startAttackQte()
       return
     }
     selectedCard = cardId; clampFocusAlloc(); sfx.select(); renderActionBar(); renderHtmlCards()
   }
   function changeFocus(delta) {
+    if (qteActive || defSession) return
     const next = clamp(focusAlloc + delta, 0, maxAllocFor(selectedCard))
     if (next !== focusAlloc) { focusAlloc = next; sfx.focus(delta > 0); renderActionBar() }
   }
-  function castCard() {
-    if (!S || S.status !== 'playing' || !getMe() || castInFlight || myCdLeftMs() > 0) return
-    const meta = CARD_MAP[selectedCard] || CARDS[0], me = getMe()
-    if (!me || me.focus < meta.cost) { selectedCard = 'steady'; focusAlloc = 0 }
-    clampFocusAlloc()
-    const payload = { card: selectedCard, focus: focusAlloc }
-    castInFlight = true
-    sfx.launch(); if (api.haptic) api.haptic(16, 0.3, 0.2)
+  function sendBossPayload(payload) {
     if (api.sendWs && api.isWsOpen && api.isWsOpen()) {
       api.sendWs('tugboss/beat', payload)
-      setTimeout(() => { castInFlight = false }, 220)
-    } else {
+    } else if (api.post) {
       api.post('tugboss/beat', payload).then((d) => {
         if (d && d.serverNow) serverOffsetMs = d.serverNow - Date.now()
         if (d && d.tugBoss) applyState(d.tugBoss)
-      }).catch(() => {}).then(() => { castInFlight = false; renderActionBar() })
+      }).catch(() => { castInFlight = false; renderActionBar() })
     }
+  }
+  function startAttackQte() {
+    if (!isMyTurnReady()) return
+    const meta = CARD_MAP[selectedCard] || CARDS[0], me = getMe()
+    if (!me || me.focus < meta.cost) { selectedCard = 'steady'; focusAlloc = 0 }
+    clampFocusAlloc()
+    qteActive = { card: selectedCard, focus: focusAlloc, startedAt: performance.now() }
+    sfx.launch()
+    const qw = $('boss-qte-wrap'), ql = $('boss-qte-lbl')
+    if (qw) qw.className = 'boss-qte-wrap show'
+    if (ql) ql.textContent = '⚡ 空白鍵 / 點擊！'
     renderActionBar()
+  }
+  function finishAttackQte(grade) {
+    if (!qteActive) return
+    const payload = { kind: 'attack', card: qteActive.card, focus: qteActive.focus, qte: grade }
+    qteActive = null
+    castInFlight = true
+    const qw = $('boss-qte-wrap')
+    if (qw) qw.className = 'boss-qte-wrap'
+    if (grade === 'perfect') { sfx.flipFocus(); flashQuality('PERFECT! ×1.45', 'boss-q-perfect') }
+    else if (grade === 'good') { sfx.flipHit(); flashQuality('GOOD!', 'boss-q-good') }
+    else { sfx.flipMiss(); flashQuality('MISS ×0.65', 'boss-q-miss') }
+    if (api.haptic) api.haptic(grade === 'perfect' ? 28 : 14, 0.35, 0.2)
+    sendBossPayload(payload)
+    setTimeout(() => { castInFlight = false; renderActionBar() }, 350)
+    renderActionBar()
+  }
+  function triggerAttackQteInput() {
+    if (!qteActive) return false
+    const el = performance.now() - qteActive.startedAt
+    const diff = Math.abs(el - QTE_TARGET_MS)
+    const grade = diff <= 115 ? 'perfect' : (diff <= 230 ? 'good' : 'miss')
+    finishAttackQte(grade)
+    return true
+  }
+  function startBossDefenseSession(pat) {
+    if (!pat || !pat.hitOffsetsMs || !pat.hitOffsetsMs.length) return
+    defSession = {
+      pat,
+      startedAt: performance.now(),
+      results: pat.hitOffsetsMs.map(() => null),
+      warned: pat.hitOffsetsMs.map(() => false),
+      parries: 0,
+      dodges: 0,
+      hitsTaken: 0,
+      lastInputAt: -9999,
+      sent: false,
+    }
+    const bar = $('boss-defend-bar')
+    if (bar) bar.className = 'boss-defend-bar show'
+    renderHitPips()
+    setCallout('⚠ ' + pat.name + '！看紅圈收縮按格擋 / 閃避', 'gold')
+  }
+  function renderHitPips() {
+    const el = $('boss-hit-pips'); if (!el || !defSession) return
+    let html = ''
+    for (let i = 0; i < defSession.results.length; i++) {
+      const r = defSession.results[i]
+      if (r === 'parry') html += '<span class="boss-hit-pip parry">★</span>'
+      else if (r === 'dodge') html += '<span class="boss-hit-pip dodge">✓</span>'
+      else if (r === 'hit') html += '<span class="boss-hit-pip hit">✕</span>'
+      else html += '<span class="boss-hit-pip">◯</span>'
+    }
+    el.innerHTML = html
+  }
+  function triggerDefenseInput(mode) {
+    if (!defSession || defSession.sent) return false
+    const now = performance.now()
+    if (now - defSession.lastInputAt < 260) return true
+    defSession.lastInputAt = now
+    const el = now - defSession.startedAt
+    const guardBonus = S && S.partyGuardTurns > 0 ? 45 : 0
+    const parryWin = 145 + guardBonus
+    const dodgeWin = 245 + guardBonus
+    const hits = defSession.pat.hitOffsetsMs
+    let bestIdx = -1, bestDiff = 99999
+    for (let i = 0; i < hits.length; i++) {
+      if (defSession.results[i] !== null) continue
+      const d = Math.abs(el - hits[i])
+      if (d < bestDiff) { bestDiff = d; bestIdx = i }
+    }
+    if (bestIdx === -1) return true
+    if (mode === 'parry' && bestDiff <= parryWin) {
+      defSession.results[bestIdx] = 'parry'
+      defSession.parries++
+      sfx.parry(); guardFlash = 1.0
+      flashQuality('🛡️ 格擋！+1 AP', 'boss-q-perfect')
+      if (stage3d && stage3d.onParryFx) stage3d.onParryFx()
+      renderHitPips()
+    } else if (mode === 'dodge' && bestDiff <= dodgeWin) {
+      defSession.results[bestIdx] = 'dodge'
+      defSession.dodges++
+      sfx.dodge(); heroDodgeX = (bestIdx % 2 === 0 ? 1 : -1) * 1.15
+      flashQuality('💨 閃避！', 'boss-q-good')
+      renderHitPips()
+    } else if (bestDiff <= 380) {
+      // 按太早/失誤 → 記為受擊
+      defSession.results[bestIdx] = 'hit'
+      defSession.hitsTaken++
+      sfx.slam(); slamWave = 1.0; bossLunge = 1.1
+      flashQuality('💥 失誤受擊', 'boss-q-miss')
+      if (stage3d && stage3d.onHitFx) stage3d.onHitFx()
+      renderHitPips()
+    }
+    return true
+  }
+  function finishBossDefense() {
+    if (!defSession || defSession.sent) return
+    defSession.sent = true
+    const ds = defSession
+    const fullParry = ds.parries === ds.pat.hitOffsetsMs.length
+    const qw = $('boss-qte-wrap'), bar = $('boss-defend-bar')
+    if (qw) qw.className = 'boss-qte-wrap'
+    if (bar) bar.className = 'boss-defend-bar'
+    if (fullParry) {
+      sfx.win(); villageLunge = 1.6
+      flashQuality('⚡ 完美反擊！', 'boss-q-perfect')
+      setCallout('全段完美格擋！觸發遠征反擊 -24 HP', 'gold')
+      if (stage3d && stage3d.onCounterFx) stage3d.onCounterFx()
+    }
+    sendBossPayload({
+      kind: 'defend',
+      parries: ds.parries,
+      dodges: ds.dodges,
+      hitsTaken: ds.hitsTaken,
+      fullParry,
+    })
+    defSession = null
   }
 
   function setCallout(text, kind) {
@@ -167,49 +293,52 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     clearTimeout(flashQuality.t); flashQuality.t = setTimeout(() => { el.className = 'boss-quality ' + cls }, 950)
   }
   function renderHtmlCards() {
-    const me = getMe(), playing = S && S.status === 'playing' && !!me
+    const me = getMe(), playing = S && S.status === 'playing' && S.phase === 'player_turn' && !!me
     document.querySelectorAll('#boss-cards button[data-card]').forEach((b) => {
       const meta = CARD_MAP[b.dataset.card]; if (!meta) return
-      b.disabled = playing && !(me && me.focus >= meta.cost && myCdLeftMs() <= 0)
+      b.disabled = playing && !(me && me.focus >= meta.cost && isMyTurnReady())
       b.style.borderColor = selectedCard === meta.id ? '#ffd166' : ''
       b.style.boxShadow = selectedCard === meta.id ? '0 0 12px rgba(255,209,102,.45)' : ''
     })
   }
   function renderActionBar() {
     const meta = CARD_MAP[selectedCard] || CARDS[0], me = getMe()
-    const playing = !!(S && S.status === 'playing' && me)
-    const cdMs = myCdLeftMs()
-    const hint = $('boss-sel-hint')
+    const bar = $('boss-action-bar'), hint = $('boss-sel-hint')
+    const inBossTurn = S && S.status === 'playing' && S.phase === 'boss_turn'
+    if (bar) bar.style.display = inBossTurn ? 'none' : 'flex'
     if (hint) {
-      const debuff = me && me.debuffUntil && me.debuffUntil > serverNow()
+      hint.style.display = inBossTurn ? 'none' : 'block'
+      const debuff = me && me.debuffTurns > 0
       hint.textContent = meta.name + ' · 命中 ' + Math.round(effectiveAcc(meta) * 100) + '% · ' + meta.desc + (debuff ? '（減命中）' : '')
     }
+    const ready = isMyTurnReady()
     const avail = me ? Math.max(0, me.focus - meta.cost) : 0
     const fl = $('boss-focus-lbl'), fm = $('boss-focus-minus'), fp = $('boss-focus-plus')
     if (fl) fl.textContent = '⚡ ' + focusAlloc + '/' + avail
-    if (fm) fm.disabled = !playing || focusAlloc <= 0
-    if (fp) fp.disabled = !playing || focusAlloc >= maxAllocFor(selectedCard)
+    if (fm) fm.disabled = !ready || focusAlloc <= 0
+    if (fp) fp.disabled = !ready || focusAlloc >= maxAllocFor(selectedCard)
     const lb = $('boss-lock')
     if (lb) {
-      if (!playing) { lb.disabled = true; lb.textContent = S && S.status === 'finished' ? '結束' : '等待開戰' }
-      else if (cdMs > 0) { lb.disabled = true; lb.textContent = '⏳ ' + (cdMs / 1000).toFixed(1) + 's' }
+      if (!S || S.status !== 'playing') { lb.disabled = true; lb.textContent = S && S.status === 'finished' ? '結束' : '等待開戰' }
+      else if (qteActive) { lb.disabled = false; lb.textContent = '⚡ 點擊判定' }
+      else if (!ready) { lb.disabled = true; lb.textContent = '等待隊友…' }
       else { lb.disabled = false; lb.textContent = '⚔️ 出擊' }
     }
   }
   function renderHud() {
     if (!S) return
-    const now = serverNow()
     const st = $('boss-st')
     if (st) {
-      if (S.status === 'lobby') st.textContent = '🐲 Boss 對決（半即時動作・1~4 人）・' + (S.seatOrder.length <= 1 ? '單人即可挑戰！按「開始討伐」迎戰霸王' : '隊友就緒（' + S.seatOrder.length + ' 人）！按「開始討伐」迎戰')
-      else if (S.status === 'playing') st.textContent = '⚔️ 看霸王蓄力條即時出招！點擊已選 3D 卡牌或按空白鍵施放'
-      else if (S.winner === 'village') st.textContent = '🏆 討伐成功！霸王被全隊擊潰'
+      if (S.status === 'lobby') st.textContent = '🐲 Boss 對決（33 號遠征隊式・1~4 人）・' + (S.seatOrder.length <= 1 ? '單人即可挑戰！按「開始討伐」迎戰霸王' : '隊友就緒（' + S.seatOrder.length + ' 人）！按「開始討伐」迎戰')
+      else if (S.status === 'playing' && S.phase === 'boss_turn') st.textContent = '⚠ 霸王進攻！看紅圈抓準時機按 [Space 格擋] 或 [D / Shift 閃避]！'
+      else if (S.status === 'playing') st.textContent = '⚔️ 我方回合：從容選牌＋專注(AP)，按「出擊」進入進攻 QTE'
+      else if (S.winner === 'village') st.textContent = '🏆 討伐成功！遠征隊擊潰了深淵霸王'
       else st.textContent = '💀 討伐失敗…隊伍全滅'
     }
     const rl = $('boss-round-lbl')
     if (rl) {
       rl.textContent = S.status === 'playing'
-        ? (S.boss.shieldActive ? '🛡️ 岩甲護盾中' : (S.boss.raged ? '🔥 狂暴態' : '即時激戰中'))
+        ? '第 ' + S.turnNo + ' 回合 · ' + (S.phase === 'boss_turn' ? '⚠ 敵方進攻' : '我方行動')
         : (S.status === 'finished' ? '結算' : '大廳')
     }
     const fill = $('boss-hp-fill'), txt = $('boss-hp-txt')
@@ -220,13 +349,19 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     if (pFill) pFill.style.width = clamp((pHp / pMax) * 100, 0, 100) + '%'
     if (pTxt) pTxt.textContent = Math.ceil(pHp) + '/' + pMax
     const intentEl = $('boss-intent')
-    if (intentEl) { const im = INTENT_META[S.boss.nextIntent] || INTENT_META.strike; intentEl.textContent = im.text; intentEl.className = im.cls }
+    if (intentEl) {
+      if (S.phase === 'boss_turn' && S.bossPattern) {
+        intentEl.textContent = '⚠ ' + S.bossPattern.name
+        intentEl.className = 'boss-intent-banner slam'
+      } else {
+        const im = INTENT_META[S.boss.nextIntent] || INTENT_META.strike
+        intentEl.textContent = im.text; intentEl.className = im.cls
+      }
+    }
     const ab = $('boss-ability')
     if (ab) {
-      const guarded = S.partyGuardUntil && S.partyGuardUntil > now
-      const buffed = S.partyBuffUntil && S.partyBuffUntil > now
-      if (guarded) { ab.textContent = '🛡️ 結界中'; ab.className = 'boss-ability show shield' }
-      else if (buffed) { ab.textContent = '🔥 鼓舞中'; ab.className = 'boss-ability show rage' }
+      if (S.partyGuardTurns > 0) { ab.textContent = '🛡️ 守護姿態'; ab.className = 'boss-ability show shield' }
+      else if (S.partyBuffTurns > 0) { ab.textContent = '🔥 戰吼增傷'; ab.className = 'boss-ability show rage' }
       else if (S.boss.shieldActive) { ab.textContent = '岩甲護盾'; ab.className = 'boss-ability show shield' }
       else ab.className = 'boss-ability'
     }
@@ -239,17 +374,15 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     const sk = $('boss-streak')
     if (sk) {
       const me = getMe()
-      const debuff = me && me.debuffUntil && me.debuffUntil > now
-      sk.textContent = debuff ? '😵 震地減命中 -20%' : (me ? '🎯 命中 ' + me.totalHits + '/' + me.totalSlots : '')
+      sk.textContent = me && me.debuffTurns > 0 ? '😵 震地減命中 -20%' : (me ? '🛡️ 格擋 ' + (me.totalParries || 0) + ' · 🎯 ' + me.totalHits + '/' + me.totalSlots : '')
     }
     const teamEl = $('boss-team')
     if (teamEl) {
       let html = ''
       for (const uid of S.seatOrder) {
         const p = S.players[uid]; if (!p) continue
-        const debuff = p.debuffUntil && p.debuffUntil > now
-        html += '<span class="boss-mate' + (uid === myUid ? ' me' : '') + (debuff ? ' stunned' : '') + '">'
-          + esc(p.name) + (uid === myUid ? '（你）' : '') + ' <span class="boss-mate-e">⚡' + p.focus + '</span></span>'
+        html += '<span class="boss-mate' + (uid === myUid ? ' me' : '') + (p.debuffTurns > 0 ? ' stunned' : '') + '">'
+          + esc(p.name) + (uid === myUid ? '（你）' : '') + ' <span class="boss-mate-e">AP ' + p.focus + '</span></span>'
       }
       teamEl.innerHTML = html
     }
@@ -258,10 +391,10 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       if (S.status === 'finished') {
         const win = S.winner === 'village'
         let html = '<div class="boss-res-card"><div class="boss-res-title">' + (win ? '🏆 討伐成功！' : '💀 討伐失敗') + '</div>'
-        html += '<div class="boss-res-score">Boss 剩餘 HP ' + Math.ceil(S.boss.hp) + '・隊伍 HP ' + Math.ceil(pHp) + '/' + pMax + '</div>'
+        html += '<div class="boss-res-score">第 ' + S.turnNo + ' 回合・隊伍 HP ' + Math.ceil(pHp) + '/' + pMax + '</div>'
         for (const uid of S.seatOrder) {
           const p = S.players[uid]
-          if (p) html += '<div class="boss-res-row">' + esc(p.name) + '：命中 ' + p.totalHits + '/' + p.totalSlots + '・全中 ' + p.perfectTurns + ' 次</div>'
+          if (p) html += '<div class="boss-res-row">' + esc(p.name) + '：格擋 ' + (p.totalParries || 0) + ' 次・命中 ' + p.totalHits + '/' + p.totalSlots + '</div>'
         }
         html += '<div class="boss-res-actions"><button class="btn pri sm" id="boss-again">🔁 再戰霸王</button><button class="btn sm" id="boss-back">🚪 回大廳</button></div></div>'
         res.innerHTML = html; res.classList.remove('hidden')
@@ -284,9 +417,13 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     if (S.status === 'playing') {
       if (prevStatus !== 'playing') {
         resolving = false; resolveAct = null; focusAlloc = 0; selectedCard = 'steady'
+        qteActive = null; defSession = null; castInFlight = false
         lastActionSeq = S.actionSeq || 0
-        lastBossEventSeq = S.bossEventSeq || 0
-        setCallout('霸王自深淵現身！', 'gold')
+        lastDefenseSeq = S.defenseSeq || 0
+        const qw = $('boss-qte-wrap'), db = $('boss-defend-bar')
+        if (qw) qw.className = 'boss-qte-wrap'
+        if (db) db.className = 'boss-defend-bar'
+        setCallout('霸王自深淵現身！從容選牌後按出擊', 'gold')
       } else {
         if (S.lastAction && S.lastAction.seq > lastActionSeq) {
           lastActionSeq = S.lastAction.seq
@@ -299,13 +436,27 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
           resolving = true; resolveStart = performance.now(); resolveAct = S.lastAction; resolveFlipIdx = -1; resolveClashed = false
           if (stage3d) stage3d.onAction(S.lastAction)
         }
-        if (S.lastBossEvent && S.lastBossEvent.seq > lastBossEventSeq) {
-          lastBossEventSeq = S.lastBossEvent.seq
-          if (stage3d) stage3d.onBossEvent(S.lastBossEvent)
+        if (S.lastDefense && S.lastDefense.seq > lastDefenseSeq) {
+          lastDefenseSeq = S.lastDefense.seq
+          if (!S.lastDefense.counterTriggered && S.lastDefense.damageTaken > 0) {
+            setCallout('受到 ' + S.lastDefense.damageTaken + ' 傷害！輪到我方回合', 'dim')
+          }
+        }
+        if (S.phase === 'boss_turn' && S.bossPattern && !defSession && !(S.defendedUids && S.defendedUids.includes(myUid))) {
+          startBossDefenseSession(S.bossPattern)
+        }
+        if (S.phase === 'player_turn' && defSession) {
+          defSession = null
+          const qw = $('boss-qte-wrap'), db = $('boss-defend-bar')
+          if (qw) qw.className = 'boss-qte-wrap'
+          if (db) db.className = 'boss-defend-bar'
         }
       }
     } else {
-      resolving = false; resolveAct = null; castInFlight = false
+      resolving = false; resolveAct = null; castInFlight = false; qteActive = null; defSession = null
+      const qw = $('boss-qte-wrap'), db = $('boss-defend-bar')
+      if (qw) qw.className = 'boss-qte-wrap'
+      if (db) db.className = 'boss-defend-bar'
       if (S.status === 'finished' && prevStatus === 'playing') { if (S.winner === 'village') sfx.win(); else sfx.lose() }
     }
     clampFocusAlloc(); renderHud()
@@ -654,11 +805,44 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       wrap.add(root)
       return wrap
     }
+    const mixers = []
+    let bossAnim = null
+    function attachAnimRig(root, animations) {
+      if (!animations || !animations.length || !THREE.AnimationMixer) return null
+      const mixer = new THREE.AnimationMixer(root)
+      const actions = {}
+      for (const clip of animations) {
+        const act = mixer.clipAction(clip)
+        actions[clip.name] = act
+      }
+      const idle = actions.Idle || null
+      if (idle) { idle.setLoop(THREE.LoopRepeat, Infinity); idle.play() }
+      let cur = idle
+      mixer.addEventListener('finished', () => {
+        if (idle && cur && cur !== idle) {
+          cur.fadeOut(0.18)
+          idle.reset().fadeIn(0.18).play()
+          cur = idle
+        }
+      })
+      mixers.push(mixer)
+      return {
+        playOnce(name) {
+          const next = actions[name]
+          if (!next) return
+          if (cur && cur !== next) cur.fadeOut(0.1)
+          next.reset().setLoop(THREE.LoopOnce, 1)
+          next.clampWhenFinished = false
+          next.fadeIn(0.08).play()
+          cur = next
+        },
+      }
+    }
     function loadGlb(file) {
       return new Promise((resolve) => {
         loader.load('/api/arcade/assets/boss/' + file, (gltf) => {
           assetsLoaded++
-          resolve(gltf.scene)
+          resolve({ scene: gltf.scene, animations: gltf.animations || [] })
         }, undefined, () => {
           assetsLoaded++
           resolve(null)
@@ -666,9 +850,10 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       })
     }
 
-    // 玄武岩柱（真實雕塑 GLB 退至兩側外緣並壓暗色調，完整露出霸王與雙手金環）
-    loadGlb('pillar_basalt.glb').then((sc) => {
-      if (!sc) return
+    // 玄武岩柱（真實雕塑 GLB 退至兩側外緣並壓暗色調，完整露出霸王）
+    loadGlb('pillar_basalt.glb').then((res) => {
+      if (!res || !res.scene) return
+      const sc = res.scene
       sc.traverse((obj) => {
         if (!obj.isMesh || !obj.material) return
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
@@ -696,8 +881,8 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })
     const shadowGeo = new THREE.PlaneGeometry(1.55, 1.55)
 
-    // 4 位真實雕塑 CC0 GLB 英雄
-    const HERO_FILES = ['hero_knight.glb', 'hero_mage.glb', 'hero_archer.glb', 'hero_paladin.glb']
+    // 4 位真實雕塑 CC0 GLB 英雄（已於 Blender 物理移除騎士圓盤並綁定骨架動畫）
+    const HERO_FILES = ['hero_knight.glb?v=3', 'hero_mage.glb?v=3', 'hero_archer.glb?v=3', 'hero_paladin.glb?v=3']
     const V_SPOTS = [{ x: -1.15, z: 1.6 }, { x: 1.15, z: 1.6 }, { x: -2.25, z: 2.4 }, { x: 2.25, z: 2.4 }]
     const villagers = []
     for (let i = 0; i < 4; i++) {
@@ -707,10 +892,13 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       g.position.set(V_SPOTS[i].x, 0.35, V_SPOTS[i].z)
       g.rotation.y = Math.PI + (V_SPOTS[i].x > 0 ? 0.14 : -0.14)
       stageRig.add(g)
-      villagers.push({ group: g, phase: i * 1.1 })
-      loadGlb(HERO_FILES[i]).then((sc) => {
-        if (!sc) return
-        g.add(normalizeGlb(sc, 2.05))
+      const vEntry = { group: g, phase: i * 1.1, anim: null }
+      villagers.push(vEntry)
+      loadGlb(HERO_FILES[i]).then((res) => {
+        if (!res || !res.scene) return
+        const heroWrap = normalizeGlb(res.scene, 2.05)
+        g.add(heroWrap)
+        vEntry.anim = attachAnimRig(res.scene, res.animations)
       })
     }
 
@@ -719,15 +907,16 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     const guardDome = new THREE.Mesh(new THREE.SphereGeometry(2.8, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), guardDomeMat)
     guardDome.position.set(0, 0.35, 1.8); guardDome.visible = false; stageRig.add(guardDome)
 
-    // ── 真實雕塑 CC0 GLB 巨型霸王（僅見上半身自深淵探出）──
+    // ── 真實雕塑 CC0 GLB 巨型霸王（已綁定骨架動畫・僅見上半身自深淵探出）──
     const bossGroup = new THREE.Group()
     bossGroup.position.set(0, -5.2, -5.8)
     bossGroup.rotation.x = 0.12
     const bossModelSlot = new THREE.Group(); bossGroup.add(bossModelSlot)
-    loadGlb('boss_lich.glb').then((sc) => {
-      if (!sc) return
-      const m = normalizeGlb(sc, 14.5)
+    loadGlb('boss_lich.glb?v=3').then((res) => {
+      if (!res || !res.scene) return
+      const m = normalizeGlb(res.scene, 14.5)
       bossModelSlot.add(m)
+      bossAnim = attachAnimRig(res.scene, res.animations)
     })
 
     const shieldRing = new THREE.Group(); shieldRing.position.set(0, 7.6, 0.8)
@@ -815,9 +1004,9 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
 
       // 實體 3D 武器／聖物 GLB（浮出景深盒框外）
       const relicSlot = new THREE.Group(); relicSlot.position.set(0, -0.18, 0.11); group.add(relicSlot)
-      loadGlb(card.glb).then((sc) => {
-        if (!sc) return
-        const r = normalizeGlb(sc, 0.62)
+      loadGlb(card.glb).then((res) => {
+        if (!res || !res.scene) return
+        const r = normalizeGlb(res.scene, 0.62)
         relicSlot.add(r)
       })
 
@@ -860,7 +1049,8 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     stageEl.addEventListener('pointermove', updatePointer)
     stageEl.addEventListener('pointerleave', () => { ptrX = 0; ptrY = 0; hoveredCardId = null; ndc.set(99, 99); stageEl.style.cursor = 'default' })
     stageEl.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button') || e.target.closest('.ftk-action-bar')) return
+      if (e.target.closest('button') || e.target.closest('.ftk-action-bar') || e.target.closest('.boss-defend-bar')) return
+      if (qteActive) { triggerAttackQteInput(); return }
       updatePointer(e); if (hoveredCardId) { selectCard(hoveredCardId, true); spDolly.vel += 0.8 }
     })
 
@@ -878,10 +1068,12 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
 
     let rafId = 0, lastT = performance.now()
     const chargeEl = $('boss-charge-fill')
+    const qteWrapEl = $('boss-qte-wrap'), qteRingEl = $('boss-qte-ring'), qteLblEl = $('boss-qte-lbl')
     function frame() {
       rafId = requestAnimationFrame(frame)
       const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now
-      const t = now / 1000, reduced = prefersReducedMotion(), sNow = serverNow()
+      const t = now / 1000, reduced = prefersReducedMotion()
+      for (let mi = 0; mi < mixers.length; mi++) mixers[mi].update(dt)
 
       for (let i = 0; i < EMBER_N; i++) {
         ePos[i * 3 + 1] += dt * (0.48 + (i % 5) * 0.1)
@@ -894,11 +1086,50 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       const isRaged = !!(S && S.boss.raged)
       magmaMat.emissiveIntensity = (isRaged ? 1.45 : 0.88) + Math.sin(t * 2.4) * 0.22
 
-      let charge = 0
-      if (S && S.status === 'playing' && S.boss.attackDurationMs > 0) {
-        charge = clamp((sNow - S.boss.attackStartedAt) / S.boss.attackDurationMs, 0, 1)
+      // ── 33 號遠征隊式：進攻 QTE 收縮光環 ──
+      if (qteActive) {
+        const el = now - qteActive.startedAt
+        const ratio = clamp(1.0 - (el / QTE_DURATION_MS) * 0.78, 0.22, 1.0)
+        if (qteRingEl) qteRingEl.style.transform = 'scale(' + ratio.toFixed(3) + ')'
+        if (el >= QTE_DURATION_MS) finishAttackQte('miss')
       }
-      if (chargeEl) chargeEl.style.width = (charge * 100).toFixed(1) + '%'
+
+      // ── 33 號遠征隊式：霸王連擊前搖與格擋／閃避紅圈 ──
+      let bossRear = 0
+      if (defSession && !defSession.sent) {
+        const el = now - defSession.startedAt
+        const hits = defSession.pat.hitOffsetsMs
+        let activeIdx = -1
+        for (let i = 0; i < hits.length; i++) {
+          if (defSession.results[i] !== null) continue
+          const lead = hits[i] - el
+          if (lead <= 560 && lead >= -165) {
+            activeIdx = i
+            if (!defSession.warned[i]) { defSession.warned[i] = true; sfx.windup(); if (bossAnim) bossAnim.playOnce('Windup') }
+            bossRear = lead > 0 ? -0.55 * (1 - lead / 560) : 1.15
+            const ratio = clamp(0.44 + (lead / 560) * 0.62, 0.34, 1.1)
+            if (qteWrapEl) qteWrapEl.className = 'boss-qte-wrap boss show'
+            if (qteRingEl) qteRingEl.style.transform = 'scale(' + ratio.toFixed(3) + ')'
+            if (qteLblEl) qteLblEl.textContent = '⚠ 第 ' + (i + 1) + '/' + hits.length + ' 擊！'
+            break
+          }
+          if (lead < -165) {
+            defSession.results[i] = 'hit'
+            defSession.hitsTaken++
+            sfx.slam(); slamWave = 1.0; bossLunge = 1.2; spPitch.vel += 0.5; spDolly.vel -= 3.2
+            burst(0, 0.9, -2.0, 0xff6b57, 36)
+            flashQuality('💥 命中受擊', 'boss-q-miss')
+            renderHitPips()
+          }
+        }
+        if (activeIdx === -1 && qteWrapEl) qteWrapEl.className = 'boss-qte-wrap boss'
+        if (el >= hits[hits.length - 1] + 420) finishBossDefense()
+      } else if (!qteActive && qteWrapEl && qteWrapEl.classList.contains('show')) {
+        qteWrapEl.className = 'boss-qte-wrap'
+      }
+      if (chargeEl) {
+        chargeEl.style.width = (S && S.phase === 'boss_turn') ? '100%' : (qteActive ? '65%' : '0%')
+      }
 
       if (resolving && resolveAct) {
         const el = (now - resolveStart) / 1000
@@ -949,20 +1180,20 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
         if (el >= 1.15) { resolving = false; resolveAct = null; for (const tk of tokens) tk.mesh.visible = false }
       } else { flyingCard.visible = false; for (const tk of tokens) tk.mesh.visible = false }
 
-      villageLunge *= Math.exp(-dt * 4.8); bossLunge *= Math.exp(-dt * 4.2); slamWave *= Math.exp(-dt * 2.6); guardFlash *= Math.exp(-dt * 3.5)
+      villageLunge *= Math.exp(-dt * 4.8); heroDodgeX *= Math.exp(-dt * 5.2); bossLunge *= Math.exp(-dt * 4.2); slamWave *= Math.exp(-dt * 2.6); guardFlash *= Math.exp(-dt * 3.5)
 
       const seatCount = S ? Math.max(1, S.seatOrder.length) : 2
       for (let i = 0; i < villagers.length; i++) {
         const v = villagers[i]; v.group.visible = i < seatCount; const h = v.group.userData.home
-        v.group.position.set(h.x, 0.35 + Math.sin(t * 2.8 + v.phase) * 0.04, h.z - villageLunge * 0.55)
+        v.group.position.set(h.x + heroDodgeX, 0.35 + Math.sin(t * 2.8 + v.phase) * 0.04, h.z - villageLunge * 0.75)
       }
-      const guardActive = !!(S && S.partyGuardUntil && S.partyGuardUntil > sNow)
+      const guardActive = !!(S && S.partyGuardTurns > 0)
       guardDome.visible = guardActive || guardFlash > 0.04
       guardDomeMat.opacity = guardActive ? (0.24 + Math.sin(t * 6) * 0.06 + guardFlash * 0.45) : guardFlash * 0.5
 
-      bossGroup.position.set(0, -5.2 + Math.sin(t * 1.55) * 0.22, -5.8 + bossLunge * 1.15)
-      bossGroup.rotation.x = 0.12 + charge * 0.08 + bossLunge * 0.14
-      bossGlowLight.intensity = (isRaged ? 5.2 : 4.2) + charge * 1.8 + Math.sin(t * 2.4) * 0.45
+      bossGroup.position.set(0, -5.2 + Math.sin(t * 1.55) * 0.22, -5.8 + bossLunge * 1.2 + bossRear)
+      bossGroup.rotation.x = 0.12 + bossRear * 0.12 + bossLunge * 0.16
+      bossGlowLight.intensity = (isRaged ? 5.2 : 4.2) + Math.abs(bossRear) * 2.0 + Math.sin(t * 2.4) * 0.45
       const intent = S ? S.boss.nextIntent : 'strike'
       shieldRing.visible = !!(S && (S.boss.shieldActive || intent === 'shield'))
       shieldRing.rotation.y = t * 0.9
@@ -988,15 +1219,16 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       camera.lookAt(0, 3.85, -6.2)
 
       // 緊湊疊扇＋單卡浮起放大＋GLSL 內部視差更新
-      const mid = (cardMeshes.length - 1) * 0.5, me = getMe(), onCd = myCdLeftMs() > 0
+      const mid = (cardMeshes.length - 1) * 0.5, me = getMe()
+      const hideCards = !!(S && S.status === 'playing' && (S.phase === 'boss_turn' || qteActive))
       const activeFocusId = hoveredCardId || selectedCard
       for (const cm of cardMeshes) {
         const offset = cm.idx - mid
         const isSel = selectedCard === cm.card.id, isHov = hoveredCardId === cm.card.id
-        const isFocusCard = !onCd && activeFocusId === cm.card.id
+        const isFocusCard = !hideCards && activeFocusId === cm.card.id
         const afford = !S || S.status !== 'playing' || !me || me.focus >= cm.card.cost
         const tx = offset * handLayout.spread
-        const ty = onCd ? -0.68 : (isFocusCard ? 0.78 : -0.18 - Math.abs(offset) * 0.08)
+        const ty = hideCards ? -2.2 : (isFocusCard ? 0.78 : -0.18 - Math.abs(offset) * 0.08)
         const tz = (isFocusCard ? 1.15 : cm.idx * 0.045) - Math.abs(offset) * 0.04
         const k = Math.min(1, dt * 11)
         cm.mesh.position.x += (tx - cm.mesh.position.x) * k
@@ -1015,7 +1247,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
         )
         cm.portalMat.uniforms.uTime.value = t
         cm.portalMat.uniforms.uFocus.value = isFocusCard ? 1.0 : 0.0
-        cm.portalMat.uniforms.uDim.value = afford ? (onCd ? 0.65 : 1.0) : 0.45
+        cm.portalMat.uniforms.uDim.value = afford ? (hideCards ? 0.45 : 1.0) : 0.45
 
         // 浮出框外的真實雕塑 3D 聖物逆視差旋轉
         cm.relicSlot.position.x = isHov ? ptrX * 0.08 : 0
@@ -1046,21 +1278,29 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     rafId = requestAnimationFrame(frame)
     return {
       onState() {},
-      onAction() { spDolly.vel += 1.4 },
-      onBossEvent(ev) {
-        if (!ev) return
-        if (ev.blocked) {
-          sfx.parry(); guardFlash = 1.0; spDolly.vel += 1.2
-          burst(0, 1.4, 1.4, 0x7fd4ff, 26); flashQuality('🛡️ 完美格擋！', 'boss-q-perfect')
-          setCallout('結界完美擋下霸王攻擊！', 'gold')
-        } else if (ev.damage > 0) {
-          sfx.slam(); slamWave = 1.0; bossLunge = 1.15; spPitch.vel += 0.48; spDolly.vel -= 3.2
-          burst(0, 0.9, -2.0, 0xff6b57, 42); flashQuality('💥 -' + ev.damage + ' HP', 'boss-q-miss')
-          setCallout(ev.slamHit ? '霸王震地重擊！命中下降 -20%' : '霸王橫掃命中！', 'dim')
-        } else if (ev.intent === 'shield') {
-          setCallout('霸王展開岩甲護盾！快用破盾重錘', 'gold')
-        }
+      onAction(act) {
+        spDolly.vel += 1.4
+        const clip = act && act.roll && (act.roll.card === 'guard' || act.roll.card === 'rally') ? 'Cast' : 'Attack'
+        const idx = act && S && S.seatOrder ? Math.max(0, S.seatOrder.indexOf(act.uid)) : 0
+        if (villagers[idx] && villagers[idx].anim) villagers[idx].anim.playOnce(clip)
+        if (bossAnim) setTimeout(() => { if (bossAnim) bossAnim.playOnce('Hit') }, 480)
       },
+      onParryFx() {
+        spDolly.vel += 1.5; burst(0, 1.5, 1.3, 0xffe066, 26)
+        if (bossAnim) bossAnim.playOnce('Strike')
+        for (const v of villagers) if (v.group.visible && v.anim) v.anim.playOnce('Parry')
+      },
+      onHitFx() {
+        spPitch.vel += 0.5; spDolly.vel -= 3.2; burst(0, 0.9, -2.0, 0xff6b57, 36)
+        if (bossAnim) bossAnim.playOnce('Strike')
+        for (const v of villagers) if (v.group.visible && v.anim) v.anim.playOnce('Hit')
+      },
+      onCounterFx() {
+        spDolly.vel += 3.2; burst(0, 4.2, -3.4, 0xffe066, 52)
+        if (bossAnim) bossAnim.playOnce('Hit')
+        for (const v of villagers) if (v.group.visible && v.anim) v.anim.playOnce('Attack')
+      },
+      getMixerCount() { return mixers.length },
       resize,
       dispose() { cancelAnimationFrame(rafId); if (ro) ro.disconnect(); stageEl.classList.remove('boss-3d-on'); renderer.dispose() },
     }
@@ -1091,16 +1331,24 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     b.addEventListener('click', (e) => { e.currentTarget.blur(); selectCard(b.dataset.card, true) })
   })
   const btnFm = $('boss-focus-minus'), btnFp = $('boss-focus-plus'), btnLock = $('boss-lock')
+  const btnParry = $('boss-btn-parry'), btnDodge = $('boss-btn-dodge')
   if (btnFm) btnFm.addEventListener('click', () => { btnFm.blur(); changeFocus(-1) })
   if (btnFp) btnFp.addEventListener('click', () => { btnFp.blur(); changeFocus(1) })
-  if (btnLock) btnLock.addEventListener('click', () => { btnLock.blur(); castCard() })
+  if (btnLock) btnLock.addEventListener('click', () => { btnLock.blur(); if (qteActive) triggerAttackQteInput(); else startAttackQte() })
+  if (btnParry) btnParry.addEventListener('click', () => { btnParry.blur(); triggerDefenseInput('parry') })
+  if (btnDodge) btnDodge.addEventListener('click', () => { btnDodge.blur(); triggerDefenseInput('dodge') })
   document.addEventListener('keydown', (e) => {
     if (api.getCurrentTab && api.getCurrentTab() !== 'boss') return
     if (e.repeat) return
+    if (defSession && !defSession.sent) {
+      if (e.code === 'Space' || e.code === 'KeyJ') { e.preventDefault(); triggerDefenseInput('parry'); return }
+      if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyD' || e.code === 'KeyK') { e.preventDefault(); triggerDefenseInput('dodge'); return }
+    }
+    if (qteActive && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); triggerAttackQteInput(); return }
     if (/^Digit[1-5]$/.test(e.code)) { const idx = Number(e.code.slice(5)) - 1; if (CARDS[idx]) selectCard(CARDS[idx].id, false) }
     else if (e.code === 'ArrowUp' || e.code === 'ArrowRight' || e.key === '+' || e.key === '=') changeFocus(1)
     else if (e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.key === '-') changeFocus(-1)
-    else if (e.code === 'Space' || e.code === 'Enter') { if (S && S.status === 'playing' && myCdLeftMs() <= 0) { e.preventDefault(); castCard() } }
+    else if (e.code === 'Space' || e.code === 'Enter') { if (isMyTurnReady()) { e.preventDefault(); startAttackQte() } }
   })
   const btnStart = $('boss-start')
   if (btnStart) btnStart.addEventListener('click', () => {
@@ -1135,7 +1383,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
   if (api.onSfxChange) api.onSfxChange((on) => { if (!on) muted = true })
 
   window.__BOSS_ON_STATE__ = (s) => applyState(s)
-  window.__BOSS_DEBUG__ = () => ({ S, myUid, selectedCard, focusAlloc, cdLeftMs: myCdLeftMs(), resolving, cardCount: CARDS.length, assetsLoaded, assetsTotal })
+  window.__BOSS_DEBUG__ = () => ({ S, myUid, selectedCard, focusAlloc, phase: S ? S.phase : null, qteActive: !!qteActive, defending: !!defSession, resolving, cardCount: CARDS.length, assetsLoaded, assetsTotal, riggedMixers: stage3d && stage3d.getMixerCount ? stage3d.getMixerCount() : 0 })
   if (api.onWsMessage) api.onWsMessage((msg) => {
     if (msg && msg.type === 'tugboss' && msg.tugBoss) {
       if (msg.serverNow) serverOffsetMs = msg.serverNow - Date.now()

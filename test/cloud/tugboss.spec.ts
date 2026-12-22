@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
-	BOSS_GUARD_DURATION_MS,
+	BOSS_COUNTER_DMG,
+	BOSS_DEFENSE_TIMEOUT_MS,
 	BOSS_HP,
-	BOSS_INTENT_DURATIONS,
 	BOSS_PARTY_MAX_HP,
 	BOSS_SLAM_PERIOD,
-	BOSS_STAGGER_MS,
 	bossTick,
 	computeNextBossIntent,
 	formatBossShare,
@@ -18,10 +17,10 @@ import {
 } from '../../src/cloud/tugboss.js'
 import { BOSS_CLIENT_JS } from '../../src/cli/h5-boss-client.js'
 
-const P1 = { uid: 'u1', name: '勇者甲' }
-const P2 = { uid: 'u2', name: '法師乙' }
+const P1 = { uid: 'u1', name: '遠征甲' }
+const P2 = { uid: 'u2', name: '遠征乙' }
 
-describe('tugboss (Semi-Real-Time Tactical Action)', () => {
+describe('tugboss (Expedition 33 Reactive Turn-Based)', () => {
 	it('rotates boss intents: strike -> slam -> shield -> rage', () => {
 		const boss = {
 			hp: BOSS_HP,
@@ -31,8 +30,6 @@ describe('tugboss (Semi-Real-Time Tactical Action)', () => {
 			raged: false,
 			attackCount: 0,
 			lastSlamAttack: 0,
-			attackStartedAt: 0,
-			attackDurationMs: BOSS_INTENT_DURATIONS.strike,
 		}
 		expect(computeNextBossIntent(boss, 1)).toBe('strike')
 		expect(computeNextBossIntent(boss, BOSS_SLAM_PERIOD)).toBe('slam')
@@ -42,80 +39,81 @@ describe('tugboss (Semi-Real-Time Tactical Action)', () => {
 		expect(computeNextBossIntent(boss, 5)).toBe('rage')
 	})
 
-	it('casts immediately with personal cooldown and allows solo scaling', () => {
-		const room = newBossRoom()
-		joinBossRoom(room, P1)
-		expect(startBossMatch(room, P1, 1000)).toBe(true)
-		expect(room.boss.maxHp).toBe(75)
-		expect(room.partyHp).toBe(BOSS_PARTY_MAX_HP)
+	it('transitions player_turn -> boss_turn -> player_turn and scales QTE damage', () => {
+		const rPerf = newBossRoom()
+		joinBossRoom(rPerf, P1)
+		startBossMatch(rPerf, P1, 1000)
+		expect(rPerf.phase).toBe('player_turn')
+		const a1 = submitBossBeat(rPerf, P1.uid, { kind: 'attack', card: 'steady', focus: 2, qte: 'perfect' }, 1100)
+		expect(a1.accepted).toBe(true)
+		expect(rPerf.phase).toBe('boss_turn')
+		expect(rPerf.bossPattern).not.toBeNull()
 
-		const first = submitBossBeat(room, P1.uid, { card: 'steady', focus: 1 }, 1050)
-		expect(first.accepted).toBe(true)
-		expect(first.resolved).toBe(true)
-		expect(room.boss.hp).toBeLessThan(75)
-
-		// 冷卻中拒絕重複施放
-		const blocked = submitBossBeat(room, P1.uid, { card: 'steady', focus: 0 }, 1500)
-		expect(blocked.accepted).toBe(false)
-
-		// 冷卻完畢可再出招
-		const second = submitBossBeat(room, P1.uid, { card: 'power', focus: 0 }, 3100)
-		expect(second.accepted).toBe(true)
+		const rMiss = newBossRoom()
+		joinBossRoom(rMiss, P1)
+		startBossMatch(rMiss, P1, 1000)
+		submitBossBeat(rMiss, P1.uid, { kind: 'attack', card: 'steady', focus: 2, qte: 'miss' }, 1100)
+		expect(rPerf.lastAction!.damage).toBeGreaterThan(rMiss.lastAction!.damage)
+		expect(rPerf.players[P1.uid].focus).toBeGreaterThan(rMiss.players[P1.uid].focus)
 	})
 
-	it('guard blocks incoming boss attack and parry consumes the shield', () => {
+	it('full-parry triggers Counterattack bonus damage, breaks shield, and grants AP', () => {
 		const room = newBossRoom()
 		joinBossRoom(room, P1)
-		joinBossRoom(room, P2)
-		startBossMatch(room, P1, 1000)
-
-		const g = submitBossBeat(room, P1.uid, { card: 'guard', focus: 2 }, 1100)
-		expect(g.accepted).toBe(true)
-		expect(room.lastAction?.guarded).toBe(true)
-		expect(room.partyGuardUntil).toBeGreaterThanOrEqual(1100 + BOSS_GUARD_DURATION_MS)
-
-		// 推進到 Boss 攻擊時刻 → 完美格擋
-		expect(bossTick(room, 1000 + BOSS_INTENT_DURATIONS.strike)).toBe(true)
-		expect(room.lastBossEvent?.blocked).toBe(true)
-		expect(room.lastBossEvent?.damage).toBe(0)
-		expect(room.partyHp).toBe(BOSS_PARTY_MAX_HP)
-		expect(room.partyGuardUntil).toBe(0)
-	})
-
-	it('smash breaks shield & staggers boss charge; rally heals, buffs, and grants focus', () => {
-		const room = newBossRoom()
-		joinBossRoom(room, P1)
-		joinBossRoom(room, P2)
 		startBossMatch(room, P1, 1000)
 		room.boss.shieldActive = true
-		room.boss.attackStartedAt = 1000
+		submitBossBeat(room, P1.uid, { kind: 'attack', card: 'steady', focus: 0, qte: 'good' }, 1100)
+		expect(room.phase).toBe('boss_turn')
 
-		const sm = submitBossBeat(room, P1.uid, { card: 'smash', focus: 2 }, 2500)
-		expect(sm.accepted).toBe(true)
-		expect(room.lastAction?.shieldBroken).toBe(true)
-		expect(room.lastAction?.staggered).toBe(true)
+		const hpBefore = room.boss.hp
+		const hitCount = room.bossPattern!.hitOffsetsMs.length
+		const d = submitBossBeat(
+			room,
+			P1.uid,
+			{ kind: 'defend', parries: hitCount, dodges: 0, hitsTaken: 0, fullParry: true },
+			2200,
+		)
+		expect(d.resolved).toBe(true)
+		expect(room.lastDefense?.counterTriggered).toBe(true)
+		expect(room.lastDefense?.counterDamage).toBe(BOSS_COUNTER_DMG)
 		expect(room.boss.shieldActive).toBe(false)
-		expect(room.boss.attackStartedAt).toBe(1000 + BOSS_STAGGER_MS)
-
-		room.partyHp = 50
-		room.players[P2.uid].focus = 4
-		const ral = submitBossBeat(room, P2.uid, { card: 'rally', focus: 3 }, 2600)
-		expect(ral.accepted).toBe(true)
-		expect(room.lastAction?.rallied).toBe(true)
-		expect(room.partyHp).toBe(62)
-		expect(room.partyBuffUntil).toBeGreaterThan(2600)
+		expect(room.boss.hp).toBe(hpBefore - BOSS_COUNTER_DMG)
+		expect(room.partyHp).toBe(BOSS_PARTY_MAX_HP)
+		expect(room.phase).toBe('player_turn')
+		expect(room.turnNo).toBe(2)
 	})
 
-	it('handles win (boss HP 0), loss (party HP 0), and solo leave continuation', () => {
+	it('guard halves unblocked damage and rally heals + buffs', () => {
+		const room = newBossRoom()
+		joinBossRoom(room, P1)
+		startBossMatch(room, P1, 1000)
+		submitBossBeat(room, P1.uid, { kind: 'attack', card: 'guard', focus: 2, qte: 'good' }, 1100)
+		expect(room.partyGuardTurns).toBe(1)
+
+		const hitCount = room.bossPattern!.hitOffsetsMs.length
+		submitBossBeat(room, P1.uid, { kind: 'defend', parries: 0, dodges: 0, hitsTaken: hitCount, fullParry: false }, 2200)
+		const guardedDmg = room.lastDefense!.damageTaken
+		expect(guardedDmg).toBeGreaterThan(0)
+		expect(guardedDmg).toBeLessThan(hitCount * room.lastDefense!.totalHitsTaken * 10)
+
+		// 下回合戰吼回血 + 增傷
+		room.partyHp = 50
+		room.players[P1.uid].focus = 4
+		submitBossBeat(room, P1.uid, { kind: 'attack', card: 'rally', focus: 3, qte: 'good' }, 3000)
+		expect(room.lastAction?.rallied).toBe(true)
+		expect(room.partyHp).toBe(65)
+		expect(room.partyBuffTurns).toBe(2)
+	})
+
+	it('handles defense timeout, win, loss, and solo leave continuation', () => {
 		const room = newBossRoom()
 		joinBossRoom(room, P1)
 		joinBossRoom(room, P2)
 		startBossMatch(room, P1, 1000)
-
 		room.boss.hp = 1
-		const win = submitBossBeat(room, P1.uid, { card: 'steady', focus: 3 }, 1100)
-		expect(win.winner).toBe('village')
+		submitBossBeat(room, P1.uid, { kind: 'attack', card: 'steady', focus: 3, qte: 'perfect' }, 1100)
 		expect(room.status).toBe('finished')
+		expect(room.winner).toBe('village')
 		expect(formatBossShare(room)).toContain('討伐成功')
 
 		resetBossToLobby(room)
@@ -123,15 +121,17 @@ describe('tugboss (Semi-Real-Time Tactical Action)', () => {
 		leaveBossRoom(room, P2.uid)
 		expect(room.status).toBe('playing')
 		room.partyHp = 5
-		expect(bossTick(room, 3000 + BOSS_INTENT_DURATIONS.strike)).toBe(true)
+		submitBossBeat(room, P1.uid, { kind: 'attack', card: 'steady', focus: 0, qte: 'good' }, 3100)
+		expect(bossTick(room, 3100 + BOSS_DEFENSE_TIMEOUT_MS)).toBe(true)
 		expect(room.status).toBe('finished')
 		expect(room.winner).toBe('boss')
 		expect(formatBossShare(room)).toContain('討伐失敗')
 	})
 
-	it('BOSS_CLIENT_JS bundle is valid JS with 3D debug hooks', () => {
+	it('BOSS_CLIENT_JS bundle is valid JS with Expedition 33 hooks', () => {
 		expect(BOSS_CLIENT_JS).toContain('__BOSS_DEBUG__')
-		expect(BOSS_CLIENT_JS).toContain('boss-3d-on')
+		expect(BOSS_CLIENT_JS).toContain('triggerDefenseInput')
+		expect(BOSS_CLIENT_JS).toContain('startAttackQte')
 		expect(BOSS_CLIENT_JS).toContain('cardScene')
 		expect(() => new Function(BOSS_CLIENT_JS)).not.toThrow()
 	})

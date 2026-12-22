@@ -1035,8 +1035,15 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						gh.tugBoss,
 						player.uid,
 						{
+							kind: typeof body.kind === 'string' ? body.kind : 'attack',
 							card: typeof body.card === 'string' ? body.card : undefined,
 							focus: typeof body.focus === 'number' ? body.focus : Number(body.focus) || 0,
+							qte: typeof body.qte === 'string' ? body.qte : undefined,
+							parries: typeof body.parries === 'number' ? body.parries : Number(body.parries) || 0,
+							dodges: typeof body.dodges === 'number' ? body.dodges : Number(body.dodges) || 0,
+							hitsTaken:
+								typeof body.hitsTaken === 'number' ? body.hitsTaken : Number(body.hitsTaken) || 0,
+							fullParry: Boolean(body.fullParry),
 						},
 						now,
 					)
@@ -1736,6 +1743,27 @@ const ARCADE_HTML = `<!doctype html>
   .boss-hp-fill{position:absolute;left:0;top:0;bottom:0;width:100%;border-radius:999px;background:linear-gradient(90deg,#a61e22,#e03131,#ff6b57);transition:width .22s}
   .boss-charge-bar{position:relative;height:4px;border-radius:999px;background:rgba(0,0,0,.55);margin-top:3px;overflow:hidden}
   .boss-charge-fill{position:absolute;left:0;top:0;bottom:0;width:0%;border-radius:999px;background:linear-gradient(90deg,#fab005,#ff6b2b,#ff2b2b)}
+  /* ── 33 號遠征隊 QTE 光環與格擋/閃避列 ── */
+  .boss-qte-wrap{position:absolute;left:50%;top:48%;transform:translate(-50%,-50%);width:150px;height:150px;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:12;opacity:0;transition:opacity .12s}
+  .boss-qte-wrap.show{opacity:1}
+  .boss-qte-target{position:absolute;width:62px;height:62px;border-radius:999px;border:3px solid rgba(255,224,102,.92);box-shadow:0 0 18px rgba(255,209,102,.55),inset 0 0 12px rgba(255,209,102,.25)}
+  .boss-qte-ring{position:absolute;width:140px;height:140px;border-radius:999px;border:4px solid #ffe066;box-shadow:0 0 22px rgba(255,209,102,.85);will-change:transform}
+  .boss-qte-wrap.boss .boss-qte-target{border-color:rgba(255,107,107,.95);box-shadow:0 0 20px rgba(255,82,82,.65)}
+  .boss-qte-wrap.boss .boss-qte-ring{border-color:#ff6b57;box-shadow:0 0 24px rgba(255,82,82,.9)}
+  .boss-qte-lbl{position:absolute;bottom:-26px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px;font-weight:900;color:#ffe066;text-shadow:0 2px 8px rgba(0,0,0,.95);background:rgba(10,6,14,.72);padding:2px 10px;border-radius:999px;border:1px solid rgba(255,209,102,.45)}
+  .boss-qte-wrap.boss .boss-qte-lbl{color:#ff8787;border-color:rgba(255,107,107,.65)}
+  .boss-defend-bar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:6px;z-index:14;pointer-events:auto}
+  .boss-defend-bar.show{display:flex}
+  .boss-hit-pips{display:flex;gap:8px;align-items:center;background:rgba(10,6,14,.76);padding:3px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.18);font-size:14px;font-weight:900;color:#e2e8f0}
+  .boss-hit-pip{width:22px;height:22px;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;border:1.5px solid rgba(255,255,255,.35);font-size:12px;background:rgba(0,0,0,.45)}
+  .boss-hit-pip.parry{background:#ffd166;border-color:#fff3bf;color:#2b1900;box-shadow:0 0 10px rgba(255,209,102,.85)}
+  .boss-hit-pip.dodge{background:#4dabf7;border-color:#d0ebff;color:#082032;box-shadow:0 0 10px rgba(77,171,247,.75)}
+  .boss-hit-pip.hit{background:#ff5252;border-color:#ffc9c9;color:#fff;box-shadow:0 0 10px rgba(255,82,82,.85)}
+  .boss-defend-btns{display:flex;gap:10px;align-items:center}
+  .boss-def-btn{padding:8px 18px;border-radius:999px;font-size:13px;font-weight:900;cursor:pointer;border:1.5px solid rgba(255,255,255,.35);color:#fff;backdrop-filter:blur(6px);transition:transform .07s,filter .1s}
+  .boss-def-btn:active{transform:scale(.94)}
+  .boss-def-btn.parry{background:linear-gradient(180deg,#f59f00,#d9480f);border-color:#ffe066;box-shadow:0 4px 16px rgba(245,159,0,.48)}
+  .boss-def-btn.dodge{background:linear-gradient(180deg,#1c7ed6,#1864ab);border-color:#a5d8ff;box-shadow:0 4px 16px rgba(28,126,214,.42)}
   .boss-ability{margin-top:3px;font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:rgba(10,6,14,.72);border:1px solid rgba(255,255,255,.16);color:#ffd166;display:inline-block;opacity:0;transition:opacity .2s}
   .boss-ability.show{opacity:1}
   .boss-ability.rage{color:#ff6b6b;border-color:rgba(255,107,107,.5)}
@@ -2516,6 +2544,18 @@ const ARCADE_HTML = `<!doctype html>
         <div id="boss-callout" class="boss-callout"></div>
         <div id="boss-quality" class="boss-quality"></div>
         <div id="boss-countdown" class="boss-countdown"></div>
+      </div>
+      <div class="boss-qte-wrap" id="boss-qte-wrap">
+        <div class="boss-qte-target"></div>
+        <div class="boss-qte-ring" id="boss-qte-ring"></div>
+        <div class="boss-qte-lbl" id="boss-qte-lbl">⚡ 空白鍵 / 點擊！</div>
+      </div>
+      <div class="boss-defend-bar" id="boss-defend-bar">
+        <div class="boss-hit-pips" id="boss-hit-pips"></div>
+        <div class="boss-defend-btns">
+          <button class="boss-def-btn parry" id="boss-btn-parry" type="button">🛡️ 格擋 [Space]</button>
+          <button class="boss-def-btn dodge" id="boss-btn-dodge" type="button">💨 閃避 [D / Shift]</button>
+        </div>
       </div>
       <div class="ftk-sel-hint" id="boss-sel-hint">疾風連斬 · 3格高命中快攻</div>
       <div class="ftk-action-bar" id="boss-action-bar">
@@ -5967,8 +6007,15 @@ export async function handleArcadeRequest(
 			gh.tugBoss,
 			player.uid,
 			{
+				kind: typeof body.kind === 'string' ? body.kind : 'attack',
 				card: typeof body.card === 'string' ? body.card : undefined,
 				focus: typeof body.focus === 'number' ? body.focus : Number(body.focus) || 0,
+				qte: typeof body.qte === 'string' ? body.qte : undefined,
+				parries: typeof body.parries === 'number' ? body.parries : Number(body.parries) || 0,
+				dodges: typeof body.dodges === 'number' ? body.dodges : Number(body.dodges) || 0,
+				hitsTaken:
+					typeof body.hitsTaken === 'number' ? body.hitsTaken : Number(body.hitsTaken) || 0,
+				fullParry: Boolean(body.fullParry),
 			},
 			now,
 		)

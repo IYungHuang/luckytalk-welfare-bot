@@ -4,7 +4,7 @@
 
 ## 場景與角色
 - `boss_lich.glb` — Lich Undead Sorcerer
-- `hero_knight.glb` — Armored Fantasy Knight
+- `hero_knight.glb` — Black Armored Knight
 - `hero_mage.glb` — Elf Mage Character
 - `hero_archer.glb` — Medieval Archer Character
 - `hero_paladin.glb` — Fantasy Paladin Character
