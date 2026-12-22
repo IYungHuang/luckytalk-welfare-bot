@@ -78,6 +78,21 @@ export const ISLAND_SCENERY_JS = String.raw`
       button: [{ cell: 0.36, sdf: (x, y, z) => ell(x, y, z, 0, 0, 0, 1, 1, 1), box: [-1.4, -1.4, -1.4, 1.4, 1.4, 1.4] }],
       // 花梗：底在原點、高 1；橫向放大 8 倍捏
       stem: [{ cell: 0.17, sdf: (x, y, z) => smax(Math.hypot(x - 0.5 * Math.sin(y * 2.6), z) - 0.42 + y * 0.08, Math.abs(y - 0.5) * 1.0 - 0.52, 0.06), box: [-0.7, -0.25, -0.7, 1.2, 1.25, 0.7] }],
+      // 花槽：長邊沿 z（長寬比 2:1），上寬下窄、槽口一圈厚邊，中間挖空放土
+      trough: [0, 1].map((i) => ({
+        cell: 0.17,
+        sdf: (x, y, z) => {
+          const slab = (hx, hz, r) => {
+            const u = Math.abs(x) - hx + r, v = Math.abs(z) - hz + r
+            return Math.hypot(Math.max(u, 0), Math.max(v, 0)) + Math.min(Math.max(u, v), 0) - r
+          }
+          let d = smax(slab(0.80 + y * 0.10, 1.80 + y * 0.10, 0.30), Math.abs(y) - 0.95, 0.16)
+          d = smin(d, smax(slab(0.98, 1.98, 0.34), Math.abs(y - 0.72) - 0.22, 0.14), 0.06)
+          d = smax(d, -smax(slab(0.62, 1.62, 0.24), 0.42 - y, 0.08), 0.08)
+          return d + wobble(x * 0.7, y * 0.7, z * 0.7, 0.035, 5 + i * 3)
+        },
+        box: [-1.25, -1.20, -2.25, 1.25, 1.20, 2.25],
+      })),
       // 蘑菇傘：傘緣往內捲，頂上各按一下；傘柄底部略胖
       mushcap: [0, 1].map((i) => ({
         cell: 0.15,
@@ -191,6 +206,26 @@ export const ISLAND_SCENERY_JS = String.raw`
         flower(yard, k + idx, [fx, y + h, fz], hex, k ? 0.092 : 0.125, [-0.95 + rnd(k + 30) * 0.25, a, 0])
       }
     }
+    // 橋邊花槽：(x, y, z) 是槽身中心，yaw 讓長邊順著橋；花高低錯開，都朝 out（橋外側，±1）微傾
+    function planter(yard, idx, x, y, z, yaw, out, hex) {
+      const sn = Math.sin(yaw), cs = Math.cos(yaw)
+      // 槽內座標：u 朝橋外、v 沿長邊
+      const at = (u, v, h) => [x + cs * out * u + sn * v, y + h, z - sn * out * u + cs * v]
+      const face = yaw + out * Math.PI * 0.5
+      place(yard, 'trough', idx, [x, y, z], '#b4744f', [0.13, 0.15, 0.13], [0, yaw, 0], 0.30)
+      place(yard, 'button', 0, at(0, 0, 0.075), '#4a3324', [0.088, 0.045, 0.215], [0, yaw, 0], 0.20)
+      const greens = ['#4d7529', '#5f8a36', '#729a40']
+      for (let k = 0; k < 7; k++) {
+        const v = (k - 3) * 0.055
+        leaf(yard, k + idx, at(0.01, v, 0.09), greens[(k + idx) % 3], 0.088 + (k % 3) * 0.010, [0.35 + (k % 2) * 0.45, face + (k - 3) * -0.42 * out, 0], true)
+      }
+      for (let k = 0; k < 3; k++) {
+        const v = (k - 1) * 0.135, h = k === 1 ? 0.185 : 0.125 + ((idx + k) % 2) * 0.025
+        const p = at(0.025, v, 0.09)
+        place(yard, 'stem', 0, p, '#5f8a36', [0.030, h, 0.030], [0, yaw, 0], 0.30)
+        flower(yard, k + idx, [p[0], p[1] + h, p[2]], hex, k === 1 ? 0.092 : 0.078, [-0.72 - (k % 2) * 0.15, face + (1 - k) * 0.35 * out, 0], true)
+      }
+    }
     function mushroom(yard, i, x, y, z, size) {
       const lean = 0.10 + (i % 3) * 0.05, a = i * 2.1
       place(yard, 'mushstem', 0, [x, y, z], '#e8dcc6', [0.17 * size, 0.16 * size, 0.17 * size], [lean, a, 0], 0.34)
@@ -254,6 +289,6 @@ export const ISLAND_SCENERY_JS = String.raw`
       lotusGeo.scale(0.235, 0.235, 0.235)
       return lotusGeo
     }
-    return { place, tree, leaf, flower, flowerClump, mushroom, lilyPad, lotus }
+    return { place, tree, leaf, flower, flowerClump, planter, mushroom, lilyPad, lotus }
   }
 `

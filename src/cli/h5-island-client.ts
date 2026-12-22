@@ -1060,7 +1060,7 @@ const ISLAND_CLIENT_BODY = String.raw`
       // 🏡 溫潤原木×鵝卵石花園拱橋：主題橋台踏階＋砂岩鵝卵石鋪面＋胡桃原木弧欄＋迷你花槽小花＋琥珀庭園燈
       const cobbleCols = ['#d7c9b0', '#c4b195', '#e2d7c2']
       const woodMat = new THREE.MeshStandardMaterial({ color: '#6b4730', roughness: 0.78 })
-      const planterMat = new THREE.MeshStandardMaterial({ color: '#b4744f', roughness: 0.75 })
+      const planterYard = createClayYard(THREE)
       const lanternMat = new THREE.MeshStandardMaterial({ color: '#fef3c7', emissive: '#f59e0b', emissiveIntensity: 0.92, roughness: 0.25 })
       const sillMat = new THREE.MeshStandardMaterial({ color: '#c4b195', roughness: 0.86 })
       if (typeof regNightGlow === 'function') regNightGlow(lanternMat, 2.3, 0.35, 1.35)
@@ -1101,19 +1101,15 @@ const ISLAND_CLIENT_BODY = String.raw`
             }
           }
           if (i === 2 || i === 5 || i === 8) {
-            const box = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.42), planterMat)
-            box.position.set(px + nx * side * (b.halfW + 0.14), py + 0.22, pz + nz * side * (b.halfW + 0.14))
-            box.rotation.y = yaw
-            bg.add(box)
-            const bloom = new THREE.Mesh(
-              new THREE.SphereGeometry(0.11, 8, 6),
-              new THREE.MeshStandardMaterial({ color: i === 5 ? '#f472b6' : '#facc15', roughness: 0.6 })
-            )
-            bloom.position.set(px + nx * side * (b.halfW + 0.14), py + 0.36, pz + nz * side * (b.halfW + 0.14))
-            bg.add(bloom)
+            // 花槽貼著橋板外緣，花低於扶手
+            const off = side * (b.halfW + 0.15)
+            scenery.planter(planterYard, i + (side > 0 ? 1 : 0), px + nx * off, py + 0.08, pz + nz * off, yaw, nx * side * Math.cos(yaw) - nz * side * Math.sin(yaw) > 0 ? 1 : -1, i === 5 ? '#e5989b' : '#e8c468')
           }
         }
       }
+      const planters = new THREE.Mesh(planterYard.finish(), vertexClayMat)
+      planters.castShadow = true; planters.receiveShadow = true
+      bg.add(planters)
       for (const side of [-1, 1]) {
         const railPts = []
         for (let s = 0; s <= 12; s++) {

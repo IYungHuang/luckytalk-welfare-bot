@@ -417,6 +417,8 @@ describe('clay sculptor', () => {
 		const yard = { add: (geo: any) => placed.push(geo) }
 		scenery.flowerClump(yard, 0, 0, 0, 0, '#ece2cf')
 		scenery.flowerClump(yard, 1, 0, 0, 0, '#e5989b')
+		scenery.planter(yard, 0, 0, 0, 0, 0, 1, '#e8c468')
+		scenery.planter(yard, 1, 0, 0, 0, 0, -1, '#e5989b')
 		scenery.mushroom(yard, 0, 0, 0, 0, 1)
 		scenery.mushroom(yard, 1, 0, 0, 0, 1)
 		for (let i = 0; i < 3; i++) scenery.leaf(yard, i, [0, 0, 0], '#577e2e', 0.2, [0, 0, 0], true)
