@@ -24,7 +24,7 @@ export const BOSS_CLIENT_JS =
 
   // ── 卡牌（與 src/cloud/tugboss.ts 的 BOSS_CARDS 鏡像）──
   const CARDS = [
-    { id: 'steady', name: '疾風連斬', emoji: '⚔️', slots: 3, accuracy: 0.8, pullPerHit: 0.75, cost: 0, color: '#4fc08d', short: '普攻・可移動', desc: '普攻：免費、回1專注，可先移動一格', glb: 'card_steady.glb' },
+    { id: 'steady', name: '疾風連斬', emoji: '⚔️', slots: 3, accuracy: 0.8, pullPerHit: 0.75, cost: 0, color: '#4fc08d', short: '普攻・可移動', desc: '普攻：免費、回1專注（完美回2），可先移動一格', glb: 'card_steady.glb' },
     { id: 'power', name: '全力重擊', emoji: '💥', slots: 4, accuracy: 0.65, pullPerHit: 1.7, cost: 2, color: '#ff6b57', short: '物攻・最痛', desc: '物攻：傷害最高，不能移動', glb: 'card_power.glb' },
     { id: 'smash', name: '破盾重錘', emoji: '🔨', slots: 3, accuracy: 0.75, pullPerHit: 1.2, cost: 2, color: '#ffd166', short: '物攻・破盾', desc: '物攻：≥2中碎盾且傷害1.5倍，不能移動', glb: 'card_smash.glb' },
     { id: 'guard', name: '守護姿態', emoji: '🛡️', slots: 3, accuracy: 0.75, pullPerHit: 0.35, cost: 1, color: '#5aa9e6', short: '技能・減傷', desc: '技能：≥2中放寬格擋、全隊減傷50%', glb: 'card_guard.glb' },
@@ -40,6 +40,7 @@ export const BOSS_CLIENT_JS =
   }
   const SLAM_PENALTY = 0.2
   const TOPPLE_COST = 2
+  const STAY_MULT = [1, 0.7, 0.45] // 與伺服器 BOSS_STAY_MULT 相同：同一路待越久，物攻越被看穿
   const RING_LEAD_MS = 400 // 紅圈出現得比抬手晚：快慢刀要看魔王動作，不能只看圈
   const LANE_NAMES = ['左路', '中路', '右路']
   const TERRAIN_META = {
@@ -471,7 +472,7 @@ export const BOSS_CLIENT_JS =
     const box = $('boss-lanes'); if (!box) return
     const me = getMe(), choosing = !!(S && S.status === 'playing' && S.phase === 'player_turn' && me && !me.downed && !qteActive && !director.own() && !director.counter())
     const mate = choosing ? downedMate() : null, top = canTopple()
-    const key = choosing ? JSON.stringify([S.terrain, S.candidates, me.lane, plannedLane, top, mate, isMyTurnReady()]) : ''
+    const key = choosing ? JSON.stringify([S.terrain, S.candidates, me.lane, me.stay, plannedLane, top, mate, isMyTurnReady()]) : ''
     if (key === lanesKey) return
     lanesKey = key
     box.style.display = choosing ? 'flex' : 'none'; $('boss-lane-acts').style.display = choosing ? 'flex' : 'none'
@@ -481,7 +482,7 @@ export const BOSS_CLIENT_JS =
       const danger = S.candidates.includes(i)
       b.className = 'boss-lane' + (danger ? ' danger' : '') + (here ? ' here' : '') + (plannedLane === i ? ' plan' : '')
       b.disabled = gone || (!here && !canReach(me.lane, i))
-      b.innerHTML = '<b>' + (gone ? '🕳️ 坍塌' : t.state === 'intact' ? m.icon + ' ' + m.name : m.spent) + '</b><span>' + (here ? '你在這' : plannedLane === i ? '要去這' : LANE_NAMES[i]) + (danger ? '・⚠可能' : '') + '</span>'
+      b.innerHTML = '<b>' + (gone ? '🕳️ 坍塌' : t.state === 'intact' ? m.icon + ' ' + m.name : m.spent) + '</b><span>' + (here ? '你在這' + (me.stay > 0 ? '・物攻' + Math.round(STAY_MULT[Math.min(2, me.stay)] * 100) + '%' : '') : plannedLane === i ? '要去這' : LANE_NAMES[i]) + (danger ? '・⚠可能' : '') + '</span>'
     }
     const tb = $('boss-topple'), rb = $('boss-rescue')
     tb.style.display = top ? '' : 'none'; rb.style.display = mate ? '' : 'none'
@@ -494,7 +495,7 @@ export const BOSS_CLIENT_JS =
       if (S.status === 'lobby') st.textContent = '🐲 Boss 對決（33 號遠征隊式・1~4 人）・' + (S.seatOrder.length <= 1 ? '單人即可挑戰！按「開始討伐」迎戰霸王' : '隊友就緒（' + S.seatOrder.length + ' 人）！按「開始討伐」迎戰')
       else if (S.status === 'playing' && !getMe()) st.textContent = '👀 討伐進行中，你在觀戰；這場結束後會自動加入'
       else if (S.status === 'playing' && S.phase === 'boss_turn') st.textContent = '⚠ 霸王進攻！刀光一閃再按 [Space 格擋] 或 [D / Shift 閃避]，沒有刀光的是假動作'
-      else if (S.status === 'playing') st.textContent = (S.stuckTurns > 0 ? '⛓️ 霸王卡在斷橋裡，這回合不會攻擊。全力輸出！' : '⚔️ 霸王會砸發紅光的其中一路：留下才能反擊，移動較安全但只能普攻')
+      else if (S.status === 'playing') st.textContent = (S.stuckTurns > 0 ? '⛓️ 霸王卡在斷橋裡，這回合不會攻擊。全力輸出！' : '⚔️ 霸王會砸發紅光的其中一路。同一路待越久物攻越弱，用普攻換位就恢復')
       else if (S.winner === 'village') st.textContent = '🏆 討伐成功！遠征隊擊潰了深淵霸王'
       else st.textContent = '💀 討伐失敗…隊伍全滅'
     }
@@ -1192,9 +1193,10 @@ export const BOSS_CLIENT_JS =
     function layoutHandTargets() {
       const aspect = cardCamera.aspect || 1.6, z = -5.6
       const visH = 2 * Math.abs(z) * Math.tan((CAM_FOV * Math.PI / 180) * 0.5), visW = visH * aspect
-      const maxSpan = Math.min(visW * 0.38, 2.85)
-      handScale = clamp(visW / 16.5, 0.36, 0.5)
-      cardHand.position.set(0, -visH * 0.405, z); cardHand.scale.setScalar(handScale)
+      const narrow = aspect < 1.05 // 直式手機：操作列佔滿底部，手牌要抬到它上方並攤開
+      const maxSpan = narrow ? visW * 0.64 : Math.min(visW * 0.38, 2.85)
+      handScale = narrow ? 0.4 : clamp(visW / 16.5, 0.36, 0.5)
+      cardHand.position.set(0, -visH * (narrow ? 0.27 : 0.405), z); cardHand.scale.setScalar(handScale)
       return { spread: maxSpan / Math.max(1, cardMeshes.length - 1) / handScale }
     }
     let handLayout = layoutHandTargets()
@@ -1408,7 +1410,7 @@ export const BOSS_CLIENT_JS =
         const isFocusCard = !hideCards && activeFocusId === cm.card.id
         const afford = !S || S.status !== 'playing' || !me || me.focus >= cm.card.cost
         const tx = offset * handLayout.spread
-        const ty = hideCards ? -3.2 : (isFocusCard ? 0.78 : -0.18 - Math.abs(offset) * 0.08)
+        const ty = hideCards ? (cardCamera.aspect < 1.05 ? -6 : -3.2) : (isFocusCard ? 0.78 : -0.18 - Math.abs(offset) * 0.08)
         const tz = (isFocusCard ? 1.15 : cm.idx * 0.045) - Math.abs(offset) * 0.04
         const k = Math.min(1, rdt * 11)
         cm.mesh.position.x += (tx - cm.mesh.position.x) * k

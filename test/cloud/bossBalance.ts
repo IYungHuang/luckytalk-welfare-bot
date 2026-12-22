@@ -64,16 +64,19 @@ export const POLICIES: Record<string, Policy> = {
 		const threatened = room.candidates.includes(p.lane)
 		if (here === 'pillar' && p.focus >= 2 && (!threatened || room.boss.shieldActive))
 			return { kind: 'topple' }
-		if (room.stuckTurns > 0 || !threatened) return strong(room, uid)
-		if (here === 'pillar' || here === 'rune') return strong(room, uid)
+		const fresh = p.stay < 2 && p.focus >= 2
+		if (fresh && (room.stuckTurns > 0 || !threatened)) return strong(room, uid)
+		if (fresh && (here === 'pillar' || here === 'rune')) return strong(room, uid)
 		if (p.hp < 45) {
 			const safe = reach(room, uid).find((l) => !room.candidates.includes(l))
 			if (safe !== undefined) return { card: 'steady', move: safe }
 		}
-		if (p.focus < 2) {
-			const better = reach(room, uid).find(
-				(l) => l !== p.lane && ['pillar', 'rune'].includes(terrainAt(room, l) ?? ''),
-			)
+		// 專注不足或已被看穿：趁普攻換位
+		if (p.focus < 2 || p.stay >= 2) {
+			const others = reach(room, uid).filter((l) => l !== p.lane)
+			const better =
+				others.find((l) => ['pillar', 'rune'].includes(terrainAt(room, l) ?? '')) ??
+				(p.stay >= 1 ? (others.find((l) => !room.candidates.includes(l)) ?? others[0]) : undefined)
 			if (better !== undefined) return { card: 'steady', move: better }
 		}
 		return strong(room, uid)

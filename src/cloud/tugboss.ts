@@ -27,6 +27,10 @@ export const BOSS_LANES: readonly BossLane[] = [0, 1, 2]
 export const BOSS_TOPPLE_COST = 2
 export const BOSS_TOPPLE_DMG = 40
 export const BOSS_RUNE_MULT = 1.5
+/** 物攻威力：依已在同一路停留的回合數遞減，換位歸零 */
+export const BOSS_STAY_MULT = [1, 0.7, 0.45] as const
+export const stayMult = (stay: number): number =>
+	BOSS_STAY_MULT[clamp(stay, 0, BOSS_STAY_MULT.length - 1)]
 export const BOSS_RUNE_HITS = 2
 export const BOSS_FALL_DMG = 10
 export const BOSS_AFTERSHOCK_SCALE = 0.4
@@ -964,7 +968,6 @@ function executeTopple(
 	room.boss.shieldActive = false
 	const damage = Math.round(BOSS_TOPPLE_DMG * BOSS_QTE_MULT[qte])
 	damageBoss(room, damage)
-	if (qte === 'perfect') gainFocus(p, 1)
 	return commitAction(
 		room,
 		uid,
@@ -1096,12 +1099,10 @@ function executePlayerAttack(
 		}
 	}
 	const terrain = room.terrain[p.lane]
-	if (
-		(cardId === 'power' || cardId === 'smash') &&
-		terrain.id === 'rune' &&
-		terrain.state === 'intact'
-	) {
-		force *= BOSS_RUNE_MULT
+	if (cardId === 'power' || cardId === 'smash') {
+		// 物攻不能移動，上面已經把 stay 加過 1，這裡要用出手前的回合數
+		force *= stayMult(p.stay - 1)
+		if (terrain.id === 'rune' && terrain.state === 'intact') force *= BOSS_RUNE_MULT
 	}
 
 	const buffMult = room.partyBuffTurns > 0 ? BOSS_RALLY_MULT : 1
@@ -1109,8 +1110,8 @@ function executePlayerAttack(
 	const damage = Math.round(force * buffMult * BOSS_DMG_SCALE * resist)
 	damageBoss(room, damage)
 
-	// 普攻回 1 專注；完美 QTE 再回 1
-	gainFocus(p, (cardId === 'steady' ? 1 : 0) + (qte === 'perfect' ? 1 : 0))
+	// 只有普攻能回專注：重擊之間必須穿插普攻，換位才有時機
+	if (cardId === 'steady') gainFocus(p, qte === 'perfect' ? 2 : 1)
 	return commitAction(
 		room,
 		uid,

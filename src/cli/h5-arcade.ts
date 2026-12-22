@@ -1786,7 +1786,7 @@ const ARCADE_HTML = `<!doctype html>
   .boss-mate .boss-mate-e{font-size:10px;color:#9aa7b8;font-weight:800}
   .boss-mate.stunned{border-color:rgba(255,120,120,.6);color:#ff9d9d}
   .boss-cards{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-  .boss-card{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 9px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.03));color:#e8eef5;cursor:pointer;min-width:60px;transition:transform .08s,border-color .15s,box-shadow .15s}
+  .boss-card{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 9px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:linear-gradient(180deg,#2a2233,#15101c);color:#e8eef5;cursor:pointer;min-width:60px;transition:transform .08s,border-color .15s,box-shadow .15s}
   .boss-card:not(:disabled):hover{border-color:rgba(255,140,90,.65);box-shadow:0 0 10px rgba(255,150,90,.25)}
   .boss-card:not(:disabled):active{transform:scale(.95)}
   .boss-card:disabled{opacity:.38;cursor:not-allowed}
@@ -1804,6 +1804,7 @@ const ARCADE_HTML = `<!doctype html>
     .boss-stage{min-height:320px;height:50vh}
     .boss-ds-bar{width:60%;margin-left:auto}
     .boss-party-pill{min-width:96px}
+    .boss-lane-acts{top:148px;bottom:auto;right:0;left:0;align-items:center}
     .boss-hp-name{overflow:hidden;text-overflow:ellipsis;min-width:0}
     .boss-ds-head{gap:5px}
     .boss-hp-txt{flex:none}

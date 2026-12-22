@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { BOSS_CINE_CORE_JS } from '../../src/cli/h5-boss-cinematics.js'
 import { BOSS_TERRAIN_JS } from '../../src/cli/h5-boss-terrain.js'
-import { BOSS_PATTERNS, judgeDefense, tempoHits } from '../../src/cloud/tugboss.js'
+import { BOSS_CLIENT_JS } from '../../src/cli/h5-boss-client.js'
+import { BOSS_PATTERNS, BOSS_STAY_MULT, judgeDefense, tempoHits } from '../../src/cloud/tugboss.js'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const Cine: any = new Function(BOSS_CINE_CORE_JS + ';return BossCine')()
@@ -258,6 +259,7 @@ describe('boss terrain client contract', () => {
 	it('terrain script is valid JS and the raw boss room is never sent to clients', () => {
 		expect(BOSS_TERRAIN_JS).not.toMatch(/`|\$\{/)
 		expect(() => new Function(BOSS_CINE_CORE_JS + BOSS_TERRAIN_JS)).not.toThrow()
+		expect(BOSS_CLIENT_JS).toContain('STAY_MULT = [' + BOSS_STAY_MULT.join(', ') + ']')
 		const arcade = readFileSync(new URL('../../src/cli/h5-arcade.ts', import.meta.url), 'utf8')
 		expect(arcade).not.toMatch(/tugBoss: (gh|h)\.tugBoss\b/)
 	})

@@ -10,6 +10,16 @@ describe('boss balance', () => {
 		}
 	})
 
+	it.each([1, 2, 4])('%i players: standing still never pays off for skilled players', (players) => {
+		const mixed = simulate(POLICIES.mixed, 0.7, players)
+		const camp = simulate(POLICIES.heavyOnly, 0.7, players)
+		expect(mixed.win).toBeGreaterThanOrEqual(camp.win)
+		expect(camp.turns - mixed.turns).toBeGreaterThan(1)
+		// 幾乎不失誤的人都會贏，差別在快慢
+		const fast = simulate(POLICIES.mixed, 0.9, players).turns
+		expect(simulate(POLICIES.heavyOnly, 0.9, players).turns - fast).toBeGreaterThan(1)
+	})
+
 	it('solo is beatable for beginners and rewards skill, without dragging on', () => {
 		const novice = simulate(POLICIES.mixed, 0.4)
 		const skilled = simulate(POLICIES.mixed, 0.7)

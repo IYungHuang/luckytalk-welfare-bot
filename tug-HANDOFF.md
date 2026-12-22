@@ -51,6 +51,7 @@
 - **規則唯一來源** `src/cloud/tugboss.ts`。三路 `terrain[lane]`；回合開始公布兩個 `candidates`，全員行動後才揭曉 `strikeLane`。對外一律經 `publicBossView`，亂數種子不可送到客戶端。
 - **判定兩份、必須同步**：伺服器 `judgeDefense` 與客戶端 `BossCine.judge`。客戶端只送按鍵時間 `inputs`，結果由伺服器重算；`bossCinematics.spec.ts` 以 3000 組亂數比對兩者，改一邊就要改另一邊。
 - **個人受擊**：`pendingHits[uid]`＝這名玩家要擋的段數；石柱擋掉第一段（`covered`），不在被砸那一路只擋一段餘波（`aftershock`）。
+- **站樁遞減（設計稿之後新增）**：同一路連續停留，物攻威力 100%／70%／45%（`BOSS_STAY_MULT`，客戶端 `STAY_MULT` 要同步），換位歸零；只有普攻能回專注。沒有這兩條時，格擋熟練的人原地連放重擊與看局面打的勝率幾乎相同。
 - **快慢刀**：`tempoHits` 產生 quick／even／late，late 可能帶 `feintAtMs`。假動作有抬手但沒有刀光；紅圈只提前 400ms 出現，不洩漏節奏。
 - **場景** `src/cli/h5-boss-terrain.ts`：三路 × 六段橋面。石柱碎片與岩甲碎片都由石柱 GLB 的三角形切出，不用幾何積木。預告光、裂痕、符文是地面著色器，不增減燈光。地形狀態要等命中演出結束（`pendingImpact`）才同步，否則石柱會提早消失。
 - **平衡**：`pnpm exec tsx test/cloud/bossBalance.ts` 跑模擬；`bossBalance.spec.ts` 守住「看局面出招」勝過任何固定打法。改數值後兩者都要跑。
