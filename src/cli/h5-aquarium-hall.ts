@@ -5650,67 +5650,74 @@ export const AQUARIUM_HALL_JS = String.raw`
     // ── 6. 與浮空島完全一致的 Q 版精緻角色 + 多人同廳 WebSocket 即時同步 ──
     function createMuseumAvatar(coatHex, hairHex, scarfHex, name, isMe) {
       const g = new THREE.Group()
-      const bodyRig = new THREE.Group()
+      let bodyRig, armL, armR, legL, legR
+      let legRestY = 0.10
+      if (isMe) {
+        // 玩家與幸運島共用同一個造型來源（h5-island-sculpt.ts）
+        ;({ bodyRig, armL, armR, legL, legR, legRestY } = createPlayerAvatarRig(THREE, coatHex, hairHex, scarfHex))
+      } else {
+        bodyRig = new THREE.Group()
+        const cMat = markShared(new THREE.MeshStandardMaterial({ color: new THREE.Color(coatHex), roughness: 0.62 }))
+        const hMat = markShared(new THREE.MeshStandardMaterial({ color: new THREE.Color(hairHex), roughness: 0.72 }))
+        const sMat = markShared(new THREE.MeshStandardMaterial({ color: new THREE.Color(scarfHex), roughness: 0.68 }))
+        const skinMat = markShared(new THREE.MeshStandardMaterial({ color: 0xf0d8bd, roughness: 0.55 }))
+        const creamMat = markShared(new THREE.MeshStandardMaterial({ color: 0xe8dac3, roughness: 0.72 }))
+        const packMat = markShared(new THREE.MeshStandardMaterial({ color: 0x5c3e2a, roughness: 0.72 }))
+
+        // 層次大衣＋襯衫領口＋小背包＋針織圍巾
+        const coat = new THREE.Mesh(markShared(new THREE.CylinderGeometry(0.22, 0.34, 0.56, 14)), cMat)
+        coat.position.y = 0.46; coat.castShadow = true; bodyRig.add(coat)
+        const vest = new THREE.Mesh(markShared(new THREE.BoxGeometry(0.16, 0.34, 0.12)), creamMat)
+        vest.position.set(0, 0.42, 0.20); bodyRig.add(vest)
+        const pack = new THREE.Mesh(markShared(new THREE.BoxGeometry(0.30, 0.32, 0.16)), packMat)
+        pack.position.set(0, 0.46, -0.25); bodyRig.add(pack)
+        const scarf = new THREE.Mesh(markShared(new THREE.CylinderGeometry(0.27, 0.29, 0.14, 14)), sMat)
+        scarf.position.y = 0.72; bodyRig.add(scarf)
+        const scarfTail = new THREE.Mesh(markShared(new THREE.BoxGeometry(0.11, 0.32, 0.08)), sMat)
+        scarfTail.position.set(0.14, 0.52, 0.26); scarfTail.rotation.z = -0.14; bodyRig.add(scarfTail)
+
+        // 圓潤臉蛋、雙耳、15 束立體波浪髮絲、亮眼高光與腮紅
+        const head = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.38, 16, 14)), skinMat)
+        head.scale.set(1.02, 0.98, 0.98); head.position.set(0, 1.08, 0); head.castShadow = true; bodyRig.add(head)
+        for (const sx of [-1, 1]) {
+          const ear = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.085, 8, 8)), skinMat)
+          ear.position.set(sx * 0.37, 1.04, -0.02); bodyRig.add(ear)
+        }
+        const hairBase = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.40, 14, 12)), hMat)
+        hairBase.scale.set(1.05, 0.92, 1.04); hairBase.position.set(0, 1.18, -0.09); bodyRig.add(hairBase)
+        for (let i = -3; i <= 3; i++) {
+          const bang = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.14, 8, 8)), hMat)
+          bang.scale.set(1.05, 0.80, 1.22)
+          bang.position.set(i * 0.105, 1.32 - Math.abs(i) * 0.035, 0.20 - Math.abs(i) * 0.04)
+          bodyRig.add(bang)
+        }
+        for (let i = 0; i < 6; i++) {
+          const ha = -2.2 + (i / 5) * 4.4
+          const lock = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.16, 8, 8)), hMat)
+          lock.scale.set(1.0, 0.85, 1.0)
+          lock.position.set(Math.sin(ha) * 0.34, 1.26, Math.cos(ha) * 0.28 - 0.12); bodyRig.add(lock)
+        }
+        const eyeMat = markShared(new THREE.MeshStandardMaterial({ color: 0x1b1d24, roughness: 0.08, metalness: 0.1 }))
+        const shineMat = markShared(new THREE.MeshBasicMaterial({ color: 0xffffff }))
+        const cheekMat = markShared(new THREE.MeshBasicMaterial({ color: 0xeb94a8, transparent: true, opacity: 0.46 }))
+        for (const sx of [-1, 1]) {
+          const eye = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.048, 10, 8)), eyeMat)
+          eye.position.set(sx * 0.135, 1.02, 0.355)
+          const shine = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.016, 6, 6)), shineMat)
+          shine.position.set(sx * 0.125, 1.04, 0.396)
+          const cheek = new THREE.Mesh(markShared(new THREE.CircleGeometry(0.068, 12)), cheekMat)
+          cheek.position.set(sx * 0.215, 0.95, 0.325); cheek.rotation.y = sx * 0.45
+          bodyRig.add(eye, shine, cheek)
+        }
+        const armGeo = markShared(new THREE.SphereGeometry(0.095, 10, 8))
+        armL = new THREE.Mesh(armGeo, cMat); armL.scale.set(0.92, 1.38, 0.92); armL.position.set(-0.33, 0.48, 0)
+        armR = new THREE.Mesh(armGeo, cMat); armR.scale.set(0.92, 1.38, 0.92); armR.position.set(0.33, 0.48, 0)
+        const bootGeo = markShared(new THREE.BoxGeometry(0.16, 0.18, 0.26))
+        legL = new THREE.Mesh(bootGeo, packMat); legL.position.set(-0.13, 0.10, 0.04)
+        legR = new THREE.Mesh(bootGeo, packMat); legR.position.set(0.13, 0.10, 0.04)
+        bodyRig.add(armL, armR, legL, legR)
+      }
       bodyRig.scale.set(0.86, 0.86, 0.86)
-      const cMat = markShared(new THREE.MeshStandardMaterial({ color: new THREE.Color(coatHex), roughness: 0.62 }))
-      const hMat = markShared(new THREE.MeshStandardMaterial({ color: new THREE.Color(hairHex), roughness: 0.72 }))
-      const sMat = markShared(new THREE.MeshStandardMaterial({ color: new THREE.Color(scarfHex), roughness: 0.68 }))
-      const skinMat = markShared(new THREE.MeshStandardMaterial({ color: 0xf0d8bd, roughness: 0.55 }))
-      const creamMat = markShared(new THREE.MeshStandardMaterial({ color: 0xe8dac3, roughness: 0.72 }))
-      const packMat = markShared(new THREE.MeshStandardMaterial({ color: 0x5c3e2a, roughness: 0.72 }))
-
-      // 層次大衣＋襯衫領口＋小背包＋針織圍巾
-      const coat = new THREE.Mesh(markShared(new THREE.CylinderGeometry(0.22, 0.34, 0.56, 14)), cMat)
-      coat.position.y = 0.46; coat.castShadow = true; bodyRig.add(coat)
-      const vest = new THREE.Mesh(markShared(new THREE.BoxGeometry(0.16, 0.34, 0.12)), creamMat)
-      vest.position.set(0, 0.42, 0.20); bodyRig.add(vest)
-      const pack = new THREE.Mesh(markShared(new THREE.BoxGeometry(0.30, 0.32, 0.16)), packMat)
-      pack.position.set(0, 0.46, -0.25); bodyRig.add(pack)
-      const scarf = new THREE.Mesh(markShared(new THREE.CylinderGeometry(0.27, 0.29, 0.14, 14)), sMat)
-      scarf.position.y = 0.72; bodyRig.add(scarf)
-      const scarfTail = new THREE.Mesh(markShared(new THREE.BoxGeometry(0.11, 0.32, 0.08)), sMat)
-      scarfTail.position.set(0.14, 0.52, 0.26); scarfTail.rotation.z = -0.14; bodyRig.add(scarfTail)
-
-      // 圓潤臉蛋、雙耳、15 束立體波浪髮絲、亮眼高光與腮紅
-      const head = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.38, 16, 14)), skinMat)
-      head.scale.set(1.02, 0.98, 0.98); head.position.set(0, 1.08, 0); head.castShadow = true; bodyRig.add(head)
-      for (const sx of [-1, 1]) {
-        const ear = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.085, 8, 8)), skinMat)
-        ear.position.set(sx * 0.37, 1.04, -0.02); bodyRig.add(ear)
-      }
-      const hairBase = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.40, 14, 12)), hMat)
-      hairBase.scale.set(1.05, 0.92, 1.04); hairBase.position.set(0, 1.18, -0.09); bodyRig.add(hairBase)
-      for (let i = -3; i <= 3; i++) {
-        const bang = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.14, 8, 8)), hMat)
-        bang.scale.set(1.05, 0.80, 1.22)
-        bang.position.set(i * 0.105, 1.32 - Math.abs(i) * 0.035, 0.20 - Math.abs(i) * 0.04)
-        bodyRig.add(bang)
-      }
-      for (let i = 0; i < 6; i++) {
-        const ha = -2.2 + (i / 5) * 4.4
-        const lock = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.16, 8, 8)), hMat)
-        lock.scale.set(1.0, 0.85, 1.0)
-        lock.position.set(Math.sin(ha) * 0.34, 1.26, Math.cos(ha) * 0.28 - 0.12); bodyRig.add(lock)
-      }
-      const eyeMat = markShared(new THREE.MeshStandardMaterial({ color: 0x1b1d24, roughness: 0.08, metalness: 0.1 }))
-      const shineMat = markShared(new THREE.MeshBasicMaterial({ color: 0xffffff }))
-      const cheekMat = markShared(new THREE.MeshBasicMaterial({ color: 0xeb94a8, transparent: true, opacity: 0.46 }))
-      for (const sx of [-1, 1]) {
-        const eye = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.048, 10, 8)), eyeMat)
-        eye.position.set(sx * 0.135, 1.02, 0.355)
-        const shine = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.016, 6, 6)), shineMat)
-        shine.position.set(sx * 0.125, 1.04, 0.396)
-        const cheek = new THREE.Mesh(markShared(new THREE.CircleGeometry(0.068, 12)), cheekMat)
-        cheek.position.set(sx * 0.215, 0.95, 0.325); cheek.rotation.y = sx * 0.45
-        bodyRig.add(eye, shine, cheek)
-      }
-      const armGeo = markShared(new THREE.SphereGeometry(0.095, 10, 8))
-      const armL = new THREE.Mesh(armGeo, cMat); armL.scale.set(0.92, 1.38, 0.92); armL.position.set(-0.33, 0.48, 0)
-      const armR = new THREE.Mesh(armGeo, cMat); armR.scale.set(0.92, 1.38, 0.92); armR.position.set(0.33, 0.48, 0)
-      const bootGeo = markShared(new THREE.BoxGeometry(0.16, 0.18, 0.26))
-      const legL = new THREE.Mesh(bootGeo, packMat); legL.position.set(-0.13, 0.10, 0.04)
-      const legR = new THREE.Mesh(bootGeo, packMat); legR.position.set(0.13, 0.10, 0.04)
-      bodyRig.add(armL, armR, legL, legR)
 
       const shadow = new THREE.Mesh(
         markShared(new THREE.CircleGeometry(0.45, 16)),
@@ -5731,7 +5738,7 @@ export const AQUARIUM_HALL_JS = String.raw`
         bubbleEl.className = 'aq-chat-bubble'
         labelsHost.appendChild(bubbleEl)
       }
-      return { group: g, bodyRig, armL, armR, legL, legR, shadow, tagEl, bubbleEl, bubbleUntil: 0, waveTimer: 0, name: name || '你' }
+      return { group: g, bodyRig, armL, armR, legL, legR, legRestY, shadow, tagEl, bubbleEl, bubbleUntil: 0, waveTimer: 0, name: name || '你' }
     }
 
     function applyMuseumGait(av, phase, moving, dt, amp) {
@@ -5746,8 +5753,8 @@ export const AQUARIUM_HALL_JS = String.raw`
       av.bodyRig.scale.set(baseSc * sxz, baseSc * targetSy, baseSc * sxz)
       const targetLegLZ = moving ? Math.sin(phase) * 0.14 * a : 0.04
       const targetLegRZ = moving ? -Math.sin(phase) * 0.14 * a : 0.04
-      const targetLegLY = moving ? 0.10 + Math.max(0, Math.sin(phase)) * 0.055 * a : 0.10
-      const targetLegRY = moving ? 0.10 + Math.max(0, -Math.sin(phase)) * 0.055 * a : 0.10
+      const targetLegLY = av.legRestY + (moving ? Math.max(0, Math.sin(phase)) * 0.055 * a : 0)
+      const targetLegRY = av.legRestY + (moving ? Math.max(0, -Math.sin(phase)) * 0.055 * a : 0)
       const targetLegLX = moving ? -Math.sin(phase) * 0.34 * a : 0
       const targetLegRX = moving ? Math.sin(phase) * 0.34 * a : 0
       av.legL.position.z += (targetLegLZ - av.legL.position.z) * damp
@@ -5756,12 +5763,13 @@ export const AQUARIUM_HALL_JS = String.raw`
       av.legR.position.y += (targetLegRY - av.legR.position.y) * damp
       av.legL.rotation.x += (targetLegLX - av.legL.rotation.x) * damp
       av.legR.rotation.x += (targetLegRX - av.legR.rotation.x) * damp
-      const targetArmLX = moving ? -Math.sin(phase) * 0.65 * a : 0
+      // 手與同側的腳反向擺動
+      const targetArmLX = moving ? Math.sin(phase) * 0.65 * a : 0
       av.armL.rotation.x += (targetArmLX - av.armL.rotation.x) * damp
       if (av.waveTimer > 0) {
         av.armR.rotation.x += (-2.05 - av.armR.rotation.x) * damp
       } else {
-        const targetArmRX = moving ? Math.sin(phase) * 0.65 * a : 0
+        const targetArmRX = moving ? -Math.sin(phase) * 0.65 * a : 0
         av.armR.rotation.x += (targetArmRX - av.armR.rotation.x) * damp
       }
       if (av.shadow) {
@@ -7523,7 +7531,7 @@ export const AQUARIUM_HALL_JS = String.raw`
       }
       if (visitorObj.waveTimer > 0) {
         visitorObj.waveTimer = Math.max(0, visitorObj.waveTimer - dt)
-        visitorObj.armR.rotation.z = -2.1 + Math.sin(nowPerf * 0.018) * 0.4
+        visitorObj.armR.rotation.z = 0.2 + Math.sin(nowPerf * 0.018) * 0.35
       } else {
         visitorObj.armR.rotation.z *= 0.85
       }

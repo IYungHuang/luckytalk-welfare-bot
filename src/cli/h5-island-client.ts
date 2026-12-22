@@ -3,6 +3,7 @@
 // 規則：禁止外部模型或點陣貼圖；String.raw 內禁止出現反引號或 dollar-brace 插值
 
 import { ISLAND_LANDMARKS_JS } from './h5-island-landmarks.js'
+import { ISLAND_SCULPT_JS } from './h5-island-sculpt.js'
 import { ISLAND_SHADERS_JS } from './h5-island-shaders.js'
 
 const ISLAND_CLIENT_HEAD = String.raw`(async () => {
@@ -2382,40 +2383,47 @@ const ISLAND_CLIENT_BODY = String.raw`
   // ── Q 版黏土人偶（15 束波浪髮絲＋層次大衣＋針織圍巾）──
   function createClayAvatar(coatHex, hairHex, scarfHex, name, isMe) {
     const g = new THREE.Group()
-    const bodyRig = new THREE.Group()
-    bodyRig.scale.set(1.22, 1.22, 1.22)
-    const ay = createClayYard(THREE)
-    ay.lathe([0, 0.18, 0], [[0.01, 0], [0.34, 0], [0.31, 0.34], [0.22, 0.54], [0.01, 0.54]], 14, coatHex, null, 0.30)
-    ay.bevelBox([0, 0.42, 0.20], [0.16, 0.34, 0.12], '#e8dac3', 0.04, null, 0.15)
-    ay.bevelBox([0, 0.46, -0.25], [0.30, 0.32, 0.16], '#5c3e2a', 0.06, null, 0.30)
-    ay.cyl([0, 0.72, 0], 0.27, 0.29, 0.14, 14, scarfHex, null, 0.20)
-    ay.bevelBox([0.14, 0.52, 0.26], [0.11, 0.34, 0.08], scarfHex, 0.04, [0, 0, -0.14], 0.18)
-    ay.sphere([0, 1.08, 0], 0.38, '#f0d8bd', [1.02, 0.98, 0.98], null, 0.18)
-    for (const sx of [-1, 1]) ay.sphere([sx * 0.37, 1.04, -0.02], 0.085, '#f0d8bd', null, null, 0.20)
-    ay.sphere([0, 1.18, -0.09], 0.40, hairHex, [1.05, 0.92, 1.04], null, 0.28)
-    for (let i = -3; i <= 3; i++) {
-      ay.sphere([i * 0.105, 1.32 - Math.abs(i) * 0.035, 0.20 - Math.abs(i) * 0.04], 0.15, hairHex, [1.05, 0.80, 1.22], [0.2, i * 0.18, 0], 0.22)
-    }
-    for (let i = 0; i < 6; i++) {
-      const ha = -2.2 + (i / 5) * 4.4
-      ay.sphere([Math.sin(ha) * 0.34, 1.26, Math.cos(ha) * 0.28 - 0.12], 0.17, hairHex, [1.0, 0.85, 1.0], null, 0.28)
-    }
-    const mesh = new THREE.Mesh(ay.finish(), vertexClayMat); mesh.castShadow = true; bodyRig.add(mesh)
+    // 試樣階段：只有玩家用新塑形，NPC 保留舊版供對照
+    let bodyRig, armL, armR, legL, legR
+    if (isMe) {
+      const rig = createPlayerAvatarRig(THREE, coatHex, hairHex, scarfHex)
+      ;({ bodyRig, armL, armR, legL, legR } = rig)
+    } else {
+      bodyRig = new THREE.Group()
+      const ay = createClayYard(THREE)
+      ay.lathe([0, 0.18, 0], [[0.01, 0], [0.34, 0], [0.31, 0.34], [0.22, 0.54], [0.01, 0.54]], 14, coatHex, null, 0.30)
+      ay.bevelBox([0, 0.42, 0.20], [0.16, 0.34, 0.12], '#e8dac3', 0.04, null, 0.15)
+      ay.bevelBox([0, 0.46, -0.25], [0.30, 0.32, 0.16], '#5c3e2a', 0.06, null, 0.30)
+      ay.cyl([0, 0.72, 0], 0.27, 0.29, 0.14, 14, scarfHex, null, 0.20)
+      ay.bevelBox([0.14, 0.52, 0.26], [0.11, 0.34, 0.08], scarfHex, 0.04, [0, 0, -0.14], 0.18)
+      ay.sphere([0, 1.08, 0], 0.38, '#f0d8bd', [1.02, 0.98, 0.98], null, 0.18)
+      for (const sx of [-1, 1]) ay.sphere([sx * 0.37, 1.04, -0.02], 0.085, '#f0d8bd', null, null, 0.20)
+      ay.sphere([0, 1.18, -0.09], 0.40, hairHex, [1.05, 0.92, 1.04], null, 0.28)
+      for (let i = -3; i <= 3; i++) {
+        ay.sphere([i * 0.105, 1.32 - Math.abs(i) * 0.035, 0.20 - Math.abs(i) * 0.04], 0.15, hairHex, [1.05, 0.80, 1.22], [0.2, i * 0.18, 0], 0.22)
+      }
+      for (let i = 0; i < 6; i++) {
+        const ha = -2.2 + (i / 5) * 4.4
+        ay.sphere([Math.sin(ha) * 0.34, 1.26, Math.cos(ha) * 0.28 - 0.12], 0.17, hairHex, [1.0, 0.85, 1.0], null, 0.28)
+      }
+      const mesh = new THREE.Mesh(ay.finish(), vertexClayMat); mesh.castShadow = true; bodyRig.add(mesh)
 
-    const eyeMat = new THREE.MeshStandardMaterial({ color: '#1b1d24', roughness: 0.08, metalness: 0.1 })
-    const shineMat = new THREE.MeshBasicMaterial({ color: '#ffffff' })
-    const cheekMat = new THREE.MeshBasicMaterial({ color: '#eb94a8', transparent: true, opacity: 0.46 })
-    for (const sx of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), eyeMat); eye.position.set(sx * 0.135, 1.02, 0.355)
-      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), shineMat); shine.position.set(sx * 0.125, 1.04, 0.396)
-      const cheek = new THREE.Mesh(new THREE.CircleGeometry(0.068, 12), cheekMat); cheek.position.set(sx * 0.215, 0.95, 0.325); cheek.rotation.y = sx * 0.45
-      bodyRig.add(eye, shine, cheek)
+      const eyeMat = new THREE.MeshStandardMaterial({ color: '#1b1d24', roughness: 0.08, metalness: 0.1 })
+      const shineMat = new THREE.MeshBasicMaterial({ color: '#ffffff' })
+      const cheekMat = new THREE.MeshBasicMaterial({ color: '#eb94a8', transparent: true, opacity: 0.46 })
+      for (const sx of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), eyeMat); eye.position.set(sx * 0.135, 1.02, 0.355)
+        const shine = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), shineMat); shine.position.set(sx * 0.125, 1.04, 0.396)
+        const cheek = new THREE.Mesh(new THREE.CircleGeometry(0.068, 12), cheekMat); cheek.position.set(sx * 0.215, 0.95, 0.325); cheek.rotation.y = sx * 0.45
+        bodyRig.add(eye, shine, cheek)
+      }
+      armL = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), clayMat(coatHex)); armL.scale.set(0.92, 1.38, 0.92); armL.position.set(-0.33, 0.48, 0)
+      armR = armL.clone(); armR.position.x = 0.33
+      legL = new THREE.Mesh(makeRoundedBoxGeo(THREE, 0.16, 0.18, 0.26, 0.05), walnutMat); legL.position.set(-0.13, 0.10, 0.04)
+      legR = legL.clone(); legR.position.x = 0.13
+      bodyRig.add(armL, armR, legL, legR)
     }
-    const armL = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), clayMat(coatHex)); armL.scale.set(0.92, 1.38, 0.92); armL.position.set(-0.33, 0.48, 0)
-    const armR = armL.clone(); armR.position.x = 0.33
-    const legL = new THREE.Mesh(makeRoundedBoxGeo(THREE, 0.16, 0.18, 0.26, 0.05), walnutMat); legL.position.set(-0.13, 0.10, 0.04)
-    const legR = legL.clone(); legR.position.x = 0.13
-    bodyRig.add(armL, armR, legL, legR)
+    bodyRig.scale.set(1.22, 1.22, 1.22)
 
     const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.52, 16), new THREE.MeshBasicMaterial({ color: '#241b14', transparent: true, opacity: 0.28, depthWrite: false }))
     shadow.rotation.x = -Math.PI * 0.5; shadow.position.y = 0.04
@@ -3968,7 +3976,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   })
   cv.addEventListener('wheel', (e) => {
     e.preventDefault()
-    orbit.targetDist = Math.max(16.0, Math.min(86.0, orbit.targetDist + e.deltaY * 0.022))
+    orbit.targetDist = Math.max(7.0, Math.min(86.0, orbit.targetDist + e.deltaY * 0.022))
   }, { passive: false })
 
   function triggerPlayerEmote() {
@@ -4545,11 +4553,14 @@ const ISLAND_CLIENT_BODY = String.raw`
     orbit.dist += (orbit.targetDist - orbit.dist) * damp
     orbit.focusX += (orbit.targetFocusX - orbit.focusX) * damp
     orbit.focusZ += (orbit.targetFocusZ - orbit.focusZ) * damp
-    const orbPosX = orbit.focusX + Math.sin(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
+    // 拉近時焦點移向玩家，否則站在島緣時近景只看得到廣場
+    const nearK = Math.max(0, Math.min(1, (18 - orbit.dist) / 8))
+    const viewX = lerpNum(orbit.focusX, pState.x, nearK), viewZ = lerpNum(orbit.focusZ, pState.z, nearK)
+    const orbPosX = viewX + Math.sin(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
     const orbPosY = Math.sin(orbit.phi) * orbit.dist + 1.8
-    const orbPosZ = orbit.focusZ + Math.cos(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
+    const orbPosZ = viewZ + Math.cos(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
     camera.position.set(orbPosX, orbPosY, orbPosZ)
-    camera.lookAt(orbit.focusX, 1.35, orbit.focusZ)
+    camera.lookAt(viewX, 1.35, viewZ)
 
     const targetBlend = fishCam.active ? 1.0 : 0.0
     fishCam.blend += (targetBlend - fishCam.blend) * (1 - Math.exp(-dt * 5.2))
@@ -4737,8 +4748,8 @@ const ISLAND_CLIENT_BODY = String.raw`
     player.bodyRig.scale.set(1.22 * sxz, 1.22 * sy, 1.22 * sxz)
     player.legL.position.z = moving ? Math.sin(pState.walkPhase) * 0.14 : 0.04
     player.legR.position.z = moving ? -Math.sin(pState.walkPhase) * 0.14 : 0.04
-    player.armL.rotation.x = heldCritter ? -2.65 : (moving ? -Math.sin(pState.walkPhase) * 0.65 : 0)
-    player.armR.rotation.x = heldCritter ? -2.65 : (player.waveTimer > 0 ? (-2.2 + Math.sin(t * 22) * 0.45) : (moving ? Math.sin(pState.walkPhase) * 0.65 : 0))
+    player.armL.rotation.x = heldCritter ? -2.65 : (moving ? Math.sin(pState.walkPhase) * 0.65 : 0)
+    player.armR.rotation.x = heldCritter ? -2.65 : (player.waveTimer > 0 ? (-2.2 + Math.sin(t * 22) * 0.45) : (moving ? -Math.sin(pState.walkPhase) * 0.65 : 0))
 
     wsSyncTimer -= dt
     if (moving && wsSyncTimer <= 0 && api.isWsOpen && api.isWsOpen()) {
@@ -5137,7 +5148,7 @@ const ISLAND_CLIENT_BODY = String.raw`
           const wp = t * 9 + idx
           n.av.bodyRig.position.y = Math.abs(Math.sin(wp)) * 0.10 + hopY
           n.av.legL.position.z = Math.sin(wp) * 0.10; n.av.legR.position.z = -Math.sin(wp) * 0.10
-          n.av.armL.rotation.x = -Math.sin(wp) * 0.5; n.av.armR.rotation.x = Math.sin(wp) * 0.5
+          n.av.armL.rotation.x = Math.sin(wp) * 0.5; n.av.armR.rotation.x = -Math.sin(wp) * 0.5
         }
       }
     }
@@ -5198,8 +5209,8 @@ const ISLAND_CLIENT_BODY = String.raw`
         r.av.bodyRig.position.y = Math.abs(Math.sin(r.walkPhase)) * 0.10
         r.av.legL.position.z = Math.sin(r.walkPhase) * 0.11
         r.av.legR.position.z = -Math.sin(r.walkPhase) * 0.11
-        r.av.armL.rotation.x = -Math.sin(r.walkPhase) * 0.55
-        r.av.armR.rotation.x = Math.sin(r.walkPhase) * 0.55
+        r.av.armL.rotation.x = Math.sin(r.walkPhase) * 0.55
+        r.av.armR.rotation.x = -Math.sin(r.walkPhase) * 0.55
       } else {
         r.av.bodyRig.position.y = 0
         r.av.legL.position.z = 0.04; r.av.legR.position.z = 0.04
@@ -5611,6 +5622,7 @@ const ISLAND_CLIENT_BODY = String.raw`
 export const ISLAND_CLIENT_JS = [
 	ISLAND_CLIENT_HEAD,
 	ISLAND_SHADERS_JS,
+	ISLAND_SCULPT_JS,
 	ISLAND_LANDMARKS_JS,
 	ISLAND_CLIENT_BODY,
 ].join('\n')

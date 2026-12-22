@@ -4,6 +4,7 @@
 
 import { AQUARIUM_SHADERS_JS } from './h5-aquarium-shaders.js'
 import { AQUARIUM_HALL_JS } from './h5-aquarium-hall.js'
+import { ISLAND_SCULPT_JS } from './h5-island-sculpt.js'
 
 const AQUARIUM_BODY_JS = String.raw`
 ;(async function () {
@@ -5139,4 +5140,4 @@ const AQUARIUM_BODY_JS = String.raw`
 `
 
 export const AQUARIUM_CLIENT_JS =
-	AQUARIUM_SHADERS_JS + '\n' + AQUARIUM_HALL_JS + '\n' + AQUARIUM_BODY_JS
+	AQUARIUM_SHADERS_JS + '\n' + ISLAND_SCULPT_JS + '\n' + AQUARIUM_HALL_JS + '\n' + AQUARIUM_BODY_JS

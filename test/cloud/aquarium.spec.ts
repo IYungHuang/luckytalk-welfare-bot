@@ -6,6 +6,7 @@ import { renderArcadeHtml } from '../../src/cli/h5-arcade.js'
 import { AQUARIUM_CLIENT_JS } from '../../src/cli/h5-aquarium-client.js'
 import { AQUARIUM_HALL_JS } from '../../src/cli/h5-aquarium-hall.js'
 import { AQUARIUM_SHADERS_JS } from '../../src/cli/h5-aquarium-shaders.js'
+import { ISLAND_SCULPT_JS } from '../../src/cli/h5-island-sculpt.js'
 import {
 	applyAquariumAction,
 	AquariumStore,
@@ -504,6 +505,8 @@ describe('aquarium client bundle', () => {
 			'BroadcastChannel',
 			AQUARIUM_SHADERS_JS +
 				'\n' +
+				ISLAND_SCULPT_JS +
+				'\n' +
 				AQUARIUM_HALL_JS +
 				'\nreturn { createAquariumShaders, createAquariumTimeSync, createBaroqueAquariumHall };',
 		)
@@ -791,6 +794,8 @@ describe('aquarium client bundle', () => {
 			'BroadcastChannel',
 			AQUARIUM_SHADERS_JS +
 				'\n' +
+				ISLAND_SCULPT_JS +
+				'\n' +
 				AQUARIUM_HALL_JS +
 				'\nreturn { createAquariumShaders, createAquariumTimeSync, createBaroqueAquariumHall };',
 		)
@@ -1062,6 +1067,8 @@ describe('aquarium client bundle', () => {
 			'localStorage',
 			'BroadcastChannel',
 			AQUARIUM_SHADERS_JS +
+				'\n' +
+				ISLAND_SCULPT_JS +
 				'\n' +
 				AQUARIUM_HALL_JS +
 				'\nreturn { createAquariumShaders, createAquariumTimeSync, createBaroqueAquariumHall };',
