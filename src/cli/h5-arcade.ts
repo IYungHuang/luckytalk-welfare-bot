@@ -47,6 +47,17 @@ import {
 	type RaceRoomState,
 } from '../cloud/racing.js'
 import {
+	formatTugShare,
+	joinTugRoom,
+	leaveTugRoom,
+	newTugRoom,
+	resetTugToLobby,
+	startTugMatch,
+	submitTugBeat,
+	tugTick,
+	type TugRoomState,
+} from '../cloud/tugofwar.js'
+import {
 	drawMultipleItems,
 	formatOrderShare,
 	formatTeamsShare,
@@ -364,10 +375,12 @@ interface ArcadeHub {
 	team: TeamState
 	race: RaceRoomState
 	metal: MetalRoomState
+	tug: TugRoomState
 	wsClients: Set<{ ws: WebSocket; uid: string }>
 	disconnectTimers: Map<string, ReturnType<typeof setTimeout>>
 	lastMetalWsPushAt: number
 	lastRaceWsPushAt: number
+	lastTugWsPushAt: number
 }
 
 const hubs = new Map<string, ArcadeHub>()
@@ -448,10 +461,12 @@ export async function initArcadePersistence(backend: KvBackend): Promise<number>
 			team: (data.team as TeamState) ?? newTeamState(),
 			race: newRaceRoom(),
 			metal: newMetalRoom(),
+			tug: newTugRoom(),
 			wsClients: new Set(),
 			disconnectTimers: new Map(),
 			lastMetalWsPushAt: 0,
 			lastRaceWsPushAt: 0,
+			lastTugWsPushAt: 0,
 		})
 	}
 	return docs.length
@@ -502,10 +517,12 @@ function getHub(id: string): ArcadeHub {
 			team: newTeamState(),
 			race: newRaceRoom(),
 			metal: newMetalRoom(),
+			tug: newTugRoom(),
 			wsClients: new Set(),
 			disconnectTimers: new Map(),
 			lastMetalWsPushAt: 0,
 			lastRaceWsPushAt: 0,
+			lastTugWsPushAt: 0,
 		}
 		hubs.set(id, h)
 	}
@@ -606,6 +623,10 @@ function removePlayerFromGames(gh: ArcadeHub, uid: string): boolean {
 	}
 	if (gh.race.players[uid]) {
 		leaveRaceRoom(gh.race, uid)
+		changed = true
+	}
+	if (gh.tug.players[uid]) {
+		leaveTugRoom(gh.tug, uid)
 		changed = true
 	}
 	if (gh.ttt.players.X?.uid === uid) {
@@ -710,6 +731,10 @@ function publicHub(h: ArcadeHub) {
 		gameOnline = gameUids.size
 	}
 	advanceRaceClock(gh.race, now)
+	if (tugTick(gh.tug, now)) {
+		// 拍時窗過期：缺勤視作 skip 強制解析，立即推一次（pushWs 不回流 publicHub）
+		pushWs(gh, { type: 'tug', serverNow: now, tug: gh.tug })
+	}
 	return {
 		id: h.id,
 		serverNow: now,
@@ -760,6 +785,7 @@ function publicHub(h: ArcadeHub) {
 		team: h.team,
 		race: gh.race,
 		metal: gh.metal,
+		tug: gh.tug,
 	}
 }
 
@@ -818,6 +844,7 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						serverNow: Date.now(),
 						metal: gh.metal,
 						race: gh.race,
+						tug: gh.tug,
 					}),
 				)
 			} catch {
@@ -992,6 +1019,23 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 					}
 					return
 				}
+				if (msg.type === 'tug/beat') {
+					const r = submitTugBeat(
+						gh.tug,
+						player.uid,
+						{
+							quality: typeof body.quality === 'string' ? body.quality : undefined,
+							card: typeof body.card === 'string' ? body.card : undefined,
+						},
+						now,
+					)
+					const ticked = tugTick(gh.tug, now)
+					if (r.resolved || ticked || now - gh.lastTugWsPushAt >= 33) {
+						gh.lastTugWsPushAt = now
+						pushWs(gh, { type: 'tug', serverNow: now, tug: gh.tug })
+					}
+					return
+				}
 				if (msg.type === 'island/sync') {
 					const payload = JSON.stringify({
 						type: 'island',
@@ -1063,7 +1107,7 @@ function pushSse(target: ArcadeHub) {
 function broadcastHub(h: ArcadeHub, persist = true) {
 	if (persist) persistHub(h)
 	if (getGameHub(h) === h) {
-		pushWs(h, { type: 'state', serverNow: Date.now(), metal: h.metal, race: h.race })
+		pushWs(h, { type: 'state', serverNow: Date.now(), metal: h.metal, race: h.race, tug: h.tug })
 	}
 	pushSse(h)
 }
@@ -1082,7 +1126,7 @@ function scheduleMetalLaunch(gh: ArcadeHub) {
 
 function broadcastGameHub(gh: ArcadeHub, persist = true) {
 	if (persist) persistHub(gh)
-	pushWs(gh, { type: 'state', serverNow: Date.now(), metal: gh.metal, race: gh.race })
+	pushWs(gh, { type: 'state', serverNow: Date.now(), metal: gh.metal, race: gh.race, tug: gh.tug })
 	pushSse(gh)
 	for (const linked of gh.linkedHubs) {
 		if (linked.subscribers.size > 0) pushSse(linked)
@@ -5631,6 +5675,74 @@ export async function handleArcadeRequest(
 	}
 	if (action === 'metal/share') {
 		const r = await sendToRooms(gh, formatMetalShare(gh.metal), ctx)
+		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
+	}
+
+	// ── 12. Tug of War (節奏卡牌 1v1 拔河) ──
+	if (action === 'tug/join') {
+		const ok = joinTugRoom(gh.tug, player)
+		broadcastGameHub(gh, false)
+		return (
+			ctx.json(res, ok ? 200 : 400, {
+				ok,
+				error: ok ? undefined : '拔河場已滿（上限 2 人）',
+				state: publicHub(h),
+			}),
+			true
+		)
+	}
+	if (action === 'tug/leave') {
+		leaveTugRoom(gh.tug, player.uid)
+		broadcastGameHub(gh, false)
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
+	}
+	if (action === 'tug/start') {
+		const started = startTugMatch(gh.tug, player)
+		if (!started) {
+			return (
+				ctx.json(res, 409, {
+					ok: false,
+					error: '對戰進行中，或人數不足（需 2 人）',
+					state: publicHub(h),
+				}),
+				true
+			)
+		}
+		broadcastGameHub(gh, false)
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
+	}
+	if (action === 'tug/beat') {
+		const now = Date.now()
+		const r = submitTugBeat(
+			gh.tug,
+			player.uid,
+			{
+				quality: typeof body.quality === 'string' ? body.quality : undefined,
+				card: typeof body.card === 'string' ? body.card : undefined,
+			},
+			now,
+		)
+		const ticked = tugTick(gh.tug, now)
+		if (r.resolved || ticked) broadcastGameHub(gh, false)
+		return (
+			ctx.json(res, 200, {
+				ok: true,
+				serverNow: now,
+				resolved: r.resolved,
+				roundWinner: r.roundWinner,
+				matchWinner: r.matchWinner,
+				tug: gh.tug,
+			}),
+			true
+		)
+	}
+	if (action === 'tug/reset') {
+		resetTugToLobby(gh.tug)
+		broadcastGameHub(gh, false)
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
+	}
+	if (action === 'tug/share') {
+		const r = await sendToRooms(gh, formatTugShare(gh.tug), ctx)
 		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 
