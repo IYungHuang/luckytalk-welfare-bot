@@ -2381,51 +2381,16 @@ const ISLAND_CLIENT_BODY = String.raw`
   })
 
   // ── Q 版黏土人偶（15 束波浪髮絲＋層次大衣＋針織圍巾）──
-  function createClayAvatar(coatHex, hairHex, scarfHex, name, isMe, role) {
+  const avatarShadowGeo = new THREE.CircleGeometry(0.52, 16)
+  const avatarShadowMat = new THREE.MeshBasicMaterial({ color: '#241b14', transparent: true, opacity: 0.28, depthWrite: false })
+  function createClayAvatar(name, isMe, role) {
     const g = new THREE.Group()
-    // 有角色設定的人用共用名冊（h5-island-cast.ts）；群友暫用舊版
-    let bodyRig, headRig = null, armL, armR, legL, legR, legRestY = 0.10
-    if (role) {
-      const rig = createCastAvatarRig(THREE, role)
-      ;({ bodyRig, headRig, armL, armR, legL, legR, legRestY } = rig)
-    } else {
-      bodyRig = new THREE.Group()
-      const ay = createClayYard(THREE)
-      ay.lathe([0, 0.18, 0], [[0.01, 0], [0.34, 0], [0.31, 0.34], [0.22, 0.54], [0.01, 0.54]], 14, coatHex, null, 0.30)
-      ay.bevelBox([0, 0.42, 0.20], [0.16, 0.34, 0.12], '#e8dac3', 0.04, null, 0.15)
-      ay.bevelBox([0, 0.46, -0.25], [0.30, 0.32, 0.16], '#5c3e2a', 0.06, null, 0.30)
-      ay.cyl([0, 0.72, 0], 0.27, 0.29, 0.14, 14, scarfHex, null, 0.20)
-      ay.bevelBox([0.14, 0.52, 0.26], [0.11, 0.34, 0.08], scarfHex, 0.04, [0, 0, -0.14], 0.18)
-      ay.sphere([0, 1.08, 0], 0.38, '#f0d8bd', [1.02, 0.98, 0.98], null, 0.18)
-      for (const sx of [-1, 1]) ay.sphere([sx * 0.37, 1.04, -0.02], 0.085, '#f0d8bd', null, null, 0.20)
-      ay.sphere([0, 1.18, -0.09], 0.40, hairHex, [1.05, 0.92, 1.04], null, 0.28)
-      for (let i = -3; i <= 3; i++) {
-        ay.sphere([i * 0.105, 1.32 - Math.abs(i) * 0.035, 0.20 - Math.abs(i) * 0.04], 0.15, hairHex, [1.05, 0.80, 1.22], [0.2, i * 0.18, 0], 0.22)
-      }
-      for (let i = 0; i < 6; i++) {
-        const ha = -2.2 + (i / 5) * 4.4
-        ay.sphere([Math.sin(ha) * 0.34, 1.26, Math.cos(ha) * 0.28 - 0.12], 0.17, hairHex, [1.0, 0.85, 1.0], null, 0.28)
-      }
-      const mesh = new THREE.Mesh(ay.finish(), vertexClayMat); mesh.castShadow = true; bodyRig.add(mesh)
-
-      const eyeMat = new THREE.MeshStandardMaterial({ color: '#1b1d24', roughness: 0.08, metalness: 0.1 })
-      const shineMat = new THREE.MeshBasicMaterial({ color: '#ffffff' })
-      const cheekMat = new THREE.MeshBasicMaterial({ color: '#eb94a8', transparent: true, opacity: 0.46 })
-      for (const sx of [-1, 1]) {
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), eyeMat); eye.position.set(sx * 0.135, 1.02, 0.355)
-        const shine = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), shineMat); shine.position.set(sx * 0.125, 1.04, 0.396)
-        const cheek = new THREE.Mesh(new THREE.CircleGeometry(0.068, 12), cheekMat); cheek.position.set(sx * 0.215, 0.95, 0.325); cheek.rotation.y = sx * 0.45
-        bodyRig.add(eye, shine, cheek)
-      }
-      armL = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), clayMat(coatHex)); armL.scale.set(0.92, 1.38, 0.92); armL.position.set(-0.33, 0.48, 0)
-      armR = armL.clone(); armR.position.x = 0.33
-      legL = new THREE.Mesh(makeRoundedBoxGeo(THREE, 0.16, 0.18, 0.26, 0.05), walnutMat); legL.position.set(-0.13, 0.10, 0.04)
-      legR = legL.clone(); legR.position.x = 0.13
-      bodyRig.add(armL, armR, legL, legR)
-    }
+    // 造型一律來自共用名冊（h5-island-cast.ts）
+    const rig = createCastAvatarRig(THREE, role)
+    const { bodyRig } = rig
     bodyRig.scale.set(1.22, 1.22, 1.22)
 
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.52, 16), new THREE.MeshBasicMaterial({ color: '#241b14', transparent: true, opacity: 0.28, depthWrite: false }))
+    const shadow = new THREE.Mesh(avatarShadowGeo, avatarShadowMat)
     shadow.rotation.x = -Math.PI * 0.5; shadow.position.y = 0.04
     g.add(shadow, bodyRig)
 
@@ -2442,10 +2407,10 @@ const ISLAND_CLIENT_BODY = String.raw`
       bubbleEl.style.display = 'none'
       labelsEl.appendChild(bubbleEl)
     }
-    return { name, isMe: Boolean(isMe), group: g, bodyRig, headRig, armL, armR, legL, legR, legRestY, tagEl, bubbleEl, bubbleUntil: 0, waveTimer: 0 }
+    return { ...rig, name, isMe: Boolean(isMe), group: g, tagEl, bubbleEl, bubbleUntil: 0, waveTimer: 0 }
   }
 
-  const player = createClayAvatar('', '', '', '你', true, 'me')
+  const player = createClayAvatar('你', true, 'me')
   const pState = { x: 0, z: 3.6, y: 0, vy: 0, rot: Math.PI, target: null, via: null, chaseCritter: null, walkPhase: 0, squash: 1, dustTimer: 0, stepDistAcc: 0, stepSide: 1 }
 
   // ── 通用腳印池（220 個循環緩衝：雙部件靴印／3 趾鳥爪印／橢圓蛋印，貼合石板、橋面與草坡）──
@@ -2589,9 +2554,9 @@ const ISLAND_CLIENT_BODY = String.raw`
   // ── 角色／NPC／連線群友（分散站位＋防卡死與彼此彈開）──
   const GREETINGS = ['歡迎來到典藏幸運島！', '去琉璃小池塘釣金鮪魚吧～', '快來追追看小雞和走路蛋！', '點許願噴泉放煙火 ✨', '今天一起團購珍奶嗎？', '拱頂圖書館裡有寶藏喔！']
   const npcs = [
-    { av: createClayAvatar('', '', '', '小橘', false, 'orange'), x: -1.8, z: 5.2, tx: -3.2, tz: 8.6, wait: 0, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: 1.55, aMax: 3.10 },
-    { av: createClayAvatar('', '', '', '阿藍', false, 'blue'), x: -3.8, z: -2.4, tx: -5.4, tz: -0.8, wait: 1.0, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: 3.25, aMax: 5.05 },
-    { av: createClayAvatar('', '', '', '米粒', false, 'rice'), x: 5.2, z: -1.4, tx: 6.2, tz: 2.8, wait: 0.6, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: -0.95, aMax: 0.95 },
+    { av: createClayAvatar('小橘', false, 'orange'), x: -1.8, z: 5.2, tx: -3.2, tz: 8.6, wait: 0, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: 1.55, aMax: 3.10 },
+    { av: createClayAvatar('阿藍', false, 'blue'), x: -3.8, z: -2.4, tx: -5.4, tz: -0.8, wait: 1.0, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: 3.25, aMax: 5.05 },
+    { av: createClayAvatar('米粒', false, 'rice'), x: 5.2, z: -1.4, tx: 6.2, tz: 2.8, wait: 0.6, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: -0.95, aMax: 0.95 },
   ]
   function pickNpcWaypoint(npcIdx) {
     const n = npcs[npcIdx]
@@ -3011,7 +2976,7 @@ const ISLAND_CLIENT_BODY = String.raw`
       if (my && my.uid && msg.uid === my.uid) return
       let r = remoteAvatars.get(msg.uid)
       if (!r) {
-        const av = createClayAvatar('#5c4a82', '#3d2c20', '#dba444', String(msg.name || '群友'), false)
+        const av = createClayAvatar(String(msg.name || '群友'), false, guestRole(msg.uid))
         scene.add(av.group)
         r = { av, tx: Number(msg.x) || 0, tz: Number(msg.z) || 0, rot: Number(msg.rot) || 0, walkPhase: 0, lastSeen: Date.now() }
         remoteAvatars.set(msg.uid, r)
@@ -4520,7 +4485,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     }
   }
 
-  let lastT = performance.now(), wsSyncTimer = 0
+  let lastT = performance.now(), wsSyncTimer = 0, wsWasMoving = false
   const forwardVec = new THREE.Vector3(), rightVec = new THREE.Vector3(), upVec = new THREE.Vector3(0, 1, 0)
   const countsCache = { race: 0, metal: 0, tetris: 0, casual: 0, welfare: 0, rank: 0 }
   const playerPosRef = { x: pState.x, z: pState.z }
@@ -4751,8 +4716,10 @@ const ISLAND_CLIENT_BODY = String.raw`
     else if (player.waveTimer > 0) player.armR.rotation.x += Math.sin(Math.floor(t * 12) / 12 * 16) * 0.25
 
     wsSyncTimer -= dt
-    if (moving && wsSyncTimer <= 0 && api.isWsOpen && api.isWsOpen()) {
+    // 站著不動也每 5 秒報到一次，其他人才分得出「停下」與「離開」
+    if (wsSyncTimer <= (moving || wsWasMoving ? 0 : -4.75) && api.isWsOpen && api.isWsOpen()) {
       wsSyncTimer = 0.25
+      wsWasMoving = moving
       api.sendWs('island/sync', { x: Number(pState.x.toFixed(2)), z: Number(pState.z.toFixed(2)), rot: Number(pState.rot.toFixed(2)) })
     }
     if (ripple.visible) {
@@ -5180,7 +5147,7 @@ const ISLAND_CLIENT_BODY = String.raw`
       n.av.group.position.set(n.x, heightAt(n.x, n.z), n.z)
     }
     for (const [uid, r] of remoteAvatars) {
-      if (now - r.lastSeen > 15000 && Date.now() - r.lastSeen > 15000) {
+      if (Date.now() - r.lastSeen > 15000) {
         scene.remove(r.av.group)
         if (r.av.tagEl) r.av.tagEl.remove()
         if (r.av.bubbleEl) r.av.bubbleEl.remove()
@@ -5206,6 +5173,7 @@ const ISLAND_CLIENT_BODY = String.raw`
       }
       applyClayGait(r.av, r.walkPhase, isMoving, dt, 0.95)
     }
+    updateClayLod(THREE, [player, ...npcs.map((n) => n.av), ...[...remoteAvatars.values()].map((r) => r.av)], camera, renderer.domElement.height)
 
     // ── 農場小動物 AI：母雞帶小雞排排走、追趕驚嚇逃跑、高舉互動與滑翔 ──
     if (critterTossBonusCd > 0) critterTossBonusCd = Math.max(0, critterTossBonusCd - dt)

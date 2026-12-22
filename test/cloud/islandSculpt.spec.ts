@@ -5,11 +5,27 @@ import { AQUARIUM_CLIENT_JS } from '../../src/cli/h5-aquarium-client.js'
 import { ISLAND_CLIENT_JS } from '../../src/cli/h5-island-client.js'
 import { ISLAND_SCULPT_JS } from '../../src/cli/h5-island-sculpt.js'
 
-const { createClaySculptor, createCastAvatarRig, applyClayGait, AVATAR_CAST } = new Function(
-	'window',
-	ISLAND_SCULPT_JS +
-		'\nreturn { createClaySculptor, createCastAvatarRig, applyClayGait, AVATAR_CAST }',
-)({ matchMedia: () => ({ matches: true }) })
+const load = () =>
+	new Function(
+		'window',
+		ISLAND_SCULPT_JS +
+			'\nreturn { createClaySculptor, createCastAvatarRig, createSculptedAvatar, createSculptClayMat, updateClayLod, avatarLook, guestRole, applyClayGait, planAvatar, AVATAR_CAST, GUEST_LOOKS, CLAY_SLOTS }',
+	)({ matchMedia: () => ({ matches: true }) })
+const {
+	createClaySculptor,
+	createCastAvatarRig,
+	createSculptedAvatar,
+	applyClayGait,
+	avatarLook,
+	guestRole,
+	planAvatar,
+	AVATAR_CAST,
+	GUEST_LOOKS,
+	CLAY_SLOTS,
+} = load()
+const GUEST_ROLES: string[] = GUEST_LOOKS.flatMap((g: any, i: number) =>
+	g.ways.map((_: any, w: number) => `g${i}.${w}`),
+)
 
 function inspect(geo: any) {
 	const p = geo.attributes.position.array as Float32Array
@@ -51,7 +67,7 @@ describe('clay sculptor', () => {
 		expect(r.volume).toBeCloseTo((4 / 3) * Math.PI * 0.027, 2)
 	})
 
-	it.each(Object.keys(AVATAR_CAST))(
+	it.each([...Object.keys(AVATAR_CAST), 'g0.0', 'g3.1', 'g8.2'])(
 		'builds %s: closed parts, finite data, feet on the ground',
 		(role) => {
 			const rig = createCastAvatarRig(THREE, role)
@@ -81,7 +97,7 @@ describe('clay sculptor', () => {
 		}
 	})
 
-	it('reuses baked clay across scenes but gives each its own geometry', () => {
+	it('shares geometry inside a scene; another scene reuses the baked clay in its own geometry', () => {
 		const geos = (rig: any) => {
 			const list: any[] = []
 			rig.bodyRig.traverse(
@@ -89,13 +105,64 @@ describe('clay sculptor', () => {
 			)
 			return list
 		}
-		const a = geos(createCastAvatarRig(THREE, 'rice'))
-		const b = geos(createCastAvatarRig(THREE, 'rice'))
+		const look = avatarLook('rice')
+		const scene = new THREE.MeshBasicMaterial()
+		const a = geos(createSculptedAvatar(THREE, scene, look, 'low'))
+		expect(geos(createSculptedAvatar(THREE, scene, look, 'low'))).toEqual(a)
+		const b = geos(createSculptedAvatar(THREE, new THREE.MeshBasicMaterial(), look, 'low'))
 		expect(b).toHaveLength(a.length)
 		a.forEach((g, i) => {
 			expect(b[i]).not.toBe(g)
 			expect(b[i].attributes.position.array).toBe(g.attributes.position.array)
 		})
+	})
+
+	it('gives each guest one stable look that is never a named character', () => {
+		const seen = new Set<string>()
+		for (let i = 0; i < 2000; i++) {
+			const role = guestRole(`user-${i}`)
+			expect(guestRole(`user-${i}`)).toBe(role)
+			seen.add(role)
+		}
+		expect([...seen].sort()).toEqual([...GUEST_ROLES].sort())
+		const pairs = [...Object.values<any>(AVATAR_CAST), ...GUEST_LOOKS]
+		expect(new Set(pairs.map((l) => l.hairStyle + l.outfit)).size).toBe(pairs.length)
+	})
+
+	it.each(GUEST_ROLES)('guest %s defines every colour its parts use', (role) => {
+		const plan = planAvatar(THREE, avatarLook(role), 0.055, true)
+		for (const slot of CLAY_SLOTS)
+			for (const part of plan.jobs[slot][0]) expect(part.color, slot).toMatch(/^#[0-9a-f]{6}$/)
+	})
+
+	it('swaps detail by on-screen size without rebuilding the rig, and frees shared clay with the scene', () => {
+		const C = load()
+		const av = {
+			...C.createCastAvatarRig(THREE, 'g1.0'),
+			group: new THREE.Group(),
+		}
+		const count = () => av.legL.geometry.getIndex().count + av.bodyRig.children.length
+		const legL = av.legL
+		const far = count()
+		expect(av.clay.level).toBe('low')
+		const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100)
+		const settle = (z: number, level: string) => {
+			camera.position.set(0, 0, z)
+			for (let i = 0; i < 4000 && av.clay.level !== level; i++)
+				C.updateClayLod(THREE, [av], camera, 640)
+			expect(av.clay.level).toBe(level)
+		}
+		settle(6, 'high')
+		expect(av.legL).toBe(legL)
+		expect(count()).toBeGreaterThan(far)
+		let freed = 0
+		for (const m of Object.values<any>(av.clay.meshes))
+			m.geometry.addEventListener('dispose', () => freed++)
+		// 切回遠看版後，已不在場景樹上的近看版也要能隨材質釋放
+		settle(60, 'low')
+		expect(count()).toBe(far)
+		C.createSculptClayMat(THREE).dispose()
+		expect(freed).toBe(CLAY_SLOTS.length)
 	})
 
 	it('both scenes use every named character by role', () => {

@@ -28,6 +28,8 @@
 	await page.setViewportSize({ width: 1440, height: 900 })
 	await page.goto(URL_)
 	await page.waitForFunction(() => window.__cap, null, { timeout: 40000 })
+	// 遠近版本依遊戲鏡頭切換，拍攝時一律用近看版
+	await page.evaluate(() => (window.__CLAY_LOD__ = 'high'))
 	await page.waitForTimeout(1500)
 	const clock = page.locator('button', { hasText: /日間|黃昏|夜景/ }).first()
 	for (let i = 0; i < 3 && !/黃昏/.test(await clock.textContent()); i++) {

@@ -35,6 +35,100 @@ export const ISLAND_CAST_JS = String.raw`
     },
   }
 
+  // 群友：髮型×服裝取四位主要角色沒用過的 12 種組合，各有 3 組配色；招牌配件（橘子髮夾、稻苗、眼鏡、飯糰）不外借
+  const SKIN_FAIR = { skin: '#f0c8a8', skinWarm: '#e2906f', blush: '#e8806a', mouth: '#94402f' }
+  const SKIN_WARM = { skin: '#dba880', skinWarm: '#c97a58', blush: '#cf7058', mouth: '#7e392b' }
+  const SKIN_DEEP = { skin: '#a8714c', skinWarm: '#97573c', blush: '#a8503c', mouth: '#5e2a22' }
+  const GUEST_LOOKS = [
+    { hairStyle: 'buns', outfit: 'peacoat', shape: { girth: -0.010, flare: 0.8, stature: 0.98, eye: 1.06, smile: 1.2 }, trouser: '#4a4147', boot: '#5a3a30', sole: '#2b1f1a', button: '#d8b87a',
+      ways: [
+        { ...SKIN_FAIR, hair: '#2f2523', coat: '#6d4a66', coatTrim: '#5a3c55', scarf: '#d8b48a' },
+        { ...SKIN_DEEP, hair: '#231a18', coat: '#b98a3e', coatTrim: '#9c7230', scarf: '#5f7f78' },
+        { ...SKIN_WARM, hair: '#8a5230', coat: '#4c6b64', coatTrim: '#3d5852', scarf: '#d98f86' },
+      ] },
+    { hairStyle: 'bowl', outfit: 'duffle', shape: { flare: 0.9, stature: 0.95, cheek: 1.04 }, trouser: '#4b443c', boot: '#5d4030', sole: '#2c211b', button: '#d9b983', pack: '#7a5636', packTrim: '#9c6f48',
+      ways: [
+        { ...SKIN_WARM, hair: '#5a3a26', coat: '#2f5f5c', coatTrim: '#264e4b', scarf: '#d9775a', scarfStripe: '#f0dcb8' },
+        { ...SKIN_FAIR, hair: '#a86f3e', coat: '#8c4a3a', coatTrim: '#743b2e', scarf: '#d9c49a', scarfStripe: '#5d7a86' },
+        { ...SKIN_DEEP, hair: '#1f1917', coat: '#c9b38a', coatTrim: '#b09a70', scarf: '#7a3540', scarfStripe: '#ead7b2' },
+      ] },
+    { hairStyle: 'tousled', outfit: 'overalls', shape: { girth: 0.012, flare: 0.5, stature: 1.02, smile: 1.25 }, boot: '#6b452f', sole: '#2e221b', button: '#d8b25c',
+      ways: [
+        { ...SKIN_FAIR, hair: '#8a5a34', coat: '#b9503f', overall: '#4d6480', trouser: '#4d6480', scarf: '#e5d3a8' },
+        { ...SKIN_WARM, hair: '#2b201c', coat: '#d9c9a4', overall: '#5b6e4c', trouser: '#5b6e4c', scarf: '#c5703c' },
+        { ...SKIN_DEEP, hair: '#33231c', coat: '#5d8a8c', overall: '#8a5a3c', trouser: '#8a5a3c', scarf: '#e0b45a' },
+      ] },
+    { hairStyle: 'beanie', outfit: 'bow', shape: { girth: -0.012, flare: 1.4, stature: 0.96, eye: 1.08, smile: 1.3 }, trouser: '#e3d3b8', boot: '#6d3f38', sole: '#33221d', button: '#e0b860', pack: '#8f6a4a', packTrim: '#6e4d34',
+      ways: [
+        { ...SKIN_FAIR, hair: '#3a2a22', coat: '#b56a76', coatTrim: '#efe0c4', scarf: '#6f8f7a', hat: '#dfbd86', hatTrim: '#b56a76' },
+        { ...SKIN_WARM, hair: '#6f4429', coat: '#6f8a6a', coatTrim: '#efe3c8', scarf: '#c9604a', hat: '#c9604a', hatTrim: '#efe3c8' },
+        { ...SKIN_DEEP, hair: '#241b18', coat: '#c98a4a', coatTrim: '#f0e0c0', scarf: '#5a4a72', hat: '#5a4a72', hatTrim: '#e9c98a' },
+      ] },
+    { hairStyle: 'beanie', outfit: 'duffle', shape: { flare: 0.8, stature: 1.04, mouthW: 0.95 }, trouser: '#46423e', boot: '#4f3a2c', sole: '#271e19', button: '#e3cf9f', pack: '#4f5b48', packTrim: '#6a7760',
+      ways: [
+        { ...SKIN_WARM, hair: '#33251e', coat: '#a07a4e', coatTrim: '#886540', scarf: '#3f6b6a', scarfStripe: '#e8d8b4', hat: '#a8433a', hatTrim: '#ead9bd' },
+        { ...SKIN_DEEP, hair: '#1f1816', coat: '#4a5a86', coatTrim: '#3c4a70', scarf: '#d9a441', scarfStripe: '#7a3a34', hat: '#d9a441', hatTrim: '#efe2c6' },
+        { ...SKIN_FAIR, hair: '#b0713a', coat: '#6e6a62', coatTrim: '#5a5650', scarf: '#c2584a', scarfStripe: '#efe0c4', hat: '#e4d5b8', hatTrim: '#c2584a' },
+      ] },
+    { hairStyle: 'tousled', outfit: 'peacoat', shape: { girth: -0.014, flare: 0.5, stature: 1.06, smile: 0.8 }, trouser: '#57504a', boot: '#42302a', sole: '#241b17', button: '#cfa75a',
+      ways: [
+        { ...SKIN_FAIR, hair: '#b07a45', coat: '#45474f', coatTrim: '#373941', scarf: '#b8933f' },
+        { ...SKIN_DEEP, hair: '#221a17', coat: '#7d3b3f', coatTrim: '#672e32', scarf: '#d8c8a6' },
+        { ...SKIN_WARM, hair: '#4f3222', coat: '#b89a6c', coatTrim: '#9d8056', scarf: '#476a78' },
+      ] },
+    { hairStyle: 'bowl', outfit: 'bow', shape: { girth: -0.006, flare: 1.35, stature: 0.93, eye: 1.05, cheek: 1.05, smile: 1.2 }, trouser: '#e8dcc4', boot: '#5a4336', sole: '#2b211c', button: '#efd9a4', pack: '#a0623a', packTrim: '#7d4a2c',
+      ways: [
+        { ...SKIN_FAIR, hair: '#6b3a24', coat: '#5f7ba0', coatTrim: '#f0e4cc', scarf: '#c8553f' },
+        { ...SKIN_WARM, hair: '#261d1a', coat: '#d08a72', coatTrim: '#f2e4c8', scarf: '#4f6f66' },
+        { ...SKIN_DEEP, hair: '#3a261d', coat: '#8f9a5a', coatTrim: '#efe6c8', scarf: '#d98a3a' },
+      ] },
+    { hairStyle: 'buns', outfit: 'overalls', shape: { girth: 0.016, flare: 0.6, stature: 0.94, eye: 1.05, smile: 1.3 }, boot: '#5c4a3a', sole: '#2a211b', button: '#e6cf9a',
+      ways: [
+        { ...SKIN_WARM, hair: '#4a2c20', coat: '#9db8a0', overall: '#a04f3a', trouser: '#a04f3a', scarf: '#e0b04a' },
+        { ...SKIN_FAIR, hair: '#c08848', coat: '#e6b8a4', overall: '#56708c', trouser: '#56708c', scarf: '#efe0c0' },
+        { ...SKIN_DEEP, hair: '#1f1917', coat: '#e0c078', overall: '#5e4a6e', trouser: '#5e4a6e', scarf: '#c9654c' },
+      ] },
+    { hairStyle: 'beanie', outfit: 'overalls', shape: { girth: 0.026, flare: 0.5, stature: 0.95, cheek: 1.06 }, boot: '#7a4a32', sole: '#30231b', button: '#5a3e28',
+      ways: [
+        { ...SKIN_FAIR, hair: '#5a3a28', coat: '#d8c3a0', overall: '#66733f', trouser: '#66733f', scarf: '#8a3f4a', hat: '#d98a3a', hatTrim: '#efe2c4' },
+        { ...SKIN_WARM, hair: '#2a1f1b', coat: '#8aa6b8', overall: '#b08a4c', trouser: '#b08a4c', scarf: '#a8483c', hat: '#4d6a58', hatTrim: '#e6d4a8' },
+        { ...SKIN_DEEP, hair: '#2c1f1a', coat: '#c9705a', overall: '#4a5662', trouser: '#4a5662', scarf: '#e3cf9c', hat: '#b9a07a', hatTrim: '#c9705a' },
+      ] },
+    { hairStyle: 'bowl', outfit: 'peacoat', shape: { girth: 0.010, flare: 0.6, stature: 1.0, browY: -0.020, smile: 0.9 }, trouser: '#4d463f', boot: '#3f3029', sole: '#231b17', button: '#e0c07a',
+      ways: [
+        { ...SKIN_WARM, hair: '#1f1a1a', coat: '#94502f', coatTrim: '#7c4126', scarf: '#d9cfb8' },
+        { ...SKIN_FAIR, hair: '#7a4a2c', coat: '#5a6f58', coatTrim: '#4a5d49', scarf: '#d9a0a0' },
+        { ...SKIN_DEEP, hair: '#2a1e1a', coat: '#8fa3ad', coatTrim: '#768a94', scarf: '#b5602f' },
+      ] },
+    { hairStyle: 'buns', outfit: 'duffle', shape: { flare: 1.0, stature: 0.97, eye: 1.08, smile: 1.2 }, trouser: '#55494a', boot: '#6e4634', sole: '#2f221c', button: '#e8d2a0', pack: '#8a5a48', packTrim: '#a97660',
+      ways: [
+        { ...SKIN_DEEP, hair: '#2a1c18', coat: '#55659a', coatTrim: '#465485', scarf: '#e3a9a0', scarfStripe: '#f2e4cc' },
+        { ...SKIN_FAIR, hair: '#9a5a32', coat: '#c7a06a', coatTrim: '#ad8752', scarf: '#6b4a72', scarfStripe: '#ecd8b0' },
+        { ...SKIN_WARM, hair: '#33231d', coat: '#a85a5a', coatTrim: '#8f4848', scarf: '#e6d6b0', scarfStripe: '#5a7a70' },
+      ] },
+    { hairStyle: 'tousled', outfit: 'bow', shape: { girth: -0.010, flare: 1.2, stature: 1.0, smile: 1.1 }, trouser: '#d9c8a8', boot: '#4a3830', sole: '#271e1a', button: '#f0dca8', pack: '#5a4636', packTrim: '#75593f',
+      ways: [
+        { ...SKIN_WARM, hair: '#3f2a20', coat: '#c79a48', coatTrim: '#f0e2c2', scarf: '#8a3440' },
+        { ...SKIN_DEEP, hair: '#1e1716', coat: '#4a7a80', coatTrim: '#efe0c0', scarf: '#e0a04a' },
+        { ...SKIN_FAIR, hair: '#c98f52', coat: '#7a5a80', coatTrim: '#efe2cc', scarf: '#d9b45a' },
+      ] },
+  ]
+  // 同一個 uid 不論何時、在哪個場景、由誰看，都是同一副模樣
+  function guestRole(uid) {
+    let h = 2166136261
+    for (const ch of String(uid || '')) h = Math.imul(h ^ ch.codePointAt(0), 16777619)
+    h = Math.imul(h ^ (h >>> 15), 2246822519)
+    h = (h ^ (h >>> 13)) >>> 0
+    return 'g' + (h % GUEST_LOOKS.length) + '.' + (Math.floor(h / GUEST_LOOKS.length) % 3)
+  }
+  function avatarLook(role) {
+    if (AVATAR_CAST[role]) return Object.assign({ key: role, shapeKey: role }, AVATAR_CAST[role])
+    const m = /^g(\d+)\.(\d)$/.exec(role)
+    const base = m && GUEST_LOOKS[Number(m[1])]
+    if (!base || !base.ways[Number(m[2])]) throw new Error('unknown avatar role: ' + role)
+    return Object.assign({ key: role, shapeKey: 'g' + m[1] }, base, base.ways[Number(m[2])])
+  }
+
   // 髮型：回傳頭部追加的零件
   const AVATAR_HAIR = {
     tousled(kit) {
@@ -101,7 +195,7 @@ export const ISLAND_CAST_JS = String.raw`
         const r = Math.sqrt(Math.max(0, px * px + py * py + pz * pz - t * t))
         return smax(r - 0.066, Math.abs(t) - 0.020, 0.018)
       }
-      const cream = new kit.THREE.Color('#f6dcae'), rind = new kit.THREE.Color(kit.look.clip)
+      const cream = new kit.THREE.Color('#f6dcae'), rind = new kit.THREE.Color(kit.look.clip || '#ffffff')
       const pulp = new kit.THREE.Color('#f7ae4e')
       const slice = (col, x, y, z) => {
         const px = x - c[0], py = y - c[1], pz = z - c[2]
@@ -114,8 +208,7 @@ export const ISLAND_CAST_JS = String.raw`
       return [
         { sdf: hair, box: [-0.56, 0.74, -0.54, 0.56, 1.62, 0.48], color: kit.look.hair },
         { sdf: buns, box: [-0.46, 1.32, -0.26, 0.46, 1.65, 0.10], color: kit.look.hair },
-        { sdf: disc, box: [0.17, 1.25, 0.17, 0.36, 1.44, 0.36], color: kit.look.clip, tint: slice, cell: 0.009 },
-      ]
+      ].concat(kit.look.clip ? [{ sdf: disc, box: [0.17, 1.25, 0.17, 0.36, 1.44, 0.36], color: kit.look.clip, tint: slice, cell: kit.low ? 0.016 : 0.009 }] : [])
     },
     beanie(kit) {
       const { ell, cap, chain, smin, smax, wobble } = kit.S
@@ -155,8 +248,7 @@ export const ISLAND_CAST_JS = String.raw`
         { sdf: hat, box: [-0.50, 1.08, -0.50, 0.50, 1.66, 0.44], color: kit.look.hat },
         { sdf: fold, box: [-0.52, 1.06, -0.52, 0.52, 1.44, 0.46], color: kit.look.hat, cell: kit.thin },
         { sdf: pom, box: [-0.13, 1.51, -0.20, 0.15, 1.78, 0.09], color: kit.look.hatTrim, cell: kit.thin },
-        { sdf: glasses, box: [-0.44, 0.96, -0.02, 0.44, 1.20, 0.46], color: kit.look.frame, cell: 0.0095 },
-      ]
+      ].concat(kit.look.frame ? [{ sdf: glasses, box: [-0.44, 0.96, -0.02, 0.44, 1.20, 0.46], color: kit.look.frame, cell: kit.low ? 0.015 : 0.0095 }] : [])
     },
     bowl(kit) {
       const { ell, chain, smin, smax, wobble } = kit.S
@@ -176,8 +268,7 @@ export const ISLAND_CAST_JS = String.raw`
       }
       return [
         { sdf: hair, box: [-0.50, 0.88, -0.50, 0.50, 1.60, 0.46], color: kit.look.hair },
-        { sdf: sprout, box: [-0.16, 1.42, -0.10, 0.18, 1.75, 0.08], color: kit.look.sprout, cell: kit.tiny },
-      ]
+      ].concat(kit.look.sprout ? [{ sdf: sprout, box: [-0.16, 1.42, -0.10, 0.18, 1.75, 0.08], color: kit.look.sprout, cell: kit.tiny }] : [])
     },
   }
 
@@ -378,25 +469,23 @@ export const ISLAND_CAST_JS = String.raw`
         { sdf: overall, box: [-0.48, 0.12, -0.46, 0.48, 0.66, 0.46], color: look.overall },
         { sdf: straps, box: [-0.21, 0.34, -0.38, 0.21, 0.80, 0.36], color: look.overall, cell: thin },
         { sdf: buttons, box: [-0.16, 0.52, 0.16, 0.16, 0.62, 0.40], color: look.button, cell: tiny },
+      ].concat(look.rice ? [
         { sdf: onigiri, box: [-0.09, 0.43, 0.18, 0.09, 0.58, 0.42], color: look.rice, cell: tiny },
-        { sdf: nori, box: [-0.05, 0.43, 0.18, 0.05, 0.51, 0.42], color: look.nori, cell: 0.009 },
-      ]
+        { sdf: nori, box: [-0.05, 0.43, 0.18, 0.05, 0.51, 0.42], color: look.nori, cell: kit.low ? 0.016 : 0.009 },
+      ] : [])
     },
   }
 
-  // 角色塑形：座標單位沿用舊版（腳底 y=0，頭頂約 y=1.5），由 bodyRig 統一放大
-  function createSculptedAvatar(THREE, mat, look, cell, baked) {
+  const CLAY_SLOTS = ['head', 'body', 'armL', 'legL', 'armR', 'legR']
+  const CLAY_NECK = [0, 0.80, 0]
+
+  // 角色塑形：列出六個部位各要捏哪些零件，座標單位沿用舊版（腳底 y=0，頭頂約 y=1.5）
+  function planAvatar(THREE, look, cell, low) {
     const P = Object.assign({ girth: 0, flare: 1, cheek: 1, stature: 1, eye: 1, mouthW: 1, smile: 1, browTilt: 0, browY: 0 }, look.shape)
     const S = createClaySculptor(THREE)
     const { ell, cap, chain, smin, smax, wobble } = S
     const thin = cell * 0.72
-    // 依呼叫順序重用捏好的頂點資料；不同場景各自建立 BufferGeometry，釋放時互不影響
-    let bakeIdx = 0
-    const sculpt = (parts, pivot, size, near) => {
-      const i = bakeIdx++
-      if (!baked[i]) baked[i] = S.bake(parts, pivot, size, near)
-      return S.toGeometry(baked[i])
-    }
+    const jobs = {}
 
     // ── 頭 ──
     const face = (x, y, z) => {
@@ -474,7 +563,7 @@ export const ISLAND_CAST_JS = String.raw`
 
     // 手臂會擺動，接觸陰影只烘在肩部，否則舉手後身側會留下黑印
     const shoulderOnly = (sdf) => (x, y, z) => Math.max(sdf(x, y, z), 0.60 - y)
-    const NECK = [0, 0.80, 0]
+    const NECK = CLAY_NECK
     const blush = new THREE.Color(look.blush), warm = new THREE.Color(look.skinWarm)
     const skinTint = (c, x, y, z) => {
       if (z > 0) {
@@ -487,71 +576,183 @@ export const ISLAND_CAST_JS = String.raw`
       }
       c.lerp(warm, 0.45 * Math.max(0, Math.min(1, (Math.abs(x) - 0.36) / 0.05)))
     }
-    const mk = (geo, parent, x, y, z) => {
-      const m = new THREE.Mesh(geo, mat)
-      m.castShadow = true
-      m.position.set(x, y, z)
-      parent.add(m)
-      return m
-    }
-    const bodyRig = new THREE.Group()
-    const headRig = new THREE.Group()
-    headRig.position.set(NECK[0], NECK[1], NECK[2])
-    bodyRig.add(headRig)
-
-    const brows = look.hairStyle === 'buns' ? [] : [{ sdf: brow, box: [-0.26, 1.09, 0.16, 0.26, 1.31, 0.44], color: look.hair, cell: thin * 0.6 }]
-    const kit = { THREE, S, P, look, cell, thin, face, coat, coatZ, tiny: Math.max(0.011, thin * 0.6) }
+    const brows = look.hairStyle === 'buns' ? [] : [{ sdf: brow, box: [-0.26, 1.09, 0.16, 0.26, 1.31, 0.44], color: look.hair, cell: Math.min(0.016, thin * 0.6) }]
+    const kit = { THREE, S, P, look, cell, thin, low, face, coat, coatZ, tiny: Math.max(0.011, thin * 0.6) }
     const headParts = AVATAR_HAIR[look.hairStyle](kit)
     const wear = AVATAR_OUTFIT[look.outfit](kit)
-    mk(sculpt([
+    jobs.head = [[
       { sdf: face, box: [-0.52, 0.50, -0.42, 0.52, 1.50, 0.46], color: look.skin, tint: skinTint },
-      { sdf: mouth, box: [-0.10, 0.92, 0.20, 0.10, 1.01, 0.43], color: look.mouth, cell: thin * 0.4 },
-    ].concat(brows, headParts), NECK, cell, [wear[0].sdf]), headRig, 0, 0, 0)
+      { sdf: mouth, box: [-0.10, 0.92, 0.20, 0.10, 1.01, 0.43], color: look.mouth, cell: Math.min(0.011, thin * 0.4) },
+    ].concat(brows, headParts), NECK, [wear[0].sdf]]
 
     const w = P.girth
-    mk(sculpt([
+    jobs.body = [[
       { sdf: coat, box: [-0.46 - w, 0.14, -0.44 - w, 0.46 + w, 0.80, 0.44 + w], color: look.coat },
-    ].concat(wear), [0, 0, 0], cell, [face, shoulderOnly(sleeve(-1)), shoulderOnly(sleeve(1))]), bodyRig, 0, 0, 0)
+    ].concat(wear), [0, 0, 0], [face, shoulderOnly(sleeve(-1)), shoulderOnly(sleeve(1))]]
 
-    const limbs = {}
     for (const s of [-1, 1]) {
       const k = s < 0 ? 'L' : 'R'
       const lo = (a, b) => Math.min(s * a, s * b), hi = (a, b) => Math.max(s * a, s * b)
       const sh = [s * (0.235 + dx), 0.655, 0]
-      limbs['arm' + k] = mk(sculpt([
+      jobs['arm' + k] = [[
         { sdf: sleeve(s), box: [lo(0.10, 0.50 + dx), 0.28, -0.15, hi(0.10, 0.50 + dx), 0.78, 0.20], color: look.coat },
         { sdf: hand(s), box: [lo(0.20, 0.48 + dx), 0.24, -0.02, hi(0.20, 0.48 + dx), 0.44, 0.19], color: look.skin, cell: thin },
-      ], sh, cell, [shoulderOnly(coat)]), bodyRig, sh[0], sh[1], sh[2])
+      ], sh, [shoulderOnly(coat)]]
       // 樞紐在髖部；走路程式以 z=0.04 為站立基準
-      limbs['leg' + k] = mk(sculpt([
+      jobs['leg' + k] = [[
         { sdf: trouser(s), box: [lo(-0.05, 0.25), 0.0, -0.13, hi(-0.05, 0.25), 0.40, 0.13], color: look.trouser },
         { sdf: boot(s), box: [lo(-0.05, 0.28), -0.03, -0.16, hi(-0.05, 0.28), 0.30, 0.25], color: look.boot, cell: thin },
         { sdf: sole(s), box: [lo(-0.05, 0.28), -0.05, -0.17, hi(-0.05, 0.28), 0.08, 0.25], color: look.sole, cell: thin },
-      ], [0, 0.30, 0.04], cell, [coat]), bodyRig, 0, 0.30, 0.04)
+      ], [0, 0.30, 0.04], [coat]]
+    }
+    // 外框留白是照近看版的格子抓的，粗格子要多留一圈才不會切到形體
+    if (low) for (const job of Object.values(jobs)) job[0] = job[0].map((q) => ({ ...q, box: q.box.map((v, i) => v + (i < 3 ? -cell : cell)) }))
+    return { S, jobs, cell }
+  }
+
+
+  // ── 捏製與快取 ──
+  // high：近看；low：遠看，三角面約為五分之一
+  function clayCell(look, level) {
+    if (level === 'low') return 0.055
+    const coarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+    return coarse ? 0.036 : (look.key === 'me' ? 0.025 : 0.029)
+  }
+  // 島嶼與水族館是兩包獨立腳本，靠 window 共用，進第二個場景時不必重捏
+  function clayBakes(look, level) {
+    const all = window.__CLAY_CAST_CACHE__ || (window.__CLAY_CAST_CACHE__ = { shapes: {}, paints: {} })
+    const size = '@' + clayCell(look, level)
+    const shapes = all.shapes[look.shapeKey + size] || (all.shapes[look.shapeKey + size] = {})
+    const paints = all.paints[look.key + size] || (all.paints[look.key + size] = {})
+    return { shapes, paints, ready: CLAY_SLOTS.every((k) => paints[k]) }
+  }
+  function* bakeSteps(THREE, look, level) {
+    const { shapes, paints, ready } = clayBakes(look, level)
+    if (ready) return
+    const plan = planAvatar(THREE, look, clayCell(look, level), level === 'low')
+    for (const k of CLAY_SLOTS) {
+      const [parts, pivot, near] = plan.jobs[k]
+      if (!shapes[k]) shapes[k] = yield* plan.S.shapeSteps(parts, pivot, plan.cell, near)
+      if (!paints[k]) paints[k] = plan.S.paint(parts, pivot, shapes[k])
+      yield
+    }
+  }
+  // 場景內同造型共用 BufferGeometry，隨材質一起釋放；玩家離開不可釋放它們
+  function clayStore(mat) {
+    return mat.userData.clayStore || (mat.userData.clayStore = { geos: {}, eye: null })
+  }
+  function disposeClayStore(mat) {
+    const store = mat.userData.clayStore
+    if (!store) return
+    for (const set of Object.values(store.geos)) for (const g of Object.values(set)) g.dispose()
+    if (store.eye) for (const o of Object.values(store.eye)) o.dispose()
+    mat.userData.clayStore = null
+  }
+  function clayGeometries(THREE, mat, look, level) {
+    const store = clayStore(mat), key = look.key + '@' + level
+    if (store.geos[key]) return store.geos[key]
+    for (const step of bakeSteps(THREE, look, level)) void step
+    const { shapes, paints } = clayBakes(look, level)
+    const S = createClaySculptor(THREE), set = {}
+    for (const k of CLAY_SLOTS) {
+      set[k] = S.toGeometry(shapes[k], paints[k])
+      set[k].userData.shared = true
+    }
+    return (store.geos[key] = set)
+  }
+
+  // 組裝：關節樞紐與近遠版本無關，切換時只換 mesh.geometry
+  function createSculptedAvatar(THREE, mat, look, level) {
+    const geos = clayGeometries(THREE, mat, look, level)
+    const plan = planAvatar(THREE, look, clayCell(look, level), level === 'low')
+    const bodyRig = new THREE.Group()
+    const headRig = new THREE.Group()
+    headRig.position.set(CLAY_NECK[0], CLAY_NECK[1], CLAY_NECK[2])
+    bodyRig.add(headRig)
+    const meshes = {}
+    for (const k of CLAY_SLOTS) {
+      const m = meshes[k] = new THREE.Mesh(geos[k], mat)
+      m.castShadow = true
+      // 腿的零件本來就以左右位置定義，樞紐同在中線
+      if (k === 'head') headRig.add(m)
+      else {
+        if (k !== 'body') m.position.set(...plan.jobs[k][1])
+        bodyRig.add(m)
+      }
     }
 
     // ── 眼睛：嵌入臉部的亮面黑珠，眼白光點兩顆 ──
+    const store = clayStore(mat)
+    if (!store.eye) {
+      store.eye = {
+        ball: new THREE.SphereGeometry(0.05, 20, 16),
+        shine: new THREE.SphereGeometry(0.0145, 10, 8),
+        glint: new THREE.SphereGeometry(0.007, 8, 6),
+        ballMat: new THREE.MeshStandardMaterial({ color: '#17151a', roughness: 0.10, metalness: 0.0 }),
+        shineMat: new THREE.MeshBasicMaterial({ color: '#fffaf0' }),
+      }
+      for (const o of Object.values(store.eye)) o.userData.shared = true
+    }
+    const E = store.eye
     const eyes = new THREE.Group()
-    const eyeMat = new THREE.MeshStandardMaterial({ color: '#17151a', roughness: 0.10, metalness: 0.0 })
-    const shineMat = new THREE.MeshBasicMaterial({ color: '#fffaf0' })
     for (const s of [-1, 1]) {
-      const ex = s * 0.142, ey = 1.085, ez = S.frontZ(face, ex, ey)
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 20, 16), eyeMat)
-      eye.scale.set(0.92 * P.eye, 1.18 * P.eye, 0.62)
-      eye.position.set(ex, ey - NECK[1], ez - 0.004)
+      const ex = s * 0.142, ey = 1.085, ez = plan.S.frontZ(plan.jobs.head[0][0].sdf, ex, ey)
+      const size = (look.shape && look.shape.eye) || 1
+      const eye = new THREE.Mesh(E.ball, E.ballMat)
+      eye.scale.set(0.92 * size, 1.18 * size, 0.62)
+      eye.position.set(ex, ey - CLAY_NECK[1], ez - 0.004)
       eye.rotation.y = s * 0.36
-      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.0145, 10, 8), shineMat)
-      shine.position.set(ex - 0.014, ey - NECK[1] + 0.024, ez + 0.022)
-      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.007, 8, 6), shineMat)
-      glint.position.set(ex + 0.016, ey - NECK[1] - 0.022, ez + 0.022)
+      const shine = new THREE.Mesh(E.shine, E.shineMat)
+      shine.position.set(ex - 0.014, ey - CLAY_NECK[1] + 0.024, ez + 0.022)
+      const glint = new THREE.Mesh(E.glint, E.shineMat)
+      glint.position.set(ex + 0.016, ey - CLAY_NECK[1] - 0.022, ez + 0.022)
       eyes.add(eye, shine, glint)
     }
     headRig.add(eyes)
     // 身高差做在內層，外層 bodyRig 的縮放由各場景的走路程式控制
     const outer = new THREE.Group()
-    bodyRig.scale.setScalar(P.stature)
+    bodyRig.scale.setScalar((look.shape && look.shape.stature) || 1)
     outer.add(bodyRig)
-    return { bodyRig: outer, headRig, eyes, armL: limbs.armL, armR: limbs.armR, legL: limbs.legL, legR: limbs.legR, legRestY: 0.30 }
+    return { bodyRig: outer, headRig, eyes, armL: meshes.armL, armR: meshes.armR, legL: meshes.legL, legR: meshes.legR, legRestY: 0.30, clay: { look, level, meshes, mat } }
+  }
+
+  // ── 近遠切換 ──
+  // 依角色在畫面上的高度（實際像素）決定；進出門檻錯開，免得在邊界來回跳
+  const CLAY_HIGH_PX = 120, CLAY_LOW_PX = 100, CLAY_MAX_HIGH = 8, CLAY_BAKE_MS = 4
+  const clayQueue = []
+  let clayPrewarmed = false
+  function queueClayBake(THREE, look, level) {
+    const id = look.key + '@' + level
+    if (clayQueue.some((q) => q.id === id)) return
+    clayQueue.push({ id, steps: bakeSteps(THREE, look, level) })
+  }
+  function updateClayLod(THREE, avatars, camera, viewH) {
+    const unit = viewH / (2 * Math.tan(camera.fov * Math.PI / 360))
+    // 離線算圖要一律用近看版，見 scripts/render-veil-plates.js
+    const forced = window.__CLAY_LOD__
+    const list = []
+    for (const av of avatars) {
+      if (!av || !av.clay) continue
+      const px = unit * 1.6 * av.bodyRig.scale.y / Math.max(0.1, camera.position.distanceTo(av.group.position))
+      list.push({ clay: av.clay, px })
+    }
+    list.sort((a, b) => b.px - a.px)
+    list.forEach(({ clay, px }, i) => {
+      const near = px > (clay.level === 'high' ? CLAY_LOW_PX : CLAY_HIGH_PX) && i < CLAY_MAX_HIGH
+      const want = forced || (near ? 'high' : 'low')
+      if (want === clay.level) return
+      if (!clayBakes(clay.look, want).ready) return queueClayBake(THREE, clay.look, want)
+      const geos = clayGeometries(THREE, clay.mat, clay.look, want)
+      for (const k of CLAY_SLOTS) clay.meshes[k].geometry = geos[k]
+      clay.level = want
+    })
+    // 群友隨時會來，先把 12 種形狀的遠看版在閒暇時捏好
+    if (!clayPrewarmed && !clayQueue.length) {
+      clayPrewarmed = true
+      GUEST_LOOKS.forEach((_, i) => queueClayBake(THREE, avatarLook('g' + i + '.0'), 'low'))
+    }
+    const until = performance.now() + CLAY_BAKE_MS
+    while (clayQueue.length && performance.now() < until) if (clayQueue[0].steps.next().done) clayQueue.shift()
   }
 
   // 黏土偶步態（兩個場景共用）：偶不會彈也不會拉伸，只換腳、移重心；
@@ -565,9 +766,7 @@ export const ISLAND_CAST_JS = String.raw`
     const step = Math.PI * 2 / CLAY_POSES
     const held = Math.floor(phase / step + 1e-4) * step
     const s = Math.sin(held), c = Math.cos(held)
-    // 舊版短腿沒有髖部樞紐，只能靠平移跨步
-    const jointed = av.legRestY > 0.2
-    const slide = jointed ? 0.045 : 0.11, swing = jointed ? 0.34 : 0.12
+    const slide = 0.045, swing = 0.34
     av.legL.position.z = 0.04 + s * slide * a
     av.legR.position.z = 0.04 - s * slide * a
     av.legL.rotation.x = -s * swing * a
@@ -587,16 +786,9 @@ export const ISLAND_CAST_JS = String.raw`
     if (av.shadow) av.shadow.scale.set(1, 1, 1)
   }
 
-  // 兩個場景唯一的角色入口：role 為 AVATAR_CAST 的鍵；主角用較細的網格
+  // 兩個場景唯一的角色入口：role 為 AVATAR_CAST 的鍵，或 guestRole(uid) 給的群友造型
+  // 群友是在遊戲進行中加入，先用遠看版，走近才在背景捏細
   function createCastAvatarRig(THREE, role) {
-    const look = AVATAR_CAST[role]
-    if (!look) throw new Error('unknown avatar role: ' + role)
-    const coarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
-    const cell = role === 'me' ? 0.025 : 0.029
-    const size = coarse ? 0.036 : cell
-    // 島嶼與水族館是兩包獨立腳本，靠 window 共用，進第二個場景時不必重捏
-    const cache = window.__CLAY_CAST_CACHE__ || (window.__CLAY_CAST_CACHE__ = {})
-    const key = role + '@' + size
-    return createSculptedAvatar(THREE, createSculptClayMat(THREE), look, size, cache[key] || (cache[key] = []))
+    return createSculptedAvatar(THREE, createSculptClayMat(THREE), avatarLook(role), AVATAR_CAST[role] ? 'high' : 'low')
   }
 `

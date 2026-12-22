@@ -38,7 +38,8 @@ const SCULPT_ENGINE_JS = String.raw`
     }
 
     // ── surface nets：每個跨越表面的格子產生一個頂點 ──
-    function mesh(sdf, box, cell) {
+    // 寫成 generator：背景捏製時可在任一段停下，把主執行緒還給畫面
+    function* meshSteps(sdf, box, cell) {
       const nx = Math.ceil((box[3] - box[0]) / cell) + 1
       const ny = Math.ceil((box[4] - box[1]) / cell) + 1
       const nz = Math.ceil((box[5] - box[2]) / cell) + 1
@@ -55,6 +56,7 @@ const SCULPT_ENGINE_JS = String.raw`
           // 邊界強制在形體外，確保網格封閉
           f[a + nx * (b + ny * c)] = edge ? Math.max(d, cell * 0.25) : d
         }
+        if (a0 === 0) yield
       }
       const at = (a, b, c) => a + nx * (b + ny * c)
       const vid = new Int32Array(nx * ny * nz).fill(-1)
@@ -95,17 +97,18 @@ const SCULPT_ENGINE_JS = String.raw`
 
     // parts: [{ sdf, box, color, tint?, cell? }]；pivot 為樞紐，輸出頂點以它為原點
     // near：不屬於此網格、但會投下接觸陰影的鄰近距離場
-    function bake(parts, pivot, cell, near) {
-      const P = [], N = [], C = [], I = []
-      const c = new THREE.Color(), dark = new THREE.Color()
+    // 形狀與上色分開：同一個形狀可以換配色而不必重捏
+    function* shapeSteps(parts, pivot, cell, near) {
+      const P = [], N = [], A = [], I = [], ends = []
       const h = 0.004
       for (const part of parts) {
         const sdf = part.sdf
-        const m = mesh(sdf, part.box, part.cell || cell)
+        const m = yield* meshSteps(sdf, part.box, part.cell || cell)
         const base = P.length / 3
         const pad = 0.05
         const others = parts.filter((o) => o !== part).concat((near || []).map((sdf) => ({ sdf })))
         for (let i = 0; i < m.pos.length; i += 3) {
+          if (i % 192 === 0) yield
           let x = m.pos[i], y = m.pos[i + 1], z = m.pos[i + 2]
           let gx = sdf(x + h, y, z) - sdf(x - h, y, z)
           let gy = sdf(x, y + h, z) - sdf(x, y - h, z)
@@ -126,26 +129,44 @@ const SCULPT_ENGINE_JS = String.raw`
             if (b && (qx < b[0] - pad || qy < b[1] - pad || qz < b[2] - pad || qx > b[3] + pad || qy > b[4] + pad || qz > b[5] + pad)) continue
             ao = Math.min(ao, o.sdf(qx, qy, qz) / (r * 0.9))
           }
-          ao = Math.max(0, ao); ao = ao * ao * (3 - 2 * ao)
-          c.set(part.color)
-          if (part.tint) part.tint(c, x, y, z)
-          dark.setRGB(c.r * 0.46, c.g * 0.36, c.b * 0.34)
-          dark.lerp(c, ao)
-          C.push(dark.r, dark.g, dark.b)
+          ao = Math.max(0, ao)
+          A.push(ao * ao * (3 - 2 * ao))
         }
         for (const v of m.idx) I.push(base + v)
+        ends.push(P.length / 3)
       }
-      return { pos: new Float32Array(P), nrm: new Float32Array(N), col: new Float32Array(C), idx: new Uint32Array(I) }
+      return { pos: new Float32Array(P), nrm: new Float32Array(N), ao: new Float32Array(A), idx: new Uint32Array(I), ends }
     }
-    function toGeometry(b) {
+    function paint(parts, pivot, shape) {
+      const col = new Float32Array(shape.pos.length)
+      const base = new THREE.Color(), c = new THREE.Color(), dark = new THREE.Color()
+      let v = 0
+      parts.forEach((part, k) => {
+        base.set(part.color)
+        for (; v < shape.ends[k]; v++) {
+          c.copy(base)
+          if (part.tint) part.tint(c, shape.pos[v * 3] + pivot[0], shape.pos[v * 3 + 1] + pivot[1], shape.pos[v * 3 + 2] + pivot[2])
+          dark.setRGB(c.r * 0.46, c.g * 0.36, c.b * 0.34)
+          dark.lerp(c, shape.ao[v])
+          col[v * 3] = dark.r; col[v * 3 + 1] = dark.g; col[v * 3 + 2] = dark.b
+        }
+      })
+      return col
+    }
+    function toGeometry(shape, col) {
       const g = new THREE.BufferGeometry()
-      g.setAttribute('position', new THREE.BufferAttribute(b.pos, 3))
-      g.setAttribute('normal', new THREE.BufferAttribute(b.nrm, 3))
-      g.setAttribute('color', new THREE.BufferAttribute(b.col, 3))
-      g.setIndex(new THREE.BufferAttribute(b.idx, 1))
+      g.setAttribute('position', new THREE.BufferAttribute(shape.pos, 3))
+      g.setAttribute('normal', new THREE.BufferAttribute(shape.nrm, 3))
+      g.setAttribute('color', new THREE.BufferAttribute(col, 3))
+      g.setIndex(new THREE.BufferAttribute(shape.idx, 1))
       return g
     }
-    const build = (parts, pivot, cell, near) => toGeometry(bake(parts, pivot, cell, near))
+    function build(parts, pivot, cell, near) {
+      const steps = shapeSteps(parts, pivot, cell, near)
+      let r = steps.next()
+      while (!r.done) r = steps.next()
+      return toGeometry(r.value, paint(parts, pivot, r.value))
+    }
 
     // 沿 +z 方向找表面，讓眼睛、嘴巴貼合臉部
     function frontZ(sdf, x, y) {
@@ -157,7 +178,7 @@ const SCULPT_ENGINE_JS = String.raw`
       }
       return z
     }
-    return { ell, cap, chain, smin, smax, wobble, bake, toGeometry, build, frontZ }
+    return { ell, cap, chain, smin, smax, wobble, shapeSteps, paint, toGeometry, build, frontZ }
   }
 
   // 手捏黏土材質（塑形件專用）：指紋、壓痕、抹痕先算成高度場，貼圖存梯度＋高度＋油潤度
@@ -234,6 +255,7 @@ const SCULPT_ENGINE_JS = String.raw`
     createSculptClayMat.cached = mat
     mat.addEventListener('dispose', () => {
       clayTouchTex.dispose()
+      disposeClayStore(mat)
       createSculptClayMat.cached = null
     })
     const uScale = { value: o.scale !== undefined ? o.scale : 0.92 }

@@ -5648,81 +5648,16 @@ export const AQUARIUM_HALL_JS = String.raw`
     }
 
     // ── 6. 與浮空島完全一致的 Q 版精緻角色 + 多人同廳 WebSocket 即時同步 ──
-    function createMuseumAvatar(coatHex, hairHex, scarfHex, name, isMe, role) {
+    const avatarShadowGeo = markShared(new THREE.CircleGeometry(0.45, 16))
+    const avatarShadowMat = markShared(new THREE.MeshBasicMaterial({ color: 0x241b14, transparent: true, opacity: 0.28, depthWrite: false }))
+    function createMuseumAvatar(name, isMe, role) {
       const g = new THREE.Group()
-      let bodyRig, headRig = null, armL, armR, legL, legR
-      let legRestY = 0.10
-      if (role) {
-        // 與幸運島共用同一份角色名冊（h5-island-cast.ts）；群友暫用舊版
-        ;({ bodyRig, headRig, armL, armR, legL, legR, legRestY } = createCastAvatarRig(THREE, role))
-      } else {
-        bodyRig = new THREE.Group()
-        const cMat = markShared(new THREE.MeshStandardMaterial({ color: new THREE.Color(coatHex), roughness: 0.62 }))
-        const hMat = markShared(new THREE.MeshStandardMaterial({ color: new THREE.Color(hairHex), roughness: 0.72 }))
-        const sMat = markShared(new THREE.MeshStandardMaterial({ color: new THREE.Color(scarfHex), roughness: 0.68 }))
-        const skinMat = markShared(new THREE.MeshStandardMaterial({ color: 0xf0d8bd, roughness: 0.55 }))
-        const creamMat = markShared(new THREE.MeshStandardMaterial({ color: 0xe8dac3, roughness: 0.72 }))
-        const packMat = markShared(new THREE.MeshStandardMaterial({ color: 0x5c3e2a, roughness: 0.72 }))
-
-        // 層次大衣＋襯衫領口＋小背包＋針織圍巾
-        const coat = new THREE.Mesh(markShared(new THREE.CylinderGeometry(0.22, 0.34, 0.56, 14)), cMat)
-        coat.position.y = 0.46; coat.castShadow = true; bodyRig.add(coat)
-        const vest = new THREE.Mesh(markShared(new THREE.BoxGeometry(0.16, 0.34, 0.12)), creamMat)
-        vest.position.set(0, 0.42, 0.20); bodyRig.add(vest)
-        const pack = new THREE.Mesh(markShared(new THREE.BoxGeometry(0.30, 0.32, 0.16)), packMat)
-        pack.position.set(0, 0.46, -0.25); bodyRig.add(pack)
-        const scarf = new THREE.Mesh(markShared(new THREE.CylinderGeometry(0.27, 0.29, 0.14, 14)), sMat)
-        scarf.position.y = 0.72; bodyRig.add(scarf)
-        const scarfTail = new THREE.Mesh(markShared(new THREE.BoxGeometry(0.11, 0.32, 0.08)), sMat)
-        scarfTail.position.set(0.14, 0.52, 0.26); scarfTail.rotation.z = -0.14; bodyRig.add(scarfTail)
-
-        // 圓潤臉蛋、雙耳、15 束立體波浪髮絲、亮眼高光與腮紅
-        const head = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.38, 16, 14)), skinMat)
-        head.scale.set(1.02, 0.98, 0.98); head.position.set(0, 1.08, 0); head.castShadow = true; bodyRig.add(head)
-        for (const sx of [-1, 1]) {
-          const ear = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.085, 8, 8)), skinMat)
-          ear.position.set(sx * 0.37, 1.04, -0.02); bodyRig.add(ear)
-        }
-        const hairBase = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.40, 14, 12)), hMat)
-        hairBase.scale.set(1.05, 0.92, 1.04); hairBase.position.set(0, 1.18, -0.09); bodyRig.add(hairBase)
-        for (let i = -3; i <= 3; i++) {
-          const bang = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.14, 8, 8)), hMat)
-          bang.scale.set(1.05, 0.80, 1.22)
-          bang.position.set(i * 0.105, 1.32 - Math.abs(i) * 0.035, 0.20 - Math.abs(i) * 0.04)
-          bodyRig.add(bang)
-        }
-        for (let i = 0; i < 6; i++) {
-          const ha = -2.2 + (i / 5) * 4.4
-          const lock = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.16, 8, 8)), hMat)
-          lock.scale.set(1.0, 0.85, 1.0)
-          lock.position.set(Math.sin(ha) * 0.34, 1.26, Math.cos(ha) * 0.28 - 0.12); bodyRig.add(lock)
-        }
-        const eyeMat = markShared(new THREE.MeshStandardMaterial({ color: 0x1b1d24, roughness: 0.08, metalness: 0.1 }))
-        const shineMat = markShared(new THREE.MeshBasicMaterial({ color: 0xffffff }))
-        const cheekMat = markShared(new THREE.MeshBasicMaterial({ color: 0xeb94a8, transparent: true, opacity: 0.46 }))
-        for (const sx of [-1, 1]) {
-          const eye = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.048, 10, 8)), eyeMat)
-          eye.position.set(sx * 0.135, 1.02, 0.355)
-          const shine = new THREE.Mesh(markShared(new THREE.SphereGeometry(0.016, 6, 6)), shineMat)
-          shine.position.set(sx * 0.125, 1.04, 0.396)
-          const cheek = new THREE.Mesh(markShared(new THREE.CircleGeometry(0.068, 12)), cheekMat)
-          cheek.position.set(sx * 0.215, 0.95, 0.325); cheek.rotation.y = sx * 0.45
-          bodyRig.add(eye, shine, cheek)
-        }
-        const armGeo = markShared(new THREE.SphereGeometry(0.095, 10, 8))
-        armL = new THREE.Mesh(armGeo, cMat); armL.scale.set(0.92, 1.38, 0.92); armL.position.set(-0.33, 0.48, 0)
-        armR = new THREE.Mesh(armGeo, cMat); armR.scale.set(0.92, 1.38, 0.92); armR.position.set(0.33, 0.48, 0)
-        const bootGeo = markShared(new THREE.BoxGeometry(0.16, 0.18, 0.26))
-        legL = new THREE.Mesh(bootGeo, packMat); legL.position.set(-0.13, 0.10, 0.04)
-        legR = new THREE.Mesh(bootGeo, packMat); legR.position.set(0.13, 0.10, 0.04)
-        bodyRig.add(armL, armR, legL, legR)
-      }
+      // 與幸運島共用同一份角色名冊（h5-island-cast.ts）
+      const rig = createCastAvatarRig(THREE, role)
+      const { bodyRig } = rig
       bodyRig.scale.set(0.86, 0.86, 0.86)
 
-      const shadow = new THREE.Mesh(
-        markShared(new THREE.CircleGeometry(0.45, 16)),
-        markShared(new THREE.MeshBasicMaterial({ color: 0x241b14, transparent: true, opacity: 0.28, depthWrite: false }))
-      )
+      const shadow = new THREE.Mesh(avatarShadowGeo, avatarShadowMat)
       shadow.rotation.x = -Math.PI * 0.5; shadow.position.y = 0.02
       g.add(shadow, bodyRig)
 
@@ -5738,28 +5673,16 @@ export const AQUARIUM_HALL_JS = String.raw`
         bubbleEl.className = 'aq-chat-bubble'
         labelsHost.appendChild(bubbleEl)
       }
-      return { group: g, bodyRig, headRig, armL, armR, legL, legR, legRestY, shadow, tagEl, bubbleEl, bubbleUntil: 0, waveTimer: 0, name: name || '你' }
+      return { ...rig, group: g, shadow, tagEl, bubbleEl, bubbleUntil: 0, waveTimer: 0, name: name || '你' }
     }
 
-    const visitorObj = createMuseumAvatar('', '', '', '你', true, 'me')
+    const visitorObj = createMuseumAvatar('你', true, 'me')
     const visitor = visitorObj.group
     const legL = visitorObj.legL
     const legR = visitorObj.legR
     hallScene.add(visitor)
 
     const remotePlayers = new Map()
-    const PALETTES = [
-      ['#3b6998', '#2a221b', '#f59e0b'],
-      ['#9f3a5b', '#422c1e', '#fde68a'],
-      ['#2f7d6e', '#1e293b', '#fb7185'],
-      ['#6b4c9a', '#3b281c', '#38bdf8'],
-    ]
-    function colorIndexFromUid(uid) {
-      let h = 0
-      const s = String(uid || '')
-      for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0
-      return h % PALETTES.length
-    }
     function showAvatarBubble(av, msg, ms) {
       if (!av || !av.bubbleEl) return
       av.bubbleEl.textContent = String(msg || '').slice(0, 40)
@@ -5770,8 +5693,7 @@ export const AQUARIUM_HALL_JS = String.raw`
       if (!msg || !msg.uid) return
       let r = remotePlayers.get(msg.uid)
       if (!r) {
-        const pal = PALETTES[colorIndexFromUid(msg.uid)]
-        const av = createMuseumAvatar(pal[0], pal[1], pal[2], msg.name || '群友', false)
+        const av = createMuseumAvatar(msg.name || '群友', false, guestRole(msg.uid))
         hallScene.add(av.group)
         r = { uid: msg.uid, av, x: msg.x || 0, z: msg.z || 6, tx: msg.x || 0, tz: msg.z || 6, rot: msg.rot || 0, lastAt: performance.now(), walkPhase: 0 }
         remotePlayers.set(msg.uid, r)
@@ -5801,7 +5723,7 @@ export const AQUARIUM_HALL_JS = String.raw`
     const hallNpcs = []
     for (let i = 0; i < HALL_NPC_SPECS.length; i++) {
       const sp = HALL_NPC_SPECS[i]
-      const av = createMuseumAvatar('', '', '', sp.name, false, sp.role)
+      const av = createMuseumAvatar(sp.name, false, sp.role)
       const nx = Math.cos(sp.ang) * sp.rad
       const nz = Math.sin(sp.ang) * sp.rad
       av.group.position.set(nx, 0, nz)
@@ -7661,6 +7583,8 @@ export const AQUARIUM_HALL_JS = String.raw`
           } else n.av.bubbleEl.style.display = 'none'
         }
       }
+
+      updateClayLod(THREE, [visitorObj, ...hallNpcs.map((n) => n.av), ...[...remotePlayers.values()].map((r) => r.av)], hallCam, (renderer.domElement && renderer.domElement.height) || h)
 
       if (hallShadowDirty && renderer && renderer.shadowMap) {
         renderer.shadowMap.needsUpdate = true
