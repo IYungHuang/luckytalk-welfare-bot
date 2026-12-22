@@ -55,6 +55,11 @@
 			for (const k of ['armL', 'armR', 'legL', 'legR']) v[k].rotation.set(0, 0, 0)
 			for (const k of ['legL', 'legR']) v[k].position.set(0, v.legRestY, 0.04)
 			v.headRig.rotation.set(0, 0, 0)
+			// 眨眼與換腳站停在中立姿勢
+			v.torso.position.set(0, 0, 0)
+			v.torso.rotation.set(0, 0, 0)
+			v.eyes.visible = true
+			if (v.lids.half) v.lids.half.visible = v.lids.shut.visible = false
 		}
 		const run = (c, L, hide, lights, name, o) => {
 			const all = Object.values(L).map((v) => v.group)

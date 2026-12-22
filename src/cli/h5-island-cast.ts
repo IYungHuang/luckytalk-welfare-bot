@@ -664,6 +664,38 @@ export const ISLAND_CAST_JS = String.raw`
     return (store.geos[key] = set)
   }
 
+  // 眼皮是替換件：半闔與全闔各捏一份，眨眼時整片換上，不壓扁眼球
+  function clayLids(THREE, mat, look, sockets) {
+    const store = clayStore(mat), key = look.key + '@lids'
+    if (!store.geos[key]) {
+      const S = createClaySculptor(THREE), { ell, chain, smax } = S
+      const build = (shut) => {
+        const parts = []
+        for (const [ex, ey, ez, ry, size] of sockets) {
+          const c = Math.cos(ry), s = Math.sin(ry)
+          const local = (f) => (x, y, z) => f((x - ex) * c - (z - ez) * s, y - ey, (x - ex) * s + (z - ez) * c)
+          const w = 0.052 * size, h = 0.064 * size, d = 0.044
+          const box = [ex - 0.08 * size, ey - 0.09 * size, ez - 0.07, ex + 0.08 * size, ey + 0.09 * size, ez + 0.07]
+          const rim = shut ? [-0.016, -0.026, -0.016] : [-0.004, 0.016, -0.004]
+          const lash = [-1, 0, 1].map((k, i) => {
+            const lx = k * w * 0.80, ly = rim[i] * size
+            return [lx, ly, d * Math.sqrt(Math.max(0, 1 - Math.pow(lx / w, 2) - Math.pow(ly / h, 2))), 0.0075]
+          })
+          parts.push(
+            { sdf: local((x, y, z) => { const q = ell(x, y, z, 0, 0, 0, w, h, d); return shut ? q : smax(q, (rim[1] - 0.020 * Math.pow(x / (w * 0.8), 2)) * size - y, 0.008) }), box, color: look.skin },
+            { sdf: local((x, y, z) => chain(x, y, z, lash, 0.006)), box, color: '#2a1c18' }
+          )
+        }
+        const geo = S.build(parts, CLAY_NECK, 0.0095, null)
+        geo.userData.shared = true
+        return geo
+      }
+      store.geos[key] = { half: build(false), shut: build(true) }
+    }
+    const set = store.geos[key]
+    return { half: new THREE.Mesh(set.half, mat), shut: new THREE.Mesh(set.shut, mat) }
+  }
+
   // 組裝：關節樞紐與近遠版本無關，切換時只換 mesh.geometry
   function createSculptedAvatar(THREE, mat, look, level) {
     const geos = clayGeometries(THREE, mat, look, level)
@@ -671,7 +703,10 @@ export const ISLAND_CAST_JS = String.raw`
     const bodyRig = new THREE.Group()
     const headRig = new THREE.Group()
     headRig.position.set(CLAY_NECK[0], CLAY_NECK[1], CLAY_NECK[2])
-    bodyRig.add(headRig)
+    // 腰部以上自成一組：重心轉移時上身動、雙腳留在原地
+    const torso = new THREE.Group()
+    torso.add(headRig)
+    bodyRig.add(torso)
     const meshes = {}
     for (const k of CLAY_SLOTS) {
       const m = meshes[k] = new THREE.Mesh(geos[k], mat)
@@ -680,7 +715,7 @@ export const ISLAND_CAST_JS = String.raw`
       if (k === 'head') headRig.add(m)
       else {
         if (k !== 'body') m.position.set(...plan.jobs[k][1])
-        bodyRig.add(m)
+        ;(k === 'legL' || k === 'legR' ? bodyRig : torso).add(m)
       }
     }
 
@@ -697,10 +732,11 @@ export const ISLAND_CAST_JS = String.raw`
       for (const o of Object.values(store.eye)) o.userData.shared = true
     }
     const E = store.eye
-    const eyes = new THREE.Group()
+    const eyes = new THREE.Group(), sockets = []
     for (const s of [-1, 1]) {
       const ex = s * 0.142, ey = 1.085, ez = plan.S.frontZ(plan.jobs.head[0][0].sdf, ex, ey)
       const size = (look.shape && look.shape.eye) || 1
+      sockets.push([ex, ey, ez - 0.004, s * 0.36, size])
       const eye = new THREE.Mesh(E.ball, E.ballMat)
       eye.scale.set(0.92 * size, 1.18 * size, 0.62)
       eye.position.set(ex, ey - CLAY_NECK[1], ez - 0.004)
@@ -716,7 +752,7 @@ export const ISLAND_CAST_JS = String.raw`
     const outer = new THREE.Group()
     bodyRig.scale.setScalar((look.shape && look.shape.stature) || 1)
     outer.add(bodyRig)
-    return { bodyRig: outer, headRig, eyes, armL: meshes.armL, armR: meshes.armR, legL: meshes.legL, legR: meshes.legR, legRestY: 0.30, clay: { look, level, meshes, mat } }
+    return { bodyRig: outer, torso, headRig, eyes, lids: { half: null, shut: null, make: () => clayLids(THREE, mat, look, sockets) }, armL: meshes.armL, armR: meshes.armR, legL: meshes.legL, legR: meshes.legR, legRestY: 0.30, clay: { look, level, meshes, mat } }
   }
 
   // ── 人物不互穿（兩個場景共用）──
@@ -903,11 +939,78 @@ export const ISLAND_CAST_JS = String.raw`
     av.bodyRig.position.y = Math.abs(c) * 0.018 * a
     av.bodyRig.rotation.z = -c * 0.050 * a
     av.bodyRig.rotation.x = 0.030 * a
-    if (av.headRig) av.headRig.rotation.z = c * 0.030 * a
+    if (av.headRig) av.headRig.rotation.z = c * 0.030 * a + (av.headTilt || 0)
     // 手與同側的腳反向擺動
     av.armL.rotation.x = s * 0.38 * a
     av.armR.rotation.x = -s * 0.38 * a * (1 - av.waveMix) - 2.05 * av.waveMix
     if (av.shadow) av.shadow.scale.set(1, 1, 1)
+  }
+
+  // ── 站著也有生命：眨眼、轉頭看人、換腳站（兩個場景共用）──
+  // 與步態同樣停拍，每秒 CLAY_FPS 格；每位各走各的節奏，不會整群同步
+  const CLAY_FPS = 12, HEAD_TURN_MAX = 0.62
+  const LID_FRAMES = ['half', 'shut', 'half']
+  function setClayLid(av, name) {
+    const lids = av.lids
+    if (name && !lids.half) {
+      Object.assign(lids, lids.make())
+      av.headRig.add(lids.half, lids.shut)
+    }
+    if (lids.half) { lids.half.visible = name === 'half'; lids.shut.visible = name === 'shut' }
+    av.eyes.visible = name !== 'shut'
+  }
+  function updateClayLife(avatars, dt) {
+    const rnd = (a, b) => a + Math.random() * (b - a)
+    const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a))
+    for (const av of avatars) {
+      const L = av.life || (av.life = { tick: rnd(0, 0.08), blink: rnd(0.6, 4), lid: -1, think: rnd(0, 2), who: null, glance: 0, nod: 0, yaw: 0, pitch: 0, side: Math.random() < 0.5 ? -1 : 1, hold: rnd(0.5, 3), sway: 0 })
+      L.tick += dt
+      if (L.tick < 1 / CLAY_FPS) continue
+      const h = Math.min(0.25, L.tick)
+      L.tick = 0
+      const idle = 1 - (av.gaitMix || 0)
+
+      // 眨眼：間隔不規則，偶爾連眨兩下
+      if (L.lid >= 0) {
+        L.lid++
+        if (L.lid >= LID_FRAMES.length) { L.lid = -1; L.blink = Math.random() < 0.15 ? 0.12 : rnd(2.2, 5.6) }
+      } else if ((L.blink -= h) <= 0) L.lid = 0
+      setClayLid(av, L.lid >= 0 ? LID_FRAMES[L.lid] : null)
+
+      // 視線：附近有人就多半看著對方，不然隨意看看四周；走路時大致朝前
+      const me = av.group.position, face = av.group.rotation.y
+      const bearing = (o) => wrap(Math.atan2(o.group.position.x - me.x, o.group.position.z - me.z) - face)
+      if ((L.think -= h) <= 0) {
+        L.think = rnd(1.4, 4)
+        L.who = null
+        let near = 3.4
+        if (Math.random() < 0.75) for (const o of avatars) {
+          if (o === av) continue
+          const d = Math.hypot(o.group.position.x - me.x, o.group.position.z - me.z)
+          if (d < near && Math.abs(bearing(o)) < 1.5) { near = d; L.who = o }
+        }
+        L.glance = L.who || Math.random() < 0.4 ? 0 : rnd(-0.55, 0.55)
+        L.nod = L.who ? 0 : rnd(-0.07, 0.09)
+      }
+      // 對方走到背後或離開場景就不再盯著
+      if (L.who && (!L.who.group.parent || Math.abs(bearing(L.who)) > 1.7)) { L.who = null; L.glance = 0 }
+      const want = Math.max(-HEAD_TURN_MAX, Math.min(HEAD_TURN_MAX, L.who ? bearing(L.who) : L.glance)) * (0.3 + 0.7 * idle)
+      const turn = want - L.yaw
+      if (Math.abs(turn) > 0.025) L.yaw += Math.max(-0.17, Math.min(0.17, turn * 0.42))
+      L.pitch += (L.nod * idle - L.pitch) * 0.35
+
+      // 換腳站：上身移到支撐腳上方，頭保持端正，另一隻腳略往外開
+      if ((L.hold -= h) <= 0) { L.hold = rnd(2.6, 5.5); L.side = -L.side }
+      L.sway += (L.side * idle - L.sway) * 0.28
+      const roll = -L.sway * 0.042, hip = 0.30
+      av.torso.rotation.z = roll
+      av.torso.position.set(L.sway * 0.020 + Math.sin(roll) * hip, hip * (1 - Math.cos(roll)), 0)
+      av.legL.rotation.y = -Math.max(0, L.sway) * 0.16
+      av.legR.rotation.y = Math.max(0, -L.sway) * 0.16
+      av.headRig.rotation.y = L.yaw
+      av.headRig.rotation.x = L.pitch
+      av.headTilt = -roll * 0.7 - L.yaw * 0.06
+    }
   }
 
   // 兩個場景唯一的角色入口：role 為 AVATAR_CAST 的鍵，或 guestRole(uid) 給的群友造型

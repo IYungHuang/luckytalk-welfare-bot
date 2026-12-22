@@ -7580,7 +7580,9 @@ export const AQUARIUM_HALL_JS = String.raw`
         }
       }
 
-      updateClayLod(THREE, [visitorObj, ...hallNpcs.map((n) => n.av), ...[...remotePlayers.values()].map((r) => r.av)], hallCam, (renderer.domElement && renderer.domElement.height) || h)
+      const cast = [visitorObj, ...hallNpcs.map((n) => n.av), ...[...remotePlayers.values()].map((r) => r.av)]
+      updateClayLife(cast, dt)
+      updateClayLod(THREE, cast, hallCam, (renderer.domElement && renderer.domElement.height) || h)
 
       if (hallShadowDirty && renderer && renderer.shadowMap) {
         renderer.shadowMap.needsUpdate = true

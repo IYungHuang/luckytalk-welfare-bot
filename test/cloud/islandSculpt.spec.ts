@@ -9,13 +9,14 @@ const load = () =>
 	new Function(
 		'window',
 		ISLAND_SCULPT_JS +
-			'\nreturn { createClaySculptor, createCastAvatarRig, createSculptedAvatar, createSculptClayMat, updateClayLod, avatarLook, guestRole, applyClayGait, keepApart, keepPlayerApart, steerClear, glide, capStep, planAvatar, AVATAR_CAST, GUEST_LOOKS, CLAY_SLOTS }',
+			'\nreturn { createClaySculptor, createCastAvatarRig, createSculptedAvatar, createSculptClayMat, updateClayLod, avatarLook, guestRole, applyClayGait, updateClayLife, keepApart, keepPlayerApart, steerClear, glide, capStep, planAvatar, AVATAR_CAST, GUEST_LOOKS, CLAY_SLOTS }',
 	)({ matchMedia: () => ({ matches: true }) })
 const {
 	createClaySculptor,
 	createCastAvatarRig,
 	createSculptedAvatar,
 	applyClayGait,
+	updateClayLife,
 	avatarLook,
 	guestRole,
 	keepApart,
@@ -319,6 +320,49 @@ describe('clay sculptor', () => {
 			expect(low).toBeGreaterThan(-0.03)
 			expect(low).toBeLessThan(0.05)
 		}
+	})
+
+	it('standing characters blink, look at each other and shift weight with feet planted', () => {
+		const make = (role: string, x: number) => {
+			const av: any = {
+				...createCastAvatarRig(THREE, role),
+				group: new THREE.Group(),
+				waveTimer: 0,
+			}
+			av.group.position.x = x
+			new THREE.Scene().add(av.group)
+			return av
+		}
+		// 面向 +z 站著，對方在右前方
+		const a = make('me', 0)
+		const b = make('orange', 1.5)
+		b.group.position.z = 1
+		const feet = [a.legL, a.legR].map((l: any) => l.position.clone())
+		const seen = { half: 0, shut: 0, open: 0 }
+		const sides = new Set<number>()
+		let maxYaw = 0
+		let toward = 0
+		for (let i = 0; i < 60 * 60; i++) {
+			for (const av of [a, b]) applyClayGait(av, 0, false, 1 / 60, 1)
+			updateClayLife([a, b], 1 / 60)
+			if (a.lids.shut?.visible) {
+				seen.shut++
+				expect(a.eyes.visible).toBe(false)
+			} else if (a.lids.half?.visible) seen.half++
+			else seen.open++
+			maxYaw = Math.max(maxYaw, Math.abs(a.headRig.rotation.y))
+			if (a.headRig.rotation.y > 0.4) toward++
+			if (Math.abs(a.torso.rotation.z) > 0.03) sides.add(Math.sign(a.torso.rotation.z))
+			expect(a.legL.position.distanceTo(feet[0])).toBeLessThan(1e-6)
+			expect(a.legR.position.distanceTo(feet[1])).toBeLessThan(1e-6)
+		}
+		expect(seen.shut).toBeGreaterThan(20)
+		expect(seen.half).toBeGreaterThan(seen.shut)
+		expect(seen.open).toBeGreaterThan(3000)
+		expect(maxYaw).toBeLessThan(0.63)
+		expect(toward).toBeGreaterThan(600)
+		expect(sides.size).toBe(2)
+		for (const lid of [a.lids.half, a.lids.shut]) expect(inspect(lid.geometry).open).toBe(0)
 	})
 
 	it('player, NPCs and remote players in both scenes share the clay gait', () => {

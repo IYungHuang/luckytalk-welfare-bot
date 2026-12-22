@@ -5211,7 +5211,9 @@ const ISLAND_CLIENT_BODY = String.raw`
       }
       applyClayGait(r.av, r.walkPhase, isMoving, dt, 0.95)
     }
-    updateClayLod(THREE, [player, ...npcs.map((n) => n.av), ...[...remoteAvatars.values()].map((r) => r.av)], camera, renderer.domElement.height)
+    const cast = [player, ...npcs.map((n) => n.av), ...[...remoteAvatars.values()].map((r) => r.av)]
+    updateClayLife(cast, dt)
+    updateClayLod(THREE, cast, camera, renderer.domElement.height)
 
     // ── 農場小動物 AI：母雞帶小雞排排走、追趕驚嚇逃跑、高舉互動與滑翔 ──
     if (critterTossBonusCd > 0) critterTossBonusCd = Math.max(0, critterTossBonusCd - dt)
