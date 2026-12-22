@@ -9,10 +9,12 @@
 
 import { BOSS_CINE_JS } from './h5-boss-cinematics.js'
 import { BOSS_TERRAIN_JS } from './h5-boss-terrain.js'
+import { BOSS_HAND_JS } from './h5-boss-hand.js'
 
 export const BOSS_CLIENT_JS =
 	BOSS_CINE_JS +
 	BOSS_TERRAIN_JS +
+	BOSS_HAND_JS +
 	String.raw`(async () => {
   'use strict'
   const api = window.__ARCADE_BRIDGE__
@@ -121,7 +123,8 @@ export const BOSS_CLIENT_JS =
     gleam() { tone(2300, 0.09, 0.07, 'triangle', 3100) },
     crumble() { tone(120, 0.4, 0.2, 'sawtooth', 48); tone(210, 0.22, 0.12, 'triangle', 70, 0.05) },
     collapse() { tone(70, 1.1, 0.26, 'sawtooth', 28); tone(110, 0.7, 0.16, 'triangle', 34, 0.12) },
-    select() { tone(600, 0.05, 0.08, 'triangle', 740) },
+    select() { tone(600, 0.05, 0.08, 'triangle', 740); tone(1500, 0.16, 0.03, 'sine', 2100, 0.03) },
+    deal(n, gap) { for (let i = 0; i < n; i++) tone(420 + i * 70, 0.06, 0.05, 'triangle', 900 + i * 90, i * gap / 1000 + 0.12) },
     focus(up) { tone(up ? 840 : 520, 0.06, 0.09, 'sine', up ? 1080 : 420) },
     launch() { tone(300, 0.14, 0.12, 'sawtooth', 760) },
     flipFocus() { tone(1046, 0.12, 0.15, 'sine', 1568); tone(1318, 0.14, 0.09, 'triangle', null, 0.025) },
@@ -447,9 +450,10 @@ export const BOSS_CLIENT_JS =
     const staging = !qteActive && (director.own() || director.counter() || (S && S.status === 'finished'))
     if (bar) bar.style.display = inBossTurn || staging ? 'none' : 'flex'
     if (hint) {
-      hint.style.display = inBossTurn || staging || qteActive ? 'none' : ''
+      hint.style.display = !isMyTurnReady() || inBossTurn || staging || qteActive ? 'none' : ''
       const debuff = me && me.debuffTurns > 0
-      hint.textContent = meta.name + ' · 命中 ' + Math.round(effectiveAcc(meta) * 100) + '% · ' + meta.desc + (debuff ? '（減命中）' : '')
+      const html = '<b>' + meta.name + '</b><i>命中 ' + Math.round(effectiveAcc(meta) * 100) + '%' + (debuff ? ' ▼' : '') + '・' + meta.slots + ' 格・' + (meta.cost ? '耗 ' + meta.cost + ' 專注' : '免費') + '</i><span>' + meta.desc + '</span>'
+      if (html !== hintKey) { hintKey = html; hint.innerHTML = html }
     }
     const ready = isMyTurnReady()
     const avail = me ? Math.max(0, me.focus - meta.cost) : 0
@@ -467,7 +471,7 @@ export const BOSS_CLIENT_JS =
       else { lb.disabled = false; lb.textContent = plannedLane !== null ? '👣 移動＋普攻' : '⚔️ 出擊' }
     }
   }
-  let lanesKey = ''
+  let lanesKey = '', hintKey = ''
   function renderLanes() {
     const box = $('boss-lanes'); if (!box) return
     const me = getMe(), choosing = !!(S && S.status === 'playing' && S.phase === 'player_turn' && me && !me.downed && !qteActive && !director.own() && !director.counter())
@@ -749,96 +753,6 @@ export const BOSS_CLIENT_JS =
   }
 
   // 透明卡牌銘牌覆蓋層（搭配 GLSL 視差深淵窗與實體 3D GLB 聖物）
-  function drawCardOverlay(card) {
-    const c = document.createElement('canvas'); c.width = 512; c.height = 720
-    const g = c.getContext('2d')
-    g.clearRect(0, 0, 512, 720)
-    // 上方標題帶
-    const topBar = g.createLinearGradient(0, 24, 0, 126)
-    topBar.addColorStop(0, 'rgba(18,14,28,0.88)'); topBar.addColorStop(1, 'rgba(18,14,28,0.4)')
-    g.fillStyle = topBar; g.fillRect(28, 28, 456, 96)
-    g.strokeStyle = card.color; g.lineWidth = 4; g.strokeRect(28, 28, 456, 96)
-    g.fillStyle = '#fff'; g.font = 'bold 52px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'
-    g.fillText(card.name, 48, 78)
-    if (card.cost > 0) {
-      g.fillStyle = '#f59f00'; g.beginPath(); g.arc(432, 76, 36, 0, Math.PI * 2); g.fill()
-      g.strokeStyle = '#fff3bf'; g.lineWidth = 5; g.stroke()
-      g.fillStyle = '#2b1900'; g.font = 'bold 30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
-      g.fillText(card.cost + '⚡', 432, 78)
-    }
-    // 下方資訊帶
-    const botBar = g.createLinearGradient(0, 520, 0, 692)
-    botBar.addColorStop(0, 'rgba(18,14,28,0.35)'); botBar.addColorStop(1, 'rgba(14,10,24,0.92)')
-    g.fillStyle = botBar; g.fillRect(28, 522, 456, 170)
-    g.strokeStyle = card.color; g.lineWidth = 3; g.strokeRect(28, 522, 456, 170)
-    g.fillStyle = '#ffd8a8'; g.font = 'bold 38px sans-serif'; g.textAlign = 'center'
-    g.fillText(card.slots + '格 · 命中' + Math.round(card.accuracy * 100) + '%', 256, 588)
-    g.fillStyle = '#f8fafc'; g.font = 'bold 36px sans-serif'; g.fillText(card.short, 256, 646)
-    return c
-  }
-
-  function makePortalShader(THREE, accentHex) {
-    return new THREE.ShaderMaterial({
-      uniforms: {
-        uTilt: { value: new THREE.Vector2(0, 0) },
-        uTime: { value: 0 },
-        uAccent: { value: new THREE.Color(accentHex) },
-        uFocus: { value: 0 },
-        uDim: { value: 1 },
-      },
-      vertexShader: [
-        'varying vec2 vUv;',
-        'void main() {',
-        '  vUv = uv;',
-        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
-        '}',
-      ].join('\n'),
-      fragmentShader: [
-        'uniform vec2 uTilt;',
-        'uniform float uTime;',
-        'uniform vec3 uAccent;',
-        'uniform float uFocus;',
-        'uniform float uDim;',
-        'varying vec2 vUv;',
-        'float runeRing(vec2 p, float r, float w) {',
-        '  return smoothstep(w, 0.0, abs(length(p) - r));',
-        '}',
-        'void main() {',
-        '  vec2 p = vUv - 0.5;',
-        '  p.y *= 1.38;',
-        '  vec3 col = mix(vec3(0.08, 0.07, 0.14), uAccent * 0.28 + vec3(0.10, 0.08, 0.18), 1.0 - clamp(length(p) * 1.4, 0.0, 1.0));',
-        '  // Layer 1 (deep recessed rune ring)',
-        '  vec2 p1 = p + uTilt * 0.18;',
-        '  float r1 = runeRing(p1, 0.42, 0.016) + runeRing(p1, 0.34, 0.010);',
-        '  col += uAccent * r1 * (0.45 + 0.2 * sin(uTime * 2.0));',
-        '  // Layer 2 (mid parallax diamond & crosshairs)',
-        '  vec2 p2 = p + uTilt * 0.10;',
-        '  float ang = uTime * 0.35;',
-        '  mat2 rot = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));',
-        '  vec2 q2 = abs(rot * p2);',
-        '  float dia = smoothstep(0.014, 0.0, abs((q2.x + q2.y) - 0.30));',
-        '  col += mix(uAccent, vec3(1.0, 0.92, 0.72), 0.45) * dia * 0.65;',
-        '  // Layer 3 (deep volumetric glow core)',
-        '  vec2 p3 = p + uTilt * 0.24;',
-        '  float core = exp(-dot(p3, p3) * 14.0);',
-        '  col += uAccent * core * (0.85 + uFocus * 0.45);',
-        '  // Animated diagonal holographic foil sweep',
-        '  float sweep = sin((vUv.x + vUv.y * 0.65) * 9.0 - uTime * 1.8 + uTilt.x * 5.0);',
-        '  col += vec3(1.0, 0.95, 0.85) * smoothstep(0.86, 1.0, sweep) * (0.14 + uFocus * 0.18);',
-        '  // Inner shadow-box wall vignette',
-        '  float edgeX = smoothstep(0.0, 0.16, min(vUv.x, 1.0 - vUv.x));',
-        '  float edgeY = smoothstep(0.0, 0.14, min(vUv.y, 1.0 - vUv.y));',
-        '  float boxAo = 0.38 + 0.62 * edgeX * edgeY;',
-        '  col *= boxAo * uDim;',
-        '  // Crisp inner bevel rim highlight',
-        '  float rim = smoothstep(0.03, 0.0, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));',
-        '  col += uAccent * rim * (0.35 + uFocus * 0.45);',
-        '  gl_FragColor = vec4(col, 1.0);',
-        '}',
-      ].join('\n'),
-    })
-  }
-
   async function buildThree() {
     let THREE, GLTFLoader
     try {
@@ -1130,98 +1044,34 @@ export const BOSS_CLIENT_JS =
       getBossAnim: () => bossAnim, mySeat: () => seatOf(myUid), reduced: reducedMotion,
     })
 
-    // ── 獨立 cardScene：真・GLSL 內部視差景深盒卡牌＋實體 3D CC0 GLB 聖物 ──
-    const cardHand = new THREE.Group(); cardScene.add(cardHand)
-    const cardGeo = new THREE.BoxGeometry(1.16, 1.6, 0.08)
-    const cardSideMat = new THREE.MeshStandardMaterial({ color: 0xdca058, roughness: 0.32, metalness: 0.38 })
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xf0c975, roughness: 0.28, metalness: 0.42 })
-    const cardMeshes = [], cardHitMeshes = []
-    const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-
-    for (let i = 0; i < CARDS.length; i++) {
-      const card = CARDS[i], group = new THREE.Group()
-      const hitMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 1.62), hitMat)
-      hitMesh.position.z = 0.16; hitMesh.userData.cardId = card.id; group.add(hitMesh); cardHitMeshes.push(hitMesh)
-
-      // 內層：GLSL 光線投影視差深淵窗
-      const portalMat = makePortalShader(THREE, card.color)
-      const portal = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 1.48), portalMat)
-      portal.position.z = -0.055; group.add(portal)
-
-      // 實體 3D 倒角金屬外框（加厚景深盒 depth = 0.14）
-      const railMat = new THREE.MeshStandardMaterial({ color: card.color, roughness: 0.28, metalness: 0.38 })
-      const railTop = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.14), railMat); railTop.position.set(0, 0.78, 0.0); group.add(railTop)
-      const railBot = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.14), railMat); railBot.position.set(0, -0.78, 0.0); group.add(railBot)
-      const railL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.64, 0.14), railMat); railL.position.set(-0.56, 0, 0.0); group.add(railL)
-      const railR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.64, 0.14), railMat); railR.position.set(0.56, 0, 0.0); group.add(railR)
-      for (const sx of [-0.56, 0.56]) for (const sy of [-0.77, 0.77]) {
-        const stud = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), brassMat)
-        stud.position.set(sx, sy, 0.075); group.add(stud)
-      }
-
-      // 透明文字銘牌覆蓋層
-      const ovTex = new THREE.CanvasTexture(drawCardOverlay(card)); ovTex.colorSpace = THREE.SRGBColorSpace; ovTex.anisotropy = maxAniso
-      const ovMesh = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.06, 1.48),
-        new THREE.MeshBasicMaterial({ map: ovTex, transparent: true, depthWrite: false }),
-      )
-      ovMesh.position.z = 0.05; group.add(ovMesh)
-
-      // 選中發光外框
-      const rimMesh = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.74, 0.045), new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0 }))
-      rimMesh.position.z = -0.10; group.add(rimMesh)
-
-      // 實體 3D 武器／聖物 GLB（浮出景深盒框外）
-      const relicSlot = new THREE.Group(); relicSlot.position.set(0, -0.18, 0.11); group.add(relicSlot)
-      loadGlb(card.glb).then((res) => {
-        if (!res || !res.scene) return
-        const r = normalizeGlb(res.scene, 0.62)
-        relicSlot.add(r)
-      })
-
-      // 即時 3D 專注晶石
-      const slotGems = [], gemGeo = new THREE.OctahedronGeometry(0.066, 0)
-      const gapX = 0.18, startX = -((card.slots - 1) * gapX) * 0.5
-      for (let gIdx = 0; gIdx < card.slots; gIdx++) {
-        const gm = new THREE.MeshStandardMaterial({ color: card.color, emissive: card.color, emissiveIntensity: 0.3, flatShading: true, roughness: 0.22, metalness: 0.32 })
-        const gem = new THREE.Mesh(gemGeo, gm); gem.position.set(startX + gIdx * gapX, -0.34, 0.09); group.add(gem)
-        slotGems.push({ mesh: gem, mat: gm })
-      }
-      cardHand.add(group)
-      cardMeshes.push({ mesh: group, rim: rimMesh, portalMat, relicSlot, slotGems, card, idx: i })
+    // ── 手牌：獨立 cardScene，見 h5-boss-hand.ts ──
+    const HAND_Z = 5.6
+    function warmHand() {
+      const rt = new THREE.WebGLRenderTarget(64, 64), prev = renderer.getRenderTarget()
+      renderer.compile(cardScene, cardCamera) // 主畫布版本的著色器
+      renderer.setRenderTarget(rt); renderer.render(cardScene, cardCamera); renderer.setRenderTarget(prev); rt.dispose()
     }
+    let seenState = false
+    const cardHand = new THREE.Group(); cardHand.position.z = -HAND_Z; cardScene.add(cardHand)
+    const hand = BossHand.create(THREE, { cards: CARDS, group: cardHand, fov: CAM_FOV, camZ: HAND_Z, loadGlb, normalizeGlb, maxAniso, sfx, prewarm: warmHand })
 
-    let hoveredCardId = null, handScale = 1
-    function layoutHandTargets() {
-      const aspect = cardCamera.aspect || 1.6, z = -5.6
-      const visH = 2 * Math.abs(z) * Math.tan((CAM_FOV * Math.PI / 180) * 0.5), visW = visH * aspect
-      const narrow = aspect < 1.05 // 直式手機：操作列佔滿底部，手牌要抬到它上方並攤開
-      const maxSpan = narrow ? visW * 0.64 : Math.min(visW * 0.38, 2.85)
-      handScale = narrow ? 0.4 : clamp(visW / 16.5, 0.36, 0.5)
-      cardHand.position.set(0, -visH * (narrow ? 0.27 : 0.405), z); cardHand.scale.setScalar(handScale)
-      return { spread: maxSpan / Math.max(1, cardMeshes.length - 1) / handScale }
-    }
-    let handLayout = layoutHandTargets()
-
-    const flyingCard = new THREE.Mesh(cardGeo, [cardSideMat, cardSideMat, cardSideMat, cardSideMat, brassMat, brassMat])
-    flyingCard.visible = false; stageRig.add(flyingCard)
-
-    const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(99, 99)
-    let ptrX = 0, ptrY = 0
+    let ptrX = 0, ptrY = 0, ptrPx = 0, ptrPy = 0
+    /** 更新游標並回傳指到的牌 */
     function updatePointer(e) {
-      const rect = stageEl.getBoundingClientRect(); if (rect.width < 10 || rect.height < 10) return
-      ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1; ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1
-      ptrX = ndc.x; ptrY = ndc.y; raycaster.setFromCamera(ndc, cardCamera)
-      const hits = raycaster.intersectObjects(cardHitMeshes, false)
-      hoveredCardId = hits.length > 0 ? hits[0].object.userData.cardId : null
-      stageEl.style.cursor = hoveredCardId ? 'pointer' : 'default'
+      const rect = stageEl.getBoundingClientRect(); if (rect.width < 10 || rect.height < 10) return null
+      const sx = stageEl.clientWidth / rect.width
+      ptrPx = (e.clientX - rect.left) * sx; ptrPy = (e.clientY - rect.top) * sx
+      ptrX = (e.clientX - rect.left) / rect.width * 2 - 1; ptrY = 1 - (e.clientY - rect.top) / rect.height * 2
+      const id = hand.hit(ptrPx, ptrPy, e.pointerType === 'touch')
+      stageEl.style.cursor = id ? 'pointer' : 'default'
+      return id
     }
     stageEl.addEventListener('pointermove', updatePointer)
-    stageEl.addEventListener('pointerleave', () => { ptrX = 0; ptrY = 0; hoveredCardId = null; ndc.set(99, 99); stageEl.style.cursor = 'default' })
+    stageEl.addEventListener('pointerleave', () => { ptrX = 0; ptrY = 0; hand.leave(); stageEl.style.cursor = 'default' })
     stageEl.addEventListener('pointerdown', (e) => {
       if (e.target.closest('button') || e.target.closest('.ftk-action-bar') || e.target.closest('.boss-defend-bar') || e.target.closest('.boss-lanes') || e.target.closest('.boss-lane-acts')) return
       if (qteActive) { triggerAttackQteInput(); return }
-      updatePointer(e); if (hoveredCardId) { selectCard(hoveredCardId, true); spDolly.vel += 0.8 }
+      const id = updatePointer(e); if (id) { selectCard(id, true); spDolly.vel += 0.8 }
     })
 
     const spYaw = { pos: 0, vel: 0 }, spPitch = { pos: 0, vel: 0 }, spRoll = { pos: 0, vel: 0 }, spDolly = { pos: 0, vel: 0 }
@@ -1230,7 +1080,7 @@ export const BOSS_CLIENT_JS =
     function resize() {
       const w = stageEl.clientWidth || 640, h = stageEl.clientHeight || 460
       renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix()
-      cardCamera.aspect = w / h; cardCamera.updateProjectionMatrix(); handLayout = layoutHandTargets()
+      cardCamera.aspect = w / h; cardCamera.updateProjectionMatrix(); hand.resize(w, h)
     }
     resize()
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null
@@ -1310,11 +1160,6 @@ export const BOSS_CLIENT_JS =
 
       if (resolving && resolveAct) {
         const el = (director.clock.vis - resolveStart) / 1000
-        if (el < 0.3 && !resolveCine) {
-          flyingCard.visible = true; const p = el / 0.3
-          flyingCard.position.set(0, 1.0 + Math.sin(p * Math.PI) * 2.2 + p * 1.4, 4.4 - p * 6.8)
-          flyingCard.rotation.set(p * Math.PI * 2, p * Math.PI * 1.4, 0)
-        } else { flyingCard.visible = false }
         const roll = resolveAct.roll
         if (roll && roll.slots) {
           const n = roll.slots.length, flip0 = resolveCine ? 0.08 : 0.24, flipStep = resolveCine ? 0.09 : 0.14, flipIdx = Math.floor((el - flip0) / flipStep)
@@ -1352,7 +1197,7 @@ export const BOSS_CLIENT_JS =
           flashQuality(msg, resolveAct.guarded || resolveAct.roll.card === 'rescue' ? 'boss-q-good' : 'boss-q-perfect')
         }
         if (el >= 1.15) { resolving = false; resolveAct = null; for (const tk of tokens) tk.mesh.visible = false }
-      } else { flyingCard.visible = false; for (const tk of tokens) tk.mesh.visible = false }
+      } else { for (const tk of tokens) tk.mesh.visible = false }
 
       guardFlash *= Math.exp(-dt * 3.5)
       const seatCount = S ? Math.max(1, S.seatOrder.length) : 2
@@ -1409,55 +1254,14 @@ export const BOSS_CLIENT_JS =
       const dz = 1.6, halfH = Math.tan(camera.fov * Math.PI / 360) * dz, ds1 = halfH * Math.min(0.2, 0.2 * camera.aspect / 1.2)
       diceRig.position.set(0, -halfH * 0.66, -dz); diceRig.scale.setScalar(ds1)
 
-      // 緊湊疊扇＋單卡浮起放大＋GLSL 內部視差更新
-      const mid = (cardMeshes.length - 1) * 0.5, me = getMe()
-      const hideCards = !!(S && (S.status === 'finished' || (S.status === 'playing' && (S.phase === 'boss_turn' || qteActive || director.counter() || director.own()))))
-      const activeFocusId = hoveredCardId || selectedCard
-      for (const cm of cardMeshes) {
-        const offset = cm.idx - mid
-        const isSel = selectedCard === cm.card.id, isHov = hoveredCardId === cm.card.id
-        const isFocusCard = !hideCards && activeFocusId === cm.card.id
-        const afford = !S || S.status !== 'playing' || !me || me.focus >= cm.card.cost
-        const tx = offset * handLayout.spread
-        const ty = hideCards ? (cardCamera.aspect < 1.05 ? -6 : -3.2) : (isFocusCard ? 0.78 : -0.18 - Math.abs(offset) * 0.08)
-        const tz = (isFocusCard ? 1.15 : cm.idx * 0.045) - Math.abs(offset) * 0.04
-        const k = Math.min(1, rdt * 11)
-        cm.mesh.position.x += (tx - cm.mesh.position.x) * k
-        cm.mesh.position.y += (ty - cm.mesh.position.y) * k
-        cm.mesh.position.z += (tz - cm.mesh.position.z) * k
-        const ts = isFocusCard ? 1.2 : 0.92
-        cm.mesh.scale.setScalar(cm.mesh.scale.x + (ts - cm.mesh.scale.x) * k)
-        cm.mesh.rotation.x += ((isHov ? -ptrY * 0.28 - 0.1 : -0.12) - cm.mesh.rotation.x) * k
-        cm.mesh.rotation.y += ((isHov ? ptrX * 0.36 : -offset * 0.06) - cm.mesh.rotation.y) * k
-        cm.mesh.rotation.z += ((isFocusCard ? 0 : -offset * 0.095) - cm.mesh.rotation.z) * k
-
-        // GLSL 內部視差深淵窗
-        cm.portalMat.uniforms.uTilt.value.set(
-          (isHov ? ptrX : Math.sin(t * 0.8 + cm.idx) * 0.35),
-          (isHov ? ptrY : Math.cos(t * 0.65 + cm.idx) * 0.25),
-        )
-        cm.portalMat.uniforms.uTime.value = t
-        cm.portalMat.uniforms.uFocus.value = isFocusCard ? 1.0 : 0.0
-        cm.portalMat.uniforms.uDim.value = afford ? (hideCards ? 0.45 : 1.0) : 0.45
-
-        // 浮出框外的真實雕塑 3D 聖物逆視差旋轉
-        cm.relicSlot.position.x = isHov ? ptrX * 0.08 : 0
-        cm.relicSlot.position.y = -0.18 + Math.sin(t * 2.4 + cm.idx) * 0.03 + (isHov ? ptrY * 0.06 : 0)
-        cm.relicSlot.rotation.y = Math.sin(t * 1.2 + cm.idx) * 0.55 + (isHov ? ptrX * 0.75 : 0)
-
-        const rndCnt = cm.card.slots - (isSel ? focusAlloc : 0)
-        for (let gIdx = 0; gIdx < cm.slotGems.length; gIdx++) {
-          const sg = cm.slotGems[gIdx], isFocus = isSel && gIdx >= rndCnt
-          if (isFocus) {
-            sg.mat.color.setHex(0xffe066); sg.mat.emissive.setHex(0xf59f00); sg.mat.emissiveIntensity = 1.35
-            sg.mesh.scale.setScalar(1.25); sg.mesh.rotation.y = t * 4.5 + gIdx
-          } else {
-            sg.mat.color.set(cm.card.color); sg.mat.emissive.set(cm.card.color); sg.mat.emissiveIntensity = isSel ? 0.45 : 0.18
-            sg.mesh.scale.setScalar(1.0); sg.mesh.rotation.y = t * 1.2 + gIdx
-          }
-        }
-        cm.rim.material.opacity = isFocusCard ? 0.8 + Math.sin(t * 6) * 0.16 : 0
-      }
+      const me = getMe()
+      const acting = !!me && S.status === 'playing' && !me.downed && S.phase === 'player_turn' && !(S.actedUids && S.actedUids.includes(myUid))
+      hand.update(nowMs(), rdt, {
+        reduced,
+        show: acting && !qteActive && !director.counter() && !director.own(),
+        selected: selectedCard, focus: focusAlloc, castId: qteActive && CARD_MAP[qteActive.card] ? qteActive.card : null, px: ptrPx, py: ptrPy,
+        affordable: (c) => !S || S.status !== 'playing' || !me || me.focus >= c.cost,
+      })
 
       if (S && S.status === 'playing') renderActionBar()
     }
@@ -1471,9 +1275,9 @@ export const BOSS_CLIENT_JS =
 
     rafId = requestAnimationFrame(frame)
     return {
-      onState(s, instant) { cine.setHomes(laneGoals(), instant); if (instant) terrain.sync(s, true) },
+      onState(s, instant) { cine.setHomes(laneGoals(), instant); if (instant) terrain.sync(s, true); if (!seenState) { seenState = true; hand.flow.skip() } }, // 進房或重新整理：手牌直接就位
       homes() { return villagers.map((v) => v.home) },
-      cine, terrain,
+      cine, terrain, hand,
       /** 除錯：把時鐘推進到指定時刻（16ms 一格）並重繪 */
       debugStep(to) { while (nowMs() < to) { manualNow = Math.min(to, nowMs() + 16); step(manualNow) } draw() },
       getMixerCount() { return mixers.length },

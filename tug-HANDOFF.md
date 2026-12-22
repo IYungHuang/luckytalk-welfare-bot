@@ -64,7 +64,14 @@
 - 重製：`git show 6636fb7:assets/boss/hero_knight.glb > 來源.glb`，再跑 `blender -b -P scripts/rig_knight.py -- 來源.glb assets/boss/hero_knight.glb`；第三個參數給資料夾會輸出預覽圖，輸出改填 `stress` 可檢查破面。之後遞增 client 內的 `?v=`。**不可**對騎士重跑 `rig_boss_characters.py`。
 - 姿勢與關鍵格在 `scripts/knight_moves.py`；時間點與 `h5-boss-cinematics.ts` 的 `MOVES` 表必須一致，`bossCinematics.spec.ts` 會檢查動作存在、長度與接觸幀。
 - 玩家看到的是背面：設計姿勢時劍要露出披風外。
-- 其他三位英雄沒有 `MOVES` 項目，沿用通用動作（`CLIP_FALLBACK`），待使用者認可騎士後才製作。華麗選單尚未動工。
+- 其他三位英雄沒有 `MOVES` 項目，沿用通用動作（`CLIP_FALLBACK`），使用者已認可騎士（2026-12-22），其餘三位待製作。
+
+## 手牌選單
+
+- 程式在 `h5-boss-hand.ts`（`BossHand`），版面、點選與發牌狀態是純函式，`bossHand.spec.ts` 檢查字級、不出界、不遮騎士膝蓋以上。
+- 牌框 `card_frame.glb` 與石龕 `card_alcove.png`（R＝亮度、G＝深度）由 `scripts/make_boss_card_frame.py` 產生。牌色由材質名稱 `gold`／`iron`／`enamel`／`amber` 上色。
+- 刀、劍、鎚的模型以側刃朝前，顯示時要轉 90 度。
+- 只有輪到自己能出手時才亮牌；「收起 → 亮出」才發牌，重新整理直接就位。寬螢幕的數值寫在左側說明板，窄螢幕寫在選中的牌上。
 
 ## 除錯鉤子
 

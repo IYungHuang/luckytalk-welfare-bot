@@ -1697,7 +1697,11 @@ const ARCADE_HTML = `<!doctype html>
   /* ── ⚔️ Boss 半即時策略動作精簡 HUD ── */
   .boss-3d-on #boss-cards{display:none}
   .ftk-action-bar{position:absolute;right:10px;bottom:8px;left:auto;width:auto;display:flex;align-items:center;gap:6px;padding:4px 7px;border-radius:999px;background:rgba(10,7,14,.74);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(6px);z-index:10;pointer-events:auto}
-  .ftk-sel-hint{position:absolute;left:10px;bottom:10px;z-index:9;pointer-events:none;font-size:11px;font-weight:700;color:rgba(241,245,249,.82);background:rgba(10,7,14,.58);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:3px 10px;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ftk-sel-hint{position:absolute;left:12px;bottom:12px;z-index:9;pointer-events:none;width:min(18.5%,240px);box-sizing:border-box;padding:9px 11px 10px;border-radius:4px;color:#f3ead9;background:linear-gradient(100deg,rgba(14,9,16,.9),rgba(14,9,16,.62));border-left:3px solid #d9a24a;display:flex;flex-direction:column;gap:3px;text-shadow:0 1px 2px #000}
+  .ftk-sel-hint b{font:900 19px/1.2 "Songti TC","Noto Serif TC",serif;color:#ffe3a6;letter-spacing:.06em}
+  .ftk-sel-hint i{font-style:normal;font-size:13px;font-weight:800;color:#ffc65c}
+  .ftk-sel-hint span{font-size:13px;line-height:1.45;font-weight:600}
+  @media (max-width:1085px){.ftk-sel-hint{width:auto;max-width:calc(100% - 270px);padding:5px 10px;bottom:8px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ftk-sel-hint b{display:none}.ftk-sel-hint i{margin-right:6px}}
   .ftk-focus-ctrl{display:flex;align-items:center;gap:4px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:2px 6px}
   .ftk-focus-btn{width:22px;height:22px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);color:#fff;font-size:13px;font-weight:900;cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center}
   .ftk-focus-btn:not(:disabled):hover{background:rgba(255,209,102,.28);border-color:#ffd166}
@@ -1801,7 +1805,7 @@ const ARCADE_HTML = `<!doctype html>
   .boss-res-row{font-size:12.5px;color:#c9d4e0;padding:2px 0}
   .boss-res-actions{display:flex;gap:8px;justify-content:center;margin-top:12px}
   @media (max-width:640px){
-    .boss-stage{min-height:320px;height:50vh}
+    .boss-stage{min-height:340px;height:56vh}
     .boss-ds-bar{width:60%;margin-left:auto}
     .boss-party-pill{min-width:96px}
     .boss-lane-acts{top:148px;bottom:auto;right:0;left:0;align-items:center}
