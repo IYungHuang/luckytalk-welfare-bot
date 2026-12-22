@@ -128,6 +128,40 @@ describe('tugboss (Expedition 33 Reactive Turn-Based)', () => {
 		expect(formatBossShare(room)).toContain('討伐失敗')
 	})
 
+	it('teammate leaving after everyone else acted advances the turn instead of deadlocking', () => {
+		const room = newBossRoom()
+		joinBossRoom(room, P1)
+		joinBossRoom(room, P2)
+		startBossMatch(room, P1, 1000)
+		submitBossBeat(room, P1.uid, { kind: 'attack', card: 'steady', focus: 0, qte: 'good' }, 1100)
+		expect(room.phase).toBe('player_turn')
+		leaveBossRoom(room, P2.uid, 1200)
+		expect(room.phase).toBe('boss_turn')
+		expect(room.phaseStartedAt).toBe(1200)
+
+		const r2 = newBossRoom()
+		joinBossRoom(r2, P1)
+		joinBossRoom(r2, P2)
+		startBossMatch(r2, P1, 1000)
+		for (const p of [P1, P2]) submitBossBeat(r2, p.uid, { kind: 'attack', card: 'steady', qte: 'good' }, 1100)
+		submitBossBeat(r2, P1.uid, { kind: 'defend', parries: 0, dodges: 2, hitsTaken: 0 }, 1200)
+		expect(r2.phase).toBe('boss_turn')
+		leaveBossRoom(r2, P2.uid, 1300)
+		expect(r2.phase).toBe('player_turn')
+		expect(r2.turnNo).toBe(2)
+	})
+
+	it('newcomers cannot enter a running fight, but can join once it ends', () => {
+		const room = newBossRoom()
+		joinBossRoom(room, P1)
+		startBossMatch(room, P1, 1000)
+		expect(joinBossRoom(room, P2)).toBe(false)
+		expect(room.seatOrder).toEqual([P1.uid])
+		expect(joinBossRoom(room, P1)).toBe(true)
+		room.status = 'finished'
+		expect(joinBossRoom(room, P2)).toBe(true)
+	})
+
 	it('BOSS_CLIENT_JS bundle is valid JS with Expedition 33 hooks', () => {
 		expect(BOSS_CLIENT_JS).toContain('__BOSS_DEBUG__')
 		expect(BOSS_CLIENT_JS).toContain('triggerDefenseInput')

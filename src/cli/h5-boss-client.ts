@@ -409,7 +409,8 @@ export const BOSS_CLIENT_JS = BOSS_CINE_JS + String.raw`(async () => {
     if (lb) {
       if (!S || S.status !== 'playing') { lb.disabled = true; lb.textContent = S && S.status === 'finished' ? '結束' : '等待開戰' }
       else if (qteActive) { lb.disabled = false; lb.textContent = '⚡ 點擊判定' }
-      else if (!ready) { lb.disabled = true; lb.textContent = '等待隊友…' }
+      else if (!me) { lb.disabled = true; lb.textContent = '觀戰中' }
+      else if (!ready) { lb.disabled = true; lb.textContent = S.seatOrder.length > 1 ? '等待隊友…' : '稍候…' }
       else { lb.disabled = false; lb.textContent = '⚔️ 出擊' }
     }
   }
@@ -418,6 +419,7 @@ export const BOSS_CLIENT_JS = BOSS_CINE_JS + String.raw`(async () => {
     const st = $('boss-st')
     if (st) {
       if (S.status === 'lobby') st.textContent = '🐲 Boss 對決（33 號遠征隊式・1~4 人）・' + (S.seatOrder.length <= 1 ? '單人即可挑戰！按「開始討伐」迎戰霸王' : '隊友就緒（' + S.seatOrder.length + ' 人）！按「開始討伐」迎戰')
+      else if (S.status === 'playing' && !getMe()) st.textContent = '👀 討伐進行中，你在觀戰；這場結束後會自動加入'
       else if (S.status === 'playing' && S.phase === 'boss_turn') st.textContent = '⚠ 霸王進攻！看紅圈抓準時機按 [Space 格擋] 或 [D / Shift 閃避]！'
       else if (S.status === 'playing') st.textContent = '⚔️ 我方回合：從容選牌＋專注(AP)，按「出擊」進入進攻 QTE'
       else if (S.winner === 'village') st.textContent = '🏆 討伐成功！遠征隊擊潰了深淵霸王'
@@ -492,7 +494,7 @@ export const BOSS_CLIENT_JS = BOSS_CINE_JS + String.raw`(async () => {
   let joinInFlight = false
   function ensureJoin() {
     if (!S || !myUid || joinInFlight) return
-    if (S.status === 'lobby' && !S.players[myUid] && S.seatOrder.length < 4) {
+    if (S.status !== 'playing' && !S.players[myUid] && S.seatOrder.length < 4) {
       joinInFlight = true; api.post('tugboss/join').catch(() => {}).then(() => { joinInFlight = false })
     }
   }
@@ -1421,7 +1423,10 @@ export const BOSS_CLIENT_JS = BOSS_CINE_JS + String.raw`(async () => {
   const btnStart = $('boss-start')
   if (btnStart) btnStart.addEventListener('click', () => {
     btnStart.blur()
-    api.post('tugboss/start').then((d) => { if (!d.ok) api.toast(d.error || '開始失敗'); else api.toast('⚔️ 開戰！看霸王蓄力即時出牌') }).catch(() => api.toast('開始失敗'))
+    api.post('tugboss/start').then((d) => { if (!d.ok) { api.toast(d.error || '開始失敗'); return }
+      api.toast('⚔️ 開戰！看霸王蓄力即時出牌')
+      // 按鈕在舞台下方，開打後把舞台捲回畫面
+      stageEl.scrollIntoView({ block: 'center', behavior: reducedMotion() ? 'auto' : 'smooth' }) }).catch(() => api.toast('開始失敗'))
   })
   const btnLeave = $('boss-leave')
   if (btnLeave) btnLeave.addEventListener('click', () => {
@@ -1480,7 +1485,6 @@ export const BOSS_CLIENT_JS = BOSS_CINE_JS + String.raw`(async () => {
   if (stage3d) { director.enabled = true; stage3d.cine.warm() }
   if (!stage3d) { ctx2d = build2d(); if (!ctx2d) { api.toast('Boss 舞台初始化失敗'); return } }
   applyState(readState())
-  if (api.post) api.post('tugboss/join').then((d) => { if (d && d.state && d.state.tugBoss) applyState(d.state.tugBoss) }).catch(() => {})
   let waited = 0
   const waitMe = setInterval(() => {
     waited += 150

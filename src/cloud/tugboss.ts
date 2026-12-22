@@ -373,6 +373,8 @@ export function joinBossRoom(room: BossRoomState, player: { uid: string; name: s
 		room.players[player.uid].name = player.name
 		return true
 	}
+	// 開打後不收新人：否則只是打開分頁的人會變成全隊每回合都要等的席位
+	if (room.status === 'playing') return false
 	if (room.seatOrder.length >= BOSS_MAX_PLAYERS) return false
 	room.players[player.uid] = freshBossPlayer(player.uid, player.name)
 	room.seatOrder.push(player.uid)
@@ -380,7 +382,7 @@ export function joinBossRoom(room: BossRoomState, player: { uid: string; name: s
 	return true
 }
 
-export function leaveBossRoom(room: BossRoomState, uid: string): void {
+export function leaveBossRoom(room: BossRoomState, uid: string, now = Date.now()): void {
 	delete room.players[uid]
 	room.seatOrder = room.seatOrder.filter((u) => u !== uid)
 	room.actedUids = room.actedUids.filter((u) => u !== uid)
@@ -393,6 +395,13 @@ export function leaveBossRoom(room: BossRoomState, uid: string): void {
 	}
 	if (room.seatOrder.length === 0) {
 		resetBossToLobby(room)
+	}
+	// 全隊只差離場者時，由這裡推進回合（否則單人剩餘時沒有逾時保護，會永遠卡住）
+	if (room.status !== 'playing') return
+	if (room.phase === 'player_turn') {
+		if (room.seatOrder.every((u) => room.actedUids.includes(u))) enterBossTurn(room, now)
+	} else if (room.seatOrder.every((u) => room.defendedUids.includes(u))) {
+		resolveBossDefensePhase(room, now)
 	}
 }
 

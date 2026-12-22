@@ -5970,7 +5970,11 @@ export async function handleArcadeRequest(
 		return (
 			ctx.json(res, ok ? 200 : 400, {
 				ok,
-				error: ok ? undefined : '討伐場已滿（上限 4 人）',
+				error: ok
+					? undefined
+					: gh.tugBoss.status === 'playing'
+						? '討伐進行中，結束後才能加入'
+						: '討伐場已滿（上限 4 人）',
 				state: publicHub(h),
 			}),
 			true
