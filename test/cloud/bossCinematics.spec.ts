@@ -266,10 +266,14 @@ describe('boss terrain client contract', () => {
 })
 
 describe('hero move table', () => {
-	/** GLB 內每個動作的名稱與長度（秒） */
-	function clipsOf(file: string): Record<string, number> {
+	function gltfOf(file: string) {
 		const buf = readFileSync(new URL('../../assets/boss/' + file, import.meta.url))
 		const gltf = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'))
+		return { gltf, node: (i: number): string => gltf.nodes[i].name }
+	}
+	/** GLB 內每個動作的名稱與長度（秒） */
+	function clipsOf(file: string): Record<string, number> {
+		const { gltf } = gltfOf(file)
 		return Object.fromEntries(
 			gltf.animations.map((a: { name: string; samplers: { input: number }[] }) => [
 				a.name,
@@ -280,16 +284,40 @@ describe('hero move table', () => {
 	const FILES = ['hero_knight.glb', 'hero_mage.glb', 'hero_archer.glb', 'hero_paladin.glb']
 	const ACTS = ['steady', 'power', 'smash', 'guard', 'rally', 'topple', 'rescue', 'counter']
 
-	it('every knight clip exists and its key times fit inside the clip', () => {
-		const clips = clipsOf(FILES[0])
-		for (const act of ACTS) {
-			const m = Cine.moveOf(0, act)
-			expect(clips[m.clip], m.clip).toBeGreaterThanOrEqual(m.end - 0.05)
-			expect(m.raise).toBeLessThan(m.contact)
-			expect(m.contact).toBeLessThan(m.end)
+	it.each(FILES.map((f, i) => [f, i] as const))(
+		'%s has every move and its key times fit',
+		(file, hero) => {
+			const clips = clipsOf(file)
+			for (const act of ACTS) {
+				const m = Cine.moveOf(hero, act)
+				expect(clips[m.clip], m.clip).toBeGreaterThanOrEqual(m.end - 0.05)
+				expect(m.raise).toBeLessThan(m.contact)
+				expect(m.contact).toBeLessThan(m.end)
+			}
+			const { stance, parry } = Cine.MOVES[hero]
+			for (const n of [...Object.values(stance), ...parry, 'Down', 'Hit', 'Dodge', 'Idle'])
+				expect(clips, String(n)).toHaveProperty(String(n))
+		},
+	)
+
+	it('the archer hides the nocked arrow in every clip, otherwise it floats at rest size', () => {
+		const { gltf, node } = gltfOf('hero_archer.glb')
+		for (const a of gltf.animations)
+			expect(
+				a.channels.some(
+					(c: { target: { path: string; node: number } }) =>
+						c.target.path === 'scale' && node(c.target.node) === 'Arrow',
+				),
+				a.name,
+			).toBe(true)
+	})
+
+	it('ranged shots start at a bone the model really has', () => {
+		for (const hero of [1, 2]) {
+			const { gltf } = gltfOf(FILES[hero])
+			const names = gltf.nodes.map((n: { name: string }) => n.name)
+			expect(names).toContain(Cine.moveOf(hero, 'tip')[0])
 		}
-		for (const n of [...Object.values(Cine.MOVES[0].stance), ...Cine.MOVES[0].parry, 'Down', 'Hit'])
-			expect(clips, String(n)).toHaveProperty(String(n))
 	})
 
 	it('every hero resolves every action to a clip its own model has', () => {

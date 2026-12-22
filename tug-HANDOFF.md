@@ -64,7 +64,9 @@
 - 重製：`git show 6636fb7:assets/boss/hero_knight.glb > 來源.glb`，再跑 `blender -b -P scripts/rig_knight.py -- 來源.glb assets/boss/hero_knight.glb`；第三個參數給資料夾會輸出預覽圖，輸出改填 `stress` 可檢查破面。之後遞增 client 內的 `?v=`。**不可**對騎士重跑 `rig_boss_characters.py`。
 - 姿勢與關鍵格在 `scripts/knight_moves.py`；時間點與 `h5-boss-cinematics.ts` 的 `MOVES` 表必須一致，`bossCinematics.spec.ts` 會檢查動作存在、長度與接觸幀。
 - 選招與衝刺看到側後方，蓄力與收招看到正面：姿勢兩面都要成立，劍要露出披風外。
-- 其他三位英雄沒有 `MOVES` 項目，沿用通用動作（`CLIP_FALLBACK`），使用者已認可騎士（2026-12-22），其餘三位待製作。
+- 法師、弓手、聖騎士（2026-12-23 完成，待使用者試玩）：`scripts/rig_party.py`（骨架、分區、IK、布料鏈）＋`scripts/party_moves.py`（動作表）＋`scripts/bow_craft.py`（重塑弓、弦、箭，切開黏在一起的手與衣服）。重製：`git show 1ede29c:assets/boss/hero_<mage|archer|paladin>.glb > 來源.glb`，再跑 `blender -b -P scripts/rig_party.py -- <英雄> 來源.glb 輸出.glb [預覽資料夾]`；輸出填 `stress` 檢查破面。四人共用 `movesOf` 的時間點。
+- 弓手：弦與箭各有骨頭；箭在每個動作都要有 `Arrow.scale` 軌，缺了會憑空多一支箭。弓是第二個材質，載入後是兩個 SkinnedMesh。模型原點在腳下正中，`normalizeGlb` 對弓手不做外框置中，否則人會被弓推偏。
+- 遠程光束從 `MOVES[i].tip` 指定的骨頭射出，延後一幀開火，等骨架貼到接觸格。
 
 ## 環狀選單與鏡位
 

@@ -100,21 +100,27 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     return hero === 1 || hero === 2 ? 'ranged' : 'melee'
   }
 
-  // ── 專屬動作表（秒）──  時間點要與 scripts/knight_moves.py 的關鍵格一致
+  // ── 專屬動作表（秒）──  時間點要與 scripts/knight_moves.py、party_moves.py 的關鍵格一致
   // raise：蓄滿停住；contact：命中；end：收招完
+  // 四人共用同一組時間點，動作內容各自不同；parryAt：格擋接觸點相對英雄的 [x, 高度]（A、B）
+  // tip：遠程光束的起點骨頭與沿骨頭方向的距離（杖頭、弓握把）
+  const movesOf = (extra) => Object.assign({
+    steady: { clip: 'Slash', raise: 0.24, contact: 0.36, end: 1.1 },
+    power: { clip: 'Cleave', raise: 0.3, contact: 0.43, end: 1.2 },
+    smash: { clip: 'Crush', raise: 0.42, contact: 0.54, end: 1.25 },
+    guard: { clip: 'Ward', raise: 0.3, contact: 0.48, end: 1.3 },
+    rally: { clip: 'Roar', raise: 0.28, contact: 0.4, end: 1.35 },
+    rescue: { clip: 'Roar', raise: 0.28, contact: 0.4, end: 1.35 },
+    topple: { clip: 'Ram', raise: 0.24, contact: 0.36, end: 1.05 },
+    counter: { clip: 'Counter', raise: 0.6, contact: 0.72, end: 2 },
+    stance: { steady: 'ReadySteady', power: 'ReadyPower', smash: 'ReadySmash', guard: 'ReadyGuard', rally: 'ReadyRally', defend: 'ReadyDefend' },
+    parry: ['ParryA', 'ParryB'], parryContact: 0.1, down: 'Down', downEnd: 0.7,
+  }, extra)
   const MOVES = {
-    0: {
-      steady: { clip: 'Slash', raise: 0.24, contact: 0.36, end: 1.1 },
-      power: { clip: 'Cleave', raise: 0.3, contact: 0.43, end: 1.2 },
-      smash: { clip: 'Crush', raise: 0.42, contact: 0.54, end: 1.25 },
-      guard: { clip: 'Ward', raise: 0.3, contact: 0.48, end: 1.3 },
-      rally: { clip: 'Roar', raise: 0.28, contact: 0.4, end: 1.35 },
-      rescue: { clip: 'Roar', raise: 0.28, contact: 0.4, end: 1.35 },
-      topple: { clip: 'Ram', raise: 0.24, contact: 0.36, end: 1.05 },
-      counter: { clip: 'Counter', raise: 0.6, contact: 0.72, end: 2 },
-      stance: { steady: 'ReadySteady', power: 'ReadyPower', smash: 'ReadySmash', guard: 'ReadyGuard', rally: 'ReadyRally', defend: 'ReadyDefend' },
-      parry: ['ParryA', 'ParryB'], parryContact: 0.1, down: 'Down', downEnd: 0.7,
-    },
+    0: movesOf({ parryAt: [[-0.55, 2.25], [0.55, 2.25]] }),
+    1: movesOf({ parryAt: [[-0.25, 2.1], [0.15, 2.0]], tip: ['HandR', 0.5] }),
+    2: movesOf({ parryAt: [[-0.45, 2.0], [0.2, 1.95]], tip: ['HandL', 0.16] }),
+    3: movesOf({ parryAt: [[-0.4, 1.95], [0.08, 1.95]] }),
   }
   // 沒有專屬動作的模型（或舊快取）退回通用動作，不可停在 Idle
   const CLIP_FALLBACK = { Slash: 'Attack', Cleave: 'Attack', Crush: 'Attack', Ram: 'Attack', Counter: 'Attack', Ward: 'Cast', Roar: 'Cast', ParryA: 'Parry', ParryB: 'Parry', Down: 'Hit' }
@@ -832,8 +838,9 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     'void main() { float f = 1.0 - abs(dot(normalize(vN), normalize(vV))); float g = pow(f, 1.6) * 0.85 + 0.10; gl_FragColor = vec4(uCol * g * uA, g * uA * 0.22); }',
   ].join('\n')
   function addHero(i) {
+    // 弓手的弓是另一個材質（另一個 SkinnedMesh），殘影取面數最多的身體
     const v = heroes[i]; let sm = null
-    v.group.traverse((o) => { if (o.isSkinnedMesh) sm = o })
+    v.group.traverse((o) => { if (o.isSkinnedMesh && (!sm || o.geometry.index.count > sm.geometry.index.count)) sm = o })
     if (!sm) return
     v.skinned = sm
     for (let n = 0; n < 2; n++) {
@@ -901,7 +908,21 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
   const CHEST = { x: 0, y: 3.6, z: -3.9 }
   const CARD_COL = { steady: 0x54e0a0, power: 0xff6a3c, smash: 0xffc23d, guard: 0x5ab4ff, rally: 0xff9a2e, topple: 0xffa050, rescue: 0x7df0c0 }
 
+  /** 光束起點：直接取杖頭、弓握把的骨頭位置（舞台座標） */
+  function muzzle(i, to) {
+    const tip = BossCine.moveOf(i, 'tip'), sk = tip && heroes[i].skinned && heroes[i].skinned.skeleton
+    const bone = sk && sk.bones.find((b) => b.name === tip[0])
+    if (!bone) return false
+    bone.updateWorldMatrix(true, false); to.set(0, tip[1], 0).applyMatrix4(bone.matrixWorld); stageRig.worldToLocal(to)
+    return true
+  }
+  // 命中當下骨架還停在前一幀；遠程要等動作貼到接觸格，下一幀才開火
+  const late = []
   function onImpact(p) {
+    if (p.style === 'ranged' && BossCine.moveOf(p.hero, 'tip')) late.push(p); else impactFx(p)
+    if (p.cam) { shake = Math.max(shake, p.grade === 'perfect' ? 1 : p.grade === 'miss' ? 0.2 : 0.5); if (p.grade === 'perfect') flash = 0.14 }
+  }
+  function impactFx(p) {
     const home = heroes[p.hero].home, hp = BossCine.heroPose(p, home).pos
     const perfect = p.grade === 'perfect', col = perfect ? 0xffa01a : (CARD_COL[p.card] || 0xffc23d)
     const miss = p.grade === 'miss', side = home.x <= 0 ? 1 : -1
@@ -919,7 +940,9 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
       sparks({ x: base.x, y, z: -3.4, count: perfect ? 110 : miss ? 14 : 44, speed: perfect ? 10 : 6.5, color: col, life: perfect ? 0.85 : 0.55, size: perfect ? 0.036 : 0.028, dz: 2.2 })
     } else if (p.style === 'ranged') {
       const mage = p.hero === 1, bc = perfect ? 0xffb21e : mage ? 0x6aa8ff : 0x7df0c0
-      v3a.set(hp.x, 0.35 + 1.45, hp.z - 0.55); v3b.set(CHEST.x + (Math.random() - 0.5) * 0.4, CHEST.y, CHEST.z)
+      if (!muzzle(p.hero, v3a)) v3a.set(hp.x, 0.35 + 1.45, hp.z - 0.55)
+      if (mage) star({ x: v3a.x, y: v3a.y, z: v3a.z - 0.1, size: perfect ? 1.5 : 1.1, color: bc, life: 240 })
+      v3b.set(CHEST.x + (Math.random() - 0.5) * 0.4, CHEST.y, CHEST.z)
       beam(v3a, v3b, bc, !mage)
       if (!mage && !miss) { v3a.x += 0.2; v3a.y += 0.18; v3b.x += 0.5; v3b.y += 0.55; beam(v3a, v3b, bc, true) }
       star({ x: v3b.x, y: CHEST.y, z: CHEST.z + 0.3, size: perfect ? 2.8 : 1.5, color: bc })
@@ -933,7 +956,6 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
       ring({ x: 0, y: CHEST.y, z: CHEST.z, size: 1.9, color: col, age: 0 })
     }
     if (p.style !== 'shove') reel = Math.max(reel, miss ? 0.12 : perfect ? 0.6 : 0.32)
-    if (p.cam) { shake = Math.max(shake, perfect ? 1 : miss ? 0.2 : 0.5); if (perfect) flash = 0.14 }
   }
   let parryNo = 0
   function onParry() {
@@ -941,7 +963,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     const h = heroes[env.mySeat()] || heroes[0]
     const x = h.home.x * 0.94, z = h.home.z - 0.85
     // 有專屬格擋動作時，火花落在劍身交擊處，不蓋住人
-    const kn = BossCine.moveOf(env.mySeat(), 'parry'), bx = kn ? x + (parryNo % 2 ? 0.55 : -0.55) : x, by = kn ? 2.25 : 1.75
+    const kn = BossCine.moveOf(env.mySeat(), 'parry'), at = BossCine.moveOf(env.mySeat(), 'parryAt'), bx = kn ? x + at[parryNo % 2][0] : x, by = kn ? at[parryNo % 2][1] : 1.75
     star({ x: bx, y: by, z, size: kn ? 1.9 : 2.5, life: kn ? 300 : 400 }); star({ x: bx, y: by, z, size: 1.4, rot: 0.785, life: 260 })
     ring({ x, y: 1.75, z: z - 0.1, size: 2.0, color: 0xffb52e, life: 380 })
     sparks({ x: bx, y: by, z, count: 90, speed: 8, color: 0xffb52e, life: 0.6, dz: -1.5, size: 0.022 })
@@ -995,6 +1017,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
    */
   function update(f) {
     uTime.value += f.dVis / 1000
+    while (late.length) impactFx(late.shift())
     const dv = f.dVis, D = f.director, counter = D.counter(), red = f.reduced
     for (const m of slashes) if (m.userData.age !== -1 || m.visible) stepDelayed(m, dv, updateSlash)
     for (const m of rings) if (m.visible) updateRing(m, dv)

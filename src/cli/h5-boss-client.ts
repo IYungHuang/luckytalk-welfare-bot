@@ -916,11 +916,12 @@ export const BOSS_CLIENT_JS =
 
     // GLB 載入與正規化工具（防暗金屬吃光）
     const loader = new GLTFLoader()
-    function normalizeGlb(root, targetHeight) {
+    function normalizeGlb(root, targetHeight, keepOrigin) {
       root.updateMatrixWorld(true)
       const box = new THREE.Box3().setFromObject(root)
       const size = new THREE.Vector3(), center = new THREE.Vector3()
       box.getSize(size); box.getCenter(center)
+      if (keepOrigin) { center.x = 0; center.z = 0 }
       const scale = targetHeight / Math.max(0.001, size.y)
       const wrap = new THREE.Group()
       root.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale)
@@ -1017,7 +1018,7 @@ export const BOSS_CLIENT_JS =
     const shadowGeo = new THREE.PlaneGeometry(1.55, 1.55)
 
     // 4 位真實雕塑 CC0 GLB 英雄（已於 Blender 物理移除騎士圓盤並綁定骨架動畫）
-    const HERO_FILES = ['hero_knight.glb?v=4', 'hero_mage.glb?v=3', 'hero_archer.glb?v=3', 'hero_paladin.glb?v=3']
+    const HERO_FILES = ['hero_knight.glb?v=4', 'hero_mage.glb?v=4', 'hero_archer.glb?v=4', 'hero_paladin.glb?v=4']
     const V_SPOTS = [{ x: -1.15, z: 1.6 }, { x: 1.15, z: 1.6 }, { x: -2.25, z: 2.4 }, { x: 2.25, z: 2.4 }]
     const villagers = []
     for (let i = 0; i < 4; i++) {
@@ -1031,7 +1032,8 @@ export const BOSS_CLIENT_JS =
       villagers.push(vEntry)
       loadGlb(HERO_FILES[i]).then((res) => {
         if (!res || !res.scene) return
-        const heroWrap = normalizeGlb(res.scene, 2.05)
+        // 英雄模型的原點就在腳下正中；用外框置中的話，弓手單手持弓會把人推偏
+        const heroWrap = normalizeGlb(res.scene, 2.05, i === 2)
         // 載入時就開啟點狀透明，之後只改 opacity：隊友擋住特寫時淡出，不重編著色器
         res.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { m.alphaHash = true; vEntry.mats.push(m) } })
         g.add(heroWrap)
