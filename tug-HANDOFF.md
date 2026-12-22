@@ -5,14 +5,16 @@
 
 ## 檔案地圖
 
-| 檔案 | 角色 |
-| --- | --- |
-| `src/cloud/tugboss.ts` | 反應回合制核心：`player_turn` 進攻 QTE（`perfect`/`good`/`miss`）→ `boss_turn` 多段預告攻擊（`abyss_slash` / `wolnir_slam` / `void_barrage` / `shield_ritual`）、即時格擋（`±145ms`）／閃避（`±245ms`）／全段格擋反擊、1~4 人支援 |
-| `src/cli/h5-boss-client.ts` | Three.js 沃尼爾視角場景：Z 軸玄武岩石橋、暮色靛藍天空與漂浮霧氣、3 色調輪廓光、11 份 CC0 寫實 GLB、`THREE.AnimationMixer` 骨骼動畫、獨立 `cardScene` 覆蓋層 GLSL 內部視差 3D 典藏手牌、Dark Souls 極簡 HUD |
-| `src/cli/h5-arcade.ts` | 伺服器接線：`tugboss/*` 端點、`/api/arcade/assets/boss/<name>`、WS 推送、QTE 環 `#boss-qte-wrap` 與防守列 `#boss-defend-bar` |
-| `scripts/rig_boss_characters.py` | Blender 5.2.3 LTS 自動綁骨與動畫烘焙腳本：實體 `bmesh` 刪除腳底底座圓盤、為 4 英雄＋Boss 綁定 Humanoid 骨架與烘焙 NLA Clips |
-| `assets/boss/` | 11 份 CC0 GLB 模型（`boss_lich.glb`、`hero_knight/mage/archer/paladin.glb`、`pillar_basalt.glb`、`card_*.glb`）與 `ATTRIBUTION.md` |
-| `test/cloud/tugboss.spec.ts` | 核心與反應回合制測試（6 項） |
+| 檔案                                | 角色                                                                                                                                                                                                                              |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/cloud/tugboss.ts`              | 反應回合制核心：`player_turn` 進攻 QTE（`perfect`/`good`/`miss`）→ `boss_turn` 多段預告攻擊（`abyss_slash` / `wolnir_slam` / `void_barrage` / `shield_ritual`）、即時格擋（`±145ms`）／閃避（`±245ms`）／全段格擋反擊、1~4 人支援 |
+| `src/cli/h5-boss-client.ts`         | Three.js 沃尼爾視角場景：Z 軸玄武岩石橋、暮色靛藍天空與漂浮霧氣、3 色調輪廓光、11 份 CC0 寫實 GLB、`THREE.AnimationMixer` 骨骼動畫、獨立 `cardScene` 覆蓋層 GLSL 內部視差 3D 典藏手牌、Dark Souls 極簡 HUD                        |
+| `src/cli/h5-boss-cinematics.ts`     | 電影化演出：`BOSS_CINE_CORE_JS`（雙時鐘、演出佇列、時間軸取樣，不碰 THREE）＋ `BOSS_CINE_STAGE_JS`（劍氣／斬波／星芒／光束／火花／殘影特效池、鏡位混合、暗角與黑邊疊層）。以字串串在 `BOSS_CLIENT_JS` 前面                        |
+| `src/cli/h5-arcade.ts`              | 伺服器接線：`tugboss/*` 端點、`/api/arcade/assets/boss/<name>`、WS 推送、QTE 環 `#boss-qte-wrap` 與防守列 `#boss-defend-bar`                                                                                                      |
+| `scripts/rig_boss_characters.py`    | Blender 5.2.3 LTS 自動綁骨與動畫烘焙腳本：實體 `bmesh` 刪除腳底底座圓盤、為 4 英雄＋Boss 綁定 Humanoid 骨架與烘焙 NLA Clips                                                                                                       |
+| `assets/boss/`                      | 11 份 CC0 GLB 模型（`boss_lich.glb`、`hero_knight/mage/archer/paladin.glb`、`pillar_basalt.glb`、`card_*.glb`）與 `ATTRIBUTION.md`                                                                                                |
+| `test/cloud/tugboss.spec.ts`        | 核心與反應回合制測試（6 項）                                                                                                                                                                                                      |
+| `test/cloud/bossCinematics.spec.ts` | 演出佇列、雙時鐘、斬波與判定對齊、位移連續性測試（14 項）                                                                                                                                                                         |
 
 ## 核心美術與技術規範（已確立）
 
@@ -20,24 +22,28 @@
 - **底座圓盤實體移除與快取控制**：角色 GLB 若帶底座圓盤，必須經 `scripts/rig_boss_characters.py` 以 Blender `bmesh` 實體移除並重綁骨架，不以埋地板 hack 掩蓋；替換 GLB 後須遞增 `src/cli/h5-boss-client.ts` 的 `?v=<n>`（目前為 `?v=3`）以避開瀏覽器 24h 快取。
 - **獨立 3D 手牌覆蓋層**：3D 手牌渲染於獨立 `cardScene` + `cardCamera`（在 `renderer.clearDepth()` 之後），避免與石橋穿模，同時保留卡牌內部的 GLSL 視差景深。
 
-## 重點施作原則（待後續實作）：33 號遠征隊攻防電影化演出（Cinematic Combat Choreography）
+## 33 號遠征隊攻防電影化演出（已實作，純客戶端）
 
-> **現況註記**：目前僅完成骨架動作基礎，下列電影化攻防演出**尚未實作**；後續優化打擊感與演出時須依此原則施作。
+`tugboss.ts` 的契約與判定數值未變；演出全在客戶端導演。
 
-1. **我方進攻演出（Player Attack Choreography）**
-   - 出招時動態切換／拉近鏡頭至出招英雄的側面越肩視角（Over-the-shoulder / Dynamic Tracking）。
-   - 英雄實際向前衝刺至 Boss 面前（或遠程架勢蓄力），揮出 3D 弧形劍氣斬光或法術光束，而非僅在原地擺動。
-   - 進攻 QTE 命中 `PERFECT` 時，觸發 **Hit-stop 頓幀（60–90ms）＋ 鏡頭微傾（Dutch Angle）＋ 金色火花爆散**，打完後流暢退回陣位並切回沃尼爾主視角。
-2. **霸王進攻與防守演出（Boss Telegraph, Parry & Dodge Choreography）**
-   - 進入 `boss_turn` 時壓暗電影暗角（Vignette），鏡頭切低並拉近以強化巨型霸王的壓迫感。
-   - Boss 揮擊須伴隨清楚可視的暗紅斬波／衝擊波軌跡，與格擋／閃避判定時間點精準對齊。
-   - **閃避（Dodge）**：英雄側身滑步並留下半透明速度殘影（Afterimage）。
-   - **格擋（Parry）**：成功瞬間觸發 **~75ms Hit-stop 頓幀 ＋ 金色十字星芒火花（Starburst Clash）＋ 鏡頭猛推震動**。
-3. **全段格擋「完美反擊」高潮演出（Full-Parry Counterattack Climax）**
-   - 觸發時上下滑出電影黑邊（Letterbox），並進入短暫慢動作（Slow-Mo ~0.25×）。
-   - 鏡頭貼地高速俯衝衝向霸王胸口，全員帶殘影同步衝刺斬出巨大金色交錯十字劍氣與擴散衝擊環。
-   - 霸王劇烈後仰受創（破盾／大傷害），隨後收回黑邊平滑切回全景。
+**鐵律**
+
+- **判定只看真實時間**：進攻 QTE、格擋 `±145ms`／閃避 `±245ms`、受擊判定都用 `nowMs()`。頓幀與慢動作只影響 `director.clock`（`dir`＝被頓幀暫停的時間軸；`vis`＝再乘慢動作的粒子／骨架／搖擺）。新增動畫不要直接用 `performance.now()`。
+- **一次出招一段演出**：`startAttackQte` 開場 → 按下即命中點 → 伺服器的 `lastAction` 併入同一段，不可另開。
+- **防守閘門**：`boss_turn` 常與最後一擊同包到達，先 `armGate`，演出結束才開始防守計時；上限 `DEFENSE_CAP` 3 秒，超過就快轉（伺服器防守逾時 10 秒）。
+- **反擊由伺服器 `lastDefense.counterTriggered` 觸發**，全隊同看；期間鎖出擊，隊友出招排隊。
+- **結算面板等演出**：`resultHold` 期間播完最後一擊與霸王沉入深淵才顯示，4.6 秒保底。Boss 血條在畫面打到時才扣。
+- **鏡頭歸屬**：自己的 QTE 優先；隊友出招只在沒人佔用鏡頭時接管，且不會讓別人的時間頓幀。
+
+**時間軸（`BossCine.T`）**：進攻 760ms 衝刺＋1050ms 收招（`PERFECT` 頓幀 80ms）；格擋頓幀 75ms；反擊 2500ms（前 520ms 0.25× 慢動作，1180ms 命中，頓幀 90ms）。
+**接觸幀**：`Attack` 0.433s、`Strike` 0.267s。除 `Idle` 外的 clip 都由時間軸直接指定 `action.time`；重新烘焙動畫後要同步這兩個值。
+**特效**：物件全部預建並 `renderer.compile`，不增減燈光；直接輸出 sRGB（顏色用 `setCol`）。
+**風格**：騎士／聖騎士近戰躍斬、法師光束、弓手光矢；守護與戰吼為原地施法。單人固定騎士，所以光束要 2 人以上才看得到。
+**減少動態效果**：關閉切鏡、傾斜、震動、慢動作與速度線。
+
+**待試玩判斷**：節奏長短、頓幀手感、音效。
 
 ## 除錯鉤子
 
 - `window.__BOSS_ON_STATE__`、`window.__BOSS_DEBUG__()` → `{ S, myUid, selectedCard, focusAlloc, locked, resolving, cardCount }`
+- 逐格截圖：先設 `localStorage.bossCineDebug = '1'` 再載入，`window.__BOSS_CINE__` 提供 `hold()`（凍結時鐘）、`advance(ms)`（前進並重繪）、`resume()`、`info()`。`h5:lab` 不會熱重載，改完要重啟。

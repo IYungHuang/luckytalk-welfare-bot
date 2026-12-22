@@ -4,9 +4,12 @@
 //   2. 暮藍深淵穹頂（哥德拱門剪影＋冷灰月暈＋火山地平線）＋ 3 層體積流動迷霧（強烈反向視差）
 //   3. 三階色相打光＋明亮 6 面 PMREM 柔光箱＋石橋程序化法線貼圖（moving specular relief）
 //   4. 真・GLSL 內部視差景深盒卡牌：3 層光線投影符文深淵 Shader＋實體 3D 聖物 GLB 浮出框外＋即時專注晶石
+//   5. 攻防電影化演出（運鏡／頓幀／殘影／斬波）在 h5-boss-cinematics.ts；判定留在本檔且只看真實時間
 // 伺服器契約見 src/cloud/tugboss.ts；卡牌常量須與 BOSS_CARDS 保持一致
 
-export const BOSS_CLIENT_JS = String.raw`(async () => {
+import { BOSS_CINE_JS } from './h5-boss-cinematics.js'
+
+export const BOSS_CLIENT_JS = BOSS_CINE_JS + String.raw`(async () => {
   'use strict'
   const api = window.__ARCADE_BRIDGE__
   if (!api) return
@@ -42,15 +45,12 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
   let muted = false
   let resolving = false
   let resolveStart = 0
+  let resolveCine = false
   let resolveAct = null
   let resolveFlipIdx = -1
   let resolveClashed = false
   let lastActionSeq = 0
   let lastDefenseSeq = 0
-  let villageLunge = 0
-  let heroDodgeX = 0
-  let bossLunge = 0
-  let slamWave = 0
   let guardFlash = 0
   let castInFlight = false
   let qteActive = null
@@ -60,6 +60,15 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
   let stage3d = null
   let ctx2d = null
   let serverOffsetMs = 0
+  let shownBossHp = null
+  let resultHold = false
+  let resultTimer = 0
+  let gateTimer = 0
+  let defendedTurn = 0 // 已送出防守回報的回合：等伺服器確認期間，隊友的廣播不可重開防守
+
+  // ── 時間來源：平時就是 performance.now()；開發除錯可切成手動時鐘逐格截圖 ──
+  let manualNow = null
+  function nowMs() { return manualNow === null ? performance.now() : manualNow }
 
   try { myUid = (api.getMe && api.getMe() && api.getMe().uid) || '' } catch { myUid = '' }
 
@@ -105,13 +114,88 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     windup() { tone(520, 0.12, 0.09, 'triangle', 880) },
     slam() { tone(85, 0.45, 0.25, 'sawtooth', 36); tone(58, 0.55, 0.18, 'sine', 28, 0.05) },
     clash() { tone(140, 0.2, 0.17, 'sawtooth', 62); tone(260, 0.14, 0.1, 'triangle', 100, 0.02) },
+    slash() { tone(1900, 0.16, 0.09, 'sawtooth', 260); tone(3200, 0.1, 0.05, 'triangle', 900, 0.01) },
+    beam() { tone(1250, 0.3, 0.1, 'sawtooth', 320); tone(2100, 0.24, 0.06, 'sine', 640, 0.02) },
+    counter() { tone(70, 0.7, 0.16, 'sine', 210); tone(140, 0.62, 0.08, 'sawtooth', 560, 0.1) },
     win() { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, 0.22, 0.16, 'triangle', null, i * 0.1)) },
     lose() { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.24, 0.13, 'sine', null, i * 0.12)) },
+  }
+
+  // ── 電影化演出佇列（時間軸與規則見 h5-boss-cinematics.ts）──
+  const director = BossCine.createDirector({
+    reduced: () => reducedMotion(),
+    onImpact(p, act) {
+      if (p) {
+        if (stage3d) stage3d.cine.onImpact(p)
+        if (p.style === 'ranged') sfx.beam(); else if (p.style === 'melee') sfx.slash()
+        if (p.grade !== 'miss') sfx.clash()
+      }
+      if (act) syncBossHp()
+    },
+    onCounterStart() {
+      sfx.counter()
+      flashQuality('⚡ 完美反擊！', 'boss-q-perfect')
+      setCallout('全段完美格擋！全員反擊', 'gold')
+    },
+    onCounterHit() {
+      if (stage3d) stage3d.cine.onCounterHit()
+      sfx.slash(); sfx.slam()
+      if (api.haptic) api.haptic(60, 0.7, 0.5)
+      if (S && S.lastDefense && S.lastDefense.counterTriggered) flashQuality('反擊 -' + S.lastDefense.counterDamage, 'boss-q-perfect')
+      syncBossHp()
+    },
+    onIdle() { renderHud() },
+  })
+  /** 血條等畫面真的打到才扣 */
+  function syncBossHp() {
+    if (!S || director.pendingImpact()) return
+    shownBossHp = S.boss.hp; renderBossHp()
+  }
+  function renderBossHp() {
+    if (!S) return
+    const hp = shownBossHp === null ? S.boss.hp : shownBossHp, fill = $('boss-hp-fill'), txt = $('boss-hp-txt')
+    if (fill) fill.style.width = clamp((hp / S.boss.maxHp) * 100, 0, 100) + '%'
+    if (txt) txt.textContent = Math.ceil(hp) + '/' + S.boss.maxHp
+  }
+  function reducedMotion() { return prefersReducedMotion() || !!(api.reducedMotion && api.reducedMotion()) }
+  function seatOf(uid) { return S && S.seatOrder ? Math.max(0, S.seatOrder.indexOf(uid)) : 0 }
+  function hideQteUi() {
+    const qw = $('boss-qte-wrap'), db = $('boss-defend-bar')
+    if (qw) qw.className = 'boss-qte-wrap'
+    if (db) db.className = 'boss-defend-bar'
+  }
+  function cancelCinematics() {
+    director.cancelAll(); clearTimeout(gateTimer); clearTimeout(resultTimer)
+    resultHold = false; shownBossHp = null; defendedTurn = 0; resolving = false; resolveAct = null
+    qteActive = null; defSession = null; castInFlight = false
+    hideQteUi()
+    if (stage3d) stage3d.cine.cancel()
+  }
+  /** 霸王回合到了：等進攻演完（最多 3 秒）才開始防守計時 */
+  function pollDefenseGate() {
+    const key = director.gateKey()
+    if (key === null) return
+    const valid = S && S.status === 'playing' && S.phase === 'boss_turn' && S.bossPattern && key === S.turnNo && defendedTurn !== S.turnNo
+      && !defSession && getMe() && !(S.defendedUids && S.defendedUids.includes(myUid))
+    if (!valid) { director.clearGate(); clearTimeout(gateTimer); return }
+    if (!director.pollGate(nowMs())) return
+    clearTimeout(gateTimer)
+    syncBossHp(); startBossDefenseSession(S.bossPattern); renderHud()
+  }
+  /** 勝負已定：等最後一段演出收尾才蓋上結算面板 */
+  function releaseResult() {
+    if (!resultHold) return
+    resultHold = false; clearTimeout(resultTimer)
+    director.fastForward(); shownBossHp = null
+    if (S && S.status === 'finished') { if (S.winner === 'village') sfx.win(); else sfx.lose() }
+    renderHud()
   }
 
   function getMe() { return S && S.players ? S.players[myUid] || null : null }
   function isMyTurnReady() {
     if (!S || S.status !== 'playing' || S.phase !== 'player_turn' || !getMe()) return false
+    // 上一段出招還在演（含等待伺服器確認）時不可再開一段
+    if (director.counter() || director.own()) return false
     return !(S.actedUids && S.actedUids.includes(myUid)) && !castInFlight && !qteActive
   }
   function maxAllocFor(cardId) {
@@ -158,7 +242,9 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     const meta = CARD_MAP[selectedCard] || CARDS[0], me = getMe()
     if (!me || me.focus < meta.cost) { selectedCard = 'steady'; focusAlloc = 0 }
     clampFocusAlloc()
-    qteActive = { card: selectedCard, focus: focusAlloc, startedAt: performance.now() }
+    qteActive = { card: selectedCard, focus: focusAlloc, startedAt: nowMs() }
+    director.beginOwn(seatOf(myUid), selectedCard)
+    const co = $('boss-callout'); if (co) co.className = 'boss-callout'
     sfx.launch()
     const qw = $('boss-qte-wrap'), ql = $('boss-qte-lbl')
     if (qw) qw.className = 'boss-qte-wrap show'
@@ -170,6 +256,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     const payload = { kind: 'attack', card: qteActive.card, focus: qteActive.focus, qte: grade }
     qteActive = null
     castInFlight = true
+    director.impactOwn(grade)
     const qw = $('boss-qte-wrap')
     if (qw) qw.className = 'boss-qte-wrap'
     if (grade === 'perfect') { sfx.flipFocus(); flashQuality('PERFECT! ×1.45', 'boss-q-perfect') }
@@ -182,7 +269,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
   }
   function triggerAttackQteInput() {
     if (!qteActive) return false
-    const el = performance.now() - qteActive.startedAt
+    const el = nowMs() - qteActive.startedAt
     const diff = Math.abs(el - QTE_TARGET_MS)
     const grade = diff <= 115 ? 'perfect' : (diff <= 230 ? 'good' : 'miss')
     finishAttackQte(grade)
@@ -192,8 +279,9 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     if (!pat || !pat.hitOffsetsMs || !pat.hitOffsetsMs.length) return
     defSession = {
       pat,
-      startedAt: performance.now(),
+      startedAt: nowMs(),
       results: pat.hitOffsetsMs.map(() => null),
+      resolvedLead: pat.hitOffsetsMs.map(() => 0),
       warned: pat.hitOffsetsMs.map(() => false),
       parries: 0,
       dodges: 0,
@@ -220,7 +308,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
   }
   function triggerDefenseInput(mode) {
     if (!defSession || defSession.sent) return false
-    const now = performance.now()
+    const now = nowMs()
     if (now - defSession.lastInputAt < 260) return true
     defSession.lastInputAt = now
     const el = now - defSession.startedAt
@@ -236,25 +324,26 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     }
     if (bestIdx === -1) return true
     if (mode === 'parry' && bestDiff <= parryWin) {
-      defSession.results[bestIdx] = 'parry'
+      defSession.results[bestIdx] = 'parry'; defSession.resolvedLead[bestIdx] = hits[bestIdx] - el
       defSession.parries++
-      sfx.parry(); guardFlash = 1.0
+      sfx.parry(); if (S && S.partyGuardTurns > 0) guardFlash = 0.35
       flashQuality('🛡️ 格擋！+1 AP', 'boss-q-perfect')
-      if (stage3d && stage3d.onParryFx) stage3d.onParryFx()
+      director.clock.freeze(BossCine.T.PARRY_FREEZE)
+      if (stage3d) stage3d.cine.onParry()
       renderHitPips()
     } else if (mode === 'dodge' && bestDiff <= dodgeWin) {
-      defSession.results[bestIdx] = 'dodge'
+      defSession.results[bestIdx] = 'dodge'; defSession.resolvedLead[bestIdx] = hits[bestIdx] - el
       defSession.dodges++
-      sfx.dodge(); heroDodgeX = (bestIdx % 2 === 0 ? 1 : -1) * 1.15
+      sfx.dodge(); if (stage3d) stage3d.cine.onDodge(bestIdx % 2 === 0 ? 1 : -1)
       flashQuality('💨 閃避！', 'boss-q-good')
       renderHitPips()
     } else if (bestDiff <= 380) {
       // 按太早/失誤 → 記為受擊
-      defSession.results[bestIdx] = 'hit'
+      defSession.results[bestIdx] = 'hit'; defSession.resolvedLead[bestIdx] = hits[bestIdx] - el
       defSession.hitsTaken++
-      sfx.slam(); slamWave = 1.0; bossLunge = 1.1
+      sfx.slam()
       flashQuality('💥 失誤受擊', 'boss-q-miss')
-      if (stage3d && stage3d.onHitFx) stage3d.onHitFx()
+      if (stage3d) stage3d.cine.onHit()
       renderHitPips()
     }
     return true
@@ -262,17 +351,14 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
   function finishBossDefense() {
     if (!defSession || defSession.sent) return
     defSession.sent = true
+    defendedTurn = S ? S.turnNo : 0
     const ds = defSession
     const fullParry = ds.parries === ds.pat.hitOffsetsMs.length
     const qw = $('boss-qte-wrap'), bar = $('boss-defend-bar')
     if (qw) qw.className = 'boss-qte-wrap'
     if (bar) bar.className = 'boss-defend-bar'
-    if (fullParry) {
-      sfx.win(); villageLunge = 1.6
-      flashQuality('⚡ 完美反擊！', 'boss-q-perfect')
-      setCallout('全段完美格擋！觸發遠征反擊 -24 HP', 'gold')
-      if (stage3d && stage3d.onCounterFx) stage3d.onCounterFx()
-    }
+    // 反擊演出由伺服器的 counterTriggered 觸發，全隊同看；這裡只提示
+    if (fullParry) setCallout('全段完美格擋！' + (S && S.seatOrder.length > 1 ? '等待隊友收招…' : ''), 'gold')
     sendBossPayload({
       kind: 'defend',
       parries: ds.parries,
@@ -305,9 +391,11 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     const meta = CARD_MAP[selectedCard] || CARDS[0], me = getMe()
     const bar = $('boss-action-bar'), hint = $('boss-sel-hint')
     const inBossTurn = S && S.status === 'playing' && S.phase === 'boss_turn'
-    if (bar) bar.style.display = inBossTurn ? 'none' : 'flex'
+    // 演出中收起出牌列；QTE 期間保留「點擊判定」按鈕
+    const staging = !qteActive && (director.own() || director.counter() || (S && S.status === 'finished'))
+    if (bar) bar.style.display = inBossTurn || staging ? 'none' : 'flex'
     if (hint) {
-      hint.style.display = inBossTurn ? 'none' : 'block'
+      hint.style.display = inBossTurn || staging || qteActive ? 'none' : ''
       const debuff = me && me.debuffTurns > 0
       hint.textContent = meta.name + ' · 命中 ' + Math.round(effectiveAcc(meta) * 100) + '% · ' + meta.desc + (debuff ? '（減命中）' : '')
     }
@@ -341,9 +429,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
         ? '第 ' + S.turnNo + ' 回合 · ' + (S.phase === 'boss_turn' ? '⚠ 敵方進攻' : '我方行動')
         : (S.status === 'finished' ? '結算' : '大廳')
     }
-    const fill = $('boss-hp-fill'), txt = $('boss-hp-txt')
-    if (fill) fill.style.width = clamp((S.boss.hp / S.boss.maxHp) * 100, 0, 100) + '%'
-    if (txt) txt.textContent = Math.ceil(S.boss.hp) + '/' + S.boss.maxHp
+    renderBossHp()
     const pFill = $('boss-party-hp-fill'), pTxt = $('boss-party-hp-txt')
     const pMax = S.partyMaxHp || 100, pHp = S.partyHp != null ? S.partyHp : pMax
     if (pFill) pFill.style.width = clamp((pHp / pMax) * 100, 0, 100) + '%'
@@ -388,7 +474,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     }
     const res = $('boss-result')
     if (res) {
-      if (S.status === 'finished') {
+      if (S.status === 'finished' && !resultHold) {
         const win = S.winner === 'village'
         let html = '<div class="boss-res-card"><div class="boss-res-title">' + (win ? '🏆 討伐成功！' : '💀 討伐失敗') + '</div>'
         html += '<div class="boss-res-score">第 ' + S.turnNo + ' 回合・隊伍 HP ' + Math.ceil(pHp) + '/' + pMax + '</div>'
@@ -410,54 +496,65 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       joinInFlight = true; api.post('tugboss/join').catch(() => {}).then(() => { joinInFlight = false })
     }
   }
+  /** 進行中（含剛分出勝負的那一包）的新出招／防守結果 → 演出與閘門 */
+  function applyCombat(prevBossHp) {
+    const act = S.lastAction, df = S.lastDefense, ended = S.status === 'finished'
+    const newAct = act && act.seq > lastActionSeq, newDef = df && df.seq > lastDefenseSeq
+    const mine = newAct && act.uid === myUid
+    // 我的 QTE 還開著，但伺服器已代打、換階段或分出勝負
+    if (qteActive && (mine || ended || S.phase !== 'player_turn')) {
+      qteActive = null; hideQteUi()
+      if (!mine) director.abortOwn()
+    }
+    if (defSession && (ended || S.phase === 'player_turn')) { defSession = null; hideQteUi() }
+    if (shownBossHp === null) shownBossHp = prevBossHp
+    if (newDef) {
+      lastDefenseSeq = df.seq
+      if (df.counterTriggered) director.startCounter()
+      else if (df.damageTaken > 0) setCallout('受到 ' + df.damageTaken + ' 傷害！' + (ended ? '' : '輪到我方回合'), 'dim')
+    }
+    if (newAct) {
+      lastActionSeq = act.seq
+      if (mine) {
+        castInFlight = false; focusAlloc = 0
+        const me = getMe()
+        if (me && me.focus < (CARD_MAP[selectedCard] || CARDS[0]).cost) selectedCard = 'steady'
+      }
+      resolving = true; resolveStart = director.clock.vis; resolveAct = act; resolveFlipIdx = -1; resolveClashed = false
+      resolveCine = director.enabled
+      director.action(act, seatOf(act.uid), mine)
+    }
+    if (!director.pendingImpact()) shownBossHp = null
+    if (ended) {
+      castInFlight = false; director.clearGate(); clearTimeout(gateTimer)
+      if (!resultHold) {
+        const least = director.enabled ? 700 : 0
+        resultHold = { until: nowMs() + least }
+        resultTimer = setTimeout(releaseResult, director.enabled ? 4600 : 0)
+      }
+    } else if (S.phase === 'boss_turn' && S.bossPattern && !defSession && defendedTurn !== S.turnNo && getMe() && !(S.defendedUids && S.defendedUids.includes(myUid))) {
+      if (director.gateKey() !== S.turnNo) {
+        director.armGate(S.turnNo, nowMs())
+        clearTimeout(gateTimer); gateTimer = setTimeout(pollDefenseGate, director.enabled ? BossCine.T.DEFENSE_CAP + 20 : 0)
+      }
+    } else director.clearGate()
+  }
   function applyState(s) {
     if (!s) return
     const prevStatus = S ? S.status : null
+    const prevBossHp = S ? S.boss.hp : null
     S = s; ensureJoin()
-    if (S.status === 'playing') {
-      if (prevStatus !== 'playing') {
-        resolving = false; resolveAct = null; focusAlloc = 0; selectedCard = 'steady'
-        qteActive = null; defSession = null; castInFlight = false
-        lastActionSeq = S.actionSeq || 0
-        lastDefenseSeq = S.defenseSeq || 0
-        const qw = $('boss-qte-wrap'), db = $('boss-defend-bar')
-        if (qw) qw.className = 'boss-qte-wrap'
-        if (db) db.className = 'boss-defend-bar'
-        setCallout('霸王自深淵現身！從容選牌後按出擊', 'gold')
-      } else {
-        if (S.lastAction && S.lastAction.seq > lastActionSeq) {
-          lastActionSeq = S.lastAction.seq
-          castInFlight = false
-          if (S.lastAction.uid === myUid) {
-            focusAlloc = 0
-            const me = getMe()
-            if (me && me.focus < (CARD_MAP[selectedCard] || CARDS[0]).cost) selectedCard = 'steady'
-          }
-          resolving = true; resolveStart = performance.now(); resolveAct = S.lastAction; resolveFlipIdx = -1; resolveClashed = false
-          if (stage3d) stage3d.onAction(S.lastAction)
-        }
-        if (S.lastDefense && S.lastDefense.seq > lastDefenseSeq) {
-          lastDefenseSeq = S.lastDefense.seq
-          if (!S.lastDefense.counterTriggered && S.lastDefense.damageTaken > 0) {
-            setCallout('受到 ' + S.lastDefense.damageTaken + ' 傷害！輪到我方回合', 'dim')
-          }
-        }
-        if (S.phase === 'boss_turn' && S.bossPattern && !defSession && !(S.defendedUids && S.defendedUids.includes(myUid))) {
-          startBossDefenseSession(S.bossPattern)
-        }
-        if (S.phase === 'player_turn' && defSession) {
-          defSession = null
-          const qw = $('boss-qte-wrap'), db = $('boss-defend-bar')
-          if (qw) qw.className = 'boss-qte-wrap'
-          if (db) db.className = 'boss-defend-bar'
-        }
-      }
-    } else {
-      resolving = false; resolveAct = null; castInFlight = false; qteActive = null; defSession = null
-      const qw = $('boss-qte-wrap'), db = $('boss-defend-bar')
-      if (qw) qw.className = 'boss-qte-wrap'
-      if (db) db.className = 'boss-defend-bar'
-      if (S.status === 'finished' && prevStatus === 'playing') { if (S.winner === 'village') sfx.win(); else sfx.lose() }
+    if (S.status === 'playing' && prevStatus !== 'playing') {
+      cancelCinematics()
+      focusAlloc = 0; selectedCard = 'steady'
+      lastActionSeq = S.actionSeq || 0
+      lastDefenseSeq = S.defenseSeq || 0
+      setCallout('霸王自深淵現身！從容選牌後按出擊', 'gold')
+      if (S.phase === 'boss_turn') { director.armGate(S.turnNo, nowMs()); gateTimer = setTimeout(pollDefenseGate, 50) }
+    } else if (S.status === 'playing' || (S.status === 'finished' && prevStatus === 'playing')) {
+      applyCombat(prevBossHp)
+    } else if (S.status === 'lobby' || prevStatus !== 'finished') {
+      cancelCinematics()
     }
     clampFocusAlloc(); renderHud()
     if (stage3d) stage3d.onState(S)
@@ -591,7 +688,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     g.fillStyle = botBar; g.fillRect(28, 522, 456, 170)
     g.strokeStyle = card.color; g.lineWidth = 3; g.strokeRect(28, 522, 456, 170)
     g.fillStyle = '#ffd8a8'; g.font = 'bold 38px sans-serif'; g.textAlign = 'center'
-    g.fillText(card.slots + '格 · ' + (card.cooldownMs / 1000).toFixed(1) + 's CD', 256, 588)
+    g.fillText(card.slots + '格 · 命中' + Math.round(card.accuracy * 100) + '%', 256, 588)
     g.fillStyle = '#f8fafc'; g.font = 'bold 36px sans-serif'; g.fillText(card.short, 256, 646)
     return c
   }
@@ -810,31 +907,25 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     function attachAnimRig(root, animations) {
       if (!animations || !animations.length || !THREE.AnimationMixer) return null
       const mixer = new THREE.AnimationMixer(root)
-      const actions = {}
+      const actions = {}, weights = {}
       for (const clip of animations) {
         const act = mixer.clipAction(clip)
-        actions[clip.name] = act
+        act.play(); act.setEffectiveWeight(clip.name === 'Idle' ? 1 : 0)
+        // 除了 Idle，其餘 clip 都由演出時間軸直接指定時間（命中幀才能對準判定）
+        if (clip.name !== 'Idle') act.paused = true
+        actions[clip.name] = act; weights[clip.name] = clip.name === 'Idle' ? 1 : 0
       }
-      const idle = actions.Idle || null
-      if (idle) { idle.setLoop(THREE.LoopRepeat, Infinity); idle.play() }
-      let cur = idle
-      mixer.addEventListener('finished', () => {
-        if (idle && cur && cur !== idle) {
-          cur.fadeOut(0.18)
-          idle.reset().fadeIn(0.18).play()
-          cur = idle
-        }
-      })
       mixers.push(mixer)
+      let want = 'Idle', wantSnap = false
       return {
-        playOnce(name) {
-          const next = actions[name]
-          if (!next) return
-          if (cur && cur !== next) cur.fadeOut(0.1)
-          next.reset().setLoop(THREE.LoopOnce, 1)
-          next.clampWhenFinished = false
-          next.fadeIn(0.08).play()
-          cur = next
+        drive(name, time, snap) {
+          want = name && actions[name] ? name : 'Idle'; wantSnap = !!snap
+          if (want !== 'Idle') actions[want].time = time
+        },
+        /** 權重用真實時間收斂，頓幀當下也會貼到命中姿勢 */
+        blend(realDt) {
+          const k = wantSnap ? 1 : 1 - Math.exp(-realDt * 20)
+          for (const n in actions) { weights[n] += ((n === want ? 1 : 0) - weights[n]) * k; actions[n].setEffectiveWeight(weights[n]) }
         },
       }
     }
@@ -888,17 +979,18 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     for (let i = 0; i < 4; i++) {
       const g = new THREE.Group()
       const sh = new THREE.Mesh(shadowGeo, shadowMat); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; g.add(sh)
-      g.userData.home = V_SPOTS[i]
       g.position.set(V_SPOTS[i].x, 0.35, V_SPOTS[i].z)
-      g.rotation.y = Math.PI + (V_SPOTS[i].x > 0 ? 0.14 : -0.14)
+      const yaw = Math.PI + (V_SPOTS[i].x > 0 ? 0.14 : -0.14)
+      g.rotation.order = 'YXZ'; g.rotation.y = yaw
       stageRig.add(g)
-      const vEntry = { group: g, phase: i * 1.1, anim: null }
+      const vEntry = { group: g, phase: i * 1.1, anim: null, home: V_SPOTS[i], yaw, shadow: sh, skinned: null }
       villagers.push(vEntry)
       loadGlb(HERO_FILES[i]).then((res) => {
         if (!res || !res.scene) return
         const heroWrap = normalizeGlb(res.scene, 2.05)
         g.add(heroWrap)
         vEntry.anim = attachAnimRig(res.scene, res.animations)
+        cine.addHero(i)
       })
     }
 
@@ -928,10 +1020,8 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     shieldRing.visible = false; bossGroup.add(shieldRing)
     stageRig.add(bossGroup)
 
-    const shockRing = new THREE.Mesh(new THREE.RingGeometry(0.85, 1.5, 32), new THREE.MeshBasicMaterial({ color: 0xff6b57, transparent: true, opacity: 0, side: THREE.DoubleSide }))
-    shockRing.rotation.x = -Math.PI / 2; shockRing.position.set(0, 0.42, -2.0); stageRig.add(shockRing)
-
-    // 3D 水晶擲骰槽＋赤道光環
+    // 3D 水晶擲骰槽＋赤道光環（掛在鏡頭上：運鏡、傾斜時仍固定在畫面下緣，不擋英雄與霸王）
+    const diceRig = new THREE.Group(); camera.add(diceRig)
     const MAX_SLOTS = 4, tokens = []
     const tkGeo = new THREE.OctahedronGeometry(0.34, 0), ringGeo = new THREE.TorusGeometry(0.48, 0.035, 6, 20)
     for (let i = 0; i < MAX_SLOTS; i++) {
@@ -939,27 +1029,13 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       const mesh = new THREE.Mesh(tkGeo, mat)
       const haloMat = new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0 })
       const halo = new THREE.Mesh(ringGeo, haloMat); halo.rotation.x = Math.PI / 2; mesh.add(halo)
-      mesh.visible = false; mesh.position.set(0, 3.0, -0.4); stageRig.add(mesh); tokens.push({ mesh, mat, haloMat })
+      mesh.visible = false; diceRig.add(mesh); tokens.push({ mesh, mat, haloMat })
     }
 
-    // 粒子
-    const P_N = 96, pGeo = new THREE.BufferGeometry()
-    const pPos = new Float32Array(P_N * 3), pVel = new Float32Array(P_N * 3), pLife = new Float32Array(P_N)
-    for (let i = 0; i < P_N; i++) pPos[i * 3 + 1] = -50
-    pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3))
-    const pMat = new THREE.PointsMaterial({ color: 0xffd166, size: 0.22, transparent: true, opacity: 0.92 })
-    stageRig.add(new THREE.Points(pGeo, pMat))
-    function burst(x, y, z, color, count) {
-      let n = 0
-      for (let i = 0; i < P_N && n < (count || 24); i++) {
-        if (pLife[i] > 0) continue
-        pLife[i] = 0.5 + Math.random() * 0.45
-        pPos[i * 3] = x + (Math.random() - 0.5) * 2.2; pPos[i * 3 + 1] = y + (Math.random() - 0.5) * 0.8; pPos[i * 3 + 2] = z + (Math.random() - 0.5) * 1.6
-        pVel[i * 3] = (Math.random() - 0.5) * 4.4; pVel[i * 3 + 1] = 2.0 + Math.random() * 3.0; pVel[i * 3 + 2] = (Math.random() - 0.5) * 2.6
-        n++
-      }
-      if (color) pMat.color.set(color); pGeo.attributes.position.needsUpdate = true
-    }
+    const cine = BossCine.createStage(THREE, {
+      scene, camera, stageRig, heroes: villagers, bossGroup, renderer,
+      getBossAnim: () => bossAnim, mySeat: () => seatOf(myUid), reduced: reducedMotion,
+    })
 
     // ── 獨立 cardScene：真・GLSL 內部視差景深盒卡牌＋實體 3D CC0 GLB 聖物 ──
     const cardHand = new THREE.Group(); cardScene.add(cardHand)
@@ -1066,14 +1142,24 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null
     if (ro) ro.observe(stageEl); else window.addEventListener('resize', resize)
 
-    let rafId = 0, lastT = performance.now()
+    let rafId = 0, lastT = nowMs(), baseCamZ = 8.4
+    const baseCam = { pos: new THREE.Vector3(), look: new THREE.Vector3(0, 3.85, -6.2), fov: CAM_FOV }
     const chargeEl = $('boss-charge-fill')
     const qteWrapEl = $('boss-qte-wrap'), qteRingEl = $('boss-qte-ring'), qteLblEl = $('boss-qte-lbl')
     function frame() {
       rafId = requestAnimationFrame(frame)
-      const now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now
-      const t = now / 1000, reduced = prefersReducedMotion()
-      for (let mi = 0; mi < mixers.length; mi++) mixers[mi].update(dt)
+      if (manualNow === null) { step(performance.now()); draw() }
+    }
+    function step(now) {
+      const realDt = Math.min(100, Math.max(0, now - lastT)); lastT = now
+      // 進攻 QTE 期間衝刺跟著真實時間走，光環縮到底的瞬間就是揮擊接觸點
+      if (qteActive) director.syncOwn(now - qteActive.startedAt)
+      director.step(realDt)
+      pollDefenseGate()
+      if (resultHold && now >= resultHold.until && !director.busy() && (S.winner !== 'village' || cine.sunk())) releaseResult()
+      // rdt：判定回饋與手牌 UI；dt／t：會被頓幀與慢動作影響的畫面時間
+      const rdt = Math.min(0.05, realDt / 1000), dt = Math.min(0.05, director.clock.dVis / 1000)
+      const t = director.clock.vis / 1000, reduced = reducedMotion()
 
       for (let i = 0; i < EMBER_N; i++) {
         ePos[i * 3 + 1] += dt * (0.48 + (i % 5) * 0.1)
@@ -1094,8 +1180,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
         if (el >= QTE_DURATION_MS) finishAttackQte('miss')
       }
 
-      // ── 33 號遠征隊式：霸王連擊前搖與格擋／閃避紅圈 ──
-      let bossRear = 0
+      // ── 33 號遠征隊式：霸王連擊前搖與格擋／閃避紅圈（只看真實時間；揮擊姿勢與斬波由 cine 依同一個 lead 推算）──
       if (defSession && !defSession.sent) {
         const el = now - defSession.startedAt
         const hits = defSession.pat.hitOffsetsMs
@@ -1105,8 +1190,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
           const lead = hits[i] - el
           if (lead <= 560 && lead >= -165) {
             activeIdx = i
-            if (!defSession.warned[i]) { defSession.warned[i] = true; sfx.windup(); if (bossAnim) bossAnim.playOnce('Windup') }
-            bossRear = lead > 0 ? -0.55 * (1 - lead / 560) : 1.15
+            if (!defSession.warned[i]) { defSession.warned[i] = true; sfx.windup() }
             const ratio = clamp(0.44 + (lead / 560) * 0.62, 0.34, 1.1)
             if (qteWrapEl) qteWrapEl.className = 'boss-qte-wrap boss show'
             if (qteRingEl) qteRingEl.style.transform = 'scale(' + ratio.toFixed(3) + ')'
@@ -1114,10 +1198,10 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
             break
           }
           if (lead < -165) {
-            defSession.results[i] = 'hit'
+            defSession.results[i] = 'hit'; defSession.resolvedLead[i] = lead
             defSession.hitsTaken++
-            sfx.slam(); slamWave = 1.0; bossLunge = 1.2; spPitch.vel += 0.5; spDolly.vel -= 3.2
-            burst(0, 0.9, -2.0, 0xff6b57, 36)
+            sfx.slam(); spPitch.vel += 0.5; spDolly.vel -= 3.2
+            cine.onHit()
             flashQuality('💥 命中受擊', 'boss-q-miss')
             renderHitPips()
           }
@@ -1132,27 +1216,27 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       }
 
       if (resolving && resolveAct) {
-        const el = (now - resolveStart) / 1000
-        if (el < 0.3) {
+        const el = (director.clock.vis - resolveStart) / 1000
+        if (el < 0.3 && !resolveCine) {
           flyingCard.visible = true; const p = el / 0.3
           flyingCard.position.set(0, 1.0 + Math.sin(p * Math.PI) * 2.2 + p * 1.4, 4.4 - p * 6.8)
           flyingCard.rotation.set(p * Math.PI * 2, p * Math.PI * 1.4, 0)
         } else { flyingCard.visible = false }
         const roll = resolveAct.roll
         if (roll && roll.slots) {
-          const n = roll.slots.length, flipIdx = Math.floor((el - 0.24) / 0.14)
+          const n = roll.slots.length, flip0 = resolveCine ? 0.08 : 0.24, flipStep = resolveCine ? 0.09 : 0.14, flipIdx = Math.floor((el - flip0) / flipStep)
           if (flipIdx >= 0 && flipIdx < n && flipIdx > resolveFlipIdx) {
             resolveFlipIdx = flipIdx; const out = roll.slots[flipIdx]
-            if (out === 'focus') { sfx.flipFocus(); spDolly.vel += 1.3; burst(0, 3.0, -0.4, 0xffe066, 12) }
-            else if (out === 'hit') { sfx.flipHit(); spDolly.vel += 0.75 }
+            if (out === 'focus') { sfx.flipFocus() }
+            else if (out === 'hit') { sfx.flipHit() }
             else { sfx.flipMiss() }
           }
           for (let i = 0; i < MAX_SLOTS; i++) {
             const tk = tokens[i]
             if (i >= n) { tk.mesh.visible = false; continue }
             tk.mesh.visible = true
-            tk.mesh.position.set((i - (n - 1) * 0.5) * 0.95, 3.0 + Math.sin(el * 6 + i) * 0.08, -0.4)
-            const flipAt = 0.24 + i * 0.14
+            tk.mesh.position.set((i - (n - 1) * 0.5) * 0.95, Math.sin(el * 6 + i) * 0.05, 0)
+            const flipAt = flip0 + i * flipStep
             if (el < flipAt) {
               tk.mat.color.setHex(0x6c7f99); tk.mat.emissive.setHex(0x162235); tk.mat.emissiveIntensity = 0.35
               tk.haloMat.opacity = 0; tk.mesh.rotation.y = el * 12 + i; tk.mesh.scale.setScalar(0.85)
@@ -1166,61 +1250,59 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
             }
           }
         }
-        if (el >= 0.78 && !resolveClashed) {
+        if (el >= (resolveCine ? 0.52 : 0.78) && !resolveClashed) {
           resolveClashed = true
-          sfx.clash(); villageLunge = 1.0; spDolly.vel += 1.85
-          burst(0, 3.8, -3.6, resolveAct.shieldBroken ? 0x7fd4ff : 0xffd166, 30)
           const msg = resolveAct.shieldBroken ? '破盾 -' + Math.round(resolveAct.damage)
             : (resolveAct.guarded ? '🛡️ 結界展開'
             : (resolveAct.rallied ? '🔥 戰吼鼓舞'
-            : (resolveAct.staggered ? '打斷 -' + Math.round(resolveAct.damage)
-            : '-' + Math.round(resolveAct.damage))))
+            : (resolveAct.damage > 0 ? '-' + Math.round(resolveAct.damage) : '未造成傷害')))
           flashQuality(msg, resolveAct.guarded ? 'boss-q-good' : 'boss-q-perfect')
         }
         if (el >= 1.15) { resolving = false; resolveAct = null; for (const tk of tokens) tk.mesh.visible = false }
       } else { flyingCard.visible = false; for (const tk of tokens) tk.mesh.visible = false }
 
-      villageLunge *= Math.exp(-dt * 4.8); heroDodgeX *= Math.exp(-dt * 5.2); bossLunge *= Math.exp(-dt * 4.2); slamWave *= Math.exp(-dt * 2.6); guardFlash *= Math.exp(-dt * 3.5)
-
+      guardFlash *= Math.exp(-dt * 3.5)
       const seatCount = S ? Math.max(1, S.seatOrder.length) : 2
-      for (let i = 0; i < villagers.length; i++) {
-        const v = villagers[i]; v.group.visible = i < seatCount; const h = v.group.userData.home
-        v.group.position.set(h.x + heroDodgeX, 0.35 + Math.sin(t * 2.8 + v.phase) * 0.04, h.z - villageLunge * 0.75)
-      }
+      for (let i = 0; i < villagers.length; i++) villagers[i].group.visible = i < seatCount
       const guardActive = !!(S && S.partyGuardTurns > 0)
       guardDome.visible = guardActive || guardFlash > 0.04
       guardDomeMat.opacity = guardActive ? (0.24 + Math.sin(t * 6) * 0.06 + guardFlash * 0.45) : guardFlash * 0.5
 
-      bossGroup.position.set(0, -5.2 + Math.sin(t * 1.55) * 0.22, -5.8 + bossLunge * 1.2 + bossRear)
-      bossGroup.rotation.x = 0.12 + bossRear * 0.12 + bossLunge * 0.16
-      bossGlowLight.intensity = (isRaged ? 5.2 : 4.2) + Math.abs(bossRear) * 2.0 + Math.sin(t * 2.4) * 0.45
+      const ds = defSession && !defSession.sent ? defSession : null
+      cine.update({
+        dDir: director.clock.dDir, dVis: director.clock.dVis, realDt, director, reduced,
+        def: ds ? { id: ds.pat.id, hits: ds.pat.hitOffsetsMs, results: ds.results, at: ds.resolvedLead } : null,
+        defElapsed: ds ? now - ds.startedAt : 0,
+        defending: !!(S && S.status === 'playing' && S.phase === 'boss_turn' && !director.busy()),
+        narrow: camera.aspect < 1.05,
+        won: !!(S && S.status === 'finished' && S.winner === 'village' && director.settled()),
+      })
+      for (const v of villagers) if (v.anim) v.anim.blend(rdt)
+      if (bossAnim) bossAnim.blend(rdt)
+      for (let mi = 0; mi < mixers.length; mi++) mixers[mi].update(dt)
+      bossGlowLight.intensity = (isRaged ? 5.2 : 4.2) + Math.abs(cine.rear || 0) * 2.0 + Math.sin(t * 2.4) * 0.45
       const intent = S ? S.boss.nextIntent : 'strike'
       shieldRing.visible = !!(S && (S.boss.shieldActive || intent === 'shield'))
       shieldRing.rotation.y = t * 0.9
-      shockRing.scale.setScalar(1 + (1 - slamWave) * 5.2); shockRing.material.opacity = slamWave * 0.78
-
-      for (let i = 0; i < P_N; i++) {
-        if (pLife[i] <= 0) continue
-        pLife[i] -= dt
-        pPos[i * 3] += pVel[i * 3] * dt; pPos[i * 3 + 1] += pVel[i * 3 + 1] * dt; pPos[i * 3 + 2] += pVel[i * 3 + 2] * dt
-        pVel[i * 3 + 1] -= 4.2 * dt
-        if (pLife[i] <= 0 || pPos[i * 3 + 1] < 0.05) { pLife[i] = 0; pPos[i * 3 + 1] = -50 }
-      }
-      pGeo.attributes.position.needsUpdate = true
 
       // 強化 pseudo-3d-camera-craft 錨點軌道呼吸與雙向反向視差
       stepSpring(spYaw, dt); stepSpring(spPitch, dt); stepSpring(spRoll, dt); stepSpring(spDolly, dt)
-      const oYaw = reduced ? 0 : Math.sin(t * 0.78) * 0.04 + Math.sin(t * 0.34) * 0.02 + ptrX * 0.085 + spYaw.pos
-      const oPitch = reduced ? 0 : Math.cos(t * 0.62) * 0.02 - ptrY * 0.048 + spPitch.pos
-      const oRoll = reduced ? 0 : Math.sin(t * 0.49 + 0.7) * 0.009 + spRoll.pos
+      const sway = reduced ? 0 : cine.sway
+      const oYaw = sway * (Math.sin(t * 0.78) * 0.04 + Math.sin(t * 0.34) * 0.02 + ptrX * 0.085 + spYaw.pos)
+      const oPitch = sway * (Math.cos(t * 0.62) * 0.02 - ptrY * 0.048 + spPitch.pos)
+      const oRoll = sway * (Math.sin(t * 0.49 + 0.7) * 0.009 + spRoll.pos)
       stageRig.rotation.set(oPitch, oYaw, oRoll)
       envGroup.position.set(-oYaw * 4.0, oPitch * 2.0, 0)
-      camera.position.z += ((8.4 - spDolly.pos * 0.45) - camera.position.z) * Math.min(1, dt * 7)
-      camera.lookAt(0, 3.85, -6.2)
+      baseCamZ += ((8.4 - spDolly.pos * 0.45) - baseCamZ) * Math.min(1, dt * 7)
+      baseCam.pos.set(0, 2.05, baseCamZ)
+      cine.camera(baseCam)
+      // 骰槽固定在畫面下緣：依當下 FOV 與寬高比換算，隨鏡頭縮放大小不變
+      const dz = 1.6, halfH = Math.tan(camera.fov * Math.PI / 360) * dz, ds1 = halfH * Math.min(0.2, 0.2 * camera.aspect / 1.2)
+      diceRig.position.set(0, -halfH * 0.66, -dz); diceRig.scale.setScalar(ds1)
 
       // 緊湊疊扇＋單卡浮起放大＋GLSL 內部視差更新
       const mid = (cardMeshes.length - 1) * 0.5, me = getMe()
-      const hideCards = !!(S && S.status === 'playing' && (S.phase === 'boss_turn' || qteActive))
+      const hideCards = !!(S && (S.status === 'finished' || (S.status === 'playing' && (S.phase === 'boss_turn' || qteActive || director.counter() || director.own()))))
       const activeFocusId = hoveredCardId || selectedCard
       for (const cm of cardMeshes) {
         const offset = cm.idx - mid
@@ -1228,9 +1310,9 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
         const isFocusCard = !hideCards && activeFocusId === cm.card.id
         const afford = !S || S.status !== 'playing' || !me || me.focus >= cm.card.cost
         const tx = offset * handLayout.spread
-        const ty = hideCards ? -2.2 : (isFocusCard ? 0.78 : -0.18 - Math.abs(offset) * 0.08)
+        const ty = hideCards ? -3.2 : (isFocusCard ? 0.78 : -0.18 - Math.abs(offset) * 0.08)
         const tz = (isFocusCard ? 1.15 : cm.idx * 0.045) - Math.abs(offset) * 0.04
-        const k = Math.min(1, dt * 11)
+        const k = Math.min(1, rdt * 11)
         cm.mesh.position.x += (tx - cm.mesh.position.x) * k
         cm.mesh.position.y += (ty - cm.mesh.position.y) * k
         cm.mesh.position.z += (tz - cm.mesh.position.z) * k
@@ -1269,8 +1351,11 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       }
 
       if (S && S.status === 'playing') renderActionBar()
+    }
+    function draw() {
       renderer.clear()
       renderer.render(scene, camera)
+      cine.renderOverlay()
       renderer.clearDepth()
       renderer.render(cardScene, cardCamera)
     }
@@ -1278,31 +1363,12 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     rafId = requestAnimationFrame(frame)
     return {
       onState() {},
-      onAction(act) {
-        spDolly.vel += 1.4
-        const clip = act && act.roll && (act.roll.card === 'guard' || act.roll.card === 'rally') ? 'Cast' : 'Attack'
-        const idx = act && S && S.seatOrder ? Math.max(0, S.seatOrder.indexOf(act.uid)) : 0
-        if (villagers[idx] && villagers[idx].anim) villagers[idx].anim.playOnce(clip)
-        if (bossAnim) setTimeout(() => { if (bossAnim) bossAnim.playOnce('Hit') }, 480)
-      },
-      onParryFx() {
-        spDolly.vel += 1.5; burst(0, 1.5, 1.3, 0xffe066, 26)
-        if (bossAnim) bossAnim.playOnce('Strike')
-        for (const v of villagers) if (v.group.visible && v.anim) v.anim.playOnce('Parry')
-      },
-      onHitFx() {
-        spPitch.vel += 0.5; spDolly.vel -= 3.2; burst(0, 0.9, -2.0, 0xff6b57, 36)
-        if (bossAnim) bossAnim.playOnce('Strike')
-        for (const v of villagers) if (v.group.visible && v.anim) v.anim.playOnce('Hit')
-      },
-      onCounterFx() {
-        spDolly.vel += 3.2; burst(0, 4.2, -3.4, 0xffe066, 52)
-        if (bossAnim) bossAnim.playOnce('Hit')
-        for (const v of villagers) if (v.group.visible && v.anim) v.anim.playOnce('Attack')
-      },
+      cine,
+      /** 除錯：把時鐘推進到指定時刻（16ms 一格）並重繪 */
+      debugStep(to) { while (nowMs() < to) { manualNow = Math.min(to, nowMs() + 16); step(manualNow) } draw() },
       getMixerCount() { return mixers.length },
       resize,
-      dispose() { cancelAnimationFrame(rafId); if (ro) ro.disconnect(); stageEl.classList.remove('boss-3d-on'); renderer.dispose() },
+      dispose() { cancelAnimationFrame(rafId); if (ro) ro.disconnect(); stageEl.classList.remove('boss-3d-on'); director.enabled = false; renderer.dispose() },
     }
   }
 
@@ -1344,6 +1410,8 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       if (e.code === 'Space' || e.code === 'KeyJ') { e.preventDefault(); triggerDefenseInput('parry'); return }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyD' || e.code === 'KeyK') { e.preventDefault(); triggerDefenseInput('dodge'); return }
     }
+    // 演出中按格擋鍵不該捲動頁面
+    if (e.code === 'Space' && S && S.status === 'playing') e.preventDefault()
     if (qteActive && (e.code === 'Space' || e.code === 'Enter')) { e.preventDefault(); triggerAttackQteInput(); return }
     if (/^Digit[1-5]$/.test(e.code)) { const idx = Number(e.code.slice(5)) - 1; if (CARDS[idx]) selectCard(CARDS[idx].id, false) }
     else if (e.code === 'ArrowUp' || e.code === 'ArrowRight' || e.key === '+' || e.key === '=') changeFocus(1)
@@ -1384,6 +1452,22 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
 
   window.__BOSS_ON_STATE__ = (s) => applyState(s)
   window.__BOSS_DEBUG__ = () => ({ S, myUid, selectedCard, focusAlloc, phase: S ? S.phase : null, qteActive: !!qteActive, defending: !!defSession, resolving, cardCount: CARDS.length, assetsLoaded, assetsTotal, riggedMixers: stage3d && stage3d.getMixerCount ? stage3d.getMixerCount() : 0 })
+  // 逐格除錯（localStorage.bossCineDebug = '1' 才開）：hold() 凍結 → advance(ms) 前進 → resume()
+  let cineDebug = false
+  try { cineDebug = localStorage.getItem('bossCineDebug') === '1' } catch {}
+  if (cineDebug) window.__BOSS_CINE__ = {
+    director,
+    hold() { if (manualNow === null) manualNow = performance.now() },
+    advance(ms) { if (stage3d && manualNow !== null) stage3d.debugStep(manualNow + ms) },
+    resume() {
+      if (manualNow === null) return
+      const shift = performance.now() - manualNow
+      if (qteActive) qteActive.startedAt += shift
+      if (defSession) { defSession.startedAt += shift; defSession.lastInputAt += shift }
+      manualNow = null
+    },
+    info() { return { counter: director.counter(), perfs: director.perfs().map((p) => ({ hero: p.hero, own: p.own, cam: p.cam, t: p.t, impactT: p.impactT, grade: p.grade, style: p.style })), gate: director.gateKey(), def: defSession ? { el: nowMs() - defSession.startedAt, hits: defSession.pat.hitOffsetsMs, results: defSession.results } : null, resultHold: !!resultHold, shownBossHp } },
+  }
   if (api.onWsMessage) api.onWsMessage((msg) => {
     if (msg && msg.type === 'tugboss' && msg.tugBoss) {
       if (msg.serverNow) serverOffsetMs = msg.serverNow - Date.now()
@@ -1393,6 +1477,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
   const readState = () => (api.getState ? (api.getState() || {}).tugBoss : null) || null
   applyState(readState())
   stage3d = await buildThree()
+  if (stage3d) { director.enabled = true; stage3d.cine.warm() }
   if (!stage3d) { ctx2d = build2d(); if (!ctx2d) { api.toast('Boss 舞台初始化失敗'); return } }
   applyState(readState())
   if (api.post) api.post('tugboss/join').then((d) => { if (d && d.state && d.state.tugBoss) applyState(d.state.tugBoss) }).catch(() => {})

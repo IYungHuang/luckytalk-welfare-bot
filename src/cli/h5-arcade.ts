@@ -1760,7 +1760,7 @@ const ARCADE_HTML = `<!doctype html>
   .boss-hit-pip.dodge{background:#4dabf7;border-color:#d0ebff;color:#082032;box-shadow:0 0 10px rgba(77,171,247,.75)}
   .boss-hit-pip.hit{background:#ff5252;border-color:#ffc9c9;color:#fff;box-shadow:0 0 10px rgba(255,82,82,.85)}
   .boss-defend-btns{display:flex;gap:10px;align-items:center}
-  .boss-def-btn{padding:8px 18px;border-radius:999px;font-size:13px;font-weight:900;cursor:pointer;border:1.5px solid rgba(255,255,255,.35);color:#fff;backdrop-filter:blur(6px);transition:transform .07s,filter .1s}
+  .boss-def-btn{white-space:nowrap;padding:8px 18px;border-radius:999px;font-size:13px;font-weight:900;cursor:pointer;border:1.5px solid rgba(255,255,255,.35);color:#fff;backdrop-filter:blur(6px);transition:transform .07s,filter .1s}
   .boss-def-btn:active{transform:scale(.94)}
   .boss-def-btn.parry{background:linear-gradient(180deg,#f59f00,#d9480f);border-color:#ffe066;box-shadow:0 4px 16px rgba(245,159,0,.48)}
   .boss-def-btn.dodge{background:linear-gradient(180deg,#1c7ed6,#1864ab);border-color:#a5d8ff;box-shadow:0 4px 16px rgba(28,126,214,.42)}
@@ -1799,7 +1799,7 @@ const ARCADE_HTML = `<!doctype html>
   .boss-result{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(8,5,12,.74);z-index:20;backdrop-filter:blur(3px)}
   .boss-result.hidden{display:none}
   .boss-res-card{background:linear-gradient(180deg,#171022,#0c0814);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:18px 22px;max-width:360px;width:86%;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.6)}
-  .boss-res-title{font-size:20px;font-weight:900;margin-bottom:6px}
+  .boss-res-title{color:#ffe9b0;font-size:20px;font-weight:900;margin-bottom:6px}
   .boss-res-score{font-size:14px;font-weight:800;color:#ffd166;margin-bottom:8px}
   .boss-res-row{font-size:12.5px;color:#c9d4e0;padding:2px 0}
   .boss-res-actions{display:flex;gap:8px;justify-content:center;margin-top:12px}
