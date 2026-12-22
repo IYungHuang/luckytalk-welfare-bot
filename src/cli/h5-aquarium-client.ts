@@ -4018,6 +4018,8 @@ const AQUARIUM_BODY_JS = String.raw`
     if (hallBar) hallBar.classList.toggle('hidden', viewMode !== 'hall')
     if (tankBar) tankBar.classList.toggle('hidden', viewMode !== 'tank')
     if (backBtn) backBtn.classList.toggle('hidden', viewMode !== 'tank')
+    const exitBtn = $('aq-hall-exit-btn')
+    if (exitBtn) exitBtn.classList.toggle('hidden', viewMode !== 'hall')
     if (wrap) wrap.classList.toggle('aq-readonly', viewMode === 'tank' && viewingReadOnly)
     if (viewMode === 'hall' && drawer) drawer.classList.add('hidden')
     if (hallCtrl) hallCtrl.setLabelsVisible(viewMode === 'hall')

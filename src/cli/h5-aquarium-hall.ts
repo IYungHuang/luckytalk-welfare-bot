@@ -5695,7 +5695,7 @@ export const AQUARIUM_HALL_JS = String.raw`
       if (!r) {
         const av = createMuseumAvatar(msg.name || '群友', false, guestRole(msg.uid))
         hallScene.add(av.group)
-        r = { uid: msg.uid, av, x: msg.x || 0, z: msg.z || 6, tx: msg.x || 0, tz: msg.z || 6, rot: msg.rot || 0, lastAt: performance.now(), walkPhase: 0 }
+        r = { uid: msg.uid, seed: uidHash(msg.uid), av, x: msg.x || 0, z: msg.z || 6, tx: msg.x || 0, tz: msg.z || 6, rot: msg.rot || 0, lastAt: performance.now(), walkPhase: 0 }
         remotePlayers.set(msg.uid, r)
       }
       r.tx = Number(msg.x) || 0
@@ -5745,36 +5745,34 @@ export const AQUARIUM_HALL_JS = String.raw`
         stuckTime: 0,
       })
     }
+    // 目的地要離所有人（含玩家、群友與別人的目的地）夠遠，沿途也盡量不穿過人
     function pickSafeNpcTarget(n) {
-      let bestAng = n.ang + n.dir * 0.65
-      let bestRad = 6.2
-      for (let t = 0; t < 8; t++) {
-        const candAng = n.ang + n.dir * (0.45 + Math.random() * 0.75)
-        const candRad = 5.25 + Math.random() * 2.15
+      const people = [pState, ...remotePlayers.values(), ...hallNpcs].filter((o) => o !== n)
+      let best = -1e3
+      for (let t = 0; t < 16; t++) {
+        const dir = t % 2 === 0 ? n.dir : -n.dir
+        const sweep = 0.45 + Math.random() * 0.85
+        const candAng = n.ang + dir * sweep
+        const candRad = 5.25 + Math.random() * 2.65
         const tx = Math.cos(candAng) * candRad
         const tz = Math.sin(candAng) * candRad
         const s = clampHallPos(tx, tz)
         if (Math.hypot(s.x - tx, s.z - tz) >= 0.06) continue
-        let clearNpc = true
-        for (let j = 0; j < hallNpcs.length; j++) {
-          const other = hallNpcs[j]
-          if (other === n) continue
-          if (Math.hypot(other.x - tx, other.z - tz) < 0.75) {
-            clearNpc = false
-            break
-          }
+        let clear = 2.2
+        let score = dir === n.dir ? 0.25 : 0
+        for (const o of people) {
+          clear = Math.min(clear, Math.hypot(o.x - tx, o.z - tz))
+          if (o.targetAng !== undefined) clear = Math.min(clear, Math.hypot(Math.cos(o.targetAng) * o.targetRad - tx, Math.sin(o.targetAng) * o.targetRad - tz))
+          const ahead = wrapAngleDelta(Math.atan2(o.z, o.x) - n.ang) * dir
+          if (ahead > 0 && ahead < sweep && Math.abs(Math.hypot(o.x, o.z) - candRad) < 1.2) score -= 0.8
         }
-        if (clearNpc) {
+        score += clear
+        if (score > best) {
+          best = score
           n.targetAng = candAng
           n.targetRad = candRad
-          n.stuckTime = 0
-          return
         }
-        bestAng = candAng
-        bestRad = candRad
       }
-      n.targetAng = bestAng
-      n.targetRad = bestRad
       n.stuckTime = 0
     }
 
@@ -6000,16 +5998,18 @@ export const AQUARIUM_HALL_JS = String.raw`
 
     function syncInspectButtons() {
       if (typeof document === 'undefined') return
-      const jellyBtn = document.getElementById('aq-hall-jelly-btn')
-      const ringBtn = document.getElementById('aq-hall-ring-btn')
-      if (jellyBtn) {
-        jellyBtn.textContent = jellyInspectMode ? '← 退出水母牆' : '🪼 觀賞水母牆'
-        jellyBtn.classList.toggle('pri', jellyInspectMode)
+      const show = (id, on, icon, label) => {
+        const btn = document.getElementById(id)
+        if (!btn) return
+        btn.classList.toggle('on', on)
+        btn.setAttribute('aria-pressed', String(on))
+        btn.children[0].textContent = on ? '✕' : icon
+        btn.children[1].textContent = on ? '退出' : label
       }
-      if (ringBtn) {
-        ringBtn.textContent = ringInspectMode ? '← 退出大缸' : '🔍 觀賞波塞頓大缸'
-        ringBtn.classList.toggle('pri', !jellyInspectMode)
-      }
+      show('aq-hall-jelly-btn', jellyInspectMode, '🪼', '水母牆')
+      show('aq-hall-ring-btn', ringInspectMode, '🔍', '大缸')
+      const bar = document.getElementById('aq-hall-bar')
+      if (bar) bar.classList.toggle('inspecting', jellyInspectMode || ringInspectMode)
     }
 
     function setRingInspect(on) {
@@ -7264,6 +7264,10 @@ export const AQUARIUM_HALL_JS = String.raw`
       }
 
       // 訪客角色行走動畫
+      const HALL_BODY_GAP = 0.98
+      const placeHall = (cx, cz, x, z) => clampHallPos(x, z)
+      const hallCrowd = [...hallNpcs, ...remotePlayers.values()]
+      const prevVisitorX = pState.x, prevVisitorZ = pState.z
       const ix = keys.d - keys.a
       const iz = keys.s - keys.w
       let moving = false
@@ -7281,7 +7285,7 @@ export const AQUARIUM_HALL_JS = String.raw`
       } else if (pState.target) {
         const dx = pState.target.x - pState.x, dz = pState.target.z - pState.z
         const d = Math.hypot(dx, dz)
-        if (d < 0.22) {
+        if (d < crowdReach(pState.target, hallCrowd, HALL_BODY_GAP, 0.22)) {
           pState.target = null
         } else {
           const step = Math.min(d, 4.2 * dt)
@@ -7291,8 +7295,9 @@ export const AQUARIUM_HALL_JS = String.raw`
           moving = true
         }
       }
+      if (keepPlayerApart(pState, hallCrowd, HALL_BODY_GAP, dt, placeHall, prevVisitorX, prevVisitorZ, moving) > dt * 0.3) moving = true
       visitor.position.set(pState.x, 0, pState.z)
-      visitor.rotation.y = pState.rot
+      visitor.rotation.y = turnToward(visitor.rotation.y, Math.sin(pState.rot), Math.cos(pState.rot), dt, 16)
       if (moving) {
         pState.walkPhase += dt * 11.5
       }
@@ -7464,7 +7469,8 @@ export const AQUARIUM_HALL_JS = String.raw`
       const npcCamDist = Math.hypot(npcCamX, npcCamZ)
       for (let i = 0; i < hallNpcs.length; i++) {
         const n = hallNpcs[i]
-        let nMoving = false
+        const fromX = n.x, fromZ = n.z
+        const strolling = n.pauseTimer <= 0
         if (n.pauseTimer > 0) {
           n.pauseTimer -= dt
           const lookRot = Math.atan2(-n.x, -n.z)
@@ -7504,45 +7510,35 @@ export const AQUARIUM_HALL_JS = String.raw`
                 mvZ += (oz / od) * w
               }
             }
-            for (let j = 0; j < hallNpcs.length; j++) {
-              const other = hallNpcs[j]
-              if (other === n) continue
-              const ox = n.x - other.x
-              const oz = n.z - other.z
-              const od = Math.hypot(ox, oz) || 0.01
-              if (od < 0.90) {
-                const w = ((0.90 - od) / 0.90) * 1.1
-                mvX += (ox / od) * w
-                mvZ += (oz / od) * w
-              }
-            }
             const mvLen = Math.hypot(mvX, mvZ) || 1
+            const dir = steerClear(n, mvX / mvLen, mvZ / mvLen, [pState, ...hallCrowd], 1.75)
             const step = Math.min(arcDist, 1.48 * dt)
-            const prevX = n.x
-            const prevZ = n.z
-            const safe = clampHallPos(n.x + (mvX / mvLen) * step, n.z + (mvZ / mvLen) * step)
-            const moved = Math.hypot(safe.x - prevX, safe.z - prevZ)
+            const safe = clampHallPos(n.x + dir.x * step, n.z + dir.z * step)
             n.x = safe.x
             n.z = safe.z
-            n.ang = Math.atan2(n.z, n.x)
-            if (moved > 0.002) {
-              const moveRot = Math.atan2(safe.x - prevX, safe.z - prevZ)
-              n.rot += wrapAngleDelta(moveRot - n.rot) * (1 - Math.exp(-dt * 7.0))
-              n.walkPhase += dt * 8.2
-              nMoving = true
-            }
-            if (moved < step * 0.35) {
-              n.stuckTime = (n.stuckTime || 0) + dt
-              if (n.stuckTime > 0.55) {
-                n.dir = -n.dir
-                n.pauseTimer = 1.0 + Math.random() * 1.2
-                n.stuckTime = 0
-                nMoving = false
-              }
-            } else {
-              n.stuckTime = Math.max(0, (n.stuckTime || 0) - dt * 2)
-            }
           }
+        }
+        const nHeading = strolling ? { x: Math.sin(n.rot), z: Math.cos(n.rot) } : null
+        keepApart(n, [pState], HALL_BODY_GAP + 0.10, 1.7 * dt, placeHall, nHeading)
+        keepApart(n, hallCrowd, HALL_BODY_GAP, 4 * dt, placeHall, nHeading)
+        glide(n, fromX, fromZ, 2.0, dt, placeHall)
+        holdBack(n, [pState, ...hallCrowd], HALL_BODY_GAP, fromX, fromZ)
+        const nMoved = Math.hypot(n.x - fromX, n.z - fromZ)
+        const nMoving = nMoved > 0.25 * dt
+        n.ang = Math.atan2(n.z, n.x)
+        // 以推擠後的實際位移判斷：走不動或靠著別人站太久，就換方向離開
+        const close = [pState, ...hallCrowd].find((o) => o !== n && Math.hypot(o.x - n.x, o.z - n.z) < HALL_BODY_GAP + 0.45)
+        const jammed = strolling ? nMoved < 0.6 * dt : !!close
+        n.stuckTime = jammed ? (n.stuckTime || 0) + dt : Math.max(0, (n.stuckTime || 0) - dt * 2)
+        if (n.stuckTime > (strolling ? 0.5 : 1.6)) {
+          if (close) n.dir = wrapAngleDelta(Math.atan2(close.z, close.x) - n.ang) >= 0 ? -1 : 1
+          else n.dir = -n.dir
+          n.pauseTimer = 0
+          pickSafeNpcTarget(n)
+        }
+        if (nMoving) {
+          n.rot = turnToward(n.rot, n.x - fromX, n.z - fromZ, dt)
+          n.walkPhase += dt * 8.2
         }
         applyClayGait(n.av, n.walkPhase, nMoving, dt, 0.78)
         n.bubbleTimer -= dt

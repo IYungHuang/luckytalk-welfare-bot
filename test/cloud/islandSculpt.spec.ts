@@ -9,7 +9,7 @@ const load = () =>
 	new Function(
 		'window',
 		ISLAND_SCULPT_JS +
-			'\nreturn { createClaySculptor, createCastAvatarRig, createSculptedAvatar, createSculptClayMat, updateClayLod, avatarLook, guestRole, applyClayGait, planAvatar, AVATAR_CAST, GUEST_LOOKS, CLAY_SLOTS }',
+			'\nreturn { createClaySculptor, createCastAvatarRig, createSculptedAvatar, createSculptClayMat, updateClayLod, avatarLook, guestRole, applyClayGait, keepApart, keepPlayerApart, steerClear, glide, capStep, planAvatar, AVATAR_CAST, GUEST_LOOKS, CLAY_SLOTS }',
 	)({ matchMedia: () => ({ matches: true }) })
 const {
 	createClaySculptor,
@@ -18,6 +18,11 @@ const {
 	applyClayGait,
 	avatarLook,
 	guestRole,
+	keepApart,
+	keepPlayerApart,
+	steerClear,
+	glide,
+	capStep,
 	planAvatar,
 	AVATAR_CAST,
 	GUEST_LOOKS,
@@ -163,6 +168,125 @@ describe('clay sculptor', () => {
 		expect(count()).toBe(far)
 		C.createSculptClayMat(THREE).dispose()
 		expect(freed).toBe(CLAY_SLOTS.length)
+	})
+
+	const open = (_x: number, _z: number, x: number, z: number) => ({ x, z })
+	it('walking straight at someone slides past without ever overlapping', () => {
+		for (const offset of [0, 0.05, -0.4]) {
+			const me: any = { x: offset, z: 4, rot: Math.PI }
+			const other = { x: 0, z: 0 }
+			let nearest = 9
+			for (let i = 0; i < 240; i++) {
+				const [px, pz] = [me.x, me.z]
+				me.z -= 5 / 60
+				keepPlayerApart(me, [other], 1.12, 1 / 60, open, px, pz, true)
+				nearest = Math.min(nearest, Math.hypot(me.x, me.z))
+			}
+			expect(nearest).toBeGreaterThan(1.05)
+			expect(me.z).toBeLessThan(-4)
+		}
+	})
+
+	it('people spawned on the same spot spread apart smoothly', () => {
+		const me = { x: 0, z: 0 }
+		const other = { x: 0, z: 0, seed: 2 }
+		for (let i = 0; i < 30; i++)
+			expect(keepApart(me, [other], 1.12, 0.1, open)).toBeLessThanOrEqual(0.1001)
+		expect(Math.hypot(me.x, me.z)).toBeCloseTo(1.12, 2)
+	})
+
+	it('someone standing in a narrow passage cannot trap the player', () => {
+		const me: any = { x: 0, z: 3, rot: Math.PI }
+		const corridor = (_x: number, _z: number, x: number, z: number) => ({
+			x: Math.max(-0.5, Math.min(0.5, x)),
+			z,
+		})
+		for (let i = 0; i < 480; i++) {
+			const [px, pz] = [me.x, me.z]
+			me.z -= 5 / 60
+			keepPlayerApart(me, [{ x: 0, z: 0 }], 1.12, 1 / 60, corridor, px, pz, true)
+		}
+		expect(me.z).toBeLessThan(-2)
+	})
+
+	it('pushing straight at someone in the open never eats into the spacing', () => {
+		const me: any = { x: 0, z: 3, rot: Math.PI }
+		let nearest = 9
+		for (let i = 0; i < 600; i++) {
+			const [px, pz] = [me.x, me.z]
+			// 每一步都重新對準對方，模擬玩家一直頂著人走
+			me.rot = Math.atan2(-me.x, -me.z)
+			me.x += (Math.sin(me.rot) * 5) / 60
+			me.z += (Math.cos(me.rot) * 5) / 60
+			keepPlayerApart(me, [{ x: 0, z: 0 }], 1.12, 1 / 60, open, px, pz, true)
+			nearest = Math.min(nearest, Math.hypot(me.x, me.z))
+		}
+		expect(nearest).toBeGreaterThan(1.05)
+	})
+
+	it('walking and shoving never alternate frame by frame, and never exceed the speed limit', () => {
+		// 走路往前、推擠往後輪流出現：合成後應該站定，而不是來回抖
+		const n: any = { x: 0, z: 0 }
+		let last = 0
+		let reversals = 0
+		for (let i = 0; i < 300; i++) {
+			const [fx, fz] = [n.x, n.z]
+			n.x += i % 2 ? 0.16 : -0.16
+			expect(glide(n, fx, fz, 1.9, 1 / 60, open)).toBeLessThanOrEqual(1.9001)
+			const step = n.x - fx
+			if (step * last < 0) reversals++
+			if (step) last = step
+		}
+		expect(reversals).toBeLessThan(3)
+		const p = { x: 3, z: 4 }
+		capStep(p, 0, 0, 0.1)
+		expect(Math.hypot(p.x, p.z)).toBeCloseTo(0.1, 6)
+	})
+
+	it('a stroller walks around someone standing in the way without swapping sides', () => {
+		const n: any = { x: 0, z: 4 }
+		const other = { x: 0.05, z: 0 }
+		let nearest = 9
+		const sides = new Set<number>()
+		for (let i = 0; i < 600 && n.z > -3; i++) {
+			const d = Math.hypot(n.x, n.z + 4)
+			const dir = steerClear(n, -n.x / d, (-4 - n.z) / d, [other], 2.1)
+			if (n.dodge) sides.add(n.dodge.side)
+			n.x += (dir.x * 1.35) / 60
+			n.z += (dir.z * 1.35) / 60
+			nearest = Math.min(nearest, Math.hypot(n.x - other.x, n.z - other.z))
+		}
+		expect(n.z).toBeLessThan(-2.9)
+		expect(nearest).toBeGreaterThan(1.0)
+		expect(sides.size).toBe(1)
+	})
+
+	it('pressing against a wall next to someone does not squeeze into them', () => {
+		const me: any = { x: 0.9, z: 0, rot: Math.PI }
+		const wall = (_x: number, _z: number, x: number, z: number) => ({ x, z: Math.max(0, z) })
+		for (let i = 0; i < 300; i++) {
+			const [px, pz] = [me.x, me.z]
+			me.z = Math.max(0, me.z - 5 / 60)
+			keepPlayerApart(me, [{ x: 0, z: 0 }], 1.12, 1 / 60, wall, px, pz, true)
+		}
+		expect(Math.hypot(me.x, me.z)).toBeGreaterThan(1.1)
+	})
+
+	it('scenery that shoves the player toward someone never causes an overlap', () => {
+		// 圓形障礙緊貼著站立的人，玩家從另一側擠進夾縫
+		const shove = (_x: number, _z: number, x: number, z: number) => {
+			const d = Math.hypot(x - 1.2, z)
+			return d < 0.9 ? { x: 1.2 + ((x - 1.2) / d) * 0.9, z: (z / d) * 0.9 } : { x, z }
+		}
+		const me: any = { x: 0.7, z: 3, rot: Math.PI }
+		let nearest = 9
+		for (let i = 0; i < 30; i++) {
+			const [px, pz] = [me.x, me.z]
+			Object.assign(me, shove(px, pz, me.x, me.z - 5 / 60))
+			keepPlayerApart(me, [{ x: 0, z: 0 }], 1.12, 1 / 60, shove, px, pz, true)
+			nearest = Math.min(nearest, Math.hypot(me.x, me.z))
+		}
+		expect(nearest).toBeGreaterThan(1.0)
 	})
 
 	it('both scenes use every named character by role', () => {

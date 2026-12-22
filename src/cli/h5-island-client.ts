@@ -3,6 +3,7 @@
 // 規則：禁止外部模型或點陣貼圖；String.raw 內禁止出現反引號或 dollar-brace 插值
 
 import { ISLAND_LANDMARKS_JS } from './h5-island-landmarks.js'
+import { ISLAND_SCENERY_JS } from './h5-island-scenery.js'
 import { ISLAND_SCULPT_JS } from './h5-island-sculpt.js'
 import { ISLAND_SHADERS_JS } from './h5-island-shaders.js'
 
@@ -569,6 +570,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     navyClayMat,
     burgundyClayMat,
     vertexClayMat,
+    groundClayMat,
     vertexPaperMat,
     skyUniforms,
     createShallowWaterSim,
@@ -623,6 +625,7 @@ const ISLAND_CLIENT_BODY = String.raw`
 
   // ── 核心地形：230+ 岩塊底座＋紙藝扇貝崖緣飾帶＋64 瓣苔綠草唇＋連續藤蔓與層次剪紙葉 ──
   const baseYard = createClayYard(THREE)
+  const scenery = createClayScenery(THREE)
   const paperYard = createPaperYard(THREE)
   const rockCols = ['#6b5a4e', '#56473d', '#7c695b', '#463931', '#877262']
   const rings = [
@@ -671,12 +674,12 @@ const ISLAND_CLIENT_BODY = String.raw`
     const wz = Math.sin(a) * rr
     if (isNearSkyBridgeMouth(wx, wz, 0.65)) continue
     const sc = 0.85 + hash2(i, 19) * 0.35
-    baseYard.sphere(
+    scenery.place(
+      baseYard, 'bush', i,
       [wx, 0.68 + (hash2(i, 23) - 0.5) * 0.10, wz],
-      0.68,
       turfCols[i % 3],
-      [1.18 * sc, 0.68 * sc, 1.05 * sc],
-      null,
+      [0.80 * sc, 0.46 * sc, 0.71 * sc],
+      [0, -a + hash2(i, 5) * 0.8, 0],
       0.38
     )
   }
@@ -763,7 +766,7 @@ const ISLAND_CLIENT_BODY = String.raw`
       if (pondSignedDist(px, pz) < 0.45) continue
       const sRad = 0.46 + (i % 2) * 0.1
       const sTopY = heightAt(px, pz) + 0.10
-      baseYard.cyl([px, heightAt(px, pz) + 0.03, pz], 0.42 + (i % 2) * 0.1, sRad, 0.14, 9, stoneCols[i % 3], [0, i * 1.2, 0], 0.32)
+      scenery.place(baseYard, 'slab', i, [px, heightAt(px, pz) + 0.03, pz], stoneCols[i % 3], [sRad, 0.07, sRad], [0, i * 1.2, 0], 0.32)
       steppingStones.push([px, pz, sRad, sTopY])
     }
   }
@@ -776,14 +779,14 @@ const ISLAND_CLIENT_BODY = String.raw`
     const pz = POND_Z + Math.sin(a) * (POND_R + 0.12)
     if (pondSignedDist(px, pz) < -0.02) continue
     if (Math.abs(px - POND_X) < 1.12 && (pz < POND_Z - 1.2 || pz > POND_Z + 1.2)) continue
-    baseYard.rock([px, heightAt(px, pz) + 0.08, pz], 0.36, stoneCols[i % 3], [1.15, 0.65, 0.95], [0.2, -a, 0.1], 0.38)
+    scenery.place(baseYard, 'pebble', i, [px, heightAt(px, pz) + 0.08, pz], stoneCols[i % 3], [0.41, 0.235, 0.34], [0.2, -a, 0.1], 0.38)
   }
   for (let i = 0; i < 22; i++) {
     const a = (i / 22) * Math.PI * 2
     const px = POND_B_X + Math.cos(a) * (POND_B_R + 0.12)
     const pz = POND_B_Z + Math.sin(a) * (POND_B_R + 0.12)
     if (pondSignedDist(px, pz) < -0.02) continue
-    baseYard.rock([px, heightAt(px, pz) + 0.08, pz], 0.32, stoneCols[i % 3], [1.12, 0.62, 0.92], [0.2, -a, 0.1], 0.38)
+    scenery.place(baseYard, 'pebble', i, [px, heightAt(px, pz) + 0.08, pz], stoneCols[i % 3], [0.36, 0.20, 0.295], [0.2, -a, 0.1], 0.38)
   }
   for (const [mx, mz] of [[-2.9, 5.0], [2.2, 4.1], [-4.9, -2.5], [5.3, -2.1], [-2.2, -5.4], [2.3, -5.6]]) {
     if (pondSignedDist(mx, mz) < 0.48) continue
@@ -858,7 +861,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   }
   topGrid.setAttribute('color', new THREE.BufferAttribute(tCol, 3))
   topGrid.computeVertexNormals()
-  const islandMesh = new THREE.Mesh(topGrid, vertexClayMat)
+  const islandMesh = new THREE.Mesh(topGrid, groundClayMat)
   islandMesh.receiveShadow = true
   islandMesh.castShadow = true
   scene.add(islandMesh)
@@ -923,7 +926,7 @@ const ISLAND_CLIENT_BODY = String.raw`
       const wz = sat.cz + Math.sin(a) * rr
       if (isNearSkyBridgeMouth(wx, wz, 0.65)) continue
       const sc = 0.8 + hash2(i, 19 + si) * 0.28
-      sy.sphere([wx, by - 0.24, wz], 0.58, satTurfCols[i % 3], [1.14 * sc, 0.64 * sc, 1.02 * sc], null, 0.36)
+      scenery.place(sy, 'bush', i, [wx, by - 0.24, wz], satTurfCols[i % 3], [0.66 * sc, 0.37 * sc, 0.59 * sc], [0, i * 1.7, 0], 0.36)
     }
     const baseSatMesh = new THREE.Mesh(sy.finish(), vertexClayMat)
     baseSatMesh.castShadow = true; baseSatMesh.receiveShadow = true
@@ -950,7 +953,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     }
     sg.setAttribute('color', new THREE.BufferAttribute(scArr, 3))
     sg.computeVertexNormals()
-    const topSatMesh = new THREE.Mesh(sg, vertexClayMat)
+    const topSatMesh = new THREE.Mesh(sg, groundClayMat)
     topSatMesh.position.set(sat.cx, 0, sat.cz)
     topSatMesh.receiveShadow = true; topSatMesh.castShadow = true
     archipelagoGroup.add(topSatMesh)
@@ -1238,20 +1241,15 @@ const ISLAND_CLIENT_BODY = String.raw`
   function spawnClayTree(x, z, sc, pal) {
     const g = new THREE.Group()
     g.position.set(x, heightAt(x, z) - 0.10, z)
-    const ty = createClayYard(THREE)
-    ty.lathe([0, 0, 0], [[0.24 * sc, 0], [0.16 * sc, 0.55 * sc], [0.11 * sc, 1.45 * sc], [0.06 * sc, 1.7 * sc]], 10, '#5c3e2a', null, 0.35)
-    ty.rod([0, 1.0 * sc, 0], [0.42 * sc, 1.48 * sc, 0.18 * sc], 0.065 * sc, '#5c3e2a')
-    ty.rod([0, 1.08 * sc, 0], [-0.38 * sc, 1.52 * sc, -0.15 * sc], 0.06 * sc, '#5c3e2a')
-    const trunkMesh = new THREE.Mesh(ty.finish(), vertexClayMat)
+    const shapes = scenery.tree(animatedFoliage.length, pal)
+    // 每棵轉不同角度，三款樹冠才不顯重複
+    const turn = hash2(z, x) * 6.28
+    const trunkMesh = new THREE.Mesh(shapes.trunk, vertexClayMat)
+    trunkMesh.scale.setScalar(sc); trunkMesh.rotation.y = turn
     trunkMesh.castShadow = true; g.add(trunkMesh)
     const crown = new THREE.Group(); crown.position.y = 1.65 * sc
-    const cy = createClayYard(THREE)
-    ;[
-      [0, 0.46, 0, 0.78, pal[0]], [-0.48, 0.10, 0.30, 0.56, pal[1]], [0.50, 0.12, 0.24, 0.58, pal[1]],
-      [0.06, 0.08, -0.50, 0.58, pal[2]], [-0.34, 0.58, -0.28, 0.48, pal[0]], [0.36, 0.54, -0.18, 0.46, pal[0]],
-      [0.0, 0.14, 0.52, 0.44, pal[1]],
-    ].forEach(([px, py, pz, pr, col]) => cy.rock([px * sc, py * sc, pz * sc], pr * sc, col, [1.06, 0.90, 1.06], [px, py, pz], 0.36))
-    const cMesh = new THREE.Mesh(cy.finish(), vertexClayMat)
+    const cMesh = new THREE.Mesh(shapes.crown, vertexClayMat)
+    cMesh.scale.setScalar(sc); cMesh.rotation.y = turn
     cMesh.castShadow = true; cMesh.receiveShadow = true
     crown.add(cMesh); g.add(crown); scene.add(g)
     animatedFoliage.push({ crown, phase: hash2(x, z) * 6.28, amp: 0.028 })
@@ -1361,9 +1359,21 @@ const ISLAND_CLIENT_BODY = String.raw`
     { x: POND_B_X + 2.26, z: POND_B_Z - 0.27, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
     { x: POND_X - 3.15, z: POND_Z + 2.40, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
   ]
+  // steerAround 傳入移動者本身時會記住繞行方向
   function resolveWalkStep(curX, curZ, nextX, nextZ, pad, steerAround, customMaxR) {
     const p = pad !== undefined ? pad : 0.24
     let x = nextX, z = nextZ
+    // 貼著障礙繞行的方向（順或逆時針）選定後維持到離開障礙一小段時間，免得每格重選而來回抖
+    const slipSign = (mover, dot) => {
+      const side = dot >= 0 ? 1 : -1
+      if (typeof mover !== 'object') return side
+      const now = performance.now()
+      if (!mover.slipSide || now > mover.slipUntil) mover.slipSide = side
+      mover.slipUntil = now + 350
+      return mover.slipSide
+    }
+    // 繞行障礙的側移不得超過這一步的步幅，否則慢速的人會突然衝出去
+    const slip = Math.min(0.14, Math.hypot(nextX - curX, nextZ - curZ))
     const maxR = customMaxR !== undefined ? customMaxR : (ISLAND_R - 1.15)
     const wasOnBridge = Math.abs(curX - POND_X) <= PIER_HALF_W + 0.08 && curZ >= PIER_Z_MIN - 0.16 && curZ <= PIER_Z_MAX + 0.16
     const enteringNorth = curZ <= PIER_Z_MIN + 0.12 && Math.abs(curX - POND_X) <= PIER_HALF_W + 0.16 && Math.abs(x - POND_X) <= PIER_HALF_W + 0.16 && z >= PIER_Z_MIN - 0.18
@@ -1387,9 +1397,9 @@ const ISLAND_CLIENT_BODY = String.raw`
             if (steerAround && iter === 0) {
               const tx = -dz / d, tz = dx / d
               const vx = nextX - curX, vz = nextZ - curZ
-              const sgn = vx * tx + vz * tz >= 0 ? 1 : -1
-              x += tx * sgn * 0.14
-              z += tz * sgn * 0.14
+              const sgn = slipSign(steerAround, vx * tx + vz * tz)
+              x += tx * sgn * slip
+              z += tz * sgn * slip
             }
           }
         }
@@ -1429,9 +1439,9 @@ const ISLAND_CLIENT_BODY = String.raw`
           if (steerAround && iter === 0) {
             const tx = -gz / gl, tz = gx / gl
             const vx = nextX - curX, vz = nextZ - curZ
-            const sgn = vx * tx + vz * tz >= 0 ? 1 : -1
-            x += tx * sgn * 0.15
-            z += tz * sgn * 0.15
+            const sgn = slipSign(steerAround, vx * tx + vz * tz)
+            x += tx * sgn * slip
+            z += tz * sgn * slip
           }
         }
       }
@@ -1487,9 +1497,9 @@ const ISLAND_CLIENT_BODY = String.raw`
               if (steerAround && iter === 0) {
                 const tx = -dz / d, tz = dx / d
                 const vx = nextX - curX, vz = nextZ - curZ
-                const sgn = vx * tx + vz * tz >= 0 ? 1 : -1
-                x += tx * sgn * 0.12
-                z += tz * sgn * 0.12
+                const sgn = slipSign(steerAround, vx * tx + vz * tz)
+                x += tx * sgn * slip
+                z += tz * sgn * slip
                 dx = x - targetSat.cx; dz = z - targetSat.cz
                 d = Math.hypot(dx, dz) || 1
                 x = targetSat.cx + (dx / d) * satLim
@@ -1501,9 +1511,9 @@ const ISLAND_CLIENT_BODY = String.raw`
               if (steerAround && iter === 0) {
                 const tx = -z / mainLim, tz = x / mainLim
                 const vx = nextX - curX, vz = nextZ - curZ
-                const sgn = vx * tx + vz * tz >= 0 ? 1 : -1
-                x += tx * sgn * 0.12
-                z += tz * sgn * 0.12
+                const sgn = slipSign(steerAround, vx * tx + vz * tz)
+                x += tx * sgn * slip
+                z += tz * sgn * slip
                 const nr = Math.hypot(x, z) || 1
                 x = (x / nr) * mainLim
                 z = (z / nr) * mainLim
@@ -2573,6 +2583,8 @@ const ISLAND_CLIENT_BODY = String.raw`
       }
       if (!clear) continue
       if (Math.hypot(tx - POND_X, tz - POND_Z) < POND_BLOCK_R + 0.55) continue
+      // 不挑玩家身邊休息，免得一直貼著站
+      if (Math.hypot(tx - pState.x, tz - pState.z) < 2.4) continue
       for (let j = 0; j < npcs.length; j++) {
         if (j === npcIdx) continue
         if (Math.hypot(tx - npcs[j].x, tz - npcs[j].z) < 3.0 || Math.hypot(tx - npcs[j].tx, tz - npcs[j].tz) < 3.0) {
@@ -2969,6 +2981,11 @@ const ISLAND_CLIENT_BODY = String.raw`
   }
 
   const remoteAvatars = new Map()
+  // 身體含手臂寬約 1.1；橋面窄，縮小間距才錯得過身
+  const BODY_GAP = 1.12, BODY_GAP_PIER = 0.62
+  const bodyGapAt = (x, z) => Math.abs(x - POND_X) <= PIER_HALF_W + 0.1 && z >= PIER_Z_MIN - 0.2 && z <= PIER_Z_MAX + 0.2 ? BODY_GAP_PIER : BODY_GAP
+  const placeWalker = (cx, cz, x, z) => resolveWalkStep(cx, cz, x, z, 0.24, false)
+  const remoteBodies = () => [...remoteAvatars.values()].map((r) => ({ x: r.av.group.position.x, z: r.av.group.position.z, seed: r.seed }))
   if (api.onWsMessage) {
     api.onWsMessage((msg) => {
       if (!msg || msg.type !== 'island' || !msg.uid) return
@@ -2978,7 +2995,8 @@ const ISLAND_CLIENT_BODY = String.raw`
       if (!r) {
         const av = createClayAvatar(String(msg.name || '群友'), false, guestRole(msg.uid))
         scene.add(av.group)
-        r = { av, tx: Number(msg.x) || 0, tz: Number(msg.z) || 0, rot: Number(msg.rot) || 0, walkPhase: 0, lastSeen: Date.now() }
+        av.group.position.set(Number(msg.x) || 0, 0, Number(msg.z) || 0)
+        r = { av, seed: uidHash(msg.uid), tx: Number(msg.x) || 0, tz: Number(msg.z) || 0, rot: Number(msg.rot) || 0, walkPhase: 0, lastSeen: Date.now() }
         remoteAvatars.set(msg.uid, r)
       }
       r.tx = Number(msg.x) || 0
@@ -4561,6 +4579,7 @@ const ISLAND_CLIENT_BODY = String.raw`
 
     // 玩家移動、跳躍擠壓與腳步塵煙
     const prevPlayerX = pState.x, prevPlayerZ = pState.z
+    const crowd = [...npcs, ...remoteBodies()]
     let moving = false
     const ix = fishCam.active ? 0 : (keys.d - keys.a), iz = fishCam.active ? 0 : (keys.s - keys.w)
     if (ix !== 0 || iz !== 0) {
@@ -4583,7 +4602,7 @@ const ISLAND_CLIENT_BODY = String.raw`
         catchCritter(cc)
       } else {
         const step = Math.min(d, 5.2 * dt)
-        const safe = resolveWalkStep(pState.x, pState.z, pState.x + (dx / d) * step, pState.z + (dz / d) * step, 0.24, true)
+        const safe = resolveWalkStep(pState.x, pState.z, pState.x + (dx / d) * step, pState.z + (dz / d) * step, 0.24, pState)
         pState.x = safe.x; pState.z = safe.z
         pState.rot = Math.atan2(dx, dz)
         moving = true
@@ -4591,7 +4610,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     } else if (pState.via || pState.target) {
       const dest = pState.via || pState.target
       const dx = dest.x - pState.x, dz = dest.z - pState.z, d = Math.hypot(dx, dz)
-      const reachR = pState.via ? 0.22 : 0.34
+      const reachR = pState.via ? 0.22 : crowdReach(dest, crowd, bodyGapAt(dest.x, dest.z), 0.34)
       if (d < reachR) {
         if (pState.via) {
           pState.via = (pState.waypoints && pState.waypoints.length) ? pState.waypoints.shift() : null
@@ -4610,16 +4629,21 @@ const ISLAND_CLIENT_BODY = String.raw`
       } else {
         const step = Math.min(d, 5.4 * dt)
         const nx = pState.x + (dx / d) * step, nz = pState.z + (dz / d) * step
-        const safe = resolveWalkStep(pState.x, pState.z, nx, nz, 0.24, true)
+        const safe = resolveWalkStep(pState.x, pState.z, nx, nz, 0.24, pState)
         const moved = Math.hypot(safe.x - pState.x, safe.z - pState.z)
         pState.x = safe.x; pState.z = safe.z
         pState.rot = Math.atan2(dx, dz)
         const minProgress = Math.min(0.0015, step * 0.08)
-        if (moved <= minProgress) {
+        // 卡在兩個障礙的夾角會被輪流彈開，看似有移動其實沒靠近：太久沒進展就停下
+        if (pState.legDest !== dest || d < pState.legBest - 0.05) { pState.legDest = dest; pState.legBest = d; pState.legT = 0 }
+        pState.legT += dt
+        if (pState.legT > 0.5 && d < 1.6 || pState.legT > 1.5) {
+          pState.via = null; pState.waypoints = []; pState.target = null; pState.stuckT = 0
+        } else if (moved <= minProgress) {
           pState.stuckT = (pState.stuckT || 0) + dt
           if (pState.stuckT > 0.04) {
             const tx = -dz / d, tz = dx / d
-            const alt = resolveWalkStep(pState.x, pState.z, pState.x + (dx / d) * step * 0.6 + tx * step * 0.8, pState.z + (dz / d) * step * 0.6 + tz * step * 0.8, 0.24, true)
+            const alt = resolveWalkStep(pState.x, pState.z, pState.x + (dx / d) * step * 0.6 + tx * step * 0.8, pState.z + (dz / d) * step * 0.6 + tz * step * 0.8, 0.24, pState)
             if (Math.hypot(alt.x - pState.x, alt.z - pState.z) > minProgress) {
               pState.x = alt.x; pState.z = alt.z
             }
@@ -4631,6 +4655,11 @@ const ISLAND_CLIENT_BODY = String.raw`
           moving = true
         }
       }
+    }
+    if (!fishCam.active) {
+      const shoved = keepPlayerApart(pState, crowd, bodyGapAt(pState.x, pState.z), dt, placeWalker, prevPlayerX, prevPlayerZ, moving)
+      capStep(pState, prevPlayerX, prevPlayerZ, 5.6 * dt)
+      if (shoved > dt * 0.3) moving = true
     }
     // 玩家自行跨島行走時，鏡頭焦點柔和跟隨所在島嶼
     if (moving && typeof getRegionId === 'function' && !fishCam.active) {
@@ -4706,7 +4735,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     }
     if (player.waveTimer > 0) player.waveTimer = Math.max(0, player.waveTimer - dt)
     player.group.position.set(pState.x, pState.y, pState.z)
-    player.group.rotation.y = pState.rot
+    player.group.rotation.y = turnToward(player.group.rotation.y, Math.sin(pState.rot), Math.cos(pState.rot), dt, 16)
     applyClayGait(player, pState.walkPhase, moving, dt, 1)
     // 起跳與落地只留一點壓扁，黏土不會回彈
     const sy = 1 + (pState.squash - 1) * 0.3
@@ -5078,43 +5107,35 @@ const ISLAND_CLIENT_BODY = String.raw`
       }
     }
 
-    // NPC 與連線玩家步態動畫（含卡死脫困、彼此防推擠與避開玩家）
+    // NPC 漫步：先決定想去的位置，與推擠合成後再一起平滑
+    const friends = remoteBodies()
+    const people = [pState, ...friends, ...npcs]
     for (let idx = 0; idx < npcs.length; idx++) {
       const n = npcs[idx]
-      if (n.hopPhase > 0) n.hopPhase = Math.max(0, n.hopPhase - dt * 2.2)
-      const hopY = n.hopPhase > 0 ? Math.sin(n.hopPhase * Math.PI) * 0.22 : 0
-      let walking = false
+      n.fromX = n.x; n.fromZ = n.z
+      n.strolling = false
       if (n.wait > 0) {
-        n.wait -= dt
-      } else {
-        n.legTimer = (n.legTimer || 0) + dt
-        const dx = n.tx - n.x, dz = n.tz - n.z, d = Math.hypot(dx, dz)
-        if (d < 0.35 || n.stuckTimer > 0.55 || n.legTimer > 6.5) {
-          n.stuckTimer = 0
-          n.legTimer = 0
-          n.wait = 1.2 + Math.random() * 2.2
-          pickNpcWaypoint(idx)
-        } else {
-          const step = 1.35 * dt
-          const px = n.x, pz = n.z
-          const safe = resolveWalkStep(n.x, n.z, n.x + (dx / d) * step, n.z + (dz / d) * step, 0.24, true)
-          const moved = Math.hypot(safe.x - px, safe.z - pz)
-          n.x = safe.x; n.z = safe.z
-          n.stepDistAcc = (n.stepDistAcc || 0) + moved
-          if (n.stepDistAcc >= 0.50) {
-            n.stepDistAcc = 0
-            spawnFootprint(n.x, n.z, n.av.group.rotation.y, n.stepSide || 1, 'boot', 0.94)
-            n.stepSide = -(n.stepSide || 1)
-          }
-          if (moved < 0.35 * dt) n.stuckTimer = (n.stuckTimer || 0) + dt
-          else n.stuckTimer = 0
-          n.av.group.rotation.y = Math.atan2(dx, dz)
-          walking = true
-          n.walkPhase = (n.walkPhase || idx) + dt * 9
-        }
+        // 休息時有人靠過來，待一下就自己走開
+        const near = people.some((o) => o !== n && Math.hypot(o.x - n.x, o.z - n.z) < 1.9)
+        n.wait -= near ? dt * 2 : dt
+        if (n.wait <= 0 && near) pickNpcWaypoint(idx)
+        continue
       }
-      applyClayGait(n.av, n.walkPhase || 0, walking, dt, 0.9)
-      n.av.bodyRig.position.y += hopY
+      n.legTimer = (n.legTimer || 0) + dt
+      const dx = n.tx - n.x, dz = n.tz - n.z, d = Math.hypot(dx, dz)
+      if (d < 0.35 || n.stuckTimer > 0.7 || n.legTimer > 9) {
+        // 被擋住就馬上換目的地離開，走到了才停下來休息
+        n.wait = d < 0.35 ? 1.2 + Math.random() * 2.2 : 0.3
+        n.stuckTimer = 0
+        n.legTimer = 0
+        pickNpcWaypoint(idx)
+      } else {
+        const dir = steerClear(n, dx / d, dz / d, people, 2.1)
+        const step = Math.min(d, 1.35 * dt)
+        const safe = resolveWalkStep(n.x, n.z, n.x + dir.x * step, n.z + dir.z * step, 0.24, n)
+        n.x = safe.x; n.z = safe.z
+        n.strolling = true
+      }
     }
     // NPC 彼此防擠推離（雙輪鬆弛、最小間距 1.85m）與避開玩家
     for (let pass = 0; pass < 2; pass++) {
@@ -5137,13 +5158,30 @@ const ISLAND_CLIENT_BODY = String.raw`
     }
     for (let i = 0; i < npcs.length; i++) {
       const n = npcs[i]
-      const pdx = n.x - pState.x, pdz = n.z - pState.z
-      const pd = Math.hypot(pdx, pdz)
-      if (pd < 0.90 && n.wait <= 0) {
-        const ux = pd > 0.001 ? pdx / pd : 1, uz = pd > 0.001 ? pdz / pd : 0
-        const sn = resolveWalkStep(n.x, n.z, n.x + ux * (0.90 - pd), n.z + uz * (0.90 - pd), 0.24, false)
-        n.x = sn.x; n.z = sn.z
+      const heading = n.wait > 0 ? null : { x: n.tx - n.x, z: n.tz - n.z }
+      const gap = bodyGapAt(n.x, n.z)
+      const around = [pState, ...friends]
+      // 對玩家多留一點距離，靠近時會先側身讓路
+      keepApart(n, [pState], gap + 0.12, 1.6 * dt, placeWalker, heading)
+      keepApart(n, friends, gap, 5 * dt, placeWalker, heading)
+      glide(n, n.fromX, n.fromZ, 1.9, dt, placeWalker)
+      holdBack(n, around, gap, n.fromX, n.fromZ)
+      const mx = n.x - n.fromX, mz = n.z - n.fromZ, moved = Math.hypot(mx, mz)
+      const walking = moved > 0.25 * dt
+      n.stuckTimer = n.strolling && moved < 0.45 * dt ? (n.stuckTimer || 0) + dt : 0
+      if (walking) {
+        n.walkPhase = (n.walkPhase || i) + dt * 9
+        n.av.group.rotation.y = turnToward(n.av.group.rotation.y, mx, mz, dt)
+        n.stepDistAcc = (n.stepDistAcc || 0) + moved
+        if (n.stepDistAcc >= 0.50) {
+          n.stepDistAcc = 0
+          spawnFootprint(n.x, n.z, n.av.group.rotation.y, n.stepSide || 1, 'boot', 0.94)
+          n.stepSide = -(n.stepSide || 1)
+        }
       }
+      if (n.hopPhase > 0) n.hopPhase = Math.max(0, n.hopPhase - dt * 2.2)
+      applyClayGait(n.av, n.walkPhase || 0, walking, dt, 0.9)
+      n.av.bodyRig.position.y += n.hopPhase > 0 ? Math.sin(n.hopPhase * Math.PI) * 0.22 : 0
       n.av.group.position.set(n.x, heightAt(n.x, n.z), n.z)
     }
     for (const [uid, r] of remoteAvatars) {
@@ -5580,6 +5618,7 @@ export const ISLAND_CLIENT_JS = [
 	ISLAND_CLIENT_HEAD,
 	ISLAND_SHADERS_JS,
 	ISLAND_SCULPT_JS,
+	ISLAND_SCENERY_JS,
 	ISLAND_LANDMARKS_JS,
 	ISLAND_CLIENT_BODY,
 ].join('\n')

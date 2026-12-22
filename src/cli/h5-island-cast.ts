@@ -114,11 +114,14 @@ export const ISLAND_CAST_JS = String.raw`
       ] },
   ]
   // 同一個 uid 不論何時、在哪個場景、由誰看，都是同一副模樣
-  function guestRole(uid) {
+  function uidHash(uid) {
     let h = 2166136261
     for (const ch of String(uid || '')) h = Math.imul(h ^ ch.codePointAt(0), 16777619)
     h = Math.imul(h ^ (h >>> 15), 2246822519)
-    h = (h ^ (h >>> 13)) >>> 0
+    return (h ^ (h >>> 13)) >>> 0
+  }
+  function guestRole(uid) {
+    const h = uidHash(uid)
     return 'g' + (h % GUEST_LOOKS.length) + '.' + (Math.floor(h / GUEST_LOOKS.length) % 3)
   }
   function avatarLook(role) {
@@ -714,6 +717,127 @@ export const ISLAND_CAST_JS = String.raw`
     bodyRig.scale.setScalar((look.shape && look.shape.stature) || 1)
     outer.add(bodyRig)
     return { bodyRig: outer, headRig, eyes, armL: meshes.armL, armR: meshes.armR, legL: meshes.legL, legR: meshes.legR, legRestY: 0.30, clay: { look, level, meshes, mat } }
+  }
+
+  // ── 人物不互穿（兩個場景共用）──
+  // mover 與 others 都有 x、z；每次最多移動 maxStep，place 負責避開場景障礙
+  // heading 為行進方向：被擋時順著對方身側滑過，而不是頂著走
+  function keepApart(mover, others, minD, maxStep, place, heading) {
+    const x0 = mover.x, z0 = mover.z
+    let left = maxStep
+    for (let pass = 0; pass < 2; pass++) for (const o of others) {
+      if (o === mover || left < 1e-5) continue
+      let dx = mover.x - o.x, dz = mover.z - o.z
+      const d = Math.hypot(dx, dz), need = minD - d
+      if (need < 1e-4) continue
+      // 同點出生時沒有方向可推，各自依對方的識別碼散開
+      if (d < 0.001) { dx = Math.cos(o.seed || 0); dz = Math.sin(o.seed || 0) } else { dx /= d; dz /= d }
+      const step = Math.min(need, left)
+      left -= step
+      let px = dx * step, pz = dz * step
+      if (heading) {
+        const side = (heading.x * -dz + heading.z * dx >= 0 ? 1 : -1) * step * 0.6
+        px += -dz * side; pz += dx * side
+      }
+      let p = place(mover.x, mover.z, mover.x + px, mover.z + pz)
+      let gain = Math.hypot(p.x - o.x, p.z - o.z) - d
+      // 背後是障礙物退不開：改往兩側找出路，都不行就留在原地
+      if (gain < step * 0.3) for (const side of [-1, 1]) {
+        const q = place(mover.x, mover.z, mover.x + (dx * 0.3 - dz * side) * step, mover.z + (dz * 0.3 + dx * side) * step)
+        const g = Math.hypot(q.x - o.x, q.z - o.z) - d
+        if (g > gain) { gain = g; p = q }
+      }
+      if (gain <= 0) continue
+      mover.x = p.x; mover.z = p.z
+    }
+    return Math.hypot(mover.x - x0, mover.z - z0)
+  }
+  // 場景碰撞或旁人推擠可能把人推向另一個人：已經太近時，任何一步都不准比原本更靠近
+  function holdBack(mover, others, minD, prevX, prevZ) {
+    for (const o of others) {
+      if (o === mover) continue
+      const d = Math.hypot(mover.x - o.x, mover.z - o.z)
+      if (d < minD - 0.04 && d < Math.hypot(prevX - o.x, prevZ - o.z)) { mover.x = prevX; mover.z = prevZ; return }
+    }
+  }
+  // 玩家專用：有人站在窄道裡、兩側都繞不過時，間距逐漸放寬，避免有人站著就堵死通道
+  function keepPlayerApart(me, others, minD, dt, place, prevX, prevZ, moving) {
+    const heading = moving ? { x: Math.sin(me.rot), z: Math.cos(me.rot) } : null
+    const room = minD * (1 - 0.6 * Math.max(0, Math.min(1, (me.squeezeT || 0) - 0.6)))
+    const pushed = keepApart(me, others, room, 7.5 * dt, place, heading)
+    holdBack(me, others, room, prevX, prevZ)
+    // 擠過去的途中維持放寬，離開對方身邊才恢復
+    const passing = moving && others.some((o) => Math.hypot(me.x - o.x, me.z - o.z) < minD + 0.02)
+    let stuck = passing && (me.x - prevX) * heading.x + (me.z - prevZ) * heading.z < 0.9 * dt
+    // 沒有人也走不過去（頂著牆或池邊）就不算被人堵住
+    if (stuck) {
+      const free = place(prevX, prevZ, prevX + heading.x * 4 * dt, prevZ + heading.z * 4 * dt)
+      stuck = Math.hypot(free.x - prevX, free.z - prevZ) > 2.4 * dt
+    }
+    // 對方身旁任一側站得下就該繞過去，兩側都沒路才算通道被堵
+    if (stuck) {
+      const standable = (x, z) => {
+        const q = place(x, z, x, z)
+        return Math.hypot(q.x - x, q.z - z) < 0.08 && !others.some((o) => Math.hypot(o.x - x, o.z - z) < minD * 0.9)
+      }
+      stuck = others.some((o) => {
+        const dx = o.x - me.x, dz = o.z - me.z
+        if (Math.hypot(dx, dz) > minD + 0.02 || dx * heading.x + dz * heading.z <= 0) return false
+        const sx = -heading.z * minD, sz = heading.x * minD
+        return !standable(o.x + sx, o.z + sz) && !standable(o.x - sx, o.z - sz)
+      })
+    }
+    me.squeezeT = Math.max(0, Math.min(1.6, (me.squeezeT || 0) + (stuck ? dt : passing ? 0 : -dt * 0.7)))
+    return pushed
+  }
+  // 前方有人就提早側身繞過；選定一側後維持到通過為止，免得左右猶豫。回傳單位方向
+  function steerClear(mover, dx, dz, others, radius) {
+    let near = null, best = radius
+    for (const o of others) {
+      if (o === mover) continue
+      const ox = o.x - mover.x, oz = o.z - mover.z, d = Math.hypot(ox, oz)
+      if (d < best && ox * dx + oz * dz > -0.1 * d) { best = d; near = o }
+    }
+    if (!near) { mover.dodge = null; return { x: dx, z: dz } }
+    const ox = (near.x - mover.x) / (best || 1), oz = (near.z - mover.z) / (best || 1)
+    if (!mover.dodge || mover.dodge.who !== near) mover.dodge = { who: near, side: dx * -oz + dz * ox >= 0 ? 1 : -1 }
+    const w = Math.min(1, (1 - best / radius) * 2.2), side = mover.dodge.side
+    // 愈近愈貼著對方外圍走，不再往對方方向前進
+    const into = Math.max(0, dx * ox + dz * oz) * w
+    const x = dx - ox * into - oz * side * w, z = dz - oz * into + ox * side * w
+    const l = Math.hypot(x, z) || 1
+    return { x: x / l, z: z / l }
+  }
+  // 走路、讓路、推擠先合成這一格想去的位置，再限速並平滑成連續速度；回傳實際速率
+  function glide(mover, fromX, fromZ, maxV, dt, place) {
+    let vx = (mover.x - fromX) / dt, vz = (mover.z - fromZ) / dt
+    const v = Math.hypot(vx, vz)
+    if (v > maxV) { vx *= maxV / v; vz *= maxV / v }
+    const k = 1 - Math.exp(-dt * 9)
+    mover.vx = (mover.vx || 0) + (vx - (mover.vx || 0)) * k
+    mover.vz = (mover.vz || 0) + (vz - (mover.vz || 0)) * k
+    mover.x = fromX; mover.z = fromZ
+    // 兩股力量抵銷時就站定，不原地微顫
+    if (Math.hypot(mover.vx, mover.vz) < 0.2) return 0
+    const p = place(fromX, fromZ, fromX + mover.vx * dt, fromZ + mover.vz * dt)
+    const mx = p.x - fromX, mz = p.z - fromZ, m = Math.hypot(mx, mz), lim = maxV * dt
+    const c = m > lim ? lim / m : 1
+    mover.x = fromX + mx * c; mover.z = fromZ + mz * c
+    return (m * c) / dt
+  }
+  // 繞障礙、被推開加總後仍不超過 maxV，避免瞬間衝出去
+  function capStep(mover, prevX, prevZ, maxStep) {
+    const dx = mover.x - prevX, dz = mover.z - prevZ, d = Math.hypot(dx, dz)
+    if (d > maxStep) { mover.x = prevX + (dx / d) * maxStep; mover.z = prevZ + (dz / d) * maxStep }
+  }
+  // 朝實際前進方向慢慢轉身
+  function turnToward(rot, vx, vz, dt, rate) {
+    const d = Math.atan2(vx, vz) - rot
+    return rot + Math.atan2(Math.sin(d), Math.cos(d)) * (1 - Math.exp(-dt * (rate || 7)))
+  }
+  // 目的地被人站住時，走到旁邊就算到了
+  function crowdReach(dest, others, minD, reach) {
+    return others.some((o) => Math.hypot(o.x - dest.x, o.z - dest.z) < minD) ? minD + 0.12 : reach
   }
 
   // ── 近遠切換 ──

@@ -1595,11 +1595,23 @@ const ARCADE_HTML = `<!doctype html>
   .aq-hall-label.empty { pointer-events: none; opacity: 0.62; border-style: dashed; }
   .aq-player-tag { position: absolute; top: 0; left: 0; display: none; padding: 2px 8px; border-radius: 999px; background: rgba(15,23,42,0.8); border: 1px solid rgba(255,255,255,0.28); color: #f8fafc; font-size: 11px; font-weight: 600; white-space: nowrap; pointer-events: none; }
   .aq-chat-bubble { position: absolute; top: 0; left: 0; display: none; max-width: 180px; padding: 4px 10px; border-radius: 12px; background: rgba(255,252,244,0.96); border: 1px solid rgba(180,148,88,0.65); color: #1e293b; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
-  #aq-hall-bar { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 12; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; background: rgba(36,26,18,0.84); border: 1px solid rgba(212,169,74,0.52); color: #f6ead4; font-size: 12px; max-width: calc(100% - 20px); flex-wrap: nowrap; white-space: nowrap; overflow-x: auto; }
-  #aq-hall-bar.hidden, .aq-hud-bot.hidden, #aq-back-hall-btn.hidden { display: none; }
+  /* 大廳動作：收在右緣，畫面中央與下方留給角色與場景 */
+  #aq-hall-bar { position: absolute; right: calc(10px + env(safe-area-inset-right, 0px)); top: 50%; transform: translateY(-50%); z-index: 12; display: flex; flex-direction: column; gap: 6px; }
+  .aq-act { width: 48px; height: 48px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-radius: 14px; border: 1px solid rgba(212,169,74,0.45); background: rgba(36,26,18,0.9); color: #f6ead4; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; }
+  .aq-act b { font-size: 18px; line-height: 1.15; font-weight: 400; }
+  .aq-act span { font-size: 10px; line-height: 1.2; white-space: nowrap; }
+  .aq-act:hover, .aq-act:focus-visible { background: rgba(70,50,30,0.92); border-color: rgba(253,224,71,0.8); }
+  .aq-act.on { background: #d9a441; border-color: #fde68a; color: #24180d; }
+  /* 觀賞近景時只留退出，其餘先收起 */
+  #aq-hall-bar.inspecting .aq-act:not(.on) { display: none; }
+  /* 操作說明只在進大廳時出現，數秒後淡出 */
+  #aq-hall-tip { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 11; padding: 5px 12px; border-radius: 999px; background: rgba(36,26,18,0.62); color: #f6ead4; font-size: 12px; white-space: nowrap; pointer-events: none; animation: aqTipOut 0.8s ease 6s forwards; }
+  #aq-hall-bar.hidden ~ #aq-hall-tip { display: none; }
+  @keyframes aqTipOut { to { opacity: 0; visibility: hidden; } }
+  #aq-hall-bar.hidden, .aq-hud-bot.hidden, #aq-back-hall-btn.hidden, #aq-hall-exit-btn.hidden { display: none; }
   #aq-wrap.aq-readonly .aq-owner-only { display: none; }
   @media (pointer: coarse) {
-    .aq-hud-bot .btn.sm, #aq-hall-bar .btn.sm, #aq-back-hall-btn { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+    .aq-hud-bot .btn.sm, #aq-back-hall-btn, #aq-hall-exit-btn { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
     #aq-drawer { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
   }
   /* ── 鋼鐵突擊 IRON SQUAD 樣式（桌機寬版＋手機多點觸控） ── */
@@ -2322,6 +2334,7 @@ __VEIL_SCENE_CSS__
       <div class="aq-hud-top">
         <div class="aq-pill">
           <button class="btn sm hidden" id="aq-back-hall-btn" style="padding:3px 8px;font-size:11px">← 大廳</button>
+          <button class="btn sm" id="aq-hall-exit-btn" style="padding:3px 8px;font-size:11px" title="離開水族館返回幸運島">← 返回島嶼</button>
           <span id="aq-name" style="color:#fff">🏛️ 波塞頓海神大廳</span>
           <span>⭐ <b id="aq-coins">45</b></span>
         </div>
@@ -2329,16 +2342,15 @@ __VEIL_SCENE_CSS__
           <span>💧 清澈 96%</span><span>🐋 環狀群組巨缸</span>
         </div>
       </div>
-      <div id="aq-hall-bar">
-        <span style="font-size:11px;color:#e7dac2">WASD／點擊地板走動・點大缸／水母牆觀賞</span>
-        <button class="btn sm pri" id="aq-hall-ring-btn">🔍 觀賞波塞頓大缸</button>
-        <button class="btn sm" id="aq-hall-jelly-btn">🪼 觀賞水母牆</button>
-        <button class="btn sm" id="aq-hall-feed-btn">🌾 餵食大缸</button>
-        <button class="btn sm" id="aq-hall-emote-btn">💬 打招呼</button>
-        <button class="btn sm" id="aq-hall-mine-btn">✨ 我的魚缸</button>
-        <button class="btn sm" id="aq-hall-exit-btn" title="離開水族館返回幸運島">🏝️ 返回島嶼</button>
-        <button class="btn sm" id="aq-hall-reset-btn" title="重置視角">🎯</button>
+      <div id="aq-hall-bar" role="toolbar" aria-label="大廳動作">
+        <button class="aq-act" id="aq-hall-ring-btn" title="觀賞波塞頓大缸" aria-label="觀賞波塞頓大缸"><b>🔍</b><span>大缸</span></button>
+        <button class="aq-act" id="aq-hall-jelly-btn" title="觀賞水母牆" aria-label="觀賞水母牆"><b>🪼</b><span>水母牆</span></button>
+        <button class="aq-act" id="aq-hall-feed-btn" title="餵食大缸" aria-label="餵食大缸"><b>🌾</b><span>餵食</span></button>
+        <button class="aq-act" id="aq-hall-mine-btn" title="前往我的魚缸" aria-label="前往我的魚缸"><b>🐠</b><span>我的缸</span></button>
+        <button class="aq-act" id="aq-hall-emote-btn" title="打招呼" aria-label="打招呼"><b>💬</b><span>打招呼</span></button>
+        <button class="aq-act" id="aq-hall-reset-btn" title="重置視角" aria-label="重置視角"><b>🎯</b><span>視角</span></button>
       </div>
+      <div id="aq-hall-tip">點地板走動・點大缸或水母牆可近看</div>
       <div id="aq-drawer" class="hidden">
         <div class="aq-drawer-hd">
           <button class="btn sm pri aq-dtab" data-dt="fish">🐠 魚群</button>

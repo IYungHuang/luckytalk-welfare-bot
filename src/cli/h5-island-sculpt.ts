@@ -246,12 +246,16 @@ const SCULPT_ENGINE_JS = String.raw`
     tex.needsUpdate = true
     return tex
   }
+  // 角色與島上景物共用同一張手感貼圖；dispose 只釋放顯示記憶體，再用到時會自動重傳
+  function clayTouchTexture(THREE) {
+    return clayTouchTexture.cached || (clayTouchTexture.cached = makeClayTouchTex(THREE, 512))
+  }
   // 同一場景的角色共用一份材質與貼圖
   function createSculptClayMat(THREE, opts) {
     if (createSculptClayMat.cached) return createSculptClayMat.cached
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 })
     const o = opts || {}
-    const clayTouchTex = makeClayTouchTex(THREE, 512)
+    const clayTouchTex = clayTouchTexture(THREE)
     createSculptClayMat.cached = mat
     mat.addEventListener('dispose', () => {
       clayTouchTex.dispose()
