@@ -3,17 +3,21 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { AQUARIUM_CLIENT_JS } from '../../src/cli/h5-aquarium-client.js'
 import { ISLAND_CLIENT_JS } from '../../src/cli/h5-island-client.js'
+import { ISLAND_CRITTERS_JS } from '../../src/cli/h5-island-critters.js'
 import { ISLAND_SCULPT_JS } from '../../src/cli/h5-island-sculpt.js'
 
 const load = () =>
 	new Function(
 		'window',
 		ISLAND_SCULPT_JS +
-			'\nreturn { createClaySculptor, createCastAvatarRig, createSculptedAvatar, createSculptClayMat, updateClayLod, avatarLook, guestRole, applyClayGait, updateClayLife, keepApart, keepPlayerApart, steerClear, glide, capStep, planAvatar, AVATAR_CAST, GUEST_LOOKS, CLAY_SLOTS }',
+			ISLAND_CRITTERS_JS +
+			'\nreturn { createClaySculptor, createCastAvatarRig, createClayCritters, leanCritter, createSculptedAvatar, createSculptClayMat, updateClayLod, avatarLook, guestRole, applyClayGait, updateClayLife, keepApart, keepPlayerApart, steerClear, glide, capStep, planAvatar, AVATAR_CAST, GUEST_LOOKS, CLAY_SLOTS }',
 	)({ matchMedia: () => ({ matches: true }) })
 const {
 	createClaySculptor,
 	createCastAvatarRig,
+	createClayCritters,
+	leanCritter,
 	createSculptedAvatar,
 	applyClayGait,
 	updateClayLife,
@@ -363,6 +367,45 @@ describe('clay sculptor', () => {
 		expect(toward).toBeGreaterThan(600)
 		expect(sides.size).toBe(2)
 		for (const lid of [a.lids.half, a.lids.shut]) expect(inspect(lid.geometry).open).toBe(0)
+	})
+
+	it('critters: closed clay, feet on the ground, one shape per kind, legs stay put when pecking', () => {
+		const build = createClayCritters(THREE)
+		const specs = [
+			{ kind: 'rooster', color: '#c9343b' },
+			{ kind: 'hen', color: '#c97b42' },
+			{ kind: 'chick', color: '#f5b727', accent: '#e0483e' },
+			{ kind: 'chick', color: '#ffc933', accent: '#3fa0dc' },
+			{ kind: 'egg', color: '#e5989b' },
+			{ kind: 'egg', color: '#7fb8d9' },
+		]
+		const made = specs.map((s) => build(s))
+		made.forEach((c: any, i: number) => {
+			let triangles = 0
+			c.bodyRig.traverse((o: any) => {
+				if (!o.isMesh || !o.geometry.attributes.color) return
+				const r = inspect(o.geometry)
+				expect(r.open, specs[i].kind).toBe(0)
+				expect(r.volume).toBeGreaterThan(0)
+				triangles += r.triangles
+				for (const name of ['position', 'normal', 'color'])
+					expect(o.geometry.attributes[name].array.every(Number.isFinite), name).toBe(true)
+			})
+			expect(triangles).toBeLessThan(20000)
+			c.bodyRig.updateMatrixWorld(true)
+			const low = new THREE.Box3().setFromObject(c.bodyRig, true).min.y
+			expect(Math.abs(low)).toBeLessThan(0.012)
+			if (specs[i].kind === 'egg') expect(c.shellCap.position.y).toBeCloseTo(0.46)
+			else expect(c.wingL && c.wingR).toBeTruthy()
+			// 啄食時上身往前，不可插進地面，腳留在原地
+			leanCritter(c, specs[i].kind === 'egg' ? 0.34 : 0.62)
+			c.bodyRig.updateMatrixWorld(true)
+			expect(new THREE.Box3().setFromObject(c.torso, true).min.y).toBeGreaterThan(-0.02)
+			expect(c.legL.position.y).toBeCloseTo(0.07)
+		})
+		const torsoGeo = (i: number) => made[i].torso.children[0].geometry
+		expect(torsoGeo(2).attributes.position.array).toBe(torsoGeo(3).attributes.position.array)
+		expect(torsoGeo(2).attributes.color.array).not.toEqual(torsoGeo(3).attributes.color.array)
 	})
 
 	it('player, NPCs and remote players in both scenes share the clay gait', () => {

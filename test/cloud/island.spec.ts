@@ -10,6 +10,7 @@ const ISLAND_TS_FILES = [
 	'src/cli/h5-island-sculpt.ts',
 	'src/cli/h5-island-cast.ts',
 	'src/cli/h5-island-scenery.ts',
+	'src/cli/h5-island-critters.ts',
 	'src/cli/h5-island-landmarks.ts',
 ] as const
 const ARCADE_TS_FILE = 'src/cli/h5-arcade.ts'
