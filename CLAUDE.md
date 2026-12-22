@@ -43,7 +43,7 @@ PORT=8790 pnpm h5:lab
 
 - 除非使用者指定，不用向量插畫（SVG 圖形、CSS 形狀拼畫）繪圖。2026-12-22 載入畫面曾用 SVG 分層佈景，使用者判定質感不如舊版而退回。
 - 載入畫面這類靜態美術，用遊戲本身的 3D 場景離線算圖，材質與光線才會和進場後一致。
-- 島嶼與水族館的載入圖層在 `assets/veil/`。`h5-island-cast.ts` 的角色造型改了要重拍：`scripts/render-veil-plates.js` → `scripts/encode-veil-plates.sh`，再把回傳的位置更新到 `h5-veil-scenes.ts`。
+- 島嶼與水族館的載入圖層在 `assets/veil/`。`h5-island-cast.ts` 的角色造型改了要重拍：`scripts/render-veil-plates.js` → `scripts/encode-veil-plates.sh`，再把回傳的位置更新到 `h5-veil-scenes.ts`。進度條（托板、泥條、小雞、小魚）由 `scripts/render-veil-bar.js` 拍攝，轉檔方式相同。
 - 角色造型只有 `h5-island-cast.ts` 一份名冊，步態只有 `applyClayGait` 一份，兩個場景共用。黏土偶不彈跳、不拉伸。
 
 ## 持久化與部署限制

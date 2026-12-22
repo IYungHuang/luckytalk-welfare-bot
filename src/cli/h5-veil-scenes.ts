@@ -11,16 +11,16 @@ type Who = 'blue' | 'rice' | 'me' | 'orange'
 const PLATES: Record<'isl' | 'aq', Record<'wide' | 'tall', Record<Who, Rect>>> = {
 	isl: {
 		wide: {
-			blue: [0.735, 0.1528, 0.23, 0.6992],
-			rice: [0.021, 0.2664, 0.2315, 0.5904],
-			me: [0.2495, 0.2528, 0.246, 0.6192],
-			orange: [0.509, 0.2544, 0.2425, 0.624],
+			blue: [0.735, 0.1536, 0.23, 0.6976],
+			rice: [0.021, 0.2664, 0.2315, 0.5896],
+			me: [0.25, 0.2528, 0.2455, 0.6192],
+			orange: [0.51, 0.2552, 0.241, 0.6224],
 		},
 		tall: {
-			blue: [0.714, 0.318, 0.271, 0.3467],
-			rice: [0.015, 0.3773, 0.27, 0.2947],
-			me: [0.177, 0.3967, 0.363, 0.3787],
-			orange: [0.496, 0.3973, 0.357, 0.384],
+			blue: [0.714, 0.3187, 0.27, 0.346],
+			rice: [0.016, 0.3773, 0.269, 0.294],
+			me: [0.177, 0.3973, 0.363, 0.3773],
+			orange: [0.497, 0.398, 0.356, 0.3833],
 		},
 	},
 	aq: {
@@ -50,6 +50,13 @@ for (const scene of ['isl', 'aq'])
 			const name = `${scene}_${part}${suffix}`
 			assets.set(name, createStaticAsset(readPlate(name)))
 		}
+
+// 進度條：托板、泥條、帶路的偶（四格），由 scripts/render-veil-bar.js 拍攝
+for (const scene of ['isl', 'aq'])
+	for (const part of ['bar', 'bar_fill', 'bar_who']) {
+		const name = `${scene}_${part}`
+		assets.set(name, createStaticAsset(readPlate(name)))
+	}
 
 export function getVeilAsset(name: string): StaticAsset | undefined {
 	return assets.get(name)
@@ -117,10 +124,19 @@ export const VEIL_SCENE_CSS = `
   .av-island .av-crest, .aq-ld-crest { display: none; }
   .av-island .av-title, .aq-ld-title { font-size: 21px; letter-spacing: 0.1em; color: #fff4dd; text-shadow: 0 2px 14px rgba(0, 0, 0, 0.65); }
   .av-island .av-status, #aq-ld-status { font-size: 13px; color: #fff8ec; opacity: 1; text-shadow: 0 1px 8px rgba(0, 0, 0, 0.8); }
-  .av-island .av-bar, .aq-ld-bar { height: 6px; border: 0; background: rgba(255, 244, 221, 0.22); box-shadow: none; }
-  .av-island .av-fill, #aq-ld-fill { background: linear-gradient(90deg, #f0a35a, #ffe0a3); box-shadow: 0 0 14px rgba(255, 200, 120, 0.55); }
+  /* 泥條沿凹槽鋪開：fill 只改寬度，圖固定以整條托板為基準，所以是「露出」而不是拉長 */
+  .av-island .av-bar, .aq-ld-bar { height: auto; aspect-ratio: 1240 / 136; margin-top: 30px; border: 0; border-radius: 0; box-shadow: none; overflow: visible; container-type: inline-size; background: center / 100% 100% no-repeat; filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.45)); }
+  .av-island .av-fill, #aq-ld-fill { position: relative; border-radius: 0; box-shadow: none; background: 0 0 / 100cqw 100% no-repeat; }
+  .av-island .av-bar { background-image: ${url('isl_bar')}; }
+  .av-island .av-fill { background-image: ${url('isl_bar_fill')}; }
+  .aq-ld-bar { background-image: ${url('aq_bar')}; }
+  #aq-ld-fill { background-image: ${url('aq_bar_fill')}; }
+  .av-island .av-fill::after, #aq-ld-fill::after { content: ''; position: absolute; right: -27px; bottom: 46%; width: 54px; height: 54px; background: 0 0 / 400% 100% no-repeat; transform-origin: 50% 100%; animation: vbStep 0.72s steps(4, jump-none) infinite, vsPose 0.72s steps(1) infinite; }
+  .av-island .av-fill::after { background-image: ${url('isl_bar_who')}; }
+  #aq-ld-fill::after { background-image: ${url('aq_bar_who')}; bottom: 34%; animation-duration: 0.96s; }
+  @keyframes vbStep { to { background-position: 100% 0; } }
   .av-island .av-meta, #aq-ld-meta { color: #ecdcc6; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8); }
   /* 收場：鏡頭往畫面深處推進 */
   .arcade-veil.av-island.av-done, #aq-loading.aq-ld-done { transform: scale(1.12); }
-  @media (prefers-reduced-motion: reduce) { .vs-far, .vs-mid, .vs-front, .vs i { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .vs-far, .vs-mid, .vs-front, .vs i, .av-island .av-fill::after, #aq-ld-fill::after { animation: none; } }
 `
