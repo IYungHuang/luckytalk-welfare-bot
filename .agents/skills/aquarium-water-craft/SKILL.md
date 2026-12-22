@@ -49,6 +49,13 @@ Always inspect actual vertex bounds before assigning shader masks (`POSITION` ac
   - Measure `bodyLat` / `finLat` and `bodyY` / `finY` per GLB and pass `vec4(pecMin, pecMax, finYMin, finYMax)`.
   - Keep gill breathing subtle (`0.0032` in aquarium shader, `0.0055` in pond shader) and balance fin flutter frequency/amplitude cleanly with Burst-and-Glide swimming cadence.
 
+### Jellyfish wall depth and long-tentacle jellyfish (`h5-aquarium-jelly.ts`)
+- The tank is physically deep (`JWALL_R_FRONT` to `JWALL_R_BACK`); the hall wall, dado and belt ring are cut open behind it. Derive every radius from `JWALL_DEPTH` and never fake perspective by scaling an animal with its depth.
+- Colour loss comes from `JELLY_WATER_GLSL`: `jwPath` measures the sight line inside the water, `jwAbsorb` fades it to `jwColor`. Use both on anything new inside the tank, with `fog = false`.
+- Each swarm species has a far layer (decimated) and a near layer, re-sorted back to front every frame because the materials do not write depth.
+- `createJellySim` (Pacific sea nettle) is pure numbers: node chains with anisotropic water drag, bell jet and rim vortex, fixed 1/60 s substeps. `bellPoint` and `JELLY_BELL_GLSL` must stay the same shape, or the tentacles come off the rim.
+- Thin transparent ribbons need `centroid` varyings: MSAA extrapolation at their edges gives NaN, seen as black dots.
+
 ### Jellyfish (`InstancedMesh` Swarms)
 - Batch each species into **one `THREE.InstancedMesh`** (e.g., 156 jellyfish across 3 species = **3 draw calls**).
 - Bake centering offset into cloned geometry (`geo.translate(-ct.x, -ct.y, -ct.z)`).

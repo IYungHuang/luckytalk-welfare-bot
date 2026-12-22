@@ -579,6 +579,21 @@ export const AQUARIUM_HALL_JS = String.raw`
     // ── 1. 古典暖金宮殿圓廳建築（HALL_R = 15.6m, COL_R = 12.6m, 穹頂 y = 9.2..15.4m）──
     const HALL_R = 15.6
     const WALL_H = 9.2
+    // 北側 120° 落地水母缸：缸體往牆後挖深，外牆、護牆板與腰線在這段開口
+    const JWALL_THETA_START = Math.PI - Math.PI / 3
+    const JWALL_THETA_LEN = (Math.PI * 2) / 3
+    const JWALL_R_FRONT = 13.72
+    const JWALL_R_BACK = 18.3
+    const JWALL_DEPTH = JWALL_R_BACK - JWALL_R_FRONT
+    const JWALL_Y_BOT = 0.35
+    const JWALL_Y_TOP = 8.15
+    // 圓筒的一段弧；貼圖座標維持整圈時的比例
+    const arcWallGeo = (r, height, thStart, thLen, vScale) => {
+      const g = new THREE.CylinderGeometry(r, r, height, Math.max(12, Math.round((72 * thLen) / (Math.PI * 2))), 1, true, thStart, thLen)
+      const uv = g.attributes.uv
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, (thStart + uv.getX(i) * thLen) / (Math.PI * 2), uv.getY(i) * (vScale || 1))
+      return markShared(g)
+    }
     const COL_R = 12.6
     const COL_COUNT = 12
     const OCULUS_R = 3.40
@@ -643,15 +658,21 @@ export const AQUARIUM_HALL_JS = String.raw`
 
     // 外牆與 Portoro 護牆板（Dado）
     const outerWall = new THREE.Mesh(
-      markShared(new THREE.CylinderGeometry(HALL_R, HALL_R, WALL_H, 72, 1, true)),
+      arcWallGeo(HALL_R, WALL_H, JWALL_THETA_START + JWALL_THETA_LEN, Math.PI * 2 - JWALL_THETA_LEN),
       wallCarraraMat
     )
     outerWall.position.y = WALL_H * 0.5
     outerWall.receiveShadow = true
     hallScene.add(outerWall)
+    // 水母缸上方的牆楣
+    const lintelY = JWALL_Y_TOP + 0.10
+    const lintel = new THREE.Mesh(arcWallGeo(HALL_R, WALL_H - lintelY, JWALL_THETA_START, JWALL_THETA_LEN, (WALL_H - lintelY) / WALL_H), wallCarraraMat)
+    lintel.position.y = (WALL_H + lintelY) * 0.5
+    lintel.receiveShadow = true
+    hallScene.add(lintel)
 
     const dadoBand = new THREE.Mesh(
-      markShared(new THREE.CylinderGeometry(HALL_R - 0.08, HALL_R - 0.08, 2.35, 72, 1, true)),
+      arcWallGeo(HALL_R - 0.08, 2.35, JWALL_THETA_START + JWALL_THETA_LEN, Math.PI * 2 - JWALL_THETA_LEN),
       dadoPortoroMat
     )
     dadoBand.position.y = 1.175
@@ -668,10 +689,11 @@ export const AQUARIUM_HALL_JS = String.raw`
     ]
     for (let i = 0; i < beltSpecs.length; i++) {
       const bs = beltSpecs[i]
-      const ring = new THREE.Mesh(
-        markShared(new THREE.TorusGeometry(bs.r, bs.tube, 10, 72)),
-        bs.mat
-      )
+      // 腰線會橫穿水母缸，只繞其餘 240°
+      const cut = bs.y < JWALL_Y_TOP
+      const ringGeo = markShared(new THREE.TorusGeometry(bs.r, bs.tube, 10, 72, cut ? Math.PI * 2 - JWALL_THETA_LEN : Math.PI * 2))
+      if (cut) ringGeo.rotateZ(-Math.PI / 6)
+      const ring = new THREE.Mesh(ringGeo, bs.mat)
       ring.rotation.x = Math.PI * 0.5
       ring.position.y = bs.y
       hallScene.add(ring)
@@ -1074,12 +1096,6 @@ export const AQUARIUM_HALL_JS = String.raw`
     }
 
     // ── 波塞頓正後方：120°（1/3 圓牆）落地式經典冷光水母巨幕牆 ──
-    const JWALL_THETA_START = Math.PI - Math.PI / 3
-    const JWALL_THETA_LEN = (Math.PI * 2) / 3
-    const JWALL_R_FRONT = 13.72
-    const JWALL_R_BACK = 15.18
-    const JWALL_Y_BOT = 0.35
-    const JWALL_Y_TOP = 8.15
     const JWALL_H = JWALL_Y_TOP - JWALL_Y_BOT
     const JWALL_Y_MID = (JWALL_Y_BOT + JWALL_Y_TOP) * 0.5
     const jellyWallGroup = new THREE.Group()
@@ -1108,6 +1124,7 @@ export const AQUARIUM_HALL_JS = String.raw`
         'uniform float uCausticStr;',
         'uniform float uDayMix;',
         'varying vec2 vUv;',
+        JELLY_WATER_GLSL,
         'float jCaustic(vec2 p, float t) {',
         '  float w1 = sin(p.x * 1.4 + t * 0.55 + sin(p.y * 1.1 - t * 0.35));',
         '  float w2 = sin(p.x * 2.2 - t * 0.42 + cos(p.y * 1.7 + t * 0.48));',
@@ -1117,25 +1134,21 @@ export const AQUARIUM_HALL_JS = String.raw`
         'void main() {',
         '  float h = clamp(vUv.y, 0.0, 1.0);',
         '  float dm = clamp(uDayMix, 0.0, 1.0);',
-        '  vec3 deepBot = mix(vec3(0.002, 0.014, 0.068), vec3(0.005, 0.028, 0.098), dm);',
-        '  vec3 midBlue = mix(vec3(0.006, 0.056, 0.195), vec3(0.012, 0.090, 0.245), dm);',
-        '  vec3 topCyan = mix(vec3(0.020, 0.175, 0.385), vec3(0.036, 0.235, 0.445), dm);',
-        '  vec3 col = mix(deepBot, midBlue, smoothstep(0.0, 0.56, h));',
-        '  col = mix(col, topCyan, pow(h, 1.55));',
+        '  vec3 col = jwColor(h, dm);',
         '  // 多層斜射冷光水下體積光束（傾角同步 uSunDir.x）',
         '  float sunTilt = clamp(uSunDir.x * 4.2, -3.2, 3.2);',
         '  float slant = vUv.x * 18.0 + (1.0 - h) * (1.8 + sunTilt);',
         '  float cur1 = pow(0.5 + 0.5 * sin(slant * 1.05 + uTime * 0.26), 5.0);',
         '  float cur2 = pow(0.5 + 0.5 * sin(slant * 1.95 - uTime * 0.19 + 1.4), 6.0);',
         '  float cur3 = pow(0.5 + 0.5 * sin(slant * 3.10 + uTime * 0.15 + 2.8), 7.0);',
-        '  float edgeVignette = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);',
+        '  float edgeVignette = smoothstep(0.0, 0.03, vUv.x) * smoothstep(1.0, 0.97, vUv.x);',
         '  float rayFade = smoothstep(0.08, 0.96, h) * (0.45 + 0.55 * edgeVignette);',
         '  vec3 causTint = mix(vec3(0.14, 0.56, 0.88), uCausticCol, 0.45);',
         '  vec3 rayCol = mix(vec3(0.05, 0.28, 0.58), causTint * 0.72, dm) * (0.72 + 0.34 * clamp(uCausticStr, 0.2, 1.2));',
-        '  col += rayCol * (cur1 * 0.52 + cur2 * 0.34 + cur3 * 0.20) * rayFade;',
+        '  col += rayCol * (cur1 * 0.34 + cur2 * 0.22 + cur3 * 0.12) * rayFade;',
         '  // 背板細緻波動焦散紋理',
         '  float cBack = jCaustic(vec2(vUv.x * 22.0, h * 9.0), uTime * 0.85);',
-        '  col += causTint * cBack * smoothstep(0.15, 0.95, h) * 0.24 * clamp(uCausticStr, 0.35, 1.25);',
+        '  col += causTint * cBack * smoothstep(0.35, 0.98, h) * 0.07 * clamp(uCausticStr, 0.35, 1.25);',
         '  // 頂部冷光折射亮緣與底部幽藍反光',
         '  float rimGlow = exp(-pow((h - 0.985) * 13.0, 2.0));',
         '  float surfShimmer = 0.84 + 0.16 * sin(vUv.x * 38.0 + uTime * 1.65);',
@@ -1143,8 +1156,7 @@ export const AQUARIUM_HALL_JS = String.raw`
         '  float botGlow = exp(-pow((h - 0.025) * 11.0, 2.0));',
         '  col += vec3(0.03, 0.16, 0.34) * botGlow * 0.34;',
         '  col *= 0.80 + 0.20 * edgeVignette;',
-        '  float lum = mix(1.18, 0.94, dm);',
-        '  gl_FragColor = vec4(col * lum, 1.0);',
+        '  gl_FragColor = vec4(col, 1.0);',
         '}',
       ].join('\n'),
       side: THREE.BackSide,
@@ -1189,12 +1201,13 @@ export const AQUARIUM_HALL_JS = String.raw`
         uTime: sharedCaustics.uTime,
         uCausticCol: sharedCaustics.uCausticCol,
         uCausticStr: sharedCaustics.uCausticStr,
-        uDayMix: { value: 1.0 },
+        uDayMix: jellyBackMat.uniforms.uDayMix,
       },
       vertexShader: [
         'varying vec2 vUv;',
+        'varying vec3 vWp;',
         'void main() {',
-        '  vUv = uv;',
+        '  vUv = uv; vWp = (modelMatrix * vec4(position, 1.0)).xyz;',
         '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
         '}',
       ].join('\n'),
@@ -1202,8 +1215,10 @@ export const AQUARIUM_HALL_JS = String.raw`
         'uniform float uTime, uCausticStr, uDayMix;',
         'uniform vec3 uCausticCol;',
         'varying vec2 vUv;',
+        'varying vec3 vWp;',
+        JELLY_WATER_GLSL,
         'void main() {',
-        '  vec2 p = vec2(vUv.x * 28.0, vUv.y * 3.8);',
+        '  vec2 p = vec2(vUv.x * 28.0, vUv.y * 11.0);',
         '  float a = sin(p.x * 1.3 + uTime * 0.85 + sin(p.y * 2.1 - uTime * 0.6));',
         '  float b = sin(p.x * 1.9 - uTime * 0.62 + cos(p.y * 2.7 + uTime * 0.72));',
         '  float c = pow(clamp(1.0 - abs(a + b) * 0.48, 0.0, 1.0), 4.5);',
@@ -1211,9 +1226,9 @@ export const AQUARIUM_HALL_JS = String.raw`
         '  vec3 baseSand = mix(vec3(0.014, 0.048, 0.115), vec3(0.025, 0.075, 0.145), vUv.y);',
         '  vec3 causTint = mix(vec3(0.14, 0.56, 0.88), uCausticCol, 0.45);',
         '  vec3 causCol = causTint * (c * 0.72 + d * 0.36) * clamp(uCausticStr, 0.35, 1.25);',
-        '  float edgeFade = smoothstep(0.0, 0.14, vUv.y) * smoothstep(1.0, 0.76, vUv.y);',
+        '  float edgeFade = smoothstep(0.0, 0.05, vUv.y);',
         '  vec3 col = baseSand + causCol * (0.45 + 0.55 * edgeFade) * mix(1.18, 0.88, clamp(uDayMix, 0.0, 1.0));',
-        '  gl_FragColor = vec4(col, 1.0);',
+        '  gl_FragColor = vec4(jwAbsorb(col * 1.5, jwPath(cameraPosition, vWp, 13.72), 0.02, clamp(uDayMix, 0.0, 1.0)), 1.0);',
         '}',
       ].join('\n'),
       side: THREE.DoubleSide,
@@ -1336,12 +1351,16 @@ export const AQUARIUM_HALL_JS = String.raw`
         'varying vec2 vUv;',
         'varying float vWave;',
         'void main() {',
-        '  float r1 = pow(0.5 + 0.5 * sin(vUv.x * 54.0 + uTime * 1.8 + vUv.y * 10.0), 4.0);',
-        '  float r2 = pow(0.5 + 0.5 * sin(vUv.x * 32.0 - uTime * 1.35 + vUv.y * 16.0), 5.0);',
+        '  // 以公尺為單位的扭曲波面，避免拉成一條條直紋',
+        '  vec2 q = vUv * vec2(34.0, 4.6);',
+        '  q += vec2(sin(q.y * 1.9 + uTime * 0.55), sin(q.x * 1.3 - uTime * 0.48)) * 0.55;',
+        '  q += vec2(sin(q.y * 3.7 - uTime * 0.80), cos(q.x * 3.1 + uTime * 0.72)) * 0.22;',
+        '  float r1 = pow(1.0 - abs(sin(q.x * 1.7 + uTime * 0.35) * 0.5 + sin(q.y * 2.3 - uTime * 0.42) * 0.5), 5.0);',
+        '  float r2 = pow(1.0 - abs(sin((q.x + q.y) * 2.6 - uTime * 0.50)), 4.0) * 0.6;',
         '  // 對齊左(0.17)、中(0.50)、右(0.83)三座高速噴發泡泡柱的破水毛細漣漪中心',
-        '  float b1 = sin(length((vUv - vec2(0.17, 0.82)) * vec2(14.0, 4.0)) * 9.0 - uTime * 5.0) * 0.5 + 0.5;',
-        '  float b2 = sin(length((vUv - vec2(0.50, 0.82)) * vec2(14.0, 4.0)) * 10.0 - uTime * 4.6 + 1.7) * 0.5 + 0.5;',
-        '  float b3 = sin(length((vUv - vec2(0.83, 0.82)) * vec2(14.0, 4.0)) * 9.5 - uTime * 5.2 + 3.1) * 0.5 + 0.5;',
+        '  float b1 = sin(length((vUv - vec2(0.17, 0.62)) * vec2(34.0, 4.6)) * 9.0 - uTime * 5.0) * 0.5 + 0.5;',
+        '  float b2 = sin(length((vUv - vec2(0.50, 0.62)) * vec2(34.0, 4.6)) * 10.0 - uTime * 4.6 + 1.7) * 0.5 + 0.5;',
+        '  float b3 = sin(length((vUv - vec2(0.83, 0.62)) * vec2(34.0, 4.6)) * 9.5 - uTime * 5.2 + 3.1) * 0.5 + 0.5;',
         '  float bubRip = pow(max(b1 * 0.55, max(b2 * 0.58, b3 * 0.55)), 2.8) * 0.55;',
         '  vec3 hiCol = mix(vec3(0.68, 0.94, 1.0), uCausticCol, 0.35);',
         '  vec3 col = mix(vec3(0.08, 0.42, 0.68), hiCol, clamp(r1 * 0.55 + r2 * 0.40 + bubRip, 0.0, 1.0));',
@@ -1418,6 +1437,22 @@ export const AQUARIUM_HALL_JS = String.raw`
       }
     }
 
+    // 缸兩端的內壁：直接是該高度的水色，看起來像水繼續延伸
+    const jEndMat = new THREE.ShaderMaterial({
+      uniforms: { uDayMix: jellyBackMat.uniforms.uDayMix },
+      vertexShader: 'varying float vH;\nvoid main() { vH = uv.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: 'uniform float uDayMix;\nvarying float vH;\n' + JELLY_WATER_GLSL + '\nvoid main() { gl_FragColor = vec4(jwColor(vH, clamp(uDayMix, 0.0, 1.0)) + vec3(0.006, 0.034, 0.066) * vH, 1.0); }',
+      side: THREE.DoubleSide,
+    })
+    const jEndGeo = markShared(new THREE.PlaneGeometry(JWALL_DEPTH - 0.04, JWALL_H))
+    for (const side of [0, 1]) {
+      const th = JWALL_THETA_START + side * JWALL_THETA_LEN, off = (side ? -1 : 1) * 0.13, rm = (JWALL_R_FRONT + JWALL_R_BACK) * 0.5 + 0.02
+      const end = new THREE.Mesh(jEndGeo, jEndMat)
+      end.position.set(Math.sin(th) * rm + Math.cos(th) * off, JWALL_Y_MID, Math.cos(th) * rm - Math.sin(th) * off)
+      end.rotation.y = th + Math.PI * 0.5
+      jellyWallGroup.add(end)
+    }
+
     // 落地式超白彎曲觀賞玻璃（Fresnel 邊緣冷青折射＋緩慢滑動反光高光）
     const jGlassMat = new THREE.ShaderMaterial({
       uniforms: { uTime: { value: 0 } },
@@ -1488,7 +1523,7 @@ export const AQUARIUM_HALL_JS = String.raw`
         '  float s = vUv.x * 16.0 + (1.0 - h) * (1.7 + sunTilt);',
         '  float r1 = pow(0.5 + 0.5 * sin(s * 1.10 + uTime * 0.24), 5.0);',
         '  float r2 = pow(0.5 + 0.5 * sin(s * 2.15 - uTime * 0.18 + 1.9), 6.0);',
-        '  float edgeX = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);',
+        '  float edgeX = smoothstep(0.0, 0.05, vUv.x) * smoothstep(1.0, 0.95, vUv.x);',
         '  float vFade = smoothstep(0.04, 0.42, h) * smoothstep(1.0, 0.82, h);',
         '  vec3 col = mix(vec3(0.04, 0.26, 0.52), uCausticCol, 0.35);',
         '  float haze = 0.038 * (1.0 - h * 0.45);',
@@ -1503,18 +1538,18 @@ export const AQUARIUM_HALL_JS = String.raw`
       side: THREE.BackSide,
     })
     const jVolDeepMesh = new THREE.Mesh(
-      markShared(new THREE.CylinderGeometry(14.82, 14.82, JWALL_H, 48, 1, true, JWALL_THETA_START, JWALL_THETA_LEN)),
+      markShared(new THREE.CylinderGeometry(JWALL_R_FRONT + JWALL_DEPTH * 0.72, JWALL_R_FRONT + JWALL_DEPTH * 0.72, JWALL_H, 48, 1, true, JWALL_THETA_START, JWALL_THETA_LEN)),
       jVolLayerMat
     )
     jVolDeepMesh.position.y = JWALL_Y_MID
     jVolDeepMesh.renderOrder = 1
     jellyWallGroup.add(jVolDeepMesh)
     const jVolMidMesh = new THREE.Mesh(
-      markShared(new THREE.CylinderGeometry(14.32, 14.32, JWALL_H, 48, 1, true, JWALL_THETA_START, JWALL_THETA_LEN)),
+      markShared(new THREE.CylinderGeometry(JWALL_R_FRONT + JWALL_DEPTH * 0.36, JWALL_R_FRONT + JWALL_DEPTH * 0.36, JWALL_H, 48, 1, true, JWALL_THETA_START, JWALL_THETA_LEN)),
       jVolLayerMat
     )
     jVolMidMesh.position.y = JWALL_Y_MID
-    jVolMidMesh.renderOrder = 3
+    jVolMidMesh.renderOrder = 2.5
     jellyWallGroup.add(jVolMidMesh)
 
     // 雙層微小氣泡簾幕（360 顆：前景視差柔焦氣泡＋中前層結晶氣泡＋底層霧化氣泡簾，單一 Draw Call）
@@ -1591,11 +1626,11 @@ export const AQUARIUM_HALL_JS = String.raw`
     jellyWallGroup.add(jbPts)
 
     // 深海懸浮微粒／海洋雪（180 顆：前景柔焦視差微粒＋深層星塵微粒）
-    const JWALL_SNOW_COUNT = 180
+    const JWALL_SNOW_COUNT = 420
     const jsPos = new Float32Array(JWALL_SNOW_COUNT * 3)
     const jsSeed = new Float32Array(JWALL_SNOW_COUNT * 3)
     for (let i = 0; i < JWALL_SNOW_COUNT; i++) {
-      const isFg = i < 34
+      const isFg = i < 60
       const th = JWALL_THETA_START + 0.03 + Math.random() * (JWALL_THETA_LEN - 0.06)
       const rad = isFg
         ? JWALL_R_FRONT + 0.08 + Math.random() * 0.14
@@ -1626,7 +1661,7 @@ export const AQUARIUM_HALL_JS = String.raw`
         '  p.z += sin(uTime * 0.16 + aSeed.x * 0.9) * 0.12;',
         '  vec4 mv = modelViewMatrix * vec4(p, 1.0);',
         '  float depth = max(1.5, -mv.z);',
-        '  gl_PointSize = clamp((13.0 * aSeed.z * uPixelRatio) / depth, 1.0, 4.2);',
+        '  gl_PointSize = clamp((13.0 * aSeed.z * uPixelRatio) / depth, 1.0, 5.2);',
         '  vAlpha = 0.16 + 0.18 * (0.5 + 0.5 * sin(uTime * 1.4 + aSeed.x * 2.1));',
         '  gl_Position = projectionMatrix * mv;',
         '}',
@@ -1656,7 +1691,7 @@ export const AQUARIUM_HALL_JS = String.raw`
     for (let i = 0; i < JCOL_COUNT; i++) {
       const colFrac = jColFracs[i % 3]
       const th = JWALL_THETA_START + colFrac * JWALL_THETA_LEN
-      const rad = JWALL_R_BACK - 0.32 + (Math.random() - 0.5) * 0.14
+      const rad = JWALL_R_FRONT + JWALL_DEPTH * 0.62 + (Math.random() - 0.5) * 0.24
       jColPos[i * 3] = Math.sin(th) * rad
       jColPos[i * 3 + 1] = JWALL_Y_BOT + 0.05 + Math.random() * (JWALL_H - 0.12)
       jColPos[i * 3 + 2] = Math.cos(th) * rad
@@ -1716,12 +1751,13 @@ export const AQUARIUM_HALL_JS = String.raw`
       blending: THREE.AdditiveBlending,
     })
     const jColBubPts = new THREE.Points(jColGeo, jColBubMat)
-    jColBubPts.renderOrder = 4
+    jColBubPts.renderOrder = 2.4
     jellyWallGroup.add(jColBubPts)
 
     // 水母牆內的 206 隻 CC0 水母（7 個自然聚落 Smack ＋ 18 隻獨行個體；隨機 50 隻前後景深度漫遊）
     const jellyTimeUniform = { value: 0 }
     const jellyInstBatches = []
+    const JELLY_SIDE_FRAC = 0.115
     const JELLY_SPECS = []
     {
       const kinds = ['moon', 'pink', 'box']
@@ -1760,7 +1796,7 @@ export const AQUARIUM_HALL_JS = String.raw`
           const h3 = pseudo(i * 9.3 + 0.5)
           const kind = pickKind(cl.dom, k)
           const depthRover = (i * 13 + 5) % 206 < 50
-          const scMult = depthRover ? 0.96 : cl.tier === 0.0 ? 1.18 : cl.tier === 0.5 ? 0.94 : 0.58
+          const scMult = cl.tier === 0.0 ? 1.12 : cl.tier === 0.5 ? 1.0 : 0.92
           const baseSc = kind === 'moon' ? 0.24 + h3 * 0.14 : kind === 'box' ? 0.22 + h3 * 0.12 : 0.20 + h3 * 0.11
           JELLY_SPECS.push({
             kind,
@@ -1789,7 +1825,7 @@ export const AQUARIUM_HALL_JS = String.raw`
         countsLeft[kind]--
         const depthRover = (i * 13 + 5) % 206 < 50
         const tier = s % 3 === 0 ? 0.0 : s % 3 === 1 ? 0.5 : 1.0
-        const scMult = depthRover ? 0.96 : tier === 0.0 ? 1.18 : tier === 0.5 ? 0.94 : 0.58
+        const scMult = tier === 0.0 ? 1.12 : tier === 0.5 ? 1.0 : 0.92
         const baseSc = kind === 'moon' ? 0.24 + h3 * 0.14 : kind === 'box' ? 0.22 + h3 * 0.12 : 0.20 + h3 * 0.11
         JELLY_SPECS.push({
           kind,
@@ -1866,17 +1902,6 @@ export const AQUARIUM_HALL_JS = String.raw`
           const specs = JELLY_SPECS.filter((s) => s.kind === kind)
           if (!specs.length) continue
           const geo = asset.geo.clone()
-          const instData = new Float32Array(specs.length * 3)
-          for (let i = 0; i < specs.length; i++) {
-            instData[i * 3] = specs[i].ph
-            instData[i * 3 + 1] = specs[i].spd
-            instData[i * 3 + 2] = specs[i].depthTier
-          }
-          geo.setAttribute('aJellyInst', new THREE.InstancedBufferAttribute(instData, 3))
-          const dynData = new Float32Array(specs.length * 4)
-          const dynAttr = new THREE.InstancedBufferAttribute(dynData, 4)
-          dynAttr.setUsage(THREE.DynamicDrawUsage)
-          geo.setAttribute('aJellyDyn', dynAttr)
           const srcMat = Array.isArray(asset.mat) ? asset.mat[0] : asset.mat
           const mt = srcMat.clone()
           const glowTint = kind === 'pink' ? 0xf9a8d4 : kind === 'box' ? 0x67e8f9 : 0xe0f2fe
@@ -1887,6 +1912,7 @@ export const AQUARIUM_HALL_JS = String.raw`
           mt.emissive = new THREE.Color(glowTint)
           mt.emissiveIntensity = kind === 'pink' ? 0.52 : kind === 'box' ? 0.62 : 0.66
           mt.depthWrite = false
+          mt.fog = false
           const bellSpecsByKind = {
             moon: new THREE.Vector4(0.02, 0.89, 0.14, 0.72),
             pink: new THREE.Vector4(-0.02, 0.95, 0.12, 1.15),
@@ -1950,11 +1976,11 @@ export const AQUARIUM_HALL_JS = String.raw`
                 '#endif',
                 'jWp4 = modelMatrix * jWp4;',
                 'vJellyWPos = jWp4.xyz;',
-                'vJellyDepth = clamp((length(jWp4.xz) - 13.72) / 1.46, 0.0, 1.0);',
+                'vJellyDepth = clamp((jWp4.y - 0.35) / 7.8, 0.0, 1.0);',
               ].join('\n')
             )
             shader.fragmentShader =
-              'uniform float uJellyTime;\nuniform vec3 uSunDir;\nuniform vec3 uCausticCol;\nuniform float uCausticStr;\nuniform float uDayMix;\nvarying vec3 vJellyWPos;\nvarying float vJellyDepth;\nvarying float vJellyTier;\n' +
+              JELLY_WATER_GLSL + '\nuniform float uJellyTime;\nuniform vec3 uSunDir;\nuniform vec3 uCausticCol;\nuniform float uCausticStr;\nuniform float uDayMix;\nvarying vec3 vJellyWPos;\nvarying float vJellyDepth;\nvarying float vJellyTier;\n' +
               shader.fragmentShader
             shader.fragmentShader = shader.fragmentShader.replace(
               '#include <emissivemap_fragment>',
@@ -1970,36 +1996,47 @@ export const AQUARIUM_HALL_JS = String.raw`
             shader.fragmentShader = shader.fragmentShader.replace(
               '#include <dithering_fragment>',
               [
-                'float dFac = vJellyTier < 0.0 ? clamp(vJellyDepth * 1.05, 0.0, 1.0) : clamp(vJellyDepth * 0.65 + vJellyTier * 0.45, 0.0, 1.0);',
-                'float jLuma = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));',
-                'gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(jLuma), dFac * 0.45);',
-                'vec3 jFogCol = mix(vec3(0.008, 0.056, 0.195), vec3(0.018, 0.115, 0.275), clamp(uDayMix, 0.0, 1.0));',
-                'gl_FragColor.rgb = mix(gl_FragColor.rgb, jFogCol, dFac * 0.76);',
-                'gl_FragColor.a *= mix(1.0, 0.40, dFac);',
+                // 薄膠質：正對鏡頭處透、邊緣光程長而亮
+                'float jNdv = abs(dot(normalize(vViewPosition), normalize(normal)));',
+                'float jRim = pow(1.0 - clamp(jNdv, 0.0, 1.0), 1.8);',
+                'gl_FragColor.rgb *= mix(0.62, 1.30, jRim) * mix(0.72, 1.08, vJellyDepth);',
+                'gl_FragColor.a *= mix(0.52, 1.12, jRim);',
+                'gl_FragColor.rgb = jwAbsorb(gl_FragColor.rgb, jwPath(cameraPosition, vJellyWPos, 13.72), vJellyDepth, clamp(uDayMix, 0.0, 1.0));',
                 '#include <dithering_fragment>',
               ].join('\n')
             )
           }
-          mt.customProgramCacheKey = () => 'jelly_inst_bio_v7_' + kind
+          mt.customProgramCacheKey = () => 'jelly_inst_bio_v8_' + kind
           mt.needsUpdate = true
-          const im = new THREE.InstancedMesh(geo, mt, specs.length)
-          im.frustumCulled = false
-          im.renderOrder = 2
+          // 近處用原模型、遠處用減面版；每幀依距離由遠到近重排，半透明才不會前後蓋錯
+          const layers = [
+            { geo: decimateJellyGeo(THREE, asset.geo, 26), order: 2 },
+            { geo, order: 3 },
+          ].map((ly) => {
+            const inst = new THREE.InstancedBufferAttribute(new Float32Array(specs.length * 3), 3).setUsage(THREE.DynamicDrawUsage)
+            const dyn = new THREE.InstancedBufferAttribute(new Float32Array(specs.length * 4), 4).setUsage(THREE.DynamicDrawUsage)
+            ly.geo.setAttribute('aJellyInst', inst)
+            ly.geo.setAttribute('aJellyDyn', dyn)
+            const im = new THREE.InstancedMesh(ly.geo, mt, specs.length)
+            im.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
+            im.frustumCulled = false
+            im.renderOrder = ly.order
+            im.count = 0
+            jellyWallGroup.add(im)
+            return { im, inst, dyn }
+          })
           const items = []
           for (let i = 0; i < specs.length; i++) {
             const sp = specs[i]
-            const baseTh = JWALL_THETA_START + sp.frac * JWALL_THETA_LEN
-            const baseR = JWALL_R_FRONT + sp.rOff
+            // 兩端留給長觸手水母；深度依實際缸深展開
+            const baseTh = JWALL_THETA_START + (JELLY_SIDE_FRAC + sp.frac * (1 - JELLY_SIDE_FRAC * 2)) * JWALL_THETA_LEN
+            const baseR = JWALL_R_FRONT + 0.30 + ((sp.rOff - 0.22) / 1.14) * (JWALL_DEPTH - 0.75)
             const s = asset.normScale * sp.sc * 1.45
             // 初始約 35% 在拍打推進、65% 在張傘滑行休息
             const startPulse = (i * 7 + (kind === 'pink' ? 2 : kind === 'box' ? 5 : 0)) % 10 < 3.5
             const initBell = startPulse ? 0.45 : 0.0
             const initLag = startPulse ? 0.22 : 0.06
             const initVel = startPulse ? 0.16 : 0.03
-            dynData[i * 4] = initBell
-            dynData[i * 4 + 1] = initLag
-            dynData[i * 4 + 2] = Math.min(1, initVel * 2.2)
-            dynData[i * 4 + 3] = startPulse ? 0.0 : 1.0
             items.push({
               homeTh: baseTh,
               homeR: baseR,
@@ -2025,20 +2062,75 @@ export const AQUARIUM_HALL_JS = String.raw`
               depthRover: Boolean(sp.depthRover),
               roverFreq: sp.roverFreq || 0.22,
               roverPhase: sp.roverPhase || 0,
+              tier: sp.depthTier,
+              rad: sp.sc * 0.62,
+              pushR: 0,
+              mat: new Float32Array(16),
+              d2: 0,
             })
-            tmpObj.position.set(Math.sin(baseTh) * baseR, sp.y, Math.cos(baseTh) * baseR)
-            tmpObj.rotation.set(0, baseTh + Math.PI, 0)
-            tmpObj.scale.setScalar(s)
-            tmpObj.updateMatrix()
-            im.setMatrixAt(i, tmpObj.matrix)
           }
-          dynAttr.needsUpdate = true
-          im.instanceMatrix.needsUpdate = true
-          jellyWallGroup.add(im)
-          jellyInstBatches.push({ im, items, dynAttr })
+          jellyInstBatches.push({ layers, items })
         }
       } catch {}
     })()
+
+    // 最左與最右各一隻長觸手的太平洋海刺水母：放在最外側柱子與缸端之間的淨空窗
+    const jellyGiants = [0.056, 0.944].map((frac, i) => {
+      const th = JWALL_THETA_START + frac * JWALL_THETA_LEN, r = JWALL_R_FRONT + 1.45
+      const giant = createGiantJelly(THREE, {
+        x: Math.sin(th) * r, y: i ? 6.0 : 5.75, z: Math.cos(th) * r, R: i ? 0.62 : 0.68, seed: 1.3 + i * 2.6,
+        bounds: {
+          rMin: JWALL_R_FRONT + 0.14, rMax: JWALL_R_BACK - 0.20, yMin: JWALL_Y_BOT + 0.05, yMax: JWALL_Y_TOP - 0.15,
+          thMin: JWALL_THETA_START + 0.018, thMax: JWALL_THETA_START + JWALL_THETA_LEN - 0.018,
+        },
+        uTime: sharedCaustics.uTime, uDayMix: jellyBackMat.uniforms.uDayMix, uCausticCol: sharedCaustics.uCausticCol,
+        rGlass: JWALL_R_FRONT, yBot: JWALL_Y_BOT, ySpan: JWALL_H, tint: i ? 0xe87f28 : 0xf09528, dark: i ? 0x8a2a10 : 0x963610, order: 3.2,
+      })
+      jellyWallGroup.add(giant.group)
+      return giant
+    })
+    const jellySorted = []
+    const JELLY_NEAR = 48
+    const jellyFar = (a, b) => b.d2 - a.d2
+    // 鄰近個體之間保持距離（弧長、深度、高度三向），傘不會互相穿過
+    function separateJellies(dt) {
+      jellySorted.length = 0
+      for (const b of jellyInstBatches) for (const it of b.items) jellySorted.push(it)
+      const k = 1 - Math.exp(-dt * 1.6), all = jellySorted
+      for (let i = 0; i < all.length; i++) {
+        const a = all[i]
+        for (let j = i + 1; j < all.length; j++) {
+          const b = all[j], dy = (a.curY - b.curY) * 0.72, lim = (a.rad + b.rad) * 1.08
+          if (dy > lim || dy < -lim) continue
+          const dr = a.curR - b.curR
+          if (dr > lim || dr < -lim) continue
+          const rm = (a.curR + b.curR) * 0.5, dx = (a.curTh - b.curTh) * rm, d2 = dx * dx + dy * dy + dr * dr
+          if (d2 >= lim * lim) continue
+          const d = Math.sqrt(d2) || 1e-4, f = ((lim - d) / d) * 0.5 * k
+          a.curTh += (dx * f) / rm; b.curTh -= (dx * f) / rm
+          a.curY += dy * f; b.curY -= dy * f
+          a.pushR += dr * f; b.pushR -= dr * f
+        }
+      }
+    }
+    function sortJellies() {
+      if (!jellySorted.length) return
+      const cx = hallCam.position.x, cy = hallCam.position.y, cz = hallCam.position.z
+      for (const it of jellySorted) it.d2 = (it.mat[12] - cx) ** 2 + (it.mat[13] - cy) ** 2 + (it.mat[14] - cz) ** 2
+      jellySorted.sort(jellyFar)
+      const cut = jellySorted.length > JELLY_NEAR ? jellySorted[jellySorted.length - JELLY_NEAR].d2 : Infinity
+      for (const b of jellyInstBatches) {
+        b.items.sort(jellyFar)
+        for (const ly of b.layers) ly.im.count = 0
+        for (const it of b.items) {
+          const ly = b.layers[it.d2 <= cut ? 1 : 0], n = ly.im.count++
+          ly.im.instanceMatrix.array.set(it.mat, n * 16)
+          ly.inst.setXYZ(n, it.ph, it.spd, it.tier)
+          ly.dyn.setXYZW(n, it.bell, it.tailLag, Math.min(1, it.surgeVel * 2.2), it.calm)
+        }
+        for (const ly of b.layers) { ly.im.instanceMatrix.needsUpdate = true; ly.inst.needsUpdate = true; ly.dyn.needsUpdate = true }
+      }
+    }
 
     // ── 透明巴洛克玻璃採光穹頂 ＋ 360° 外部動態天空球（直透日／黃昏／夜真實天色）──
     const DOME_R_BASE = HALL_R - 0.15
@@ -6410,10 +6502,10 @@ export const AQUARIUM_HALL_JS = String.raw`
       jbMat.uniforms.uTime.value = wrappedTime
       jsMat.uniforms.uTime.value = wrappedTime
       jellyTimeUniform.value = wrappedTime
+      separateJellies(stepDt)
       for (let jb = 0; jb < jellyInstBatches.length; jb++) {
         const batch = jellyInstBatches[jb]
         const items = batch.items
-        const dynArr = batch.dynAttr ? batch.dynAttr.array : null
         const bellEase = 1 - Math.exp(-stepDt * 10.0)
         const lagEase = 1 - Math.exp(-stepDt * 2.4)
         const oriEase = 1 - Math.exp(-stepDt * 3.2)
@@ -6464,16 +6556,17 @@ export const AQUARIUM_HALL_JS = String.raw`
           jr.curTh += jr.headingTh * (0.28 + jr.surgeVel * 4.2) * stepDt
           jr.curTh += Math.sin(wrappedTime * 0.11 + jr.ph) * 0.0028 * stepDt
           jr.curY += (jr.headingY * jr.surgeVel) * stepDt
-          let curScale = jr.scale
           if (jr.depthRover) {
-            const rFrac = 0.5 + 0.5 * Math.sin(wrappedTime * jr.roverFreq + jr.roverPhase)
-            jr.curR = JWALL_R_FRONT + 0.24 + rFrac * (JWALL_R_BACK - JWALL_R_FRONT - 0.48)
-            curScale = jr.scale * (1.16 - rFrac * 0.46)
+            const rFrac = 0.5 + 0.5 * Math.sin(wrappedTime * jr.roverFreq * 0.34 + jr.roverPhase)
+            jr.curR += (JWALL_R_FRONT + 0.32 + rFrac * (JWALL_DEPTH - 0.80) - jr.curR) * Math.min(1, stepDt * 0.6)
           } else {
             jr.curR += (jr.homeR - jr.curR) * stepDt * 0.15 + Math.cos(wrappedTime * 0.09 + jr.ph * 1.3) * 0.015 * stepDt
           }
 
-          jr.curTh = Math.max(JWALL_THETA_START + 0.04, Math.min(JWALL_THETA_START + JWALL_THETA_LEN - 0.04, jr.curTh))
+          jr.curR += jr.pushR
+          jr.pushR = 0
+          const sideTh = JELLY_SIDE_FRAC * JWALL_THETA_LEN
+          jr.curTh = Math.max(JWALL_THETA_START + sideTh, Math.min(JWALL_THETA_START + JWALL_THETA_LEN - sideTh, jr.curTh))
           jr.curR = Math.max(JWALL_R_FRONT + 0.24, Math.min(JWALL_R_BACK - 0.24, jr.curR))
           jr.curY = Math.max(JWALL_Y_BOT + 0.45, Math.min(JWALL_Y_TOP - 0.48, jr.curY))
 
@@ -6492,20 +6585,15 @@ export const AQUARIUM_HALL_JS = String.raw`
           jr.aimZ += (tgtAimZ - jr.aimZ) * oriEase
           const yawY = jr.curTh + Math.PI + Math.sin(wrappedTime * 0.12 + jr.ph) * 0.26
           tmpObj.rotation.set(jr.aimX, yawY, jr.aimZ)
-          tmpObj.scale.setScalar(curScale)
+          tmpObj.scale.setScalar(jr.scale)
           tmpObj.updateMatrix()
-          batch.im.setMatrixAt(ji, tmpObj.matrix)
-
-          if (dynArr) {
-            dynArr[ji * 4] = jr.bell
-            dynArr[ji * 4 + 1] = jr.tailLag
-            dynArr[ji * 4 + 2] = Math.min(1, jr.surgeVel * 2.2)
-            dynArr[ji * 4 + 3] = jr.mode === 'glide' ? 1.0 : 0.0
-          }
+          tmpObj.matrix.toArray(jr.mat)
+          jr.calm = jr.mode === 'glide' ? 1.0 : 0.0
         }
-        batch.im.instanceMatrix.needsUpdate = true
-        if (batch.dynAttr) batch.dynAttr.needsUpdate = true
       }
+      sortJellies()
+      const jellyPx = (2 * Math.tan((hallCam.fov * Math.PI) / 360)) / Math.max(1, renderer && renderer.domElement ? renderer.domElement.height : 800)
+      for (const giant of jellyGiants) giant.step(stepDt, jellyPx)
 
       if (timeSync && typeof timeSync.step === 'function') {
         const tState = timeSync.step(stepDt, isReducedMotion())
