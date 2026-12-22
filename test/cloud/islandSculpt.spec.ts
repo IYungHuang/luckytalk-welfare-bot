@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { AQUARIUM_CLIENT_JS } from '../../src/cli/h5-aquarium-client.js'
 import { ISLAND_CLIENT_JS } from '../../src/cli/h5-island-client.js'
 import { ISLAND_CRITTERS_JS } from '../../src/cli/h5-island-critters.js'
+import { ISLAND_SCENERY_JS } from '../../src/cli/h5-island-scenery.js'
 import { ISLAND_SCULPT_JS } from '../../src/cli/h5-island-sculpt.js'
 
 const load = () =>
@@ -11,12 +12,14 @@ const load = () =>
 		'window',
 		ISLAND_SCULPT_JS +
 			ISLAND_CRITTERS_JS +
-			'\nreturn { createClaySculptor, createCastAvatarRig, createClayCritters, leanCritter, createSculptedAvatar, createSculptClayMat, updateClayLod, avatarLook, guestRole, applyClayGait, updateClayLife, keepApart, keepPlayerApart, steerClear, glide, capStep, planAvatar, AVATAR_CAST, GUEST_LOOKS, CLAY_SLOTS }',
+			ISLAND_SCENERY_JS +
+			'\nreturn { createClaySculptor, createCastAvatarRig, createClayCritters, createClayScenery, leanCritter, createSculptedAvatar, createSculptClayMat, updateClayLod, avatarLook, guestRole, applyClayGait, updateClayLife, keepApart, keepPlayerApart, steerClear, glide, capStep, planAvatar, AVATAR_CAST, GUEST_LOOKS, CLAY_SLOTS }',
 	)({ matchMedia: () => ({ matches: true }) })
 const {
 	createClaySculptor,
 	createCastAvatarRig,
 	createClayCritters,
+	createClayScenery,
 	leanCritter,
 	createSculptedAvatar,
 	applyClayGait,
@@ -406,6 +409,65 @@ describe('clay sculptor', () => {
 		const torsoGeo = (i: number) => made[i].torso.children[0].geometry
 		expect(torsoGeo(2).attributes.position.array).toBe(torsoGeo(3).attributes.position.array)
 		expect(torsoGeo(2).attributes.color.array).not.toEqual(torsoGeo(3).attributes.color.array)
+	})
+
+	it('plants: closed clay whose tips are not cut off by the sculpting box', () => {
+		const scenery = createClayScenery(THREE)
+		const placed: any[] = []
+		const yard = { add: (geo: any) => placed.push(geo) }
+		scenery.flowerClump(yard, 0, 0, 0, 0, '#ece2cf')
+		scenery.flowerClump(yard, 1, 0, 0, 0, '#e5989b')
+		scenery.mushroom(yard, 0, 0, 0, 0, 1)
+		scenery.mushroom(yard, 1, 0, 0, 0, 1)
+		for (let i = 0; i < 3; i++) scenery.leaf(yard, i, [0, 0, 0], '#577e2e', 0.2, [0, 0, 0], true)
+		scenery.flower(yard, 0, [0, 0, 0], '#ece2cf', 0.1, [0, 0, 0], true)
+		const geos = [...new Set(placed), scenery.lilyPad(0, '#588a3a'), scenery.lilyPad(1, '#6b9a45')]
+		geos.push(scenery.lotus())
+		for (const geo of geos) {
+			const r = inspect(geo)
+			expect(r.open).toBe(0)
+			expect(r.volume).toBeGreaterThan(0)
+			// 被範圍切掉的地方會留下一整片同方向的軸向平面
+			const p = geo.attributes.position
+			geo.computeBoundingBox()
+			for (const axis of ['x', 'y', 'z'] as const) {
+				const at = { x: 'getX', y: 'getY', z: 'getZ' }[axis]
+				const { min, max } = geo.boundingBox
+				const span = max[axis] - min[axis]
+				let flat = 0
+				for (let i = 0; i < p.count; i++) if (max[axis] - p[at](i) < span * 0.002) flat++
+				if (axis === 'z') expect(flat / p.count).toBeLessThan(0.05)
+			}
+		}
+		// 青蛙與烏龜站在荷葉上，葉面高度不可變
+		scenery.lilyPad(0, '#588a3a').computeBoundingBox()
+		expect(scenery.lilyPad(0, '#588a3a').boundingBox.max.y).toBeLessThan(0.06)
+	})
+
+	it('pond frog and turtle: closed clay, resting on the lily pad, movable joints', () => {
+		const { frog, turtle } = createClayCritters(THREE)
+		const f = frog()
+		const u = turtle()
+		for (const rig of [f.rig, u.rig]) {
+			let triangles = 0
+			rig.traverse((o: any) => {
+				if (!o.isMesh || !o.geometry.attributes.color) return
+				const r = inspect(o.geometry)
+				expect(r.open).toBe(0)
+				expect(r.volume).toBeGreaterThan(0)
+				triangles += r.triangles
+				for (const name of ['position', 'normal', 'color'])
+					expect(o.geometry.attributes[name].array.every(Number.isFinite), name).toBe(true)
+			})
+			expect(triangles).toBeLessThan(25000)
+			rig.updateMatrixWorld(true)
+			const box = new THREE.Box3().setFromObject(rig, true)
+			expect(Math.abs(box.min.y)).toBeLessThan(0.02)
+			expect(box.max.y).toBeLessThan(0.56)
+		}
+		expect(f.throat && f.armL && f.armR && f.legL && f.legR).toBeTruthy()
+		expect(u.head && u.tail).toBeTruthy()
+		expect(u.limbs.map((m: any) => Math.sign(m.position.x))).toEqual([1, -1, 1, -1])
 	})
 
 	it('player, NPCs and remote players in both scenes share the clay gait', () => {

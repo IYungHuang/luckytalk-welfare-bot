@@ -685,23 +685,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     )
   }
 
-  // D1 修復：16 條清晰垂掛岩碗外側的連續木質藤蔓（TubeGeometry）＋沿線三層摺疊剪紙葉扇與紙藝小花
-  const leafShape = new THREE.Shape()
-  leafShape.moveTo(0, 0)
-  leafShape.quadraticCurveTo(0.18, 0.14, 0.02, 0.38)
-  leafShape.quadraticCurveTo(-0.16, 0.16, 0, 0)
-  leafShape.closePath()
-  const blossomShape = new THREE.Shape()
-  for (let p = 0; p < 5; p++) {
-    const pa = (p / 5) * Math.PI * 2
-    const ox = Math.cos(pa) * 0.12, oy = Math.sin(pa) * 0.12
-    const ix = Math.cos(pa + Math.PI / 5) * 0.05, iy = Math.sin(pa + Math.PI / 5) * 0.05
-    if (p === 0) blossomShape.moveTo(ox, oy)
-    else blossomShape.lineTo(ox, oy)
-    blossomShape.lineTo(ix, iy)
-  }
-  blossomShape.closePath()
-
+  // D1 修復：16 條清晰垂掛岩碗外側的連續木質藤蔓（TubeGeometry）＋沿線垂下的黏土葉與小花
   const vineLeafCols = ['#577e2e', '#6f963d', '#c86b35', '#dba046']
   const blossomCols = ['#ece2cf', '#e28574']
   function bowlRadiusAtY(y) {
@@ -729,35 +713,26 @@ const ISLAND_CLIENT_BODY = String.raw`
       const pt = curve.getPoint(u)
       const sideSign = k % 2 === 0 ? 1 : -1
       const angOut = Math.atan2(pt.x, pt.z)
-      for (let fan = -1; fan <= 1; fan++) {
-        paperYard.addExtrudedShape(leafShape, {
-          pos: [pt.x + Math.sin(angOut) * (0.02 + Math.abs(fan) * 0.02), pt.y - Math.abs(fan) * 0.03, pt.z + Math.cos(angOut) * (0.02 + Math.abs(fan) * 0.02)],
-          rot: [0.36 + fan * 0.18, angOut + sideSign * 0.50 + fan * 0.38, sideSign * 0.58 + fan * 0.24],
-          scale: [0.86 + (k % 2) * 0.18 - Math.abs(fan) * 0.12, 0.86 + (k % 2) * 0.18 - Math.abs(fan) * 0.12, 1],
-          depth: 0.026,
-          bevelThickness: 0.005,
-          bevelSize: 0.004,
-          color: vineLeafCols[(v + k + fan + 4) % vineLeafCols.length],
-          layerIdx: Math.abs(fan),
-        })
+      const ox = Math.sin(angOut), oz = Math.cos(angOut)
+      // 每節兩三片，順著藤往下垂、左右交錯
+      for (let fan = k % 2 ? -1 : 0; fan <= 1; fan++) {
+        const out = 0.03 + Math.abs(fan) * 0.02
+        scenery.leaf(
+          baseYard, v + k + fan + 1,
+          [pt.x + ox * out, pt.y - Math.abs(fan) * 0.03, pt.z + oz * out],
+          vineLeafCols[(v + k + fan + 4) % vineLeafCols.length],
+          0.185 + (k % 2) * 0.03 - Math.abs(fan) * 0.025,
+          [2.25 + fan * 0.16, angOut + sideSign * 0.42 + fan * 0.62, 0],
+          true
+        )
       }
       if (k % 3 === 1) {
-        paperYard.addExtrudedShape(blossomShape, {
-          pos: [pt.x + Math.sin(angOut) * 0.09, pt.y + 0.03, pt.z + Math.cos(angOut) * 0.09],
-          rot: [-0.25, angOut, 0],
-          scale: [0.92, 0.92, 1],
-          depth: 0.025,
-          bevelThickness: 0.004,
-          bevelSize: 0.003,
-          color: blossomCols[(v + k) % blossomCols.length],
-          center: true,
-          layerIdx: 0,
-        })
+        scenery.flower(baseYard, v + k, [pt.x + ox * 0.13, pt.y + 0.05, pt.z + oz * 0.13], blossomCols[(v + k) % blossomCols.length], 0.135, [-0.25, angOut, 0], true)
       }
     }
   }
 
-  // 48 顆圓潤砂岩踏腳石板＋鵝卵石圍邊＋紅傘小蘑菇＋層次剪紙蕨叢野花
+  // 48 顆圓潤砂岩踏腳石板＋鵝卵石圍邊＋紅傘小蘑菇＋草花叢
   const stoneCols = ['#d1c2aa', '#bfab90', '#dbd0bc']
   const steppingStones = []
   function addSteppingPath(tx, tz, count) {
@@ -789,15 +764,15 @@ const ISLAND_CLIENT_BODY = String.raw`
     if (pondSignedDist(px, pz) < -0.02) continue
     scenery.place(baseYard, 'pebble', i, [px, heightAt(px, pz) + 0.08, pz], stoneCols[i % 3], [0.36, 0.20, 0.295], [0.2, -a, 0.1], 0.38)
   }
-  for (const [mx, mz] of [[-2.9, 5.0], [2.2, 4.1], [-4.9, -2.5], [5.3, -2.1], [-2.2, -5.4], [2.3, -5.6]]) {
-    if (pondSignedDist(mx, mz) < 0.48) continue
-    const my = heightAt(mx, mz)
-    baseYard.cyl([mx, my + 0.12, mz], 0.06, 0.08, 0.24, 7, '#e8dcc6', null, 0.3)
-    baseYard.sphere([mx, my + 0.26, mz], 0.18, '#c94c38', [1.1, 0.72, 1.1], null, 0.25)
-    baseYard.sphere([mx + 0.07, my + 0.34, mz + 0.06], 0.04, '#ece2cf', null, null, 0)
-  }
+  ;[[-2.9, 5.0], [2.2, 4.1], [-4.9, -2.5], [5.3, -2.1], [-2.2, -5.4], [2.3, -5.6]].forEach(([mx, mz], i) => {
+    if (pondSignedDist(mx, mz) < 0.48) return
+    scenery.mushroom(baseYard, i, mx, heightAt(mx, mz) - 0.01, mz, 1)
+    // 旁邊冒一朵小的
+    const a = i * 1.9 + 0.6, sx = mx + Math.cos(a) * 0.25, sz = mz + Math.sin(a) * 0.25
+    scenery.mushroom(baseYard, i + 1, sx, heightAt(sx, sz) - 0.01, sz, 0.52)
+  })
 
-  // 層次剪紙蕨葉簇與野花（樹旁、池畔、草坪點綴）
+  // 草花叢（樹旁、池畔、草坪點綴）
   const flowerSpots = [
     [-3.4, -3.7], [3.6, -3.5], [-10.0, 3.8], [10.2, 3.5],
     [-9.2, -2.6], [9.4, -2.4], [1.0, 6.2], [6.8, 5.6],
@@ -806,27 +781,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   const wfColors = ['#e5989b', '#e8c468', '#ece2cf', '#8db8d9']
   flowerSpots.forEach(([fx, fz], idx) => {
     if (pondSignedDist(fx, fz) < 0.48) return
-    const fy = heightAt(fx, fz) + 0.02
-    for (let f = 0; f < 4; f++) {
-      const fa = (f / 4) * Math.PI * 2 + idx * 0.5
-      paperYard.addExtrudedShape(leafShape, {
-        pos: [fx + Math.cos(fa) * 0.08, fy, fz + Math.sin(fa) * 0.08],
-        rot: [-1.05, fa, 0],
-        scale: [0.95, 0.95, 1],
-        depth: 0.024,
-        color: f % 2 ? '#466b27' : '#5c8534',
-        layerIdx: f % 2,
-      })
-    }
-    paperYard.addExtrudedShape(blossomShape, {
-      pos: [fx, fy + 0.16, fz],
-      rot: [-Math.PI * 0.38, idx * 0.9, 0],
-      scale: [1.15, 1.15, 1],
-      depth: 0.026,
-      color: wfColors[idx % wfColors.length],
-      center: true,
-      layerIdx: 0,
-    })
+    scenery.flowerClump(baseYard, idx, fx, heightAt(fx, fz), fz, wfColors[idx % wfColors.length])
   })
 
   const baseMesh = new THREE.Mesh(baseYard.finish(), vertexClayMat)
@@ -1285,6 +1240,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   // ── 建置噴泉、池塘與碼頭、6 大地標、6 大建設（來自 h5-island-landmarks.ts）──
   let focusTargetFn = null
   const sharedBuildCtx = {
+    scenery,
     THREE,
     scene,
     heightAt,

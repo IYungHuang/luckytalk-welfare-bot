@@ -1,11 +1,11 @@
-// 島上景物的黏土塑形：樹、草緣、卵石、踏腳石板；與角色用同一套塑形引擎（h5-island-sculpt.ts）
+// 島上景物的黏土塑形：樹、草緣、卵石、踏腳石板、花草、蘑菇、荷葉與蓮花；與角色用同一套塑形引擎（h5-island-sculpt.ts）
 // 每種只捏 2–3 款，擺放時靠縮放、旋轉與配色變化
 // 重要：全檔位於 String.raw 內，禁止出現反引號或 dollar-brace 插值
 
 export const ISLAND_SCENERY_JS = String.raw`
   function createClayScenery(THREE) {
     const S = createClaySculptor(THREE)
-    const { ell, chain, smin, smax, wobble } = S
+    const { ell, cap, chain, smin, smax, wobble } = S
     const ORIGIN = [0, 0, 0]
     function bakeShape(parts, cell) {
       const steps = S.shapeSteps(parts, ORIGIN, cell, null)
@@ -50,7 +50,50 @@ export const ISLAND_SCENERY_JS = String.raw`
         },
         box: [-1.25, -1.6, -1.25, 1.25, 1.7, 1.25],
       })),
+      // 葉片：葉柄在原點、朝 +y 長 2 單位，葉面朝 -z、葉尖往 +z 垂；厚度放大 2.4 倍捏，擺放時壓回來
+      leaf: [0, 1, 2].map((i) => ({
+        cell: 0.21,
+        sdf: (x, y, z) => {
+          const u = x - 0.10 * Math.sin(y * 1.5 + i * 2.1), w = z - y * y * (0.16 + i * 0.05)
+          let d = chain(u, y, w, [[0, 0.02, 0, 0.13], [0, 0.72, 0, 0.44], [0, 1.30, 0, 0.32], [0, 1.88, 0, 0.09]], 0.10)
+          d = smax(d, Math.abs(w) - 0.24, 0.12)
+          return smax(d, -cap(u, y, w, [0, 0.25, -0.30], [0, 1.60, -0.28], 0.13, 0.08), 0.06)
+        },
+        box: [-0.75, -0.30, -0.70, 0.75, 2.30, 1.85],
+      })),
+      // 五瓣小花，花面朝 +z，半徑約 1；花心另放 button
+      blossom: [0, 1].map((i) => ({
+        cell: 0.17,
+        sdf: (x, y, z) => {
+          let d = 1e3
+          for (let k = 0; k < 5; k++) {
+            const a = (k / 5) * Math.PI * 2 + 0.3 + 0.10 * Math.sin(k * 2.7 + i), c = Math.cos(a), s = Math.sin(a)
+            const u = x * c + y * s, v = y * c - x * s, w = z - u * u * 0.34
+            d = smin(d, smax(cap(u, v, w * 0.9, [0.16, 0, 0], [0.68 + 0.05 * Math.sin(k * 3 + i), 0, 0], 0.17, 0.335), Math.abs(w) - 0.17, 0.10), 0.035)
+          }
+          return d
+        },
+        box: [-1.25, -1.25, -0.35, 1.25, 1.25, 0.80],
+      })),
+      button: [{ cell: 0.36, sdf: (x, y, z) => ell(x, y, z, 0, 0, 0, 1, 1, 1), box: [-1.4, -1.4, -1.4, 1.4, 1.4, 1.4] }],
+      // 花梗：底在原點、高 1；橫向放大 8 倍捏
+      stem: [{ cell: 0.17, sdf: (x, y, z) => smax(Math.hypot(x - 0.5 * Math.sin(y * 2.6), z) - 0.42 + y * 0.08, Math.abs(y - 0.5) * 1.0 - 0.52, 0.06), box: [-0.7, -0.25, -0.7, 1.2, 1.25, 0.7] }],
+      // 蘑菇傘：傘緣往內捲，頂上各按一下；傘柄底部略胖
+      mushcap: [0, 1].map((i) => ({
+        cell: 0.15,
+        sdf: (x, y, z) => {
+          let d = ell(x, y, z, 0, 0, 0, 1.0, 0.82, 1.0)
+          d = smax(d, -0.10 - y + 0.05 * Math.sin(Math.atan2(z, x) * 3 + i), 0.16)
+          d = smax(d, -ell(x, y, z, 0, -0.22, 0, 0.72, 0.26, 0.72), 0.08)
+          return smax(d, -ell(x, y, z, 0.42 - i * 0.8, 0.78, 0.30, 0.30, 0.20, 0.30), 0.14) + wobble(x * 0.6, y * 0.6, z * 0.6, 0.04, 2 + i * 4)
+        },
+        box: [-1.25, -0.40, -1.25, 1.25, 1.10, 1.25],
+      })),
+      mushstem: [{ cell: 0.17, sdf: (x, y, z) => chain(x, y, z, [[0, 0.24, 0, 0.46], [0.05, 0.90, 0, 0.32], [0, 1.60, 0, 0.36]], 0.10), box: [-0.70, -0.45, -0.70, 0.70, 2.15, 0.70] }],
     }
+    // 崖邊藤蔓離鏡頭遠又數量多，格子略粗
+    LOOSE.leafFar = LOOSE.leaf.map((q) => ({ ...q, cell: 0.25 }))
+    LOOSE.blossomFar = LOOSE.blossom.map((q) => ({ ...q, cell: 0.19 }))
     const loose = {}
     function looseGeo(kind, i) {
       const n = i % LOOSE[kind].length, key = kind + n
@@ -124,6 +167,93 @@ export const ISLAND_SCENERY_JS = String.raw`
       if (!trunkGeo) trunkGeo = S.build([{ sdf: TRUNK, box: [-0.60, -0.16, -0.60, 0.60, 1.98, 0.60], color: '#63432d' }], ORIGIN, 0.062, null)
       return { trunk: trunkGeo, crown: crownGeos[key] }
     }
-    return { place, tree }
+    // ── 草花：葉子圍成一叢，幾朵花高低錯開 ──
+    const LEAF_THICK = 1 / 2.4
+    const leaf = (yard, i, p, hex, size, rot, far) => place(yard, far ? 'leafFar' : 'leaf', i, p, hex, [size, size, size * LEAF_THICK], rot, 0.34)
+    function flower(yard, i, p, hex, size, rot, far) {
+      place(yard, far ? 'blossomFar' : 'blossom', i, p, hex, [size, size, size], rot, 0.10)
+      // 花心沿花面法線往外一點（旋轉順序同 yard：先 x 再 y）
+      const out = size * 0.16, cx = Math.cos(rot[0])
+      place(yard, 'button', 0, [p[0] + Math.sin(rot[1]) * cx * out, p[1] - Math.sin(rot[0]) * out, p[2] + Math.cos(rot[1]) * cx * out], '#e0a63a', [size * 0.30, size * 0.30, size * 0.22], rot, 0.12)
+    }
+    function flowerClump(yard, idx, x, y, z, hex) {
+      const rnd = (k) => { const v = Math.sin(idx * 37.7 + k * 91.3) * 43758.5453; return v - Math.floor(v) }
+      const greens = ['#4d7529', '#5f8a36', '#729a40']
+      for (let k = 0; k < 7; k++) {
+        const a = (k / 7) * Math.PI * 2 + idx * 0.7 + rnd(k) * 0.35
+        leaf(yard, k, [x + Math.sin(a) * 0.05, y - 0.02, z + Math.cos(a) * 0.05], greens[(k + idx) % 3], 0.150 + rnd(k + 9) * 0.045, [0.50 + (k % 2) * 0.42 + rnd(k + 3) * 0.12, a, 0])
+      }
+      const n = 2 + (idx % 2)
+      for (let k = 0; k < n; k++) {
+        const a = idx * 1.3 + (k / n) * Math.PI * 2, r = k ? 0.17 : 0.05, h = (k ? 0.24 : 0.37) + rnd(k + 20) * 0.06
+        const fx = x + Math.sin(a) * r, fz = z + Math.cos(a) * r
+        place(yard, 'stem', 0, [fx, y - 0.01, fz], '#5f8a36', [0.042, h, 0.042], [0, a, 0], 0.30)
+        flower(yard, k + idx, [fx, y + h, fz], hex, k ? 0.092 : 0.125, [-0.95 + rnd(k + 30) * 0.25, a, 0])
+      }
+    }
+    function mushroom(yard, i, x, y, z, size) {
+      const lean = 0.10 + (i % 3) * 0.05, a = i * 2.1
+      place(yard, 'mushstem', 0, [x, y, z], '#e8dcc6', [0.17 * size, 0.16 * size, 0.17 * size], [lean, a, 0], 0.34)
+      const cx = x + Math.sin(a) * lean * 0.26 * size, cz = z + Math.cos(a) * lean * 0.26 * size, cy = y + 0.27 * size
+      place(yard, 'mushcap', i, [cx, cy, cz], '#c94c38', [0.215 * size, 0.190 * size, 0.215 * size], [lean, a, 0], 0.30)
+      // 奶油色圓點貼著傘面
+      for (let k = 0; k < 6; k++) {
+        const b = k * 2.4 + i, up = k === 0 ? 1.45 : k % 2 ? 0.85 : 0.42, c = Math.cos(up), r = (k % 2 ? 0.034 : 0.042) * size
+        place(yard, 'button', 0, [cx + Math.sin(b) * c * 0.212 * size, cy + Math.sin(up) * 0.158 * size, cz + Math.cos(b) * c * 0.212 * size], '#ece2cf', [r, r, r * 0.42], [-up, b, 0], 0)
+      }
+    }
+
+    // ── 荷葉與蓮花：放大捏再縮回去，接觸陰影的比例才對 ──
+    const padGeos = {}
+    function lilyPad(i, hex) {
+      const key = (i % 2) + hex
+      if (padGeos[key]) return padGeos[key]
+      const light = new THREE.Color(hex).lerp(new THREE.Color('#b9cf6a'), 0.45), seed = i % 2
+      const spread = (x, z) => Math.abs(((Math.atan2(z, x) / (Math.PI * 2)) * 9 + 9.5) % 1 - 0.5)
+      const sdf = (x, y, z) => {
+        const r = Math.hypot(x, z), a = Math.atan2(z, x)
+        const rim = 0.97 + 0.030 * Math.sin(a * 5 + seed * 2) + 0.018 * Math.sin(a * 8 - seed)
+        const e = Math.max(0, Math.min(1, (r - 0.74) / 0.24))
+        // 緣口微微捲起，葉脈壓成放射狀淺溝
+        const vein = 0.055 * Math.exp(-Math.pow(spread(x, z) * r * 0.70, 2) / 0.0016) * Math.min(1, r * 3) * (1 - e)
+        const top = 0.115 + 0.12 * e * e - vein
+        let d = smax(r - rim, Math.max(y - top, -0.10 - y + 0.08 * e * e) * 0.9, 0.09)
+        // 荷葉缺口
+        return smax(d, x > -0.05 ? (x + 0.02) * 0.27 - Math.abs(z) : -0.05, 0.05)
+      }
+      const geo = S.build([{ sdf, color: hex, box: [-1.12, -0.24, -1.12, 1.12, 0.34, 1.12], tint: (c, x, y, z) => {
+        const r = Math.hypot(x, z)
+        c.lerp(light, 0.55 * Math.exp(-Math.pow(spread(x, z) * r * 0.70, 2) / 0.0030) + 0.30 * Math.max(0, 1 - r * 2.2))
+      } }], ORIGIN, 0.066, null)
+      geo.scale(0.44, 0.20, 0.44)
+      return (padGeos[key] = geo)
+    }
+    let lotusGeo = null
+    function lotus() {
+      if (lotusGeo) return lotusGeo
+      // 花瓣沿半徑往外再往上收尖；lift 愈大愈直立
+      const ring = (n, off, len, lift, w) => (x, y, z) => {
+        let d = 1e3
+        for (let k = 0; k < n; k++) {
+          const a = (k / n) * Math.PI * 2 + off, c = Math.cos(a), s = Math.sin(a)
+          const u = x * c + z * s, v = z * c - x * s
+          if (u < -0.3) continue
+          const q = chain(u, y - v * v * 0.35, v * w, [[0.10, 0.08, 0, 0.09], [len * 0.55, 0.10 + lift * 0.34, 0, 0.150], [len * 0.84, 0.12 + lift * 0.72, 0, 0.105], [len, 0.14 + lift, 0, 0.040]], 0.05)
+          d = smin(d, q, 0.02)
+        }
+        return d
+      }
+      const deep = new THREE.Color('#d9668f'), pale = new THREE.Color('#f7d3da')
+      const blush = (c, x, y, z) => { const t = Math.min(1, Math.hypot(x, z) / 0.95); c.copy(pale).lerp(deep, t * t * 0.75) }
+      const box = [-1.15, -0.10, -1.15, 1.15, 0.95, 1.15]
+      lotusGeo = S.build([
+        { sdf: ring(8, 0.2, 0.98, 0.30, 0.58), color: '#e892ac', box, tint: blush },
+        { sdf: ring(6, 0.55, 0.62, 0.55, 0.58), color: '#f0a9bd', box, tint: (c, x, y, z) => { c.copy(pale).lerp(deep, 0.30 * Math.min(1, y / 0.7)) } },
+        { sdf: (x, y, z) => ell(x, y, z, 0, 0.24, 0, 0.20, 0.17, 0.20) + 0.012 * Math.sin(x * 40) * Math.sin(z * 40), color: '#eab52f', box: [-0.32, 0, -0.32, 0.32, 0.50, 0.32] },
+      ], ORIGIN, 0.056, null)
+      lotusGeo.scale(0.235, 0.235, 0.235)
+      return lotusGeo
+    }
+    return { place, tree, leaf, flower, flowerClump, mushroom, lilyPad, lotus }
   }
 `
