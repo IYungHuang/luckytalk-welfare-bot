@@ -1,9 +1,11 @@
-// 幸運島與水族館共用的角色模組：改這裡，兩邊的主角會一起變
+// 幸運島與水族館共用；角色造型定義在 h5-island-cast.ts
 // 黏土塑形引擎：以有號距離場（SDF）平滑融合形體，再用 surface nets 轉成網格
 // 同色部位融成一塊（耳、鼻、髮束），異色部位分件相嵌，交界烘焙接觸陰影
 // 重要：全檔位於 String.raw 內，禁止出現反引號或 dollar-brace 插值
 
-export const ISLAND_SCULPT_JS = String.raw`
+import { ISLAND_CAST_JS } from './h5-island-cast.js'
+
+const SCULPT_ENGINE_JS = String.raw`
   function createClaySculptor(THREE) {
     // ── 距離場基本形（回傳負值代表在形體內）──
     function ell(x, y, z, cx, cy, cz, rx, ry, rz) {
@@ -41,12 +43,18 @@ export const ISLAND_SCULPT_JS = String.raw`
       const ny = Math.ceil((box[4] - box[1]) / cell) + 1
       const nz = Math.ceil((box[5] - box[2]) / cell) + 1
       const f = new Float32Array(nx * ny * nz)
-      let i = 0
-      for (let c = 0; c < nz; c++) for (let b = 0; b < ny; b++) for (let a = 0; a < nx; a++) {
-        const edge = a === 0 || b === 0 || c === 0 || a === nx - 1 || b === ny - 1 || c === nz - 1
-        const d = sdf(box[0] + a * cell, box[1] + b * cell, box[2] + c * cell)
-        // 邊界強制在形體外，確保網格封閉
-        f[i++] = edge ? Math.max(d, cell * 0.25) : d
+      // 先用 4 格見方的區塊中心估距離，離表面夠遠就整塊跳過（距離場為近似值，故留 1.9 倍餘裕）
+      const B = 4, reach = B * 0.5 * cell * Math.sqrt(3) * 1.9
+      for (let c0 = 0; c0 < nz; c0 += B) for (let b0 = 0; b0 < ny; b0 += B) for (let a0 = 0; a0 < nx; a0 += B) {
+        const mid = (B - 1) * 0.5
+        const dm = sdf(box[0] + (a0 + mid) * cell, box[1] + (b0 + mid) * cell, box[2] + (c0 + mid) * cell)
+        const far = Math.abs(dm) > reach
+        for (let c = c0; c < Math.min(nz, c0 + B); c++) for (let b = b0; b < Math.min(ny, b0 + B); b++) for (let a = a0; a < Math.min(nx, a0 + B); a++) {
+          const edge = a === 0 || b === 0 || c === 0 || a === nx - 1 || b === ny - 1 || c === nz - 1
+          const d = far ? dm : sdf(box[0] + a * cell, box[1] + b * cell, box[2] + c * cell)
+          // 邊界強制在形體外，確保網格封閉
+          f[a + nx * (b + ny * c)] = edge ? Math.max(d, cell * 0.25) : d
+        }
       }
       const at = (a, b, c) => a + nx * (b + ny * c)
       const vid = new Int32Array(nx * ny * nz).fill(-1)
@@ -87,7 +95,7 @@ export const ISLAND_SCULPT_JS = String.raw`
 
     // parts: [{ sdf, box, color, tint?, cell? }]；pivot 為樞紐，輸出頂點以它為原點
     // near：不屬於此網格、但會投下接觸陰影的鄰近距離場
-    function build(parts, pivot, cell, near) {
+    function bake(parts, pivot, cell, near) {
       const P = [], N = [], C = [], I = []
       const c = new THREE.Color(), dark = new THREE.Color()
       const h = 0.004
@@ -95,7 +103,8 @@ export const ISLAND_SCULPT_JS = String.raw`
         const sdf = part.sdf
         const m = mesh(sdf, part.box, part.cell || cell)
         const base = P.length / 3
-        const others = parts.filter((o) => o !== part).map((o) => o.sdf).concat(near || [])
+        const pad = 0.05
+        const others = parts.filter((o) => o !== part).concat((near || []).map((sdf) => ({ sdf })))
         for (let i = 0; i < m.pos.length; i += 3) {
           let x = m.pos[i], y = m.pos[i + 1], z = m.pos[i + 2]
           let gx = sdf(x + h, y, z) - sdf(x - h, y, z)
@@ -111,7 +120,12 @@ export const ISLAND_SCULPT_JS = String.raw`
           // 自身凹溝＋鄰件距離 → 接觸陰影
           const r = 0.055
           let ao = Math.min(1, sdf(x + gx * r, y + gy * r, z + gz * r) / r)
-          for (const o of others) ao = Math.min(ao, o(x + gx * r * 0.6, y + gy * r * 0.6, z + gz * r * 0.6) / (r * 0.9))
+          const qx = x + gx * r * 0.6, qy = y + gy * r * 0.6, qz = z + gz * r * 0.6
+          for (const o of others) {
+            const b = o.box
+            if (b && (qx < b[0] - pad || qy < b[1] - pad || qz < b[2] - pad || qx > b[3] + pad || qy > b[4] + pad || qz > b[5] + pad)) continue
+            ao = Math.min(ao, o.sdf(qx, qy, qz) / (r * 0.9))
+          }
           ao = Math.max(0, ao); ao = ao * ao * (3 - 2 * ao)
           c.set(part.color)
           if (part.tint) part.tint(c, x, y, z)
@@ -121,13 +135,17 @@ export const ISLAND_SCULPT_JS = String.raw`
         }
         for (const v of m.idx) I.push(base + v)
       }
+      return { pos: new Float32Array(P), nrm: new Float32Array(N), col: new Float32Array(C), idx: new Uint32Array(I) }
+    }
+    function toGeometry(b) {
       const g = new THREE.BufferGeometry()
-      g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3))
-      g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3))
-      g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3))
-      g.setIndex(I)
+      g.setAttribute('position', new THREE.BufferAttribute(b.pos, 3))
+      g.setAttribute('normal', new THREE.BufferAttribute(b.nrm, 3))
+      g.setAttribute('color', new THREE.BufferAttribute(b.col, 3))
+      g.setIndex(new THREE.BufferAttribute(b.idx, 1))
       return g
     }
+    const build = (parts, pivot, cell, near) => toGeometry(bake(parts, pivot, cell, near))
 
     // 沿 +z 方向找表面，讓眼睛、嘴巴貼合臉部
     function frontZ(sdf, x, y) {
@@ -139,250 +157,7 @@ export const ISLAND_SCULPT_JS = String.raw`
       }
       return z
     }
-    return { ell, cap, chain, smin, smax, wobble, build, frontZ }
-  }
-
-  // 角色塑形：座標單位沿用舊版（腳底 y=0，頭頂約 y=1.5），由 bodyRig 統一放大
-  function createSculptedAvatar(THREE, mat, look, cell) {
-    const S = createClaySculptor(THREE)
-    const { ell, cap, chain, smin, smax, wobble } = S
-    const thin = cell * 0.72
-
-    // ── 頭 ──
-    const face = (x, y, z) => {
-      let d = ell(x, y, z, 0, 1.10, 0, 0.375, 0.345, 0.345)
-      d = smin(d, ell(x, y, z, -0.165, 1.00, 0.13, 0.19, 0.155, 0.175), 0.14)
-      d = smin(d, ell(x, y, z, 0.172, 0.995, 0.13, 0.19, 0.155, 0.175), 0.14)
-      d = smin(d, ell(x, y, z, 0, 1.035, 0.352, 0.046, 0.038, 0.040), 0.035)
-      for (const s of [-1, 1]) {
-        d = smin(d, ell(x, y, z, s * 0.385, 1.07, -0.01, 0.058, 0.088, 0.060), 0.045)
-        d = smax(d, -ell(x, y, z, s * 0.425, 1.07, 0.035, 0.030, 0.048, 0.034), 0.03)
-      }
-      d = smin(d, cap(x, y, z, [0, 0.70, 0], [0, 0.90, 0], 0.13, 0.14), 0.06)
-      return d + wobble(x, y, z, 0.004, 1.3)
-    }
-    // 髮束由頭頂旋渦往外撥，彼此只輕微融合以保留溝痕
-    const LOCKS = [
-      [[0.10, 1.46, 0.02, 0.10], [-0.06, 1.44, 0.25, 0.095], [-0.21, 1.31, 0.325, 0.045]],
-      [[0.12, 1.47, 0.02, 0.10], [0.03, 1.43, 0.29, 0.090], [-0.065, 1.30, 0.375, 0.038]],
-      [[0.14, 1.46, 0.02, 0.10], [0.15, 1.42, 0.26, 0.090], [0.10, 1.31, 0.365, 0.036]],
-      [[0.16, 1.45, 0.00, 0.10], [0.28, 1.37, 0.19, 0.090], [0.285, 1.22, 0.265, 0.040]],
-      [[0.06, 1.46, 0.00, 0.10], [-0.23, 1.40, 0.15, 0.095], [-0.345, 1.23, 0.195, 0.042]],
-      [[0.00, 1.45, -0.05, 0.11], [-0.31, 1.32, -0.02, 0.095], [-0.395, 1.17, 0.02, 0.040]],
-      [[0.18, 1.44, -0.05, 0.11], [0.35, 1.30, -0.02, 0.095], [0.405, 1.17, 0.02, 0.040]],
-      // 後腦：上層短束蓋住下層長束，長短與傾斜刻意不齊
-      [[-0.04, 1.42, -0.15, 0.11], [-0.33, 1.24, -0.17, 0.105], [-0.355, 1.01, -0.13, 0.042]],
-      [[0.14, 1.42, -0.15, 0.11], [0.34, 1.24, -0.17, 0.105], [0.345, 1.04, -0.12, 0.042]],
-      [[-0.08, 1.32, -0.24, 0.10], [-0.25, 1.10, -0.29, 0.100], [-0.19, 0.89, -0.27, 0.036]],
-      [[0.02, 1.30, -0.28, 0.10], [-0.06, 1.07, -0.355, 0.095], [-0.015, 0.85, -0.29, 0.034]],
-      [[0.14, 1.32, -0.24, 0.10], [0.23, 1.10, -0.30, 0.100], [0.265, 0.90, -0.24, 0.036]],
-      [[0.10, 1.32, -0.26, 0.09], [0.12, 1.08, -0.345, 0.085], [0.09, 0.90, -0.31, 0.032]],
-      [[0.04, 1.45, -0.12, 0.10], [-0.16, 1.32, -0.30, 0.090], [-0.215, 1.13, -0.385, 0.034]],
-      [[0.10, 1.45, -0.12, 0.10], [0.06, 1.33, -0.33, 0.092], [0.02, 1.16, -0.435, 0.032]],
-      [[0.14, 1.45, -0.12, 0.10], [0.25, 1.31, -0.28, 0.090], [0.215, 1.12, -0.385, 0.034]],
-    ]
-    const hair = (x, y, z) => {
-      let d = ell(x, y, z, 0, 1.17, -0.075, 0.395, 0.345, 0.345)
-      d = smax(d, -ell(x, y, z, 0, 0.99, 0.30, 0.37, 0.30, 0.36), 0.05)
-      for (const l of LOCKS) d = smin(d, chain(x, y, z, l, 0.03), 0.022)
-      return d + wobble(x, y, z, 0.005, 4.1)
-    }
-    // 眉毛：中段最高的柔和弧線，左右高低略不同
-    const browPts = [-1, 1].map((s) => [[0.092, 1.214], [0.142, 1.224], [0.194, 1.200]].map((q, i) => {
-      const bx = s * q[0], by = q[1] + (s > 0 ? 0.008 : 0)
-      return [bx, by, S.frontZ(face, bx, by), i === 1 ? 0.0165 : 0.011]
-    }))
-    const brow = (x, y, z) => Math.min(chain(x, y, z, browPts[0], 0.01), chain(x, y, z, browPts[1], 0.01))
-    const mouthPts = [-0.052, -0.026, 0, 0.026, 0.052].map((mx) => {
-      const my = 0.952 + mx * mx * 7.5
-      return [mx, my, S.frontZ(face, mx, my) - 0.002, 0.0085]
-    })
-    const mouth = (x, y, z) => chain(x, y, z, mouthPts, 0.004)
-
-    // ── 身體 ──
-    const coat = (x, y, z) => {
-      const t = Math.max(0, Math.min(1, (y - 0.20) / 0.54))
-      const a = Math.atan2(x, z)
-      const zz = z / 0.90
-      const rr = Math.sqrt(x * x + zz * zz)
-      const flare = (1 - t) * (1 - t)
-      let r = 0.225 + 0.085 * Math.sin(Math.min(1, t * 1.2) * Math.PI) * 0.55 + flare * 0.095
-      r += flare * 0.016 * Math.sin(a * 7 + 0.8) + 0.004 * Math.sin(a * 3 + y * 11)
-      let d = (rr - r) * 0.86
-      d = smax(d, y - 0.735, 0.10)
-      d = smax(d, 0.205 + 0.008 * Math.sin(a * 5) - y, 0.045)
-      d = smin(d, ell(x, y, z, -0.20, 0.645, 0, 0.115, 0.085, 0.105), 0.07)
-      d = smin(d, ell(x, y, z, 0.20, 0.645, 0, 0.115, 0.085, 0.105), 0.07)
-      // 下襬捲邊與前襟壓痕
-      const hem = Math.sqrt(Math.pow(rr - r - 0.002, 2) + Math.pow(y - 0.243, 2)) - 0.024
-      d = smin(d, hem, 0.018)
-      if (z > 0) d = smax(d, -cap(x, y, z, [0.012, 0.22, 0.31], [0.004, 0.66, 0.25], 0.011, 0.009), 0.02)
-      return d + wobble(x, y, z, 0.005, 2.2)
-    }
-    const coatZ = (x, y) => S.frontZ(coat, x, y)
-    const pockets = (x, y, z) => {
-      let d = 1e3
-      for (const s of [-1, 1]) {
-        const pz = coatZs[s > 0 ? 0 : 1]
-        let p = ell(x, y, z, s * 0.165, 0.375, pz - 0.012, 0.070, 0.062, 0.034)
-        p = smin(p, cap(x, y, z, [s * 0.112, 0.420, pz + 0.004], [s * 0.216, 0.414, pz - 0.026], 0.017, 0.017), 0.012)
-        d = Math.min(d, p)
-      }
-      return d
-    }
-    const coatZs = [coatZ(0.165, 0.375), coatZ(-0.165, 0.375)]
-    const btn = [0.55, 0.44, 0.33].map((by) => [0.050, by, coatZ(0.050, by)])
-    const buttons = (x, y, z) => {
-      let d = 1e3
-      for (const b of btn) d = Math.min(d, ell(x, y, z, b[0], b[1], b[2] + 0.004, 0.026, 0.026, 0.015))
-      return d
-    }
-    const scarf = (x, y, z) => {
-      const a = Math.atan2(x, z)
-      const rr = Math.sqrt(x * x + z * z * 1.10)
-      const ring = (cy, R, r, ph) => {
-        const yy = cy + 0.014 * Math.sin(a * 2 + ph) + 0.022 * Math.cos(a)* -1
-        const q = rr - R
-        return Math.sqrt(q * q + (y - yy) * (y - yy) * 0.86) - r * (1 + 0.09 * Math.sin(a * 6 + ph))
-      }
-      let d = smin(ring(0.735, 0.205, 0.062, 0.4), ring(0.805, 0.190, 0.052, 2.1), 0.022)
-      d = smin(d, ell(x, y, z, 0.115, 0.715, 0.235, 0.062, 0.056, 0.050), 0.018)
-      d = smin(d, tail(x, y, z, 0.125, 0.70, 0.250, 0.185, 0.45, 0.292, 0.058, 0.026), 0.016)
-      return d + wobble(x, y, z, 0.003, 5.2)
-    }
-    // 扁平圍巾尾：膠囊壓扁，尾端切出流蘇
-    function tail(x, y, z, ax, ay, az, bx, by, bz, w, th) {
-      const t = Math.max(0, Math.min(1, (ay - y) / (ay - by)))
-      const cx = ax + (bx - ax) * t, cz = az + (bz - az) * t
-      const ww = w * (0.82 + 0.30 * t)
-      const qx = Math.abs(x - cx) - ww + th, qz = Math.abs(z - cz)
-      const qy = Math.max(y - ay, by - y)
-      let d = Math.sqrt(Math.pow(Math.max(0, qx), 2) + qz * qz + Math.pow(Math.max(0, qy), 2)) - th
-      if (y < by + 0.05) d = smax(d, 0.012 - Math.abs(((x - cx) / 0.036 + 50.5) % 1 - 0.5) * 0.036, 0.008)
-      return d
-    }
-    const pack = (x, y, z) => {
-      let d = ell(x, y, z, 0, 0.47, -0.305, 0.180, 0.185, 0.115)
-      d = smin(d, ell(x, y, z, 0, 0.385, -0.395, 0.105, 0.075, 0.050), 0.018)
-      return d + wobble(x, y, z, 0.004, 3.4)
-    }
-    const flap = (x, y, z) => {
-      const o = ell(x, y, z, 0, 0.475, -0.312, 0.200, 0.200, 0.130)
-      return smax(smax(o, 0.50 + 0.03 * Math.cos(x * 14) - y, 0.03), -(o + 0.034), 0.012)
-    }
-    const straps = (x, y, z) => {
-      let d = 1e3
-      for (const s of [-1, 1]) d = Math.min(d, chain(x, y, z, [[s * 0.135, 0.63, -0.22, 0.026], [s * 0.175, 0.735, -0.04, 0.026], [s * 0.175, 0.66, 0.155, 0.026], [s * 0.205, 0.50, 0.190, 0.024]], 0.02))
-      return d
-    }
-
-    // ── 手、腳 ──
-    const sleeve = (s) => (x, y, z) => {
-      let d = chain(x, y, z, [[s * 0.235, 0.655, 0, 0.082], [s * 0.325, 0.535, 0.015, 0.082], [s * 0.360, 0.425, 0.050, 0.078]], 0.03)
-      d = smin(d, ell(x, y, z, s * 0.362, 0.412, 0.054, 0.094, 0.034, 0.090), 0.014)
-      return d + wobble(x, y, z, 0.004, 6 + s)
-    }
-    const hand = (s) => (x, y, z) => {
-      let d = ell(x, y, z, s * 0.368, 0.345, 0.070, 0.062, 0.072, 0.066)
-      d = smin(d, cap(x, y, z, [s * 0.335, 0.365, 0.110], [s * 0.312, 0.335, 0.138], 0.026, 0.021), 0.022)
-      return d
-    }
-    const trouser = (s) => (x, y, z) => cap(x, y, z, [s * 0.118, 0.27, 0], [s * 0.125, 0.15, 0], 0.092, 0.086)
-    const boot = (s) => (x, y, z) => {
-      let d = ell(x, y, z, s * 0.134, 0.082, 0.072, 0.104, 0.088, 0.142)
-      d = smin(d, cap(x, y, z, [s * 0.128, 0.10, -0.012], [s * 0.126, 0.165, -0.012], 0.096, 0.094), 0.05)
-      const cuff = Math.sqrt(Math.pow(Math.hypot(x - s * 0.126, z + 0.012) - 0.092, 2) + Math.pow(y - 0.172, 2)) - 0.021
-      d = smin(d, cuff, 0.012)
-      return smax(d, 0.022 - y, 0.02)
-    }
-    const sole = (s) => (x, y, z) => {
-      const d = ell(x, y, z, s * 0.134, 0.03, 0.055, 0.114, 0.06, 0.158)
-      return smax(smax(d, y - 0.042, 0.012), 0.004 - y, 0.010)
-    }
-
-    // 手臂會擺動，接觸陰影只烘在肩部，否則舉手後身側會留下黑印
-    const shoulderOnly = (sdf) => (x, y, z) => Math.max(sdf(x, y, z), 0.60 - y)
-    const NECK = [0, 0.80, 0]
-    const blush = new THREE.Color(look.blush), warm = new THREE.Color(look.skinWarm)
-    const skinTint = (c, x, y, z) => {
-      if (z > 0) {
-        for (const s of [-1, 1]) {
-          const dx = x - s * 0.222, dy = y - 0.985
-          c.lerp(blush, 0.66 * Math.exp(-(dx * dx / 0.0046 + dy * dy / 0.0036)))
-        }
-        const nx = x, ny = y - 1.03
-        c.lerp(warm, 0.55 * Math.exp(-(nx * nx + ny * ny) / 0.0022))
-      }
-      c.lerp(warm, 0.45 * Math.max(0, Math.min(1, (Math.abs(x) - 0.36) / 0.05)))
-    }
-    const scarfTint = (c, x, y, z) => {
-      if (z > 0.2 && y < 0.55 && y > 0.515) c.set(look.scarfStripe)
-    }
-
-    const mk = (geo, parent, x, y, z) => {
-      const m = new THREE.Mesh(geo, mat)
-      m.castShadow = true
-      m.position.set(x, y, z)
-      parent.add(m)
-      return m
-    }
-    const bodyRig = new THREE.Group()
-    const headRig = new THREE.Group()
-    headRig.position.set(NECK[0], NECK[1], NECK[2])
-    bodyRig.add(headRig)
-
-    mk(S.build([
-      { sdf: face, box: [-0.50, 0.50, -0.42, 0.50, 1.50, 0.46], color: look.skin, tint: skinTint },
-      { sdf: hair, box: [-0.56, 0.78, -0.56, 0.56, 1.70, 0.50], color: look.hair },
-      { sdf: brow, box: [-0.26, 1.13, 0.16, 0.26, 1.29, 0.44], color: look.hair, cell: thin * 0.6 },
-      { sdf: mouth, box: [-0.08, 0.92, 0.22, 0.08, 1.00, 0.42], color: look.mouth, cell: thin * 0.4 },
-    ], NECK, cell, [scarf]), headRig, 0, 0, 0)
-
-    mk(S.build([
-      { sdf: coat, box: [-0.44, 0.14, -0.42, 0.44, 0.80, 0.42], color: look.coat },
-      { sdf: scarf, box: [-0.34, 0.36, -0.34, 0.34, 0.97, 0.38], color: look.scarf, tint: scarfTint, cell: thin },
-      { sdf: pockets, box: [-0.27, 0.28, 0.12, 0.27, 0.47, 0.38], color: look.coatTrim, cell: thin },
-      { sdf: buttons, box: [0.0, 0.28, 0.18, 0.10, 0.60, 0.38], color: look.button, cell: thin * 0.6 },
-      { sdf: pack, box: [-0.24, 0.24, -0.48, 0.24, 0.70, -0.15], color: look.pack },
-      { sdf: flap, box: [-0.25, 0.42, -0.48, 0.25, 0.72, -0.14], color: look.packTrim, cell: thin },
-      { sdf: straps, box: [-0.27, 0.44, -0.29, 0.27, 0.80, 0.26], color: look.packTrim, cell: thin },
-    ], [0, 0, 0], cell, [face, shoulderOnly(sleeve(-1)), shoulderOnly(sleeve(1))]), bodyRig, 0, 0, 0)
-
-    const limbs = {}
-    for (const s of [-1, 1]) {
-      const k = s < 0 ? 'L' : 'R'
-      const lo = (a, b) => Math.min(s * a, s * b), hi = (a, b) => Math.max(s * a, s * b)
-      const sh = [s * 0.235, 0.655, 0]
-      limbs['arm' + k] = mk(S.build([
-        { sdf: sleeve(s), box: [lo(0.10, 0.50), 0.28, -0.15, hi(0.10, 0.50), 0.78, 0.20], color: look.coat },
-        { sdf: hand(s), box: [lo(0.26, 0.46), 0.24, -0.02, hi(0.26, 0.46), 0.44, 0.19], color: look.skin, cell: thin },
-      ], sh, cell, [shoulderOnly(coat)]), bodyRig, sh[0], sh[1], sh[2])
-      // 樞紐在髖部；走路程式以 z=0.04 為站立基準
-      limbs['leg' + k] = mk(S.build([
-        { sdf: trouser(s), box: [lo(-0.05, 0.25), 0.0, -0.13, hi(-0.05, 0.25), 0.40, 0.13], color: look.trouser },
-        { sdf: boot(s), box: [lo(-0.05, 0.28), -0.03, -0.16, hi(-0.05, 0.28), 0.30, 0.25], color: look.boot, cell: thin },
-        { sdf: sole(s), box: [lo(-0.05, 0.28), -0.05, -0.17, hi(-0.05, 0.28), 0.08, 0.25], color: look.sole, cell: thin },
-      ], [0, 0.30, 0.04], cell, [coat]), bodyRig, 0, 0.30, 0.04)
-    }
-
-    // ── 眼睛：嵌入臉部的亮面黑珠，眼白光點兩顆 ──
-    const eyes = new THREE.Group()
-    const eyeMat = new THREE.MeshStandardMaterial({ color: '#17151a', roughness: 0.10, metalness: 0.0 })
-    const shineMat = new THREE.MeshBasicMaterial({ color: '#fffaf0' })
-    for (const s of [-1, 1]) {
-      const ex = s * 0.142, ey = 1.085, ez = S.frontZ(face, ex, ey)
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.05, 20, 16), eyeMat)
-      eye.scale.set(0.92, 1.18, 0.62)
-      eye.position.set(ex, ey - NECK[1], ez - 0.004)
-      eye.rotation.y = s * 0.36
-      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.0145, 10, 8), shineMat)
-      shine.position.set(ex - 0.014, ey - NECK[1] + 0.024, ez + 0.022)
-      const glint = new THREE.Mesh(new THREE.SphereGeometry(0.007, 8, 6), shineMat)
-      glint.position.set(ex + 0.016, ey - NECK[1] - 0.022, ez + 0.022)
-      eyes.add(eye, shine, glint)
-    }
-    headRig.add(eyes)
-    return { bodyRig, headRig, eyes, armL: limbs.armL, armR: limbs.armR, legL: limbs.legL, legR: limbs.legR, legRestY: 0.30 }
+    return { ell, cap, chain, smin, smax, wobble, bake, toGeometry, build, frontZ }
   }
 
   // 手捏黏土材質（塑形件專用）：指紋、壓痕、抹痕先算成高度場，貼圖存梯度＋高度＋油潤度
@@ -450,11 +225,17 @@ export const ISLAND_SCULPT_JS = String.raw`
     tex.needsUpdate = true
     return tex
   }
+  // 同一場景的角色共用一份材質與貼圖
   function createSculptClayMat(THREE, opts) {
+    if (createSculptClayMat.cached) return createSculptClayMat.cached
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0 })
     const o = opts || {}
     const clayTouchTex = makeClayTouchTex(THREE, 512)
-    mat.addEventListener('dispose', () => clayTouchTex.dispose())
+    createSculptClayMat.cached = mat
+    mat.addEventListener('dispose', () => {
+      clayTouchTex.dispose()
+      createSculptClayMat.cached = null
+    })
     const uScale = { value: o.scale !== undefined ? o.scale : 0.92 }
     const uBump = { value: o.bump !== undefined ? o.bump : 0.42 }
     const uGlow = { value: o.glow !== undefined ? o.glow : 0.34 }
@@ -512,14 +293,6 @@ export const ISLAND_SCULPT_JS = String.raw`
     }
     return mat
   }
-
-  // 玩家造型的唯一來源：島嶼與水族館都呼叫這裡，只傳三個主色
-  function createPlayerAvatarRig(THREE, coatHex, hairHex, scarfHex) {
-    const coarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
-    return createSculptedAvatar(THREE, createSculptClayMat(THREE), {
-      skin: '#ecc09c', skinWarm: '#df8f6c', blush: '#e07a6c', hair: hairHex, mouth: '#8a3f34',
-      coat: coatHex, coatTrim: '#48593a', button: '#c9a36a', scarf: scarfHex, scarfStripe: '#ecd9b4',
-      pack: '#6b452c', packTrim: '#8c5f3c', trouser: '#4a4038', boot: '#6a402a', sole: '#33241b',
-    }, coarse ? 0.034 : 0.022)
-  }
 `
+
+export const ISLAND_SCULPT_JS = SCULPT_ENGINE_JS + '\n' + ISLAND_CAST_JS

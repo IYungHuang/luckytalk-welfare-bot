@@ -5,9 +5,11 @@ import { AQUARIUM_CLIENT_JS } from '../../src/cli/h5-aquarium-client.js'
 import { ISLAND_CLIENT_JS } from '../../src/cli/h5-island-client.js'
 import { ISLAND_SCULPT_JS } from '../../src/cli/h5-island-sculpt.js'
 
-const { createClaySculptor, createSculptedAvatar } = new Function(
-	ISLAND_SCULPT_JS + '\nreturn { createClaySculptor, createSculptedAvatar }',
-)()
+const { createClaySculptor, createCastAvatarRig, applyClayGait, AVATAR_CAST } = new Function(
+	'window',
+	ISLAND_SCULPT_JS +
+		'\nreturn { createClaySculptor, createCastAvatarRig, applyClayGait, AVATAR_CAST }',
+)({ matchMedia: () => ({ matches: true }) })
 
 function inspect(geo: any) {
 	const p = geo.attributes.position.array as Float32Array
@@ -49,59 +51,89 @@ describe('clay sculptor', () => {
 		expect(r.volume).toBeCloseTo((4 / 3) * Math.PI * 0.027, 2)
 	})
 
-	it('builds a full avatar: closed parts, finite data, feet on the ground', () => {
-		const color = '#888888'
-		const look = Object.fromEntries(
-			'skin skinWarm blush hair mouth coat coatTrim button scarf scarfStripe pack packTrim trouser boot sole'
-				.split(' ')
-				.map((k) => [k, color]),
-		)
-		const rig = createSculptedAvatar(THREE, new THREE.MeshBasicMaterial(), look, 0.034)
-		for (const k of ['bodyRig', 'headRig', 'eyes', 'armL', 'armR', 'legL', 'legR'])
-			expect(rig[k], k).toBeTruthy()
-		let triangles = 0
-		rig.bodyRig.traverse((o: any) => {
-			if (!o.isMesh || !o.geometry.attributes.color) return
-			const r = inspect(o.geometry)
-			expect(r.open).toBe(0)
-			expect(r.volume).toBeGreaterThan(0)
-			triangles += r.triangles
-			for (const name of ['position', 'normal', 'color'])
-				expect(o.geometry.attributes[name].array.every(Number.isFinite), name).toBe(true)
-		})
-		expect(triangles).toBeGreaterThan(3000)
-		const box = new THREE.Box3().setFromObject(rig.bodyRig)
-		expect(box.min.y).toBeGreaterThan(-0.02)
-		expect(box.min.y).toBeLessThan(0.02)
-	})
+	it.each(Object.keys(AVATAR_CAST))(
+		'builds %s: closed parts, finite data, feet on the ground',
+		(role) => {
+			const rig = createCastAvatarRig(THREE, role)
+			for (const k of ['bodyRig', 'headRig', 'eyes', 'armL', 'armR', 'legL', 'legR'])
+				expect(rig[k], k).toBeTruthy()
+			let triangles = 0
+			rig.bodyRig.traverse((o: any) => {
+				if (!o.isMesh || !o.geometry.attributes.color) return
+				const r = inspect(o.geometry)
+				expect(r.open).toBe(0)
+				expect(r.volume).toBeGreaterThan(0)
+				triangles += r.triangles
+				for (const name of ['position', 'normal', 'color'])
+					expect(o.geometry.attributes[name].array.every(Number.isFinite), name).toBe(true)
+			})
+			expect(triangles).toBeGreaterThan(3000)
+			const box = new THREE.Box3().setFromObject(rig.bodyRig)
+			expect(box.min.y).toBeGreaterThan(-0.02)
+			expect(box.min.y).toBeLessThan(0.02)
+		},
+	)
 
-	it('island and aquarium share one player avatar source', () => {
+	it('island and aquarium share one cast', () => {
 		for (const bundle of [ISLAND_CLIENT_JS, AQUARIUM_CLIENT_JS]) {
-			expect(bundle.split('function createPlayerAvatarRig(')).toHaveLength(2)
-			expect(bundle.split('createPlayerAvatarRig(THREE, coatHex, hairHex, scarfHex)')).toHaveLength(
-				3,
-			)
+			expect(bundle.split('function createCastAvatarRig(')).toHaveLength(2)
+			expect(bundle.split('createCastAvatarRig(THREE, role)')).toHaveLength(3)
 		}
 	})
 
-	it('aquarium gait swings each arm opposite to the leg on the same side', () => {
-		const start = AQUARIUM_CLIENT_JS.indexOf('function applyMuseumGait(')
-		const end = AQUARIUM_CLIENT_JS.indexOf('const visitorObj', start)
-		const gait = new Function(AQUARIUM_CLIENT_JS.slice(start, end) + '\nreturn applyMuseumGait')()
-		const part = () => ({ position: new THREE.Vector3(), rotation: new THREE.Euler() })
-		const av = {
-			bodyRig: { position: new THREE.Vector3(), scale: new THREE.Vector3(1, 1, 1) },
-			armL: part(),
-			armR: part(),
-			legL: part(),
-			legR: part(),
-			legRestY: 0.3,
-			waveTimer: 0,
+	it('reuses baked clay across scenes but gives each its own geometry', () => {
+		const geos = (rig: any) => {
+			const list: any[] = []
+			rig.bodyRig.traverse(
+				(o: any) => o.isMesh && o.geometry.attributes.color && list.push(o.geometry),
+			)
+			return list
 		}
-		for (let i = 0; i < 200; i++) gait(av, Math.PI / 2, true, 0.016, 1)
-		expect(av.legL.position.z).toBeGreaterThan(0)
+		const a = geos(createCastAvatarRig(THREE, 'rice'))
+		const b = geos(createCastAvatarRig(THREE, 'rice'))
+		expect(b).toHaveLength(a.length)
+		a.forEach((g, i) => {
+			expect(b[i]).not.toBe(g)
+			expect(b[i].attributes.position.array).toBe(g.attributes.position.array)
+		})
+	})
+
+	it('both scenes use every named character by role', () => {
+		for (const bundle of [ISLAND_CLIENT_JS, AQUARIUM_CLIENT_JS])
+			for (const role of ['me', 'orange', 'blue', 'rice'])
+				expect(bundle.split(`'${role}'`).length, role).toBeGreaterThan(1)
+	})
+
+	it('clay gait: opposite arm and leg, no stretch, poses held between frames', () => {
+		const av = { ...createCastAvatarRig(THREE, 'me'), waveTimer: 0 }
+		const scale = av.bodyRig.scale.clone()
+		for (let i = 0; i < 200; i++) applyClayGait(av, Math.PI / 2, true, 0.016, 1)
+		expect(av.legL.position.z).toBeGreaterThan(av.legR.position.z)
 		expect(-Math.sin(av.armL.rotation.x)).toBeLessThan(0)
-		expect(av.legR.position.z).toBeLessThan(0)
 		expect(-Math.sin(av.armR.rotation.x)).toBeGreaterThan(0)
+		const held = av.legL.rotation.x
+		applyClayGait(av, Math.PI / 2 + 0.3, true, 0.016, 1)
+		expect(av.legL.rotation.x).toBeCloseTo(held, 4)
+		const box = new THREE.Box3()
+		for (let p = 0; p < 16; p++) {
+			applyClayGait(av, (p * Math.PI) / 8, true, 0.016, 1)
+			expect(av.bodyRig.position.y).toBeLessThan(0.03)
+			expect(av.bodyRig.scale.equals(scale)).toBe(true)
+			av.bodyRig.updateMatrixWorld(true)
+			// 鞋底不可插進地面，也不可整個人懸空
+			const low = Math.min(
+				box.setFromObject(av.legL, true).min.y,
+				box.setFromObject(av.legR, true).min.y,
+			)
+			expect(low).toBeGreaterThan(-0.03)
+			expect(low).toBeLessThan(0.05)
+		}
+	})
+
+	it('player, NPCs and remote players in both scenes share the clay gait', () => {
+		for (const call of ['player', 'n.av', 'r.av'])
+			expect(ISLAND_CLIENT_JS).toContain(`applyClayGait(${call}, `)
+		for (const call of ['visitorObj', 'n.av', 'r.av'])
+			expect(AQUARIUM_CLIENT_JS).toContain(`applyClayGait(${call}, `)
 	})
 })

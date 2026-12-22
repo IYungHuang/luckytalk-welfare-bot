@@ -5648,13 +5648,13 @@ export const AQUARIUM_HALL_JS = String.raw`
     }
 
     // ── 6. 與浮空島完全一致的 Q 版精緻角色 + 多人同廳 WebSocket 即時同步 ──
-    function createMuseumAvatar(coatHex, hairHex, scarfHex, name, isMe) {
+    function createMuseumAvatar(coatHex, hairHex, scarfHex, name, isMe, role) {
       const g = new THREE.Group()
-      let bodyRig, armL, armR, legL, legR
+      let bodyRig, headRig = null, armL, armR, legL, legR
       let legRestY = 0.10
-      if (isMe) {
-        // 玩家與幸運島共用同一個造型來源（h5-island-sculpt.ts）
-        ;({ bodyRig, armL, armR, legL, legR, legRestY } = createPlayerAvatarRig(THREE, coatHex, hairHex, scarfHex))
+      if (role) {
+        // 與幸運島共用同一份角色名冊（h5-island-cast.ts）；群友暫用舊版
+        ;({ bodyRig, headRig, armL, armR, legL, legR, legRestY } = createCastAvatarRig(THREE, role))
       } else {
         bodyRig = new THREE.Group()
         const cMat = markShared(new THREE.MeshStandardMaterial({ color: new THREE.Color(coatHex), roughness: 0.62 }))
@@ -5738,47 +5738,10 @@ export const AQUARIUM_HALL_JS = String.raw`
         bubbleEl.className = 'aq-chat-bubble'
         labelsHost.appendChild(bubbleEl)
       }
-      return { group: g, bodyRig, armL, armR, legL, legR, legRestY, shadow, tagEl, bubbleEl, bubbleUntil: 0, waveTimer: 0, name: name || '你' }
+      return { group: g, bodyRig, headRig, armL, armR, legL, legR, legRestY, shadow, tagEl, bubbleEl, bubbleUntil: 0, waveTimer: 0, name: name || '你' }
     }
 
-    function applyMuseumGait(av, phase, moving, dt, amp) {
-      if (!av || !av.bodyRig) return
-      const a = amp !== undefined ? amp : 1.0
-      const baseSc = 0.86
-      const damp = 1 - Math.exp(-Math.min(0.1, dt || 0.016) * 14)
-      const targetBob = moving ? Math.abs(Math.sin(phase)) * 0.13 * a : (av.waveTimer > 0 ? Math.abs(Math.sin(av.waveTimer * 14)) * 0.12 : 0)
-      av.bodyRig.position.y += (targetBob - av.bodyRig.position.y) * damp
-      const targetSy = moving ? 1.0 + Math.sin(phase * 2) * 0.045 * a : 1.0
-      const sxz = 1.0 / Math.sqrt(Math.max(0.5, targetSy))
-      av.bodyRig.scale.set(baseSc * sxz, baseSc * targetSy, baseSc * sxz)
-      const targetLegLZ = moving ? Math.sin(phase) * 0.14 * a : 0.04
-      const targetLegRZ = moving ? -Math.sin(phase) * 0.14 * a : 0.04
-      const targetLegLY = av.legRestY + (moving ? Math.max(0, Math.sin(phase)) * 0.055 * a : 0)
-      const targetLegRY = av.legRestY + (moving ? Math.max(0, -Math.sin(phase)) * 0.055 * a : 0)
-      const targetLegLX = moving ? -Math.sin(phase) * 0.34 * a : 0
-      const targetLegRX = moving ? Math.sin(phase) * 0.34 * a : 0
-      av.legL.position.z += (targetLegLZ - av.legL.position.z) * damp
-      av.legR.position.z += (targetLegRZ - av.legR.position.z) * damp
-      av.legL.position.y += (targetLegLY - av.legL.position.y) * damp
-      av.legR.position.y += (targetLegRY - av.legR.position.y) * damp
-      av.legL.rotation.x += (targetLegLX - av.legL.rotation.x) * damp
-      av.legR.rotation.x += (targetLegRX - av.legR.rotation.x) * damp
-      // 手與同側的腳反向擺動
-      const targetArmLX = moving ? Math.sin(phase) * 0.65 * a : 0
-      av.armL.rotation.x += (targetArmLX - av.armL.rotation.x) * damp
-      if (av.waveTimer > 0) {
-        av.armR.rotation.x += (-2.05 - av.armR.rotation.x) * damp
-      } else {
-        const targetArmRX = moving ? -Math.sin(phase) * 0.65 * a : 0
-        av.armR.rotation.x += (targetArmRX - av.armR.rotation.x) * damp
-      }
-      if (av.shadow) {
-        const shSc = moving ? 1.0 - Math.abs(Math.sin(phase)) * 0.12 * a : 1.0
-        av.shadow.scale.set(shSc, shSc, 1)
-      }
-    }
-
-    const visitorObj = createMuseumAvatar('#566b46', '#4a3324', '#c97a36', '你', true)
+    const visitorObj = createMuseumAvatar('', '', '', '你', true, 'me')
     const visitor = visitorObj.group
     const legL = visitorObj.legL
     const legR = visitorObj.legR
@@ -5830,15 +5793,15 @@ export const AQUARIUM_HALL_JS = String.raw`
 
     // ── 常駐示範訪客（與幸運島一致：小橘、阿藍、米粒於大廳環道漫步賞魚，不影響真實群友連線）──
     const HALL_NPC_SPECS = [
-      { name: '小橘', shirt: '#e07a5f', hair: '#4a3324', acc: '#fde68a', ang: 0.65, rad: 6.7 },
-      { name: '阿藍', shirt: '#3b6998', hair: '#2a221b', acc: '#7dd3fc', ang: 2.35, rad: 7.6 },
-      { name: '米粒', shirt: '#7f5539', hair: '#3d2817', acc: '#fbcfe8', ang: 4.15, rad: 7.1 },
+      { name: '小橘', role: 'orange', ang: 0.65, rad: 6.7 },
+      { name: '阿藍', role: 'blue', ang: 2.35, rad: 7.6 },
+      { name: '米粒', role: 'rice', ang: 4.15, rad: 7.1 },
     ]
     const HALL_NPC_LINES = ['這隻神仙魚好優雅～', '波塞頓三叉戟氣勢滿分！', '水下焦散光影好療癒', '等一下去看看我的魚缸', '一起來餵群組大缸吧！']
     const hallNpcs = []
     for (let i = 0; i < HALL_NPC_SPECS.length; i++) {
       const sp = HALL_NPC_SPECS[i]
-      const av = createMuseumAvatar(sp.shirt, sp.hair, sp.acc, sp.name, false)
+      const av = createMuseumAvatar('', '', '', sp.name, false, sp.role)
       const nx = Math.cos(sp.ang) * sp.rad
       const nz = Math.sin(sp.ang) * sp.rad
       av.group.position.set(nx, 0, nz)
@@ -7409,10 +7372,10 @@ export const AQUARIUM_HALL_JS = String.raw`
       visitor.position.set(pState.x, 0, pState.z)
       visitor.rotation.y = pState.rot
       if (moving) {
-        pState.walkPhase += dt * 13
+        pState.walkPhase += dt * 11.5
       }
       if (visitorObj.waveTimer > 0) visitorObj.waveTimer = Math.max(0, visitorObj.waveTimer - dt)
-      applyMuseumGait(visitorObj, pState.walkPhase, moving, dt, 1.0)
+      applyClayGait(visitorObj, pState.walkPhase, moving, dt, 1.0)
       if (walkRipple.visible) {
         rippleT += dt
         const sc = 1 + rippleT * 2.2
@@ -7563,7 +7526,7 @@ export const AQUARIUM_HALL_JS = String.raw`
         const rMoving = dist > 0.05
         if (rMoving) r.walkPhase += dt * 12
         if (r.av.waveTimer > 0) r.av.waveTimer = Math.max(0, r.av.waveTimer - dt)
-        applyMuseumGait(r.av, r.walkPhase, rMoving, dt, 0.95)
+        applyClayGait(r.av, r.walkPhase, rMoving, dt, 0.95)
         if (r.av.tagEl) {
           tmpProj.set(r.x, 1.62, r.z).project(hallCam)
           if (tmpProj.z <= 1 && tmpProj.z >= -1) {
@@ -7659,7 +7622,7 @@ export const AQUARIUM_HALL_JS = String.raw`
             }
           }
         }
-        applyMuseumGait(n.av, n.walkPhase, nMoving, dt, 0.78)
+        applyClayGait(n.av, n.walkPhase, nMoving, dt, 0.78)
         n.bubbleTimer -= dt
         if (n.bubbleTimer <= 0) {
           n.bubbleTimer = 9 + Math.random() * 8

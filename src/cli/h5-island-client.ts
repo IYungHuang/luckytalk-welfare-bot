@@ -2381,13 +2381,13 @@ const ISLAND_CLIENT_BODY = String.raw`
   })
 
   // ── Q 版黏土人偶（15 束波浪髮絲＋層次大衣＋針織圍巾）──
-  function createClayAvatar(coatHex, hairHex, scarfHex, name, isMe) {
+  function createClayAvatar(coatHex, hairHex, scarfHex, name, isMe, role) {
     const g = new THREE.Group()
-    // 試樣階段：只有玩家用新塑形，NPC 保留舊版供對照
-    let bodyRig, armL, armR, legL, legR
-    if (isMe) {
-      const rig = createPlayerAvatarRig(THREE, coatHex, hairHex, scarfHex)
-      ;({ bodyRig, armL, armR, legL, legR } = rig)
+    // 有角色設定的人用共用名冊（h5-island-cast.ts）；群友暫用舊版
+    let bodyRig, headRig = null, armL, armR, legL, legR, legRestY = 0.10
+    if (role) {
+      const rig = createCastAvatarRig(THREE, role)
+      ;({ bodyRig, headRig, armL, armR, legL, legR, legRestY } = rig)
     } else {
       bodyRig = new THREE.Group()
       const ay = createClayYard(THREE)
@@ -2442,10 +2442,10 @@ const ISLAND_CLIENT_BODY = String.raw`
       bubbleEl.style.display = 'none'
       labelsEl.appendChild(bubbleEl)
     }
-    return { name, isMe: Boolean(isMe), group: g, bodyRig, armL, armR, legL, legR, tagEl, bubbleEl, bubbleUntil: 0, waveTimer: 0 }
+    return { name, isMe: Boolean(isMe), group: g, bodyRig, headRig, armL, armR, legL, legR, legRestY, tagEl, bubbleEl, bubbleUntil: 0, waveTimer: 0 }
   }
 
-  const player = createClayAvatar('#566b46', '#4a3324', '#c97a36', '你', true)
+  const player = createClayAvatar('', '', '', '你', true, 'me')
   const pState = { x: 0, z: 3.6, y: 0, vy: 0, rot: Math.PI, target: null, via: null, chaseCritter: null, walkPhase: 0, squash: 1, dustTimer: 0, stepDistAcc: 0, stepSide: 1 }
 
   // ── 通用腳印池（220 個循環緩衝：雙部件靴印／3 趾鳥爪印／橢圓蛋印，貼合石板、橋面與草坡）──
@@ -2589,9 +2589,9 @@ const ISLAND_CLIENT_BODY = String.raw`
   // ── 角色／NPC／連線群友（分散站位＋防卡死與彼此彈開）──
   const GREETINGS = ['歡迎來到典藏幸運島！', '去琉璃小池塘釣金鮪魚吧～', '快來追追看小雞和走路蛋！', '點許願噴泉放煙火 ✨', '今天一起團購珍奶嗎？', '拱頂圖書館裡有寶藏喔！']
   const npcs = [
-    { av: createClayAvatar('#7d323c', '#36261d', '#dba444', '小橘', false), x: -1.8, z: 5.2, tx: -3.2, tz: 8.6, wait: 0, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: 1.55, aMax: 3.10 },
-    { av: createClayAvatar('#2a3d5c', '#5e402b', '#c86842', '阿藍', false), x: -3.8, z: -2.4, tx: -5.4, tz: -0.8, wait: 1.0, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: 3.25, aMax: 5.05 },
-    { av: createClayAvatar('#a86e38', '#2b2019', '#4f6d8e', '米粒', false), x: 5.2, z: -1.4, tx: 6.2, tz: 2.8, wait: 0.6, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: -0.95, aMax: 0.95 },
+    { av: createClayAvatar('', '', '', '小橘', false, 'orange'), x: -1.8, z: 5.2, tx: -3.2, tz: 8.6, wait: 0, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: 1.55, aMax: 3.10 },
+    { av: createClayAvatar('', '', '', '阿藍', false, 'blue'), x: -3.8, z: -2.4, tx: -5.4, tz: -0.8, wait: 1.0, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: 3.25, aMax: 5.05 },
+    { av: createClayAvatar('', '', '', '米粒', false, 'rice'), x: 5.2, z: -1.4, tx: 6.2, tz: 2.8, wait: 0.6, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: -0.95, aMax: 0.95 },
   ]
   function pickNpcWaypoint(npcIdx) {
     const n = npcs[npcIdx]
@@ -4724,8 +4724,8 @@ const ISLAND_CLIENT_BODY = String.raw`
         ripple.position.set(pState.x, groundY + 0.08, pState.z); ripple.visible = true; rippleAge = 0.15
       }
     }
-    pState.squash += (1.0 - pState.squash) * (1 - Math.exp(-dt * 12))
-    pState.walkPhase = moving ? pState.walkPhase + dt * 13 : 0
+    pState.squash += (1.0 - pState.squash) * (1 - Math.exp(-dt * 8))
+    pState.walkPhase = moving ? pState.walkPhase + dt * 11.5 : 0
     if (moving && pState.y <= groundY + 0.08) {
       pState.dustTimer -= dt
       if (pState.dustTimer <= 0) {
@@ -4742,14 +4742,13 @@ const ISLAND_CLIENT_BODY = String.raw`
     if (player.waveTimer > 0) player.waveTimer = Math.max(0, player.waveTimer - dt)
     player.group.position.set(pState.x, pState.y, pState.z)
     player.group.rotation.y = pState.rot
-    player.bodyRig.position.y = moving ? Math.abs(Math.sin(pState.walkPhase)) * 0.14 : (player.waveTimer > 0 ? Math.abs(Math.sin(player.waveTimer * 14)) * 0.18 : 0)
-    const sy = pState.squash + (moving ? Math.sin(pState.walkPhase * 2) * 0.04 : 0)
-    const sxz = 1.0 / Math.sqrt(Math.max(0.5, sy))
+    applyClayGait(player, pState.walkPhase, moving, dt, 1)
+    // 起跳與落地只留一點壓扁，黏土不會回彈
+    const sy = 1 + (pState.squash - 1) * 0.3
+    const sxz = 1.0 / Math.sqrt(sy)
     player.bodyRig.scale.set(1.22 * sxz, 1.22 * sy, 1.22 * sxz)
-    player.legL.position.z = moving ? Math.sin(pState.walkPhase) * 0.14 : 0.04
-    player.legR.position.z = moving ? -Math.sin(pState.walkPhase) * 0.14 : 0.04
-    player.armL.rotation.x = heldCritter ? -2.65 : (moving ? Math.sin(pState.walkPhase) * 0.65 : 0)
-    player.armR.rotation.x = heldCritter ? -2.65 : (player.waveTimer > 0 ? (-2.2 + Math.sin(t * 22) * 0.45) : (moving ? -Math.sin(pState.walkPhase) * 0.65 : 0))
+    if (heldCritter) player.armL.rotation.x = player.armR.rotation.x = -2.65
+    else if (player.waveTimer > 0) player.armR.rotation.x += Math.sin(Math.floor(t * 12) / 12 * 16) * 0.25
 
     wsSyncTimer -= dt
     if (moving && wsSyncTimer <= 0 && api.isWsOpen && api.isWsOpen()) {
@@ -5116,12 +5115,10 @@ const ISLAND_CLIENT_BODY = String.raw`
     for (let idx = 0; idx < npcs.length; idx++) {
       const n = npcs[idx]
       if (n.hopPhase > 0) n.hopPhase = Math.max(0, n.hopPhase - dt * 2.2)
-      const hopY = n.hopPhase > 0 ? Math.sin(n.hopPhase * Math.PI) * 0.42 : 0
+      const hopY = n.hopPhase > 0 ? Math.sin(n.hopPhase * Math.PI) * 0.22 : 0
+      let walking = false
       if (n.wait > 0) {
         n.wait -= dt
-        n.av.bodyRig.position.y = hopY
-        n.av.legL.position.z = 0.04; n.av.legR.position.z = 0.04
-        n.av.armL.rotation.x = 0; n.av.armR.rotation.x = 0
       } else {
         n.legTimer = (n.legTimer || 0) + dt
         const dx = n.tx - n.x, dz = n.tz - n.z, d = Math.hypot(dx, dz)
@@ -5145,12 +5142,12 @@ const ISLAND_CLIENT_BODY = String.raw`
           if (moved < 0.35 * dt) n.stuckTimer = (n.stuckTimer || 0) + dt
           else n.stuckTimer = 0
           n.av.group.rotation.y = Math.atan2(dx, dz)
-          const wp = t * 9 + idx
-          n.av.bodyRig.position.y = Math.abs(Math.sin(wp)) * 0.10 + hopY
-          n.av.legL.position.z = Math.sin(wp) * 0.10; n.av.legR.position.z = -Math.sin(wp) * 0.10
-          n.av.armL.rotation.x = Math.sin(wp) * 0.5; n.av.armR.rotation.x = -Math.sin(wp) * 0.5
+          walking = true
+          n.walkPhase = (n.walkPhase || idx) + dt * 9
         }
       }
+      applyClayGait(n.av, n.walkPhase || 0, walking, dt, 0.9)
+      n.av.bodyRig.position.y += hopY
     }
     // NPC 彼此防擠推離（雙輪鬆弛、最小間距 1.85m）與避開玩家
     for (let pass = 0; pass < 2; pass++) {
@@ -5206,16 +5203,8 @@ const ISLAND_CLIENT_BODY = String.raw`
           r.stepSide = -(r.stepSide || 1)
         }
         r.walkPhase += dt * 12
-        r.av.bodyRig.position.y = Math.abs(Math.sin(r.walkPhase)) * 0.10
-        r.av.legL.position.z = Math.sin(r.walkPhase) * 0.11
-        r.av.legR.position.z = -Math.sin(r.walkPhase) * 0.11
-        r.av.armL.rotation.x = Math.sin(r.walkPhase) * 0.55
-        r.av.armR.rotation.x = -Math.sin(r.walkPhase) * 0.55
-      } else {
-        r.av.bodyRig.position.y = 0
-        r.av.legL.position.z = 0.04; r.av.legR.position.z = 0.04
-        r.av.armL.rotation.x = 0; r.av.armR.rotation.x = 0
       }
+      applyClayGait(r.av, r.walkPhase, isMoving, dt, 0.95)
     }
 
     // ── 農場小動物 AI：母雞帶小雞排排走、追趕驚嚇逃跑、高舉互動與滑翔 ──

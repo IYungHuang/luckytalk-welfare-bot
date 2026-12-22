@@ -8,6 +8,7 @@ const ISLAND_TS_FILES = [
 	'src/cli/h5-island-client.ts',
 	'src/cli/h5-island-shaders.ts',
 	'src/cli/h5-island-sculpt.ts',
+	'src/cli/h5-island-cast.ts',
 	'src/cli/h5-island-landmarks.ts',
 ] as const
 const ARCADE_TS_FILE = 'src/cli/h5-arcade.ts'
@@ -665,27 +666,5 @@ describe('lucky island 3D client & contracts', () => {
 		expect(ISLAND_CLIENT_JS).toContain('entryYaw: -0.68')
 		expect(ISLAND_CLIENT_JS).toContain('whaleGrp')
 		expect(ISLAND_CLIENT_JS).toContain('innerFishGroup')
-	})
-
-	it('walk cycle swings each arm opposite to the leg on the same side', () => {
-		// 手臂自肩膀下垂（-y），繞 x 軸轉 θ 後手掌的 z 位移為 -sin(θ)
-		for (const [rig, phase] of [
-			['player', 'pState.walkPhase'],
-			['n.av', 'wp'],
-			['r.av', 'r.walkPhase'],
-		]) {
-			for (const side of ['L', 'R']) {
-				const sign = (part: string) => {
-					const line = ISLAND_CLIENT_JS.split(/[\n;]/).find(
-						(l) => l.includes(`${rig}.${part} =`) && l.includes(`Math.sin(${phase})`),
-					)
-					expect(line, `${rig}.${part}`).toBeTruthy()
-					return line!.includes(`-Math.sin(${phase})`) ? -1 : 1
-				}
-				const legZ = sign(`leg${side}.position.z`)
-				const handZ = -sign(`arm${side}.rotation.x`)
-				expect(handZ, `${rig} ${side}`).toBe(-legZ)
-			}
-		}
 	})
 })
