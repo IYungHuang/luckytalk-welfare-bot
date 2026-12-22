@@ -997,15 +997,17 @@ export const BOSS_CLIENT_JS =
         actions[clip.name] = act; weights[clip.name] = clip.name === 'Idle' ? 1 : 0
       }
       mixers.push(mixer)
-      let want = 'Idle', wantSnap = false
+      let want = 'Idle', wantSnap = false, wantSoft = false
       return {
-        drive(name, time, snap) {
-          want = name && actions[name] ? name : 'Idle'; wantSnap = !!snap
-          if (want !== 'Idle') actions[want].time = time
+        /** soft：換起手式時慢慢轉過去 */
+        drive(name, time, snap, soft) {
+          const alias = name && !actions[name] ? BossCine.CLIP_FALLBACK[name] : name
+          want = alias && actions[alias] ? alias : 'Idle'; wantSnap = !!snap; wantSoft = !!soft
+          if (want !== 'Idle') actions[want].time = Math.min(time, actions[want].getClip().duration)
         },
         /** 權重用真實時間收斂，頓幀當下也會貼到命中姿勢 */
         blend(realDt) {
-          const k = wantSnap ? 1 : 1 - Math.exp(-realDt * 20)
+          const k = wantSnap ? 1 : 1 - Math.exp(-realDt * (wantSoft ? 9 : 20))
           for (const n in actions) { weights[n] += ((n === want ? 1 : 0) - weights[n]) * k; actions[n].setEffectiveWeight(weights[n]) }
         },
       }
@@ -1059,7 +1061,7 @@ export const BOSS_CLIENT_JS =
     const shadowGeo = new THREE.PlaneGeometry(1.55, 1.55)
 
     // 4 位真實雕塑 CC0 GLB 英雄（已於 Blender 物理移除騎士圓盤並綁定骨架動畫）
-    const HERO_FILES = ['hero_knight.glb?v=3', 'hero_mage.glb?v=3', 'hero_archer.glb?v=3', 'hero_paladin.glb?v=3']
+    const HERO_FILES = ['hero_knight.glb?v=4', 'hero_mage.glb?v=3', 'hero_archer.glb?v=3', 'hero_paladin.glb?v=3']
     const V_SPOTS = [{ x: -1.15, z: 1.6 }, { x: 1.15, z: 1.6 }, { x: -2.25, z: 2.4 }, { x: 2.25, z: 2.4 }]
     const villagers = []
     for (let i = 0; i < 4; i++) {
@@ -1367,6 +1369,13 @@ export const BOSS_CLIENT_JS =
         defElapsed: ds ? now - ds.startedAt : 0,
         defending: !!(S && S.status === 'playing' && S.phase === 'boss_turn' && !director.busy()),
         narrow: camera.aspect < 1.05,
+        pillarX: terrain.pillarStanding() >= 0 ? BossCine.pillarX(terrain.pillarStanding()) : null,
+        stance(i) {
+          if (!S || S.status !== 'playing') return null
+          const uid = S.seatOrder[i]
+          if (S.phase !== 'player_turn' || S.actedUids.includes(uid)) return 'defend'
+          return uid === myUid ? selectedCard : 'steady'
+        },
         won: !!(S && S.status === 'finished' && S.winner === 'village' && director.settled()),
       })
       if (S && !director.pendingImpact() && !qteActive) terrain.sync(S, false)

@@ -58,6 +58,14 @@
 - **與設計稿的差異**：裂橋墜落固定 10 傷害；岩甲衝擊兩段；第 1 批全員 100 HP（職業差異在第 3 批）。
 - 操作：Q／E 換位（只能搭配普攻）、R 推倒石柱（2 專注）、F 救起隊友、Space 格擋、D／Shift 閃避。
 
+## 專屬動作（第 2 批，騎士樣本）
+
+- 舊骨架是攤開的 A 字，與雙手拄劍的模型不符，劍從未真正揮動。騎士已重綁：`Weapon` 骨同時帶著劍與雙拳，手腳由 IK 解算後烘焙，披風三條鏈帶慣性。
+- 重製：`git show 6636fb7:assets/boss/hero_knight.glb > 來源.glb`，再跑 `blender -b -P scripts/rig_knight.py -- 來源.glb assets/boss/hero_knight.glb`；第三個參數給資料夾會輸出預覽圖，輸出改填 `stress` 可檢查破面。之後遞增 client 內的 `?v=`。**不可**對騎士重跑 `rig_boss_characters.py`。
+- 姿勢與關鍵格在 `scripts/knight_moves.py`；時間點與 `h5-boss-cinematics.ts` 的 `MOVES` 表必須一致，`bossCinematics.spec.ts` 會檢查動作存在、長度與接觸幀。
+- 玩家看到的是背面：設計姿勢時劍要露出披風外。
+- 其他三位英雄沒有 `MOVES` 項目，沿用通用動作（`CLIP_FALLBACK`），待使用者認可騎士後才製作。華麗選單尚未動工。
+
 ## 除錯鉤子
 
 - `window.__BOSS_ON_STATE__`、`window.__BOSS_DEBUG__()` → `{ S, myUid, selectedCard, focusAlloc, locked, resolving, cardCount }`

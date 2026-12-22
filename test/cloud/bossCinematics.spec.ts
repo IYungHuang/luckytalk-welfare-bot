@@ -264,3 +264,68 @@ describe('boss terrain client contract', () => {
 		expect(arcade).not.toMatch(/tugBoss: (gh|h)\.tugBoss\b/)
 	})
 })
+
+describe('hero move table', () => {
+	/** GLB 內每個動作的名稱與長度（秒） */
+	function clipsOf(file: string): Record<string, number> {
+		const buf = readFileSync(new URL('../../assets/boss/' + file, import.meta.url))
+		const gltf = JSON.parse(buf.subarray(20, 20 + buf.readUInt32LE(12)).toString('utf8'))
+		return Object.fromEntries(
+			gltf.animations.map((a: { name: string; samplers: { input: number }[] }) => [
+				a.name,
+				Math.max(...a.samplers.map((x) => gltf.accessors[x.input].max[0])),
+			]),
+		)
+	}
+	const FILES = ['hero_knight.glb', 'hero_mage.glb', 'hero_archer.glb', 'hero_paladin.glb']
+	const ACTS = ['steady', 'power', 'smash', 'guard', 'rally', 'topple', 'rescue', 'counter']
+
+	it('every knight clip exists and its key times fit inside the clip', () => {
+		const clips = clipsOf(FILES[0])
+		for (const act of ACTS) {
+			const m = Cine.moveOf(0, act)
+			expect(clips[m.clip], m.clip).toBeGreaterThanOrEqual(m.end - 0.05)
+			expect(m.raise).toBeLessThan(m.contact)
+			expect(m.contact).toBeLessThan(m.end)
+		}
+		for (const n of [...Object.values(Cine.MOVES[0].stance), ...Cine.MOVES[0].parry, 'Down', 'Hit'])
+			expect(clips, String(n)).toHaveProperty(String(n))
+	})
+
+	it('every hero resolves every action to a clip its own model has', () => {
+		FILES.forEach((file, hero) => {
+			const clips = clipsOf(file)
+			for (const card of ACTS.slice(0, 7)) {
+				const p = { hero, own: true, card, style: Cine.styleFor(hero, card), t: 300, impactT: null }
+				const { clip } = Cine.heroPose(p, HOME)
+				expect(clips[clip] ?? clips[Cine.CLIP_FALLBACK[clip]], file + card).toBeGreaterThan(0)
+			}
+			const { clip } = Cine.counterHero(700, HOME, hero)
+			expect(clips).toHaveProperty(clip)
+		})
+	})
+
+	it('swing reaches the contact frame exactly when the QTE lands, early or on time', () => {
+		for (const act of ACTS.slice(0, 7)) {
+			const m = Cine.moveOf(0, act)
+			for (const pressed of [420, T.QTE_TARGET]) {
+				const p = {
+					hero: 0,
+					own: true,
+					card: act,
+					style: Cine.styleFor(0, act),
+					t: pressed,
+					impactT: pressed,
+				}
+				expect(Cine.heroPose(p, HOME)).toMatchObject({ clip: m.clip, clipT: m.contact, snap: true })
+			}
+			let prev = 0
+			for (let k = 0; k <= 1; k += 0.02) {
+				const t = Cine.swingT(m, k)
+				expect(t).toBeGreaterThanOrEqual(prev)
+				prev = t
+			}
+			expect(prev).toBeLessThan(m.contact)
+		}
+	})
+})

@@ -100,6 +100,30 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     return hero === 1 || hero === 2 ? 'ranged' : 'melee'
   }
 
+  // ── 專屬動作表（秒）──  時間點要與 scripts/knight_moves.py 的關鍵格一致
+  // raise：蓄滿停住；contact：命中；end：收招完
+  const MOVES = {
+    0: {
+      steady: { clip: 'Slash', raise: 0.24, contact: 0.36, end: 1.1 },
+      power: { clip: 'Cleave', raise: 0.3, contact: 0.43, end: 1.2 },
+      smash: { clip: 'Crush', raise: 0.42, contact: 0.54, end: 1.25 },
+      guard: { clip: 'Ward', raise: 0.3, contact: 0.48, end: 1.3 },
+      rally: { clip: 'Roar', raise: 0.28, contact: 0.4, end: 1.35 },
+      rescue: { clip: 'Roar', raise: 0.28, contact: 0.4, end: 1.35 },
+      topple: { clip: 'Ram', raise: 0.24, contact: 0.36, end: 1.05 },
+      counter: { clip: 'Counter', raise: 0.6, contact: 0.72, end: 2 },
+      stance: { steady: 'ReadySteady', power: 'ReadyPower', smash: 'ReadySmash', guard: 'ReadyGuard', rally: 'ReadyRally', defend: 'ReadyDefend' },
+      parry: ['ParryA', 'ParryB'], parryContact: 0.1, down: 'Down', downEnd: 0.7,
+    },
+  }
+  // 沒有專屬動作的模型（或舊快取）退回通用動作，不可停在 Idle
+  const CLIP_FALLBACK = { Slash: 'Attack', Cleave: 'Attack', Crush: 'Attack', Ram: 'Attack', Counter: 'Attack', Ward: 'Cast', Roar: 'Cast', ParryA: 'Parry', ParryB: 'Parry', Down: 'Hit' }
+  const STANCE_LEN = { ReadyDefend: 1.4 }
+  function moveOf(hero, act) { return (MOVES[hero] && MOVES[hero][act]) || null }
+  function stanceOf(hero, kind) { const m = moveOf(hero, 'stance'); return (m && m[kind]) || null }
+  /** 蓄力 → 停住 → 命中前開始揮下，k 為 0..1 的出招進度 */
+  function swingT(m, k) { return k < 0.84 ? lerp(0, m.raise, smooth(0.04, 0.66, k)) : lerp(m.raise, m.contact - 0.015, (k - 0.84) / 0.16) }
+
   // ── 演出佇列 ──
   // perf: { id, hero, own, cam, style, card, grade, t, impactT, act, abort }
   function createDirector(hooks) {
@@ -231,6 +255,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
 
   // ── 時間軸取樣（stageRig 座標；英雄位移相對於自己的陣位）──
   const CONTACT_Z = -2.75
+  const MOVE_LEAP = 0.75 // 專屬動作的騰空高度：太高收招會掉出鏡頭
   function heroContact(home, style, slot) {
     if (style === 'shove') return { x: lerp(home.x, pillarX(laneOf(home.x)), 0.5), y: 0, z: 1.2 }
     if (style === 'ranged') return { x: home.x * 0.92, y: 0, z: home.z - 0.55 }
@@ -244,6 +269,11 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     const e = smooth(0.2, 1, k)
     return { x: lerp(home.x, c.x, e), y: c.y * smooth(0.55, 1, k), z: lerp(home.z, c.z, e) + back }
   }
+  /** 專屬動作的近戰：落地、把收招演完，再滑回陣位 */
+  function recoverHeavy(home, c, q) {
+    const e = smooth(620, 1030, q)
+    return { x: lerp(c.x, home.x, e), y: c.y * (1 - smooth(30, 230, q)), z: lerp(c.z, home.z, e) }
+  }
   function recoverPos(home, c, q, melee) {
     if (!melee) { const e = smooth(480, 980, q); return { x: lerp(c.x, home.x, e), y: 0, z: lerp(c.z, home.z, e) } }
     const e = smooth(400, 960, q)
@@ -253,14 +283,16 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
   /** 英雄位置與動作；p 為 perf，home 為陣位 */
   function heroPose(p, home) {
     const melee = p.style === 'melee'
+    const mv = moveOf(p.hero, p.card), body = mv ? 0.3 : 1 // 專屬動作自帶身體前傾
     const c = heroContact(home, p.style), start = p.from || home
+    if (mv && melee) c.y = MOVE_LEAP
     const total = p.own ? T.QTE_TARGET : T.REMOTE_WINDUP
-    const clip = p.style === 'support' ? 'Cast' : 'Attack'
+    const clip = mv ? mv.clip : p.style === 'support' ? 'Cast' : 'Attack'
     const raise = clip === 'Attack' ? 0.233 : 0.3, contact = clip === 'Attack' ? 0.433 : 0.36
     if (p.impactT === null) {
       const k = clamp(p.t / total, 0, 1)
       const pos = windupPos(start, c, k, melee)
-      return { pos, clip, clipT: lerp(0.033, raise, smooth(0.1, 0.75, k)), lean: melee ? smooth(0.15, 0.5, k) * 0.42 : p.style === 'shove' ? smooth(0.4, 0.9, k) * 0.3 : 0, snap: false, dash: (melee || !!p.from) && k > 0.12 && k < 0.98 }
+      return { pos, clip, clipT: mv ? swingT(mv, k) : lerp(0.033, raise, smooth(0.1, 0.75, k)), lean: body * (melee ? smooth(0.15, 0.5, k) * 0.42 : p.style === 'shove' ? smooth(0.4, 0.9, k) * 0.3 : 0), snap: false, dash: (melee || !!p.from) && k > 0.12 && k < 0.98 }
     }
     const q = p.t - p.impactT
     if (p.abort) {
@@ -269,17 +301,18 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     }
     // 提早按（含失誤）時從當下位置 60ms 內補到接觸點
     const from = windupPos(start, c, clamp(p.impactT / total, 0, 1), melee)
-    const land = recoverPos(home, c, q, melee), snapK = smooth(0, 60, q + 20)
+    const land = mv && melee ? recoverHeavy(home, c, q) : recoverPos(home, c, q, melee), snapK = smooth(0, 60, q + 20)
     return {
       pos: { x: lerp(from.x, land.x, snapK), y: lerp(from.y, land.y, snapK), z: lerp(from.z, land.z, snapK) },
-      clip: q < 760 ? clip : null, clipT: Math.min(0.8, contact + q * 0.0006),
-      lean: melee ? 0.3 * (1 - smooth(60, 380, q)) - 0.16 * Math.sin(clamp((q - 400) / 560, 0, 1) * Math.PI) : 0,
-      snap: q < 40, dash: melee && q > 430 && q < 800,
+      clip: q < (mv ? (mv.end - mv.contact) * 1000 : 760) ? clip : null, clipT: mv ? Math.min(mv.end, mv.contact + q / 1000) : Math.min(0.8, contact + q * 0.0006),
+      lean: melee ? body * ( 0.3 * (1 - smooth(60, 380, q)) - 0.16 * Math.sin(clamp((q - 400) / 560, 0, 1) * Math.PI)) : 0,
+      snap: q < 40, dash: melee && (mv ? q > 660 && q < 960 : q > 430 && q < 800),
     }
   }
   /** 進攻鏡位（越肩跟拍）。narrow：直式窄螢幕時往後退、少偏側 */
-  function attackCam(p, home, heroPos, narrow) {
-    const side = home.x <= 0 ? 1 : -1, melee = p.style === 'melee'
+  function attackCam(p, home, heroPos, narrow, pillar) {
+    // 石柱還立著就從另一側拍，不讓它擋住英雄
+    const side = typeof pillar === 'number' ? (heroPos.x < pillar ? -1 : 1) : home.x <= 0 ? 1 : -1, melee = p.style === 'melee'
     const total = p.own ? T.QTE_TARGET : T.REMOTE_WINDUP
     const k = p.impactT === null ? clamp(p.t / total, 0, 1) : 1
     const q = p.impactT === null ? 0 : p.t - p.impactT
@@ -287,14 +320,16 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     const w = p.impactT === null ? smooth(0, 240, p.t) : 1 - smooth(560, T.POST - 40, q)
     // 落地後鏡頭不跟著英雄下墜與後撤，避免畫面亂晃
     const anchor = p.impactT === null ? heroPos : heroContact(home, p.style)
+    const own = melee && !!moveOf(p.hero, p.card), settle = own ? smooth(20, 420, q) : 0
+    if (own && p.impactT !== null) anchor.y = lerp(MOVE_LEAP, 0, settle)
     const off = melee
-      ? { x: side * lerp(1.15, 2.1, e) * sx, y: lerp(1.95, 1.05, e), z: lerp(2.5, 3.1, e) * bk }
+      ? { x: side * lerp(1.15, own ? 2.5 : 2.1, e) * sx, y: lerp(1.95, own ? 1.35 : 1.05, e), z: lerp(2.5, own ? 3.7 : 3.1, e) * bk }
       : { x: side * lerp(1.1, 1.5, e) * sx, y: lerp(1.95, 1.7, e), z: lerp(2.4, 2.7, e) * bk }
     const roll = p.grade === 'perfect' ? side * -0.105 * (1 - smooth(60, 480, q)) : 0
     return {
       w,
       pos: { x: anchor.x + off.x, y: anchor.y + 0.35 + off.y, z: anchor.z + off.z },
-      look: { x: lerp(0, anchor.x * 0.35, e), y: melee ? lerp(3.3, 3.5, e) : 3.5, z: -5.2 },
+      look: { x: lerp(0, anchor.x * 0.35, e), y: (melee ? lerp(3.3, 3.5, e) : 3.5) - (own ? 0.5 * e + 0.75 * settle : 0), z: -5.2 },
       fov: lerp(60, melee ? 56 : 54, e) - (p.grade === 'perfect' ? 4 * (1 - smooth(40, 420, q)) : 0),
       roll,
     }
@@ -342,16 +377,18 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
   function counterBars(t) { return smooth(0, 260, t) * (1 - smooth(2080, 2460, t)) }
   function counterHero(t, home, slot) {
     const c = heroContact(home, 'melee', slot), start = 560 + slot * 25
+    const mv = moveOf(slot, 'counter'), body = mv ? 0.25 : 1
     if (t < T.COUNTER_IMPACT) {
       const k = clamp((t - start) / (T.COUNTER_IMPACT - start), 0, 1)
       const crouch = smooth(180, 520, t) * (1 - smooth(560, 680, t))
       const e = k * k * (2 - k)
-      return { pos: { x: lerp(home.x, c.x, e), y: c.y * smooth(0.5, 1, k), z: lerp(home.z, c.z, e) + crouch * 0.28 }, clip: 'Attack', clipT: lerp(0.033, 0.233, smooth(240, 760, t)), lean: crouch * 0.2 + smooth(0, 0.3, k) * 0.45, snap: false, dash: k > 0.02 }
+      return { pos: { x: lerp(home.x, c.x, e), y: c.y * smooth(0.5, 1, k), z: lerp(home.z, c.z, e) + crouch * 0.28 }, clip: mv ? mv.clip : 'Attack', clipT: mv ? (t < start ? 0.3 * smooth(80, 520, t) : k < 0.82 ? lerp(0.3, mv.raise, k / 0.82) : lerp(mv.raise, mv.contact - 0.015, (k - 0.82) / 0.18)) : lerp(0.033, 0.233, smooth(240, 760, t)), lean: body * (crouch * 0.2 + smooth(0, 0.3, k) * 0.45), snap: false, dash: k > 0.02 }
     }
     const q = t - T.COUNTER_IMPACT
-    return { pos: recoverPos(home, c, q, true), clip: q < 700 ? 'Attack' : null, clipT: Math.min(0.8, 0.433 + q * 0.0006), lean: 0.3 * (1 - smooth(60, 380, q)), snap: q < 40, dash: q > 430 && q < 800 }
+    return { pos: recoverPos(home, c, q, true), clip: mv ? (q < (mv.end - mv.contact) * 1000 ? mv.clip : null) : q < 700 ? 'Attack' : null, clipT: mv ? Math.min(mv.end, mv.contact + q / 1000) : Math.min(0.8, 0.433 + q * 0.0006), lean: body * 0.3 * (1 - smooth(60, 380, q)), snap: q < 40, dash: q > 430 && q < 800 }
   }
-  function counterCam(t, narrow) {
+  function counterCam(t, narrow, pillar) {
+    const sd = typeof pillar === 'number' && pillar > 0 ? -1 : 1
     const bk = narrow ? 1.5 : 0
     const a = { x: 1.5, y: 0.85, z: 5.6 + bk }, b = { x: 0.55, y: 0.72, z: 2.2 + bk }, c = { x: 0.2, y: 1.35, z: 0.9 + bk }
     const k1 = smooth(420, 860, t), k2 = smooth(860, T.COUNTER_IMPACT, t)
@@ -359,8 +396,8 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     const mix = (n) => lerp(lerp(a[n], b[n], k1), c[n], k2)
     return {
       w: smooth(0, 300, t) * (1 - smooth(1700, 2380, t)),
-      pos: { x: mix('x'), y: mix('y') + (q > 0 ? smooth(0, 500, q) * 0.5 : 0), z: mix('z') + (q > 0 ? smooth(0, 600, q) * 1.6 : 0) },
-      look: { x: 0, y: lerp(2.7, 4.1, k2), z: -5.4 },
+      pos: { x: mix('x') * sd, y: mix('y') + (q > 0 ? smooth(0, 500, q) * 0.5 : 0), z: mix('z') + (q > 0 ? smooth(0, 600, q) * 1.6 : 0) },
+      look: { x: 0, y: lerp(2.7, 4.1, k2) - (q > 0 ? smooth(180, 620, q) * 1.1 : 0), z: -5.4 },
       fov: 58 + 20 * smooth(480, 900, t) * (1 - smooth(1080, T.COUNTER_IMPACT, t)),
       roll: q > 0 ? 0.07 * (1 - smooth(80, 520, q)) : -0.035 * k1,
       speed: smooth(480, 700, t) * (1 - smooth(1080, T.COUNTER_IMPACT, t)),
@@ -372,7 +409,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     return q < 0 ? 0 : smooth(-60, 170, q) * (1 - smooth(560, 1200, q))
   }
 
-  return { J, judge, LANE_X, laneSpot, laneOf, pillarX, T, clamp, lerp, smooth, createClock, createDirector, styleFor, heroPose, attackCam, visualLead, bossPose, waveAt, counterBars, counterHero, counterCam, counterReel }
+  return { J, judge, LANE_X, laneSpot, laneOf, pillarX, T, clamp, lerp, smooth, createClock, createDirector, styleFor, MOVES, CLIP_FALLBACK, STANCE_LEN, moveOf, stanceOf, swingT, heroPose, attackCam, visualLead, bossPose, waveAt, counterBars, counterHero, counterCam, counterReel }
 })();
 `
 
@@ -757,12 +794,12 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
       ring({ x: hp.x, y: 0.42, z: hp.z - 0.4, size: 2.8, color: col, ground: true })
       sparks({ x: hp.x, y: 1.4, z: hp.z - 0.6, count: perfect ? 90 : 50, speed: 8, color: col, life: 0.6, dz: -3 })
     } else if (p.style === 'melee') {
-      const y = 0.35 + 1.55 + 1.15
+      const kn = !!BossCine.moveOf(p.hero, p.card), y = kn ? 2.55 : 0.35 + 1.55 + 1.15 // 有真的揮劍時，光效讓位給動作
       const base = { x: p.hero === 0 || p.hero === 3 ? home.x * 0.45 : 0, y, z: -3.55, color: col, hot: perfect ? 0xfff0b8 : 0xfffaf0 }
       slash(Object.assign({}, base, { size: miss ? 1.25 : 1.95, rz: side * 0.62, ry: side * 0.25, flip: side < 0, body: 0.6 }))
       if (p.card === 'steady' && !miss) slash(Object.assign({}, base, { size: 1.6, rz: side * -0.95, age: -60, life: 380, flip: side > 0 }))
-      if (p.card === 'power' || p.card === 'smash' || perfect) ring({ x: base.x, y, z: -3.6, size: perfect ? 3.0 : 2.3, color: col })
-      if (perfect) star({ x: base.x, y, z: -3.3, size: 2.2 })
+      if (p.card === 'power' || p.card === 'smash' || perfect) ring({ x: base.x, y, z: kn ? -4.1 : -3.6, size: perfect ? 3.0 : 2.3, color: col })
+      if (perfect) star({ x: base.x, y, z: kn ? -3.9 : -3.3, size: kn ? 1.5 : 2.2, life: kn ? 220 : undefined })
       sparks({ x: base.x, y, z: -3.4, count: perfect ? 110 : miss ? 14 : 44, speed: perfect ? 10 : 6.5, color: col, life: perfect ? 0.85 : 0.55, size: perfect ? 0.036 : 0.028, dz: 2.2 })
     } else if (p.style === 'ranged') {
       const mage = p.hero === 1, bc = perfect ? 0xffb21e : mage ? 0x6aa8ff : 0x7df0c0
@@ -782,12 +819,16 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     if (p.style !== 'shove') reel = Math.max(reel, miss ? 0.12 : perfect ? 0.6 : 0.32)
     if (p.cam) { shake = Math.max(shake, perfect ? 1 : miss ? 0.2 : 0.5); if (perfect) flash = 0.14 }
   }
+  let parryNo = 0
   function onParry() {
+    parryNo += 1
     const h = heroes[env.mySeat()] || heroes[0]
     const x = h.home.x * 0.94, z = h.home.z - 0.85
-    star({ x, y: 1.75, z, size: 2.5, life: 400 }); star({ x, y: 1.75, z, size: 1.4, rot: 0.785, life: 260 })
+    // 有專屬格擋動作時，火花落在劍身交擊處，不蓋住人
+    const kn = BossCine.moveOf(env.mySeat(), 'parry'), bx = kn ? x + (parryNo % 2 ? 0.55 : -0.55) : x, by = kn ? 2.25 : 1.75
+    star({ x: bx, y: by, z, size: kn ? 1.9 : 2.5, life: kn ? 300 : 400 }); star({ x: bx, y: by, z, size: 1.4, rot: 0.785, life: 260 })
     ring({ x, y: 1.75, z: z - 0.1, size: 2.0, color: 0xffb52e, life: 380 })
-    sparks({ x, y: 1.75, z, count: 90, speed: 8, color: 0xffb52e, life: 0.6, dz: -1.5, size: 0.022 })
+    sparks({ x: bx, y: by, z, count: 90, speed: 8, color: 0xffb52e, life: 0.6, dz: -1.5, size: 0.022 })
     flash = 0.1; shake = 1; punch = 1; reactAll('Parry')
   }
   function onDodge(dir) { reactAll('Dodge', dir) }
@@ -871,16 +912,24 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
           const s = smooth(0, 120, r.t) * (1 - smooth(250, dur, r.t))
           x += r.dir * 1.25 * s; z += 0.3 * s; roll = -r.dir * 0.3 * s; clip = 'Dodge'; clipT = clamp(0.06 + r.t / 1000, 0.033, 0.5)
           if (r.t < 190) trail(i, 0x7cc4ff, 60, 380)
-        } else if (r.kind === 'Parry') { const s = 1 - smooth(40, dur, r.t); z += 0.22 * s; clip = 'Parry'; clipT = clamp(0.167 + r.t / 1400, 0, 0.55); snap = r.t < 30 }
+        } else if (r.kind === 'Parry') { const s = 1 - smooth(40, dur, r.t); z += 0.22 * s; const pc = BossCine.moveOf(i, 'parry')
+          if (pc) { clip = pc[parryNo % 2]; clipT = Math.min(0.5, BossCine.moveOf(i, 'parryContact') + r.t / 1000) } else { clip = 'Parry'; clipT = clamp(0.167 + r.t / 1400, 0, 0.55) }
+          snap = r.t < 30 }
         else { const s = smooth(0, 60, r.t) * (1 - smooth(150, dur, r.t)); z += 0.55 * s; lean = -0.22 * s; clip = 'Hit'; clipT = clamp(0.1 + r.t / 1000, 0, 0.6) }
       }
       v.group.position.set(x, 0.35 + y + (pose ? 0 : Math.sin(uTime.value * 2.8 + v.phase) * 0.012), z)
       // 倒地：往後躺下，被救起時站回來
       v.fall = clamp((v.fall || 0) + (v.downed && !pose ? dv / 520 : -dv / 420), 0, 1)
-      if (v.fall > 0) { const e = smooth(0, 1, v.fall); lean = lerp(lean, -1.42, e); v.group.position.y += 0.16 * e; clip = 'Hit'; clipT = 0.13 }
+      if (v.fall > 0) {
+        const e = smooth(0, 1, v.fall), dn = BossCine.moveOf(i, 'down')
+        if (dn) { clip = dn; clipT = BossCine.moveOf(i, 'downEnd') * v.fall } else { lean = lerp(lean, -1.42, e); v.group.position.y += 0.16 * e; clip = 'Hit'; clipT = 0.13 }
+      }
+      // 沒有演出時擺起手式：選哪張牌就擺哪個架勢
+      const stance = !clip && f.stance ? BossCine.stanceOf(i, f.stance(i)) : null
+      if (stance) { clip = stance; clipT = uTime.value % (BossCine.STANCE_LEN[stance] || 2) }
       v.group.rotation.set(lean, v.yaw, roll)
       if (v.shadow) v.shadow.position.y = 0.02 - y
-      if (v.anim) v.anim.drive(clip, clipT, snap)
+      if (v.anim) v.anim.drive(clip, clipT, snap, !!stance)
     }
 
     // 霸王
@@ -922,8 +971,12 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     defW += ((f.defending && !counter ? 1 : 0) - defW) * kd
     vig += ((counter ? 0.7 : f.defending ? 1 : 0) - vig) * kd
     let c = null
-    if (counter) c = BossCine.counterCam(counter.t, f.narrow)
-    else for (const p of perfs) if (p.cam) c = BossCine.attackCam(p, heroes[p.hero].home, BossCine.heroPose(p, heroes[p.hero].home).pos, f.narrow)
+    if (counter) c = BossCine.counterCam(counter.t, f.narrow, f.pillarX)
+    else for (const p of perfs) if (p.cam) {
+      // 出招當下就決定從哪側拍，石柱中途碎掉也不換邊
+      if (p.camPillar === undefined) p.camPillar = f.pillarX
+      c = BossCine.attackCam(p, heroes[p.hero].home, BossCine.heroPose(p, heroes[p.hero].home).pos, f.narrow, p.camPillar)
+    }
     cam.w = c ? c.w : 0
     if (c) { cam.pos.set(c.pos.x, c.pos.y, c.pos.z); cam.look.set(c.look.x, c.look.y, c.look.z); cam.fov = c.fov; cam.roll = c.roll }
     out.sway = 1 - Math.max(cam.w, defW * 0.55)
