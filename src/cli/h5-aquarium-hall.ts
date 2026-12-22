@@ -4417,8 +4417,8 @@ export const AQUARIUM_HALL_JS = String.raw`
             if (vel) {
               const vn = vel.x * nx + vel.z * nz
               if (vn < 0) {
-                vel.x -= nx * vn * 1.15
-                vel.z -= nz * vn * 1.15
+                vel.x -= nx * vn * 1.02
+                vel.z -= nz * vn * 1.02
               }
             }
           } else {
@@ -4440,9 +4440,9 @@ export const AQUARIUM_HALL_JS = String.raw`
             if (vel) {
               const vn = vel.x * nx + vel.y * ny + vel.z * nz
               if (vn < 0) {
-                vel.x -= nx * vn * 1.15
-                vel.y -= ny * vn * 1.15
-                vel.z -= nz * vn * 1.15
+                vel.x -= nx * vn * 1.02
+                vel.y -= ny * vn * 1.02
+                vel.z -= nz * vn * 1.02
               }
             }
           }
@@ -4470,8 +4470,8 @@ export const AQUARIUM_HALL_JS = String.raw`
               if (vel) {
                 const vn = vel.x * nx + vel.z * nz
                 if (vn < 0) {
-                  vel.x -= nx * vn * 1.15
-                  vel.z -= nz * vn * 1.15
+                  vel.x -= nx * vn * 1.02
+                  vel.z -= nz * vn * 1.02
                 }
               }
             }
@@ -4492,8 +4492,8 @@ export const AQUARIUM_HALL_JS = String.raw`
           if (vel) {
             const vn = vel.x * nx + vel.z * nz
             if ((r < rIn && vn < 0) || (r > rOut && vn > 0)) {
-              vel.x -= nx * vn * 1.12
-              vel.z -= nz * vn * 1.12
+              vel.x -= nx * vn * 1.02
+              vel.z -= nz * vn * 1.02
             }
           }
         }
@@ -5399,8 +5399,8 @@ export const AQUARIUM_HALL_JS = String.raw`
             if (vel) {
               const vn = vel.x * nx + vel.z * nz
               if (vn < 0) {
-                vel.x -= nx * vn * 1.15
-                vel.z -= nz * vn * 1.15
+                vel.x -= nx * vn * 1.02
+                vel.z -= nz * vn * 1.02
               }
             }
           }
@@ -5849,7 +5849,40 @@ export const AQUARIUM_HALL_JS = String.raw`
         bubbleTimer: 4.5 + i * 3.8,
         walkPhase: i * 1.7,
         dir: i % 2 === 0 ? 1 : -1,
+        stuckTime: 0,
       })
+    }
+    function pickSafeNpcTarget(n) {
+      let bestAng = n.ang + n.dir * 0.65
+      let bestRad = 6.2
+      for (let t = 0; t < 8; t++) {
+        const candAng = n.ang + n.dir * (0.45 + Math.random() * 0.75)
+        const candRad = 5.25 + Math.random() * 2.15
+        const tx = Math.cos(candAng) * candRad
+        const tz = Math.sin(candAng) * candRad
+        const s = clampHallPos(tx, tz)
+        if (Math.hypot(s.x - tx, s.z - tz) >= 0.06) continue
+        let clearNpc = true
+        for (let j = 0; j < hallNpcs.length; j++) {
+          const other = hallNpcs[j]
+          if (other === n) continue
+          if (Math.hypot(other.x - tx, other.z - tz) < 0.75) {
+            clearNpc = false
+            break
+          }
+        }
+        if (clearNpc) {
+          n.targetAng = candAng
+          n.targetRad = candRad
+          n.stuckTime = 0
+          return
+        }
+        bestAng = candAng
+        bestRad = candRad
+      }
+      n.targetAng = bestAng
+      n.targetRad = bestRad
+      n.stuckTime = 0
     }
 
     const hallMoteCount = 280
@@ -6917,8 +6950,9 @@ export const AQUARIUM_HALL_JS = String.raw`
             const d = Math.sqrt(dSq) || 0.04
             const nx = d > 0.04 ? sdx / d : rx
             const nz = d > 0.04 ? sdz / d : rz
-            const strength = ((safeR - d) / safeR) * 4.8
-            const tangSide = (nx * tx + nz * tz) >= 0 ? 1 : -1
+            const strength = ((safeR - d) / safeR) * 3.4
+            const tangDot = rf.vel.x * (-nz) + rf.vel.z * nx
+            const tangSide = Math.abs(tangDot) > 0.04 ? (tangDot >= 0 ? 1 : -1) : rf.orbitDir
             ax += (nx * 0.72 - nz * 0.68 * tangSide) * strength
             az += (nz * 0.72 + nx * 0.68 * tangSide) * strength
             if (py > sp.y + sp.r * 0.4) ay += strength * 0.32
@@ -6936,8 +6970,9 @@ export const AQUARIUM_HALL_JS = String.raw`
             const inv = 1 / Math.max(0.04, od)
             const nx = od > 0.04 ? odx * inv : rx
             const nz = od > 0.04 ? odz * inv : rz
-            const strength = ((safeR - od) / safeR) * 4.6
-            const tangSide = (nx * tx + nz * tz) >= 0 ? 1 : -1
+            const strength = ((safeR - od) / safeR) * 3.2
+            const tangDot = rf.vel.x * (-nz) + rf.vel.z * nx
+            const tangSide = Math.abs(tangDot) > 0.04 ? (tangDot >= 0 ? 1 : -1) : rf.orbitDir
             ax += (nx * 0.72 - nz * 0.68 * tangSide) * strength
             az += (nz * 0.72 + nx * 0.68 * tangSide) * strength
             if (py > ob.yMax - 0.16) ay += strength * 0.45
@@ -6970,11 +7005,12 @@ export const AQUARIUM_HALL_JS = String.raw`
         // 6. 姿態（偏航 + 轉向內側傾 banking roll + 垂直俯仰）與速度耦合擺尾／對接魚鰭
         rf.group.position.copy(rf.pos)
         const velYaw = Math.atan2(-rf.vel.z, rf.vel.x)
-        const visStep = Math.max(-4.8 * stepDt, Math.min(4.8 * stepDt, wrapAngleDelta(velYaw - rf.yaw)))
+        const visStep = Math.max(-3.4 * stepDt, Math.min(3.4 * stepDt, wrapAngleDelta(velYaw - rf.yaw)))
         rf.yaw += visStep
-        const turnRate = visStep / stepDt
+        const rawTurnRate = visStep / stepDt
+        rf.smoothTurnRate = (rf.smoothTurnRate || 0) + (rawTurnRate - (rf.smoothTurnRate || 0)) * (1 - Math.exp(-stepDt * 6.5))
         const finalSpd = Math.hypot(rf.vel.x, rf.vel.y, rf.vel.z)
-        const targetRoll = Math.max(-0.28, Math.min(0.28, -turnRate * 0.11))
+        const targetRoll = Math.max(-0.28, Math.min(0.28, -rf.smoothTurnRate * 0.11))
         const targetPitch = Math.max(-0.34, Math.min(0.34, Math.atan2(rf.vel.y, Math.max(0.08, Math.hypot(rf.vel.x, rf.vel.z)))))
         const oriDamp = 1 - Math.exp(-stepDt * 8.5)
         rf.roll += (targetRoll - rf.roll) * oriDamp
@@ -6982,7 +7018,7 @@ export const AQUARIUM_HALL_JS = String.raw`
         rf.group.rotation.set(rf.roll, rf.yaw, rf.pitch)
 
         rf.phase = (rf.phase + stepDt * (3.6 + finalSpd * 4.4)) % 628.3185
-        const swimAmp = Math.min(1.55, 0.44 + finalSpd * 0.65 + Math.abs(turnRate) * 0.07)
+        const swimAmp = Math.min(1.55, 0.44 + finalSpd * 0.65 + Math.abs(rf.smoothTurnRate) * 0.06)
         syncFishFinsAndUniforms(rf, swimAmp)
       }
 
@@ -7093,6 +7129,57 @@ export const AQUARIUM_HALL_JS = String.raw`
             az += (sc.vel.z - sf.vel.z) * 0.9
           }
 
+          // 前瞻避障（內外玻璃、底床、水面與造景／波塞頓雕塑平滑繞開）
+          const preSpd = Math.hypot(sf.vel.x, sf.vel.y, sf.vel.z) || 0.2
+          const lookD = 0.28 + preSpd * 0.35
+          const lx = sf.pos.x + (sf.vel.x / preSpd) * lookD
+          const ly = sf.pos.y + (sf.vel.y / preSpd) * lookD
+          const lz = sf.pos.z + (sf.vel.z / preSpd) * lookD
+          const lRad = Math.hypot(lx, lz) || 1
+          const rInS = getRingInnerR(ly) + 0.16
+          const rOutS = RING_R_OUT - 0.28
+          if (lRad < rInS) {
+            const push = (rInS - lRad) * 4.2
+            ax += (lx / lRad) * push
+            az += (lz / lRad) * push
+          } else if (lRad > rOutS) {
+            const push = (lRad - rOutS) * 4.2
+            ax -= (lx / lRad) * push
+            az -= (lz / lRad) * push
+          }
+          const fLim = localRingFloorY(lx, lz) + 0.18
+          const cLim = TANK_Y_TOP - 0.24
+          if (ly < fLim) ay += (fLim - ly) * 4.5
+          else if (ly > cLim) ay -= (ly - cLim) * 4.5
+          for (let oi = 0; oi < poseidonGlbObstacles.length; oi++) {
+            const ob = poseidonGlbObstacles[oi]
+            const dx = lx - ob.x, dy = ly - ob.y, dz = lz - ob.z
+            const safeR = ob.r + 0.14
+            const dSq = dx * dx + dy * dy + dz * dz
+            if (dSq < safeR * safeR) {
+              const d = Math.sqrt(dSq) || 0.04
+              const w = ((safeR - d) / safeR) * 3.8
+              ax += (dx / d) * w
+              ay += (dy / d) * w * 0.45
+              az += (dz / d) * w
+            }
+          }
+          for (let oi = 0; oi < ringObstacles.length; oi++) {
+            const ob = ringObstacles[oi]
+            if (ob.kind === 'poseidon_base' || ob.kind === 'poseidon_legs') continue
+            if (ly + 0.08 <= ob.yMin || ly - 0.08 >= ob.yMax + 0.08) continue
+            const dx = lx - ob.x, dz = lz - ob.z
+            const d = Math.hypot(dx, dz)
+            const safeR = ob.r + 0.12
+            if (d < safeR) {
+              const inv = 1 / Math.max(0.04, d)
+              const w = ((safeR - d) / safeR) * 3.4
+              ax += dx * inv * w
+              az += dz * inv * w
+              if (sf.pos.y > ob.yMax - 0.14) ay += w * 0.45
+            }
+          }
+
           sf.vel.x += ax * stepDt
           sf.vel.y += ay * stepDt
           sf.vel.z += az * stepDt
@@ -7106,13 +7193,14 @@ export const AQUARIUM_HALL_JS = String.raw`
           clampRingFishPos(sf.pos, sf.vel, 0.06)
 
           const vYaw = Math.atan2(-sf.vel.z, sf.vel.x)
-          const dYaw = Math.max(-7.5 * stepDt, Math.min(7.5 * stepDt, wrapAngleDelta(vYaw - sf.yaw)))
+          const dYaw = Math.max(-4.2 * stepDt, Math.min(4.2 * stepDt, wrapAngleDelta(vYaw - sf.yaw)))
           sf.yaw += dYaw
-          const turnRate = dYaw / Math.max(0.008, stepDt)
+          const rawTurnRate = dYaw / Math.max(0.008, stepDt)
+          sf.smoothTurnRate = (sf.smoothTurnRate || 0) + (rawTurnRate - (sf.smoothTurnRate || 0)) * (1 - Math.exp(-stepDt * 6.5))
           const fSpd = Math.hypot(sf.vel.x, sf.vel.y, sf.vel.z)
-          const tRoll = Math.max(-0.42, Math.min(0.42, -turnRate * 0.16))
-          const tPitch = Math.max(-0.42, Math.min(0.42, Math.atan2(sf.vel.y, Math.max(0.08, Math.hypot(sf.vel.x, sf.vel.z)))))
-          const sDamp = 1 - Math.exp(-stepDt * 10.5)
+          const tRoll = Math.max(-0.38, Math.min(0.38, -sf.smoothTurnRate * 0.15))
+          const tPitch = Math.max(-0.40, Math.min(0.40, Math.atan2(sf.vel.y, Math.max(0.08, Math.hypot(sf.vel.x, sf.vel.z)))))
+          const sDamp = 1 - Math.exp(-stepDt * 9.5)
           sf.roll += (tRoll - sf.roll) * sDamp
           sf.pitch += (tPitch - sf.pitch) * sDamp
           sf.phase = (sf.phase + stepDt * (5.5 + fSpd * 11.5)) % 628.3185
@@ -7124,7 +7212,7 @@ export const AQUARIUM_HALL_JS = String.raw`
             schoolTmpObj.updateMatrix()
             sc.mesh.setMatrixAt(fi, schoolTmpObj.matrix)
             const sAmp = Math.min(1.85, 0.55 + fSpd * 1.1 + sc.burstIntensity * 0.35)
-            const tBend = Math.max(-0.85, Math.min(0.85, turnRate * 0.22))
+            const tBend = Math.max(-0.80, Math.min(0.80, sf.smoothTurnRate * 0.20))
             sc.swimArr[fi * 3] = sf.phase
             sc.swimArr[fi * 3 + 1] = sAmp
             sc.swimArr[fi * 3 + 2] = tBend
@@ -7161,13 +7249,14 @@ export const AQUARIUM_HALL_JS = String.raw`
           clampRingFishPos(cf.pos, cf.vel, 0.05)
 
           const vYaw = Math.atan2(-cf.vel.z, cf.vel.x)
-          const dYaw = Math.max(-6.5 * stepDt, Math.min(6.5 * stepDt, wrapAngleDelta(vYaw - cf.yaw)))
+          const dYaw = Math.max(-4.0 * stepDt, Math.min(4.0 * stepDt, wrapAngleDelta(vYaw - cf.yaw)))
           cf.yaw += dYaw
-          const turnRate = dYaw / Math.max(0.008, stepDt)
+          const rawTurnRate = dYaw / Math.max(0.008, stepDt)
+          cf.smoothTurnRate = (cf.smoothTurnRate || 0) + (rawTurnRate - (cf.smoothTurnRate || 0)) * (1 - Math.exp(-stepDt * 6.5))
           const fSpd = Math.hypot(cf.vel.x, cf.vel.y, cf.vel.z)
-          const tRoll = Math.max(-0.34, Math.min(0.34, -turnRate * 0.13))
-          const tPitch = Math.max(-0.38, Math.min(0.38, Math.atan2(cf.vel.y, Math.max(0.06, Math.hypot(cf.vel.x, cf.vel.z)))))
-          const cDamp = 1 - Math.exp(-stepDt * 10.0)
+          const tRoll = Math.max(-0.32, Math.min(0.32, -cf.smoothTurnRate * 0.13))
+          const tPitch = Math.max(-0.36, Math.min(0.36, Math.atan2(cf.vel.y, Math.max(0.06, Math.hypot(cf.vel.x, cf.vel.z)))))
+          const cDamp = 1 - Math.exp(-stepDt * 9.5)
           cf.roll += (tRoll - cf.roll) * cDamp
           cf.pitch += (tPitch - cf.pitch) * cDamp
           cf.phase = (cf.phase + stepDt * (7.2 + fSpd * 10.5)) % 628.3185
@@ -7179,7 +7268,7 @@ export const AQUARIUM_HALL_JS = String.raw`
           anemoneClownMesh.setMatrixAt(ci, schoolTmpObj.matrix)
           anemoneClownSwimArr[ci * 3] = cf.phase
           anemoneClownSwimArr[ci * 3 + 1] = Math.min(1.6, 0.65 + fSpd * 1.4)
-          anemoneClownSwimArr[ci * 3 + 2] = Math.max(-0.75, Math.min(0.75, turnRate * 0.18))
+          anemoneClownSwimArr[ci * 3 + 2] = Math.max(-0.70, Math.min(0.70, cf.smoothTurnRate * 0.16))
         }
         anemoneClownMesh.instanceMatrix.needsUpdate = true
         anemoneClownSwimAttr.needsUpdate = true
@@ -7491,26 +7580,75 @@ export const AQUARIUM_HALL_JS = String.raw`
           while (dRot < -Math.PI) dRot += Math.PI * 2
           n.rot += dRot * Math.min(1, dt * 4)
           if (n.pauseTimer <= 0) {
-            n.targetAng = n.ang + n.dir * (0.45 + Math.random() * 0.75)
-            n.targetRad = 5.9 + Math.random() * 2.8
+            pickSafeNpcTarget(n)
           }
         } else {
-          const tx = Math.cos(n.targetAng) * n.targetRad
-          const tz = Math.sin(n.targetAng) * n.targetRad
-          const ndx = tx - n.x
-          const ndz = tz - n.z
-          const nd = Math.hypot(ndx, ndz)
-          if (nd < 0.25) {
+          const curRad = Math.hypot(n.x, n.z) || 6.0
+          const rx = n.x / curRad
+          const rz = n.z / curRad
+          const dAng = wrapAngleDelta(n.targetAng - n.ang)
+          const dRad = n.targetRad - curRad
+          const arcDist = Math.hypot(dAng * curRad, dRad)
+          if (arcDist < 0.30) {
             n.pauseTimer = 3.2 + Math.random() * 3.0
+            n.stuckTime = 0
           } else {
-            const step = Math.min(nd, 1.55 * dt)
-            const safe = clampHallPos(n.x + (ndx / nd) * step, n.z + (ndz / nd) * step)
+            const tangDir = dAng >= 0 ? 1 : -1
+            const tx = -rz * tangDir
+            const tz = rx * tangDir
+            let mvX = tx * Math.min(1.0, Math.abs(dAng) * curRad * 1.8) + rx * Math.max(-0.85, Math.min(0.85, dRad * 1.25))
+            let mvZ = tz * Math.min(1.0, Math.abs(dAng) * curRad * 1.8) + rz * Math.max(-0.85, Math.min(0.85, dRad * 1.25))
+            // 展台與其他 NPC 柔和斥力繞行
+            for (let oi = 0; oi < pedObstacles.length; oi++) {
+              const ob = pedObstacles[oi]
+              const ox = n.x - ob.x
+              const oz = n.z - ob.z
+              const od = Math.hypot(ox, oz) || 0.01
+              const safeR = ob.r + 0.55
+              if (od < safeR) {
+                const w = ((safeR - od) / safeR) * 1.9
+                mvX += (ox / od) * w
+                mvZ += (oz / od) * w
+              }
+            }
+            for (let j = 0; j < hallNpcs.length; j++) {
+              const other = hallNpcs[j]
+              if (other === n) continue
+              const ox = n.x - other.x
+              const oz = n.z - other.z
+              const od = Math.hypot(ox, oz) || 0.01
+              if (od < 0.90) {
+                const w = ((0.90 - od) / 0.90) * 1.1
+                mvX += (ox / od) * w
+                mvZ += (oz / od) * w
+              }
+            }
+            const mvLen = Math.hypot(mvX, mvZ) || 1
+            const step = Math.min(arcDist, 1.48 * dt)
+            const prevX = n.x
+            const prevZ = n.z
+            const safe = clampHallPos(n.x + (mvX / mvLen) * step, n.z + (mvZ / mvLen) * step)
+            const moved = Math.hypot(safe.x - prevX, safe.z - prevZ)
             n.x = safe.x
             n.z = safe.z
             n.ang = Math.atan2(n.z, n.x)
-            n.rot = Math.atan2(ndx, ndz)
-            n.walkPhase += dt * 8.6
-            nMoving = true
+            if (moved > 0.002) {
+              const moveRot = Math.atan2(safe.x - prevX, safe.z - prevZ)
+              n.rot += wrapAngleDelta(moveRot - n.rot) * (1 - Math.exp(-dt * 7.0))
+              n.walkPhase += dt * 8.2
+              nMoving = true
+            }
+            if (moved < step * 0.35) {
+              n.stuckTime = (n.stuckTime || 0) + dt
+              if (n.stuckTime > 0.55) {
+                n.dir = -n.dir
+                n.pauseTimer = 1.0 + Math.random() * 1.2
+                n.stuckTime = 0
+                nMoving = false
+              }
+            } else {
+              n.stuckTime = Math.max(0, (n.stuckTime || 0) - dt * 2)
+            }
           }
         }
         applyMuseumGait(n.av, n.walkPhase, nMoving, dt, 0.78)
