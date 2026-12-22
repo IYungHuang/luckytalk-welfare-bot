@@ -385,6 +385,16 @@ interface ArcadeHub {
 }
 
 const hubs = new Map<string, ArcadeHub>()
+setInterval(() => {
+	const now = Date.now()
+	for (const h of hubs.values()) {
+		if (h.tugBoss.status !== 'playing') continue
+		if (bossTick(h.tugBoss, now)) {
+			pushWs(h, { type: 'tugboss', serverNow: now, tugBoss: h.tugBoss })
+			if (h.tugBoss.winner !== null) broadcastGameHub(h, false)
+		}
+	}
+}, 200).unref()
 const leaderboard = new LeaderboardStore()
 const ARCADE_COL = 'arcade_hubs'
 const MAX_ARCADE_SSE = 60
@@ -1691,61 +1701,55 @@ const ARCADE_HTML = `<!doctype html>
     .aq-hud-bot .btn.sm, #aq-hall-bar .btn.sm, #aq-back-hall-btn { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
     #aq-drawer { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
   }
-  /* ── 🎲 For The King 偽 3D 卡牌與 Boss 討伐共用樣式 ── */
+  /* ── ⚔️ Boss 半即時策略動作精簡 HUD ── */
   .boss-3d-on #boss-cards{display:none}
-  .ftk-action-bar{position:absolute;left:10px;right:10px;bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 12px;border-radius:12px;background:rgba(8,14,24,.78);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(8px);z-index:10;pointer-events:auto;flex-wrap:wrap}
-  .ftk-sel-info{display:flex;flex-direction:column;gap:3px;min-width:160px;flex:1}
-  .ftk-sel-title{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;color:#fff;flex-wrap:wrap}
-  .ftk-sel-acc{font-size:11px;font-weight:700;color:#9ed0ff}
-  .ftk-sel-desc{font-size:10.5px;color:#b8c7d9;line-height:1.2}
-  .ftk-slot-row{display:flex;gap:4px;align-items:center}
-  .ftk-slot{width:18px;height:18px;border-radius:5px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:900;color:#d6e4f2}
-  .ftk-slot.focus{background:linear-gradient(180deg,#ffe066,#f59f00);border-color:#fff3bf;color:#3d2400;box-shadow:0 0 8px rgba(255,209,102,.75)}
-  .ftk-focus-ctrl{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:4px 8px}
-  .ftk-focus-btn{width:26px;height:26px;border-radius:7px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);color:#fff;font-size:15px;font-weight:900;cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center}
+  .ftk-action-bar{position:absolute;right:10px;bottom:8px;left:auto;width:auto;display:flex;align-items:center;gap:6px;padding:4px 7px;border-radius:999px;background:rgba(10,7,14,.74);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(6px);z-index:10;pointer-events:auto}
+  .ftk-sel-hint{position:absolute;left:10px;bottom:10px;z-index:9;pointer-events:none;font-size:11px;font-weight:700;color:rgba(241,245,249,.82);background:rgba(10,7,14,.58);border:1px solid rgba(255,255,255,.12);border-radius:999px;padding:3px 10px;max-width:42%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ftk-focus-ctrl{display:flex;align-items:center;gap:4px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:2px 6px}
+  .ftk-focus-btn{width:22px;height:22px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);color:#fff;font-size:13px;font-weight:900;cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center}
   .ftk-focus-btn:not(:disabled):hover{background:rgba(255,209,102,.28);border-color:#ffd166}
   .ftk-focus-btn:disabled{opacity:.35;cursor:not-allowed}
-  .ftk-focus-lbl{font-size:12px;font-weight:800;color:#ffe066;min-width:68px;text-align:center;white-space:nowrap}
-  .ftk-lock-wrap{display:flex;align-items:center;gap:8px}
-  .ftk-timer{font-size:12px;font-weight:800;color:#ffd166;background:rgba(255,209,102,.12);border:1px solid rgba(255,209,102,.32);border-radius:8px;padding:4px 8px;min-width:44px;text-align:center}
-  .ftk-lock-btn{padding:7px 14px;border-radius:10px;border:1px solid rgba(255,214,102,.7);background:linear-gradient(180deg,#ffca3a,#f59f00);color:#2b1900;font-size:12.5px;font-weight:900;cursor:pointer;white-space:nowrap;box-shadow:0 4px 14px rgba(245,159,0,.35);transition:transform .08s,opacity .15s}
+  .ftk-focus-lbl{font-size:11px;font-weight:800;color:#ffe066;min-width:50px;text-align:center;white-space:nowrap}
+  .ftk-lock-btn{padding:5px 12px;border-radius:999px;border:1px solid rgba(255,214,102,.7);background:linear-gradient(180deg,#ffca3a,#f59f00);color:#2b1900;font-size:11.5px;font-weight:900;cursor:pointer;white-space:nowrap;box-shadow:0 2px 10px rgba(245,159,0,.32);transition:transform .08s,opacity .15s}
   .ftk-lock-btn:not(:disabled):hover{filter:brightness(1.06)}
-  .ftk-lock-btn:not(:disabled):active{transform:scale(.96)}
+  .ftk-lock-btn:not(:disabled):active{transform:scale(.95)}
   .ftk-lock-btn:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
-  .boss-intent-banner{margin-top:5px;font-size:11.5px;font-weight:800;padding:4px 9px;border-radius:8px;background:rgba(15,8,22,.78);border:1px solid rgba(255,209,102,.42);color:#ffe066;display:inline-flex;align-items:center;gap:4px;max-width:260px}
-  .boss-intent-banner.slam{border-color:rgba(255,107,107,.75);color:#ff8787;background:rgba(50,12,16,.85)}
-  .boss-intent-banner.shield{border-color:rgba(127,212,255,.75);color:#91d5ff;background:rgba(12,26,44,.85)}
-  .boss-intent-banner.rage{border-color:rgba(255,146,43,.8);color:#ffc078;background:rgba(48,20,8,.85)}
+  .boss-intent-banner{font-size:10.5px;font-weight:800;padding:1px 7px;border-radius:999px;background:rgba(255,209,102,.14);border:1px solid rgba(255,209,102,.4);color:#ffe066;white-space:nowrap}
+  .boss-intent-banner.slam{border-color:rgba(255,107,107,.8);color:#ff8787;background:rgba(70,12,16,.78)}
+  .boss-intent-banner.shield{border-color:rgba(127,212,255,.8);color:#91d5ff;background:rgba(12,32,56,.78)}
+  .boss-intent-banner.rage{border-color:rgba(255,146,43,.85);color:#ffc078;background:rgba(68,24,8,.82)}
   .tug-lock-badge{display:inline-block;margin-left:4px;font-size:10px;padding:1px 5px;border-radius:5px;background:rgba(79,192,141,.28);border:1px solid rgba(79,192,141,.65);color:#9ef0c8;font-weight:800}
 
-  /* ── Boss 對決（合作討伐） ── */
-  .boss-stage{position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 18%,#2b1a2e 0%,#120c1a 72%);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06),0 18px 46px rgba(0,0,0,.6);padding:0;margin-top:4px;min-height:440px;height:min(68vh,620px);touch-action:none;user-select:none;-webkit-user-select:none}
+  /* ── Boss 對決（黑魂式精簡懸浮介面） ── */
+  .boss-stage{position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 18%,#1a1122 0%,#07050b 72%);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06),0 18px 46px rgba(0,0,0,.6);padding:0;margin-top:4px;min-height:460px;height:min(70vh,640px);touch-action:none;user-select:none;-webkit-user-select:none}
   #boss-cv{width:100%;height:100%;display:block}
-  .boss-hud{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;z-index:5}
-  .boss-hp-wrap{background:rgba(10,6,14,.6);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:6px 10px;min-width:170px;backdrop-filter:blur(4px)}
-  .boss-hp-name{font-size:11px;font-weight:800;color:#ff8d7a;margin-bottom:3px}
-  .boss-hp-bar{position:relative;height:14px;border-radius:7px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.18);overflow:hidden}
-  .boss-hp-fill{position:absolute;left:0;top:0;bottom:0;width:100%;border-radius:6px;background:linear-gradient(90deg,#ff5d5d,#ff9d4d);transition:width .3s}
-  .boss-hp-txt{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.8)}
-  .boss-ability{margin-top:5px;font-size:12px;font-weight:800;padding:3px 9px;border-radius:8px;background:rgba(10,6,14,.6);border:1px solid rgba(255,255,255,.16);color:#ffd166;display:inline-block;opacity:0;transition:opacity .2s}
+  .boss-hud{position:absolute;top:8px;left:10px;right:10px;display:flex;justify-content:center;align-items:flex-start;pointer-events:none;z-index:5}
+  .boss-party-pill{position:absolute;left:0;top:0;background:rgba(10,6,14,.62);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:4px 8px;min-width:124px;backdrop-filter:blur(4px)}
+  .boss-party-row{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10.5px;font-weight:800;color:#9ef0c8;margin-bottom:2px}
+  .boss-party-bar{position:relative;height:6px;border-radius:999px;background:rgba(0,0,0,.6);overflow:hidden}
+  .boss-party-fill{position:absolute;left:0;top:0;bottom:0;width:100%;border-radius:999px;background:linear-gradient(90deg,#2b8a3e,#51cf66);transition:width .22s}
+  .boss-ds-bar{width:min(56%,440px);background:rgba(8,5,12,.56);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:4px 10px 6px;backdrop-filter:blur(4px)}
+  .boss-ds-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px}
+  .boss-hp-name{font-size:11.5px;font-weight:900;color:#f8d4c4;letter-spacing:.4px;white-space:nowrap}
+  .boss-hp-txt{font-size:10.5px;font-weight:800;color:#fff;white-space:nowrap}
+  .boss-hp-bar{position:relative;height:8px;border-radius:999px;background:rgba(0,0,0,.65);border:1px solid rgba(255,255,255,.16);overflow:hidden}
+  .boss-hp-fill{position:absolute;left:0;top:0;bottom:0;width:100%;border-radius:999px;background:linear-gradient(90deg,#a61e22,#e03131,#ff6b57);transition:width .22s}
+  .boss-charge-bar{position:relative;height:4px;border-radius:999px;background:rgba(0,0,0,.55);margin-top:3px;overflow:hidden}
+  .boss-charge-fill{position:absolute;left:0;top:0;bottom:0;width:0%;border-radius:999px;background:linear-gradient(90deg,#fab005,#ff6b2b,#ff2b2b)}
+  .boss-ability{margin-top:3px;font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:rgba(10,6,14,.72);border:1px solid rgba(255,255,255,.16);color:#ffd166;display:inline-block;opacity:0;transition:opacity .2s}
   .boss-ability.show{opacity:1}
   .boss-ability.rage{color:#ff6b6b;border-color:rgba(255,107,107,.5)}
   .boss-ability.shield{color:#7fd4ff;border-color:rgba(127,212,255,.5)}
-  .boss-hud-center{display:flex;flex-direction:column;align-items:center;gap:2px;flex:1}
-  .boss-callout{font-size:12px;font-weight:700;color:#ffd166;opacity:0;transform:translateY(4px);transition:opacity .25s,transform .25s;max-width:52%;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.7)}
+  .boss-hud-center{position:absolute;top:52px;left:0;right:0;display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none;z-index:6}
+  .boss-callout{font-size:11.5px;font-weight:800;color:#ffd166;opacity:0;transform:translateY(3px);transition:opacity .22s,transform .22s;max-width:60%;text-align:center;text-shadow:0 1px 6px rgba(0,0,0,.85)}
   .boss-callout.show{opacity:1;transform:translateY(0)}
-  .boss-callout-dim{color:#c9d4e0}
-  .boss-quality{font-size:30px;font-weight:900;letter-spacing:2px;opacity:0;transform:scale(.7);transition:opacity .18s,transform .18s;text-shadow:0 2px 10px rgba(0,0,0,.65)}
+  .boss-callout-dim{color:#cbd5e1}
+  .boss-quality{font-size:28px;font-weight:900;letter-spacing:2px;opacity:0;transform:scale(.7);transition:opacity .16s,transform .16s;text-shadow:0 2px 12px rgba(0,0,0,.8)}
   .boss-quality-show{opacity:1;transform:scale(1)}
   .boss-q-perfect{color:#ffe066}
   .boss-q-good{color:#7fd4ff}
   .boss-q-miss{color:#ff5d5d}
   .boss-countdown{position:absolute;top:36%;left:0;right:0;text-align:center;font-size:64px;font-weight:900;color:#fff;opacity:.92;text-shadow:0 3px 18px rgba(0,0,0,.7);pointer-events:none;z-index:6}
-  .boss-hud-right{display:flex;flex-direction:column;align-items:flex-end;background:rgba(10,6,14,.55);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:6px 10px;min-width:84px;backdrop-filter:blur(4px)}
-  .boss-flag-lbl{font-size:10px;font-weight:700;color:#9aa7b8}
-  .boss-flag-val{font-size:22px;font-weight:900;color:#fff;line-height:1.1}
-  .boss-flag-val.up{color:#7fe0a0}
-  .boss-flag-val.down{color:#ff7a7a}
   .boss-mybar{display:flex;align-items:center;gap:8px;margin-top:8px}
   .boss-energy{display:flex;gap:2px}
   .boss-pip{width:8px;height:8px;border-radius:2px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.1)}
@@ -1772,10 +1776,12 @@ const ARCADE_HTML = `<!doctype html>
   .boss-res-row{font-size:12.5px;color:#c9d4e0;padding:2px 0}
   .boss-res-actions{display:flex;gap:8px;justify-content:center;margin-top:12px}
   @media (max-width:640px){
-    .boss-stage{min-height:300px;height:46vh}
-    .boss-quality{font-size:24px}
+    .boss-stage{min-height:320px;height:50vh}
+    .boss-ds-bar{width:60%;margin-left:auto}
+    .boss-party-pill{min-width:96px}
+    .ftk-sel-hint{display:none}
+    .boss-quality{font-size:22px}
     .boss-countdown{font-size:48px}
-    .boss-hp-wrap{min-width:130px}
   }
 
   /* ── 鋼鐵突擊 IRON SQUAD 樣式（桌機寬版＋手機多點觸控） ── */
@@ -2491,46 +2497,41 @@ const ARCADE_HTML = `<!doctype html>
     <div id="boss-stage" class="boss-stage">
       <canvas id="boss-cv"></canvas>
       <div class="boss-hud">
-        <div class="boss-hp-wrap">
-          <div class="boss-hp-name">🐲 岩魔・古拉</div>
-          <div class="boss-hp-bar">
-            <div class="boss-hp-fill" id="boss-hp-fill"></div>
-            <span class="boss-hp-txt" id="boss-hp-txt"></span>
-          </div>
+        <div class="boss-party-pill">
+          <div class="boss-party-row"><span>❤️ 隊伍</span><span id="boss-party-hp-txt">100/100</span></div>
+          <div class="boss-party-bar"><div class="boss-party-fill" id="boss-party-hp-fill"></div></div>
           <span id="boss-ability" class="boss-ability"></span>
-          <div id="boss-intent" class="boss-intent-banner">🪢 巨力反拉</div>
         </div>
-        <div class="boss-hud-center">
-          <div id="boss-callout" class="boss-callout"></div>
-          <div id="boss-quality" class="boss-quality"></div>
-          <div id="boss-countdown" class="boss-countdown"></div>
-        </div>
-        <div class="boss-hud-right">
-          <div class="boss-flag-lbl">旗位（村方＋）</div>
-          <div class="boss-flag-val" id="boss-flag">0</div>
+        <div class="boss-ds-bar">
+          <div class="boss-ds-head">
+            <span class="boss-hp-name">🐲 岩魔・古拉</span>
+            <span id="boss-intent" class="boss-intent-banner">蓄力猛擊</span>
+            <span class="boss-hp-txt" id="boss-hp-txt">120/120</span>
+          </div>
+          <div class="boss-hp-bar"><div class="boss-hp-fill" id="boss-hp-fill"></div></div>
+          <div class="boss-charge-bar"><div class="boss-charge-fill" id="boss-charge-fill"></div></div>
         </div>
       </div>
+      <div class="boss-hud-center">
+        <div id="boss-callout" class="boss-callout"></div>
+        <div id="boss-quality" class="boss-quality"></div>
+        <div id="boss-countdown" class="boss-countdown"></div>
+      </div>
+      <div class="ftk-sel-hint" id="boss-sel-hint">疾風連斬 · 3格高命中快攻</div>
       <div class="ftk-action-bar" id="boss-action-bar">
-        <div class="ftk-sel-info">
-          <div class="ftk-sel-title"><span id="boss-sel-name">🪢 合力拉繩</span><span class="ftk-sel-acc" id="boss-sel-acc">80%</span><div class="ftk-slot-row" id="boss-slot-preview"></div></div>
-          <div class="ftk-sel-desc" id="boss-sel-desc">3 格高命中拉繩，穩定傷害</div>
-        </div>
         <div class="ftk-focus-ctrl">
           <button class="ftk-focus-btn" id="boss-focus-minus" type="button" aria-label="減少專注">−</button>
-          <span class="ftk-focus-lbl" id="boss-focus-lbl">⚡ 專注 0/3</span>
+          <span class="ftk-focus-lbl" id="boss-focus-lbl">⚡ 0/3</span>
           <button class="ftk-focus-btn" id="boss-focus-plus" type="button" aria-label="增加專注">＋</button>
         </div>
-        <div class="ftk-lock-wrap">
-          <span class="ftk-timer" id="boss-timer">14s</span>
-          <button class="ftk-lock-btn" id="boss-lock" type="button">🎲 鎖定出擊！</button>
-        </div>
+        <button class="ftk-lock-btn" id="boss-lock" type="button">⚔️ 出擊</button>
       </div>
       <div id="boss-result" class="boss-result hidden" role="dialog" aria-label="討伐結算"></div>
       <div id="boss-loading" class="arcade-veil">
         <div class="av-card">
           <div class="av-crest">🐲</div>
           <div class="av-title">Boss 對決</div>
-          <div class="av-status">岩魔正從深處甦醒…</div>
+          <div class="av-status">霸王正自深淵甦醒…</div>
           <div class="av-bar"><div class="av-fill"></div></div>
           <div class="av-meta">8% · 討伐隊集合中</div>
         </div>
@@ -2543,11 +2544,11 @@ const ARCADE_HTML = `<!doctype html>
     </div>
     <div id="boss-team" class="boss-team"></div>
     <div id="boss-cards" class="boss-cards">
-      <button class="boss-card" data-card="steady" title="合力拉繩"><span class="boss-card-emoji">🪢</span><span class="boss-card-name">合力拉繩</span><span class="boss-card-cost">3格·80%</span></button>
+      <button class="boss-card" data-card="steady" title="疾風連斬"><span class="boss-card-emoji">⚔️</span><span class="boss-card-name">疾風連斬</span><span class="boss-card-cost">3格·80%</span></button>
       <button class="boss-card" data-card="power" title="全力重擊"><span class="boss-card-emoji">💥</span><span class="boss-card-name">全力重擊</span><span class="boss-card-cost">4格·65%</span></button>
       <button class="boss-card" data-card="smash" title="破盾重錘"><span class="boss-card-emoji">🔨</span><span class="boss-card-name">破盾重錘</span><span class="boss-card-cost">3格·破盾</span></button>
-      <button class="boss-card" data-card="guard" title="守護結界"><span class="boss-card-emoji">🛡️</span><span class="boss-card-name">守護結界</span><span class="boss-card-cost">3格·擋震</span></button>
-      <button class="boss-card" data-card="rally" title="全村鼓舞（1⚡）"><span class="boss-card-emoji">🔥</span><span class="boss-card-name">全村鼓舞</span><span class="boss-card-cost">4格·1⚡</span></button>
+      <button class="boss-card" data-card="guard" title="守護結界"><span class="boss-card-emoji">🛡️</span><span class="boss-card-name">守護結界</span><span class="boss-card-cost">3格·格擋</span></button>
+      <button class="boss-card" data-card="rally" title="戰吼鼓舞（1⚡）"><span class="boss-card-emoji">🔥</span><span class="boss-card-name">戰吼鼓舞</span><span class="boss-card-cost">4格·1⚡</span></button>
     </div>
     <div class="row" style="margin-top:8px">
       <button class="btn pri" id="boss-start">⚔️ 開始討伐</button>
