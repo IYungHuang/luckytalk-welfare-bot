@@ -81,6 +81,7 @@ import { ISLAND_CLIENT_JS } from './h5-island-client.js'
 import { METALSLUG_CLIENT_JS } from './h5-metalslug-client.js'
 import { RACING_CLIENT_JS } from './h5-racing-client.js'
 import { TETRIS_CLIENT_JS } from './h5-tetris-client.js'
+import { TUG_CLIENT_JS } from './h5-tugofwar-client.js'
 
 interface Player {
 	uid: string
@@ -1678,6 +1679,54 @@ const ARCADE_HTML = `<!doctype html>
     .aq-hud-bot .btn.sm, #aq-hall-bar .btn.sm, #aq-back-hall-btn { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
     #aq-drawer { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
   }
+  /* ── 🪢 節奏拔河（1v1 節奏＋卡牌） ── */
+  .tug-stage{position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 20%,#1b2f4a 0%,#101c2c 70%);border:1px solid rgba(255,255,255,.14);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05),0 14px 40px rgba(0,0,0,.55);padding:0;margin-top:4px;min-height:340px;height:min(56vh,520px);touch-action:none;user-select:none;-webkit-user-select:none}
+  #tug-cv{width:100%;height:100%;display:block}
+  .tug-hud{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;z-index:5}
+  .tug-hud-side{background:rgba(6,12,20,.55);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:6px 10px;min-width:118px;backdrop-filter:blur(4px)}
+  .tug-hud-a .tug-team-name{color:#ff8d7a;font-weight:800;font-size:12px}
+  .tug-hud-b .tug-team-name{color:#7fc4ff;font-weight:800;font-size:12px;text-align:right}
+  .tug-team-score{font-size:24px;font-weight:900;color:#fff;line-height:1.05}
+  .tug-hud-b .tug-team-score{text-align:right}
+  .tug-energy{display:flex;gap:2px;margin-top:4px}
+  .tug-hud-b .tug-energy{justify-content:flex-end}
+  .tug-pip{width:8px;height:8px;border-radius:2px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.1)}
+  .tug-pip.on{background:linear-gradient(180deg,#ffe066,#ffb340);border-color:#ffd166;box-shadow:0 0 6px rgba(255,190,80,.6)}
+  .tug-hud-center{display:flex;flex-direction:column;align-items:center;gap:2px;flex:1}
+  .tug-callout{font-size:12px;font-weight:700;color:#ffd166;opacity:0;transform:translateY(4px);transition:opacity .25s,transform .25s;max-width:60%;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.7)}
+  .tug-callout.show{opacity:1;transform:translateY(0)}
+  .tug-callout-dim{color:#c9d4e0}
+  .tug-quality{font-size:30px;font-weight:900;letter-spacing:2px;opacity:0;transform:scale(.7);transition:opacity .18s,transform .18s;text-shadow:0 2px 10px rgba(0,0,0,.65)}
+  .tug-quality-show{opacity:1;transform:scale(1)}
+  .tug-q-perfect{color:#ffe066}
+  .tug-q-good{color:#7fd4ff}
+  .tug-q-miss{color:#ff5d5d}
+  .tug-countdown{position:absolute;top:38%;left:0;right:0;text-align:center;font-size:64px;font-weight:900;color:#fff;opacity:.92;text-shadow:0 3px 18px rgba(0,0,0,.7);pointer-events:none;z-index:6}
+  .tug-mybar{display:flex;align-items:center;gap:8px;margin-top:8px}
+  .tug-mybar .tug-energy{flex:0 1 auto}
+  .tug-streak{font-size:12px;font-weight:800;color:#ffb340}
+  .tug-cards{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .tug-card{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 8px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.03));color:#e8eef5;cursor:pointer;min-width:58px;transition:transform .08s,border-color .15s,box-shadow .15s}
+  .tug-card:not(:disabled):hover{border-color:rgba(255,209,102,.65);box-shadow:0 0 10px rgba(255,190,80,.25)}
+  .tug-card:not(:disabled):active{transform:scale(.95)}
+  .tug-card:disabled{opacity:.38;cursor:not-allowed}
+  .tug-card-emoji{font-size:18px;line-height:1.1}
+  .tug-card-name{font-size:11px;font-weight:800}
+  .tug-card-cost{font-size:10px;color:#ffd166;font-weight:700}
+  .tug-result{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,10,18,.72);z-index:20;backdrop-filter:blur(3px)}
+  .tug-result.hidden{display:none}
+  .tug-res-card{background:linear-gradient(180deg,#101c2e,#0a121f);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:18px 22px;max-width:340px;width:86%;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.6)}
+  .tug-res-title{font-size:20px;font-weight:900;margin-bottom:6px}
+  .tug-res-score{font-size:15px;font-weight:800;color:#ffd166;margin-bottom:8px}
+  .tug-res-row{font-size:12.5px;color:#c9d4e0;padding:2px 0}
+  .tug-res-actions{display:flex;gap:8px;justify-content:center;margin-top:12px}
+  @media (max-width:640px){
+    .tug-stage{min-height:300px;height:46vh}
+    .tug-quality{font-size:24px}
+    .tug-countdown{font-size:48px}
+    .tug-hud-side{min-width:96px;padding:5px 8px}
+  }
+
   /* ── 鋼鐵突擊 IRON SQUAD 樣式（桌機寬版＋手機多點觸控） ── */
   #p-metal.card{background:#0b0f17;color:#e2e8f0;border-color:#1e293b}
   #p-metal .btn{background:#151c28;color:#e2e8f0;border-color:#263142}
@@ -1884,6 +1933,7 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-t="tetris">🧱 方塊Effect</button>
       <button class="btn sm" data-t="race">🏎️ 城市競速</button>
       <button class="btn sm" data-t="metal">🪖 鋼鐵突擊</button>
+      <button class="btn sm" data-t="tug">🪢 節奏拔河</button>
       <button class="btn sm" data-t="aquarium">🐠 水族箱</button>
     </div>
   </div>
@@ -2381,7 +2431,67 @@ const ARCADE_HTML = `<!doctype html>
     <div class="muted hint-touch">手機：左側搖桿移動／斜上瞄準・右側按住射擊、跳躍、小刀（解救戰俘）、手雷、戰車（橫放或全螢幕更順手）</div>
   </section>
 
-  <!-- 12. 🐠 精品 3D 水族箱（個人雲端存檔＋島嶼星幣／釣魚連動） -->
+  <!-- 12. 🪢 節奏拔河（1v1 節奏＋卡牌對戰） -->
+  <section class="panel card" id="p-tug">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+      <div id="tug-st" class="status">🪢 節奏拔河（1v1 對戰）・等待對手入座</div>
+      <div id="tug-round-lbl" class="muted" style="font-size:12px"></div>
+    </div>
+    <div id="tug-stage" class="tug-stage">
+      <canvas id="tug-cv"></canvas>
+      <div class="tug-hud">
+        <div class="tug-hud-side tug-hud-a">
+          <div class="tug-team-name" id="tug-name-a">紅方</div>
+          <div class="tug-team-score" id="tug-score-a">0</div>
+          <div class="tug-energy" id="tug-energy-a"></div>
+        </div>
+        <div class="tug-hud-center">
+          <div id="tug-callout" class="tug-callout"></div>
+          <div id="tug-quality" class="tug-quality"></div>
+          <div id="tug-countdown" class="tug-countdown"></div>
+        </div>
+        <div class="tug-hud-side tug-hud-b">
+          <div class="tug-team-name" id="tug-name-b">藍方</div>
+          <div class="tug-team-score" id="tug-score-b">0</div>
+          <div class="tug-energy" id="tug-energy-b"></div>
+        </div>
+      </div>
+      <div id="tug-result" class="tug-result hidden" role="dialog" aria-label="拔河結算"></div>
+      <div id="tug-loading" class="arcade-veil">
+        <div class="av-card">
+          <div class="av-crest">🪢</div>
+          <div class="av-title">節奏拔河 1v1</div>
+          <div class="av-status">兩隊球員正走向拔河場…</div>
+          <div class="av-bar"><div class="av-fill"></div></div>
+          <div class="av-meta">8% · 繩索就位中</div>
+        </div>
+      </div>
+    </div>
+    <div class="tug-mybar">
+      <span class="muted" style="font-size:12px;white-space:nowrap">⚡ 我的能量</span>
+      <div class="tug-energy" id="tug-energy-me"></div>
+      <span id="tug-streak" class="tug-streak"></span>
+    </div>
+    <div id="tug-cards" class="tug-cards">
+      <button class="tug-card" data-card="pull" title="猛拉（2⚡）"><span class="tug-card-emoji">💥</span><span class="tug-card-name">猛拉</span><span class="tug-card-cost">2⚡</span></button>
+      <button class="tug-card" data-card="wall" title="鐵壁（3⚡）"><span class="tug-card-emoji">🛡️</span><span class="tug-card-name">鐵壁</span><span class="tug-card-cost">3⚡</span></button>
+      <button class="tug-card" data-card="entangle" title="絆繩（2⚡）"><span class="tug-card-emoji">🪢</span><span class="tug-card-name">絆繩</span><span class="tug-card-cost">2⚡</span></button>
+      <button class="tug-card" data-card="charge" title="蓄力（1⚡）"><span class="tug-card-emoji">⚡</span><span class="tug-card-name">蓄力</span><span class="tug-card-cost">1⚡</span></button>
+      <button class="tug-card" data-card="tempo" title="節奏破（4⚡）"><span class="tug-card-emoji">🌀</span><span class="tug-card-name">節奏破</span><span class="tug-card-cost">4⚡</span></button>
+      <button class="tug-card" data-card="reversal" title="反轉（5⚡）"><span class="tug-card-emoji">🔄</span><span class="tug-card-name">反轉</span><span class="tug-card-cost">5⚡</span></button>
+      <button class="tug-card" data-card="ultimate" title="大招（6⚡）"><span class="tug-card-emoji">🔥</span><span class="tug-card-name">大招</span><span class="tug-card-cost">6⚡</span></button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn pri" id="tug-start">🪢 開始對戰</button>
+      <button class="btn sm" id="tug-mute">🔊 音效：開</button>
+      <button class="btn sm" id="tug-reset">回大廳</button>
+      <button class="btn sm" id="tug-leave">離開</button>
+      <button class="btn sm" id="tug-share">📣 公佈戰報</button>
+      <span class="muted" style="font-size:12px">提示：點舞台或按「空白鍵」跟節拍拉繩；1–7 數字鍵出牌</span>
+    </div>
+  </section>
+
+  <!-- 13. 🐠 精品 3D 水族箱（個人雲端存檔＋島嶼星幣／釣魚連動） -->
   <section class="panel card" id="p-aquarium">
     <div id="aq-wrap">
       <div id="aq-stage"></div>
@@ -2773,6 +2883,7 @@ async function post(path, body = {}, retried = false) {
   }
   const d = await r.json()
   if (d.state) renderAll(d.state)
+  else if (d.tug && state) state.tug = d.tug // 拔河高頻回應只帶 tug：同步快取，渲染由客戶端 applyState 負責
   return d
 }
 
@@ -2832,6 +2943,7 @@ function connectArcadeWs() {
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data)
+        if (msg.type === 'tug' && msg.tug && state) state.tug = msg.tug
         for (const fn of wsListeners) fn(msg)
       } catch {}
     }
@@ -3050,6 +3162,24 @@ function ensureTetrisScript() {
   }
   document.body.appendChild(sc)
 }
+let tugScriptLoaded = false
+function ensureTugScript() {
+  if (tugScriptLoaded) return
+  tugScriptLoaded = true
+  ensureArcadeBridge()
+  veilStart('tug-loading', '兩隊球員正走向拔河場…', '12% · 繩索就位中')
+  const sc = document.createElement('script')
+  sc.src = '/api/arcade/assets/tug.js?v=__TUG_VER__'
+  sc.onload = () => {
+    veilSet('tug-loading', 92, '旗幟豎起，節拍器啟動…', '92% · 準備拉繩')
+    requestAnimationFrame(() => requestAnimationFrame(() => veilDone('tug-loading', '拔河場已就緒！')))
+  }
+  sc.onerror = () => {
+    tugScriptLoaded = false
+    veilError('tug-loading', '拔河場的繩索斷了', '請重新整理或切換分頁重試')
+  }
+  document.body.appendChild(sc)
+}
 let aquariumScriptLoaded = false
 function ensureAquariumScript() {
   if (aquariumScriptLoaded) return
@@ -3089,8 +3219,9 @@ function updateNavBadges(s) {
     tetris: (s.tetris?.ranking || []).filter((x) => x.alive && (!x.updatedAt || Date.now() - x.updatedAt < 120000)).length,
     race: Object.keys(s.race?.players || {}).length,
     metal: Object.keys(s.metal?.players || {}).length,
+    tug: Object.keys(s.tug?.players || {}).length,
   }
-  const caps = { ttt: 2, oth: 2, rps: 2, race: 6, metal: 4 }
+  const caps = { ttt: 2, oth: 2, rps: 2, race: 6, metal: 4, tug: 2 }
   document.querySelectorAll('#nav button[data-t]').forEach((b) => {
     const t = b.dataset.t
     if (!(t in counts)) return
@@ -3112,7 +3243,7 @@ function switchTab(t) {
   }
   document.querySelectorAll('button[data-t]').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
-  document.body.classList.toggle('race-wide', t === 'island' || t === 'race' || t === 'metal' || t === 'tetris' || t === 'aquarium')
+  document.body.classList.toggle('race-wide', t === 'island' || t === 'race' || t === 'metal' || t === 'tetris' || t === 'aquarium' || t === 'tug')
   document.body.classList.remove('landscape-off', 'landscape-force')
   if (t !== 'race' && t !== 'metal') document.body.classList.remove('in-play')
   const navEl = $('nav')
@@ -3123,6 +3254,7 @@ function switchTab(t) {
   if (t === 'race') ensureRaceScript()
   if (t === 'metal') ensureMetalScript()
   if (t === 'tetris') ensureTetrisScript()
+  if (t === 'tug') ensureTugScript()
   if (t === 'aquarium') ensureAquariumScript()
   if (window.__AQUARIUM_CTRL__) window.__AQUARIUM_CTRL__.setActive(t === 'aquarium')
   if (state && initialRenderDone) renderAll(state)
@@ -3640,6 +3772,11 @@ function renderAll(s) {
   if (s.metal && window.__METAL_ON_STATE__) {
     window.__METAL_ON_STATE__(s.metal)
   }
+
+  // 12. 節奏拔河（Tug of War）
+  if (s.tug && window.__TUG_ON_STATE__) {
+    window.__TUG_ON_STATE__(s.tug)
+  }
 }
 
 // ── Wheel Canvas ──
@@ -3808,6 +3945,7 @@ const CLIENT_ASSETS = {
 	racing: createStaticAsset(RACING_CLIENT_JS),
 	metalslug: createStaticAsset(METALSLUG_CLIENT_JS),
 	tetris: createStaticAsset(TETRIS_CLIENT_JS),
+	tug: createStaticAsset(TUG_CLIENT_JS),
 	aquarium: createStaticAsset(AQUARIUM_CLIENT_JS),
 }
 
@@ -4095,6 +4233,7 @@ export function renderArcadeHtml(metalJs?: string): string {
 		.replace(/__RACING_VER__/g, ver(CLIENT_ASSETS.racing))
 		.replace(/__METALSLUG_VER__/g, ver(metalAsset))
 		.replace(/__TETRIS_VER__/g, ver(CLIENT_ASSETS.tetris))
+		.replace(/__TUG_VER__/g, ver(CLIENT_ASSETS.tug))
 		.replace(/__AQUARIUM_VER__/g, ver(CLIENT_ASSETS.aquarium))
 }
 
@@ -4169,6 +4308,15 @@ export async function handleArcadeRequest(
 
 	if (isGetOrHead && u.pathname === '/api/arcade/assets/tetris.js') {
 		sendStaticAsset(req, res, CLIENT_ASSETS.tetris, {
+			contentType: 'application/javascript; charset=utf-8',
+			cacheControl: staticAssetCacheControl(u),
+			compress: true,
+		})
+		return true
+	}
+
+	if (isGetOrHead && u.pathname === '/api/arcade/assets/tug.js') {
+		sendStaticAsset(req, res, CLIENT_ASSETS.tug, {
 			contentType: 'application/javascript; charset=utf-8',
 			cacheControl: staticAssetCacheControl(u),
 			compress: true,
