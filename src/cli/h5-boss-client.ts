@@ -26,11 +26,11 @@ export const BOSS_CLIENT_JS =
 
   // ── 卡牌（與 src/cloud/tugboss.ts 的 BOSS_CARDS 鏡像）──
   const CARDS = [
-    { id: 'steady', name: '疾風連斬', emoji: '⚔️', slots: 3, accuracy: 0.8, pullPerHit: 0.75, cost: 0, color: '#4fc08d', short: '普攻・可移動', desc: '普攻：免費、回1專注（完美回2），可先移動一格', glb: 'card_steady.glb' },
-    { id: 'power', name: '全力重擊', emoji: '💥', slots: 4, accuracy: 0.65, pullPerHit: 1.7, cost: 2, color: '#ff6b57', short: '物攻・最痛', desc: '物攻：傷害最高，不能移動', glb: 'card_power.glb' },
-    { id: 'smash', name: '破盾重錘', emoji: '🔨', slots: 3, accuracy: 0.75, pullPerHit: 1.2, cost: 2, color: '#ffd166', short: '物攻・破盾', desc: '物攻：≥2中碎盾且傷害1.5倍，不能移動', glb: 'card_smash.glb' },
-    { id: 'guard', name: '守護姿態', emoji: '🛡️', slots: 3, accuracy: 0.75, pullPerHit: 0.35, cost: 1, color: '#5aa9e6', short: '技能・減傷', desc: '技能：≥2中放寬格擋、全隊減傷50%', glb: 'card_guard.glb' },
-    { id: 'rally', name: '遠征戰吼', emoji: '🔥', slots: 4, accuracy: 0.65, pullPerHit: 0.8, cost: 1, color: '#ff922b', short: '技能・回血', desc: '技能：≥3中全隊回血15、+1專注、增傷2回合', glb: 'card_rally.glb' },
+    { id: 'steady', name: '疾風連斬', emoji: '⚔️', slots: 3, accuracy: 0.8, pullPerHit: 0.75, cost: 0, color: '#4fc08d', short: '普攻・可移動', desc: '普攻：免費、回1專注（完美回2），可先移動一格' },
+    { id: 'power', name: '全力重擊', emoji: '💥', slots: 4, accuracy: 0.65, pullPerHit: 1.7, cost: 2, color: '#ff6b57', short: '物攻・最痛', desc: '物攻：傷害最高，不能移動' },
+    { id: 'smash', name: '破盾重錘', emoji: '🔨', slots: 3, accuracy: 0.75, pullPerHit: 1.2, cost: 2, color: '#ffd166', short: '物攻・破盾', desc: '物攻：≥2中碎盾且傷害1.5倍，不能移動' },
+    { id: 'guard', name: '守護姿態', emoji: '🛡️', slots: 3, accuracy: 0.75, pullPerHit: 0.35, cost: 1, color: '#5aa9e6', short: '技能・減傷', desc: '技能：≥2中放寬格擋、全隊減傷50%' },
+    { id: 'rally', name: '遠征戰吼', emoji: '🔥', slots: 4, accuracy: 0.65, pullPerHit: 0.8, cost: 1, color: '#ff922b', short: '技能・回血', desc: '技能：≥3中全隊回血15、+1專注、增傷2回合' },
   ]
   // 四個角色：名稱、代表色、普攻名稱與按法（判定規則在 BossCine.PATTERNS）
   const HEROES = [
@@ -57,8 +57,6 @@ export const BOSS_CLIENT_JS =
     bridge: { icon: '🌋', name: '裂橋', spent: '裂橋' },
     rune: { icon: '🔷', name: '符文陣', spent: '熄滅' },
   }
-  const QTE_DURATION_MS = 1050
-  const QTE_TARGET_MS = 760
 
   let S = null
   let myUid = ''
@@ -80,7 +78,7 @@ export const BOSS_CLIENT_JS =
   let qteActive = null
   let defSession = null
   let assetsLoaded = 0
-  const assetsTotal = 11
+  const assetsTotal = 6
   let stage3d = null
   let ctx2d = null
   let serverOffsetMs = 0
@@ -162,6 +160,11 @@ export const BOSS_CLIENT_JS =
       }
       if (act) syncBossHp()
     },
+    onBeat(p, i) {
+      if (stage3d) stage3d.cine.onBeat(p, i)
+      if (p.style === 'ranged') sfx.beam(); else sfx.slash()
+      sfx.clash()
+    },
     onCounterStart() {
       sfx.counter()
       flashQuality('⚡ 完美反擊！', 'boss-q-perfect')
@@ -195,6 +198,7 @@ export const BOSS_CLIENT_JS =
     const qw = $('boss-qte-wrap'), db = $('boss-defend-bar')
     if (qw) qw.className = 'boss-qte-wrap'
     if (db) db.className = 'boss-defend-bar'
+    stageEl.classList.remove('boss-qte-on')
   }
   function cancelCinematics() {
     director.cancelAll(); clearTimeout(gateTimer); clearTimeout(resultTimer)
@@ -250,15 +254,14 @@ export const BOSS_CLIENT_JS =
     return !!t && t.id === 'pillar' && t.state === 'intact' && me.focus >= TOPPLE_COST && isMyTurnReady()
   }
   function downedMate() { return S && S.seatOrder ? S.seatOrder.find((u) => u !== myUid && S.players[u] && S.players[u].downed) || null : null }
-  // ── 環狀選單的項目 ──
-  const BASIC_NAMES = { left: '左移斬', stay: '原地斬', right: '右移斬' }
+  // ── 選單的項目 ──
   function ringItems() {
     const me = getMe(); if (!me || !S.terrain) return []
     const out = [], ap = (n) => me.focus >= n, open = [0, 1, 2].filter(laneOpen), at = open.indexOf(me.lane)
     for (const [id, d] of [['left', -1], ['stay', 0], ['right', 1]]) {
       const lane = d ? open[at + d] : me.lane; if (lane === undefined || (d && at < 0)) continue
       const tr = S.terrain[lane], m = TERRAIN_META[tr.id], hot = S.candidates.includes(lane)
-      out.push({ id, cat: 'basic', lane, name: BASIC_NAMES[id], sub: (hot ? '⚠ ' : '') + (tr.state === 'intact' ? m.name : m.spent), danger: hot, ok: true })
+      out.push({ id, cat: 'basic', lane, name: d ? (d < 0 ? '左移' : '右移') : HEROES[myKind()].basic, sub: (hot ? '⚠ ' : '') + (tr.state === 'intact' ? m.name : m.spent), danger: hot, ok: true })
     }
     for (const c of CARDS) if (c.id !== 'steady') out.push({ id: c.id, cat: c.id === 'power' || c.id === 'smash' ? 'phys' : 'skill', name: c.name, sub: '專注 ' + c.cost, danger: !ap(c.cost), ok: ap(c.cost) })
     const t = terrainAt(me.lane)
@@ -285,15 +288,17 @@ export const BOSS_CLIENT_JS =
   function rollRing(d) {
     const items = ringItems().filter((x) => x.ok); if (items.length) pickRing(BossRing.roll(items, ringSel(), d), false)
   }
-  /** 點類別：已在該類別就不動；普攻停在原地斬，不替玩家決定移動 */
+  /** 點類別：已在該類別就不動；普攻停在原地那一招，不替玩家決定移動 */
   function pickCat(cat) {
     const list = ringItems().filter((x) => x.cat === cat); if (list.some((x) => x.id === ringSel())) return
     const it = list.find((x) => x.id === 'stay') || list.find((x) => x.ok) || list[0]; if (it) pickRing(it.id, false)
   }
-  function strike() {
+  function strike(held) {
     if (ringSpecial === 'topple') { if (canTopple()) startTopple(); else ringSpecial = null } else if (ringSpecial === 'rescue') startRescue()
-    else startAttackQte()
+    else startAttackQte(null, held)
   }
+  /** 目前選的招式要不要按住 */
+  function needsHold() { return !ringSpecial && BossCine.patternOf(myKind(), selectedCard).type !== 'tap' }
   function startTopple() { if (canTopple()) { plannedLane = null; startAttackQte('topple') } }
   function startRescue() {
     const mate = downedMate(); if (!mate || !isMyTurnReady()) return
@@ -358,7 +363,8 @@ export const BOSS_CLIENT_JS =
       }).catch(() => { castInFlight = false; renderActionBar() })
     }
   }
-  function startAttackQte(special) {
+  /** held：由按住的手勢直接開始（法師、弓手） */
+  function startAttackQte(special, held) {
     if (!isMyTurnReady()) return
     const me = getMe(), meta = CARD_MAP[selectedCard] || CARDS[0]
     if (!special && me.focus < meta.cost) { selectedCard = 'steady'; focusAlloc = 0 }
@@ -366,7 +372,9 @@ export const BOSS_CLIENT_JS =
     const act = special || selectedCard, seat = seatOf(myUid), from = homeOf(seat)
     const move = act === 'steady' && plannedLane !== null && canReach(me.lane, plannedLane) ? plannedLane : null
     ringSpecial = null
-    qteActive = { card: act, focus: special ? 0 : focusAlloc, move, startedAt: nowMs() }
+    const kind = myKind(), pat = BossCine.patternOf(kind, act)
+    qteActive = { card: act, kind, pat, hold: pat.type !== 'tap', waiting: pat.type !== 'tap' && !held, released: null, presses: [], grades: [], focus: special ? 0 : focusAlloc, move, startedAt: nowMs() }
+    stageEl.classList.add('boss-qte-on')
     plannedLane = null
     if (move !== null) sentLane = move
     director.beginOwn(seat, act, move !== null ? from : null)
@@ -374,17 +382,18 @@ export const BOSS_CLIENT_JS =
     const co = $('boss-callout'); if (co) co.className = 'boss-callout'
     sfx.launch()
     const qw = $('boss-qte-wrap'), ql = $('boss-qte-lbl')
-    if (qw) qw.className = 'boss-qte-wrap show'
-    if (ql) ql.textContent = '⚡ 空白鍵 / 點擊！'
-    renderActionBar()
+    if (qw) { qw.className = 'boss-qte-wrap show ' + pat.type; qw.style.setProperty('--hc', HEROES[kind].color) }
+    if (ql) ql.textContent = act === 'steady' ? HEROES[kind].cue : '⚡ 空白鍵 / 點擊！'
+    qteKey = ''; renderActionBar()
   }
   function finishAttackQte(grade) {
     if (!qteActive) return
     const payload = qteActive.card === 'topple' ? { kind: 'topple', qte: grade } : { kind: 'attack', card: qteActive.card, focus: qteActive.focus, qte: grade }
     if (qteActive.move !== null) payload.move = qteActive.move
-    qteActive = null
+    const live = director.own() && director.own().live
+    qteActive = null; stageEl.classList.remove('boss-qte-on')
     castInFlight = true
-    director.impactOwn(grade)
+    if (live) director.finishOwn(grade); else director.impactOwn(grade)
     const qw = $('boss-qte-wrap')
     if (qw) qw.className = 'boss-qte-wrap'
     if (grade === 'perfect') { sfx.flipFocus(); flashQuality('PERFECT! ×1.45', 'boss-q-perfect') }
@@ -395,13 +404,66 @@ export const BOSS_CLIENT_JS =
     setTimeout(() => { castInFlight = false; renderActionBar() }, 350)
     renderActionBar()
   }
+  /** 按下。單擊型立刻結算；連拍型記一拍；按住型開始蓄力 */
   function triggerAttackQteInput() {
-    if (!qteActive) return false
-    const el = nowMs() - qteActive.startedAt
-    const diff = Math.abs(el - QTE_TARGET_MS)
-    const grade = diff <= 115 ? 'perfect' : (diff <= 230 ? 'good' : 'miss')
-    finishAttackQte(grade)
+    const q = qteActive; if (!q) return false
+    const el = nowMs() - q.startedAt
+    if (q.hold) { if (q.waiting) { q.waiting = false; q.startedAt = nowMs(); sfx.windup() } return true }
+    if (q.pat.beats.length === 1) { finishAttackQte(BossCine.judgeTaps(q.pat, [el])[0]); return true }
+    q.presses.push(el)
+    const was = q.grades, now = BossCine.judgeTaps(q.pat, q.presses)
+    now.forEach((g, i) => { if (g && !was[i]) { if (g === 'perfect') sfx.flipFocus(); else if (g === 'good') sfx.flipHit(); else sfx.flipMiss(); if (stage3d) stage3d.cine.onTick(g) } })
+    q.grades = now; director.gradeOwn(now)
     return true
+  }
+  /** 放開。太短當成誤觸，回到等待按住 */
+  function releaseAttack() {
+    const q = qteActive; if (!q || !q.hold || q.waiting || q.released !== null) return
+    const el = nowMs() - q.startedAt
+    if (el < BossCine.HOLD_MIN) { q.waiting = true; return }
+    looseAttack(el)
+  }
+  function looseAttack(el) {
+    const q = qteActive; q.released = el; director.syncOwn(el); director.looseOwn(); sfx.launch()
+  }
+  /** 每幀推進進攻判定。回傳演出要用的經過時間 */
+  function tickAttack(now) {
+    const q = qteActive, el = q.waiting ? 0 : now - q.startedAt, pat = q.pat
+    director.syncOwn(el)
+    if (q.hold) {
+      if (q.released === null) { if (el >= pat.end) looseAttack(el) } else if (el >= q.released + pat.loose) finishAttackQte(q.released >= pat.end && pat.type === 'draw' ? 'miss' : BossCine.judgeHold(pat, q.released))
+      return
+    }
+    if (pat.beats.length === 1) { if (el >= pat.end) finishAttackQte('miss'); return }
+    if (el >= pat.beats[0]) director.impactOwn(q.grades[0] || 'good', true)
+    const done = pat.beats.every((b, i) => q.grades[i]) && el >= pat.beats[pat.beats.length - 1]
+    if (done || el >= pat.end) finishAttackQte(BossCine.totalGrade(pat.beats.map((b, i) => q.grades[i] || 'miss')))
+  }
+  let qteKey = ''
+  /** 判定提示：連拍收圈、三顆光點、拉弓雙線，各角色不同 */
+  function drawQte(now) {
+    const q = qteActive, el = q.waiting ? 0 : now - q.startedAt, pat = q.pat, ringEl = $('boss-qte-ring'), dots = $('boss-qte-dots'), lbl = $('boss-qte-lbl'), wrap = $('boss-qte-wrap')
+    let cls = 'boss-qte-wrap show ' + pat.type, marks = [], text = q.card === 'steady' ? HEROES[q.kind].cue : '⚡ 空白鍵 / 點擊！'
+    if (pat.type === 'tap') {
+      let i = pat.beats.findIndex((b, n) => !q.grades[n] && el < b + pat.good); if (i < 0) i = pat.beats.length - 1
+      const from = i ? pat.beats[i - 1] : 0, lead = pat.beats[i] - el
+      if (ringEl) ringEl.style.transform = 'scale(' + clamp(0.443 + lead / (pat.beats[i] - from) * 0.557, 0.3, 1).toFixed(3) + ')'
+      if (pat.beats.length > 1) marks = pat.beats.map((b, n) => q.grades[n] || (n === i ? 'next' : el > b + pat.good ? 'miss' : ''))
+    } else if (pat.type === 'charge') {
+      const h = q.released === null ? el : q.released
+      marks = pat.steps.map((s) => (h > pat.over ? 'hot' : h >= s ? 'lit' : ''))
+      const full = h >= pat.steps[2]; if (full) cls += h > pat.over ? ' hot' : ' ready'
+      if (ringEl) ringEl.style.transform = 'scale(' + (full ? 0.72 : 1 - 0.28 * h / pat.steps[2]).toFixed(3) + ')'
+      text = q.waiting ? '按住聚光' : full ? (h > pat.over ? '過熱！' : '放開！') : '聚光中…'
+    } else {
+      const h = q.released === null ? el : q.released, gap = 64 * Math.max(0, 1 - h / pat.full) + (h > pat.full + pat.perfect ? 3 * Math.sin(now * 0.09) : 0)
+      if (wrap) wrap.style.setProperty('--gap', gap.toFixed(1) + 'px')
+      if (Math.abs(h - pat.full) <= pat.perfect) cls += ' ready'; else if (h > pat.full) cls += ' hot'
+      text = q.waiting ? '按住拉弓' : h > pat.full + pat.perfect ? '手抖了！' : Math.abs(h - pat.full) <= pat.perfect ? '放箭！' : '拉弓…'
+    }
+    const key = cls + '|' + marks.join() + '|' + text; if (key === qteKey) return
+    qteKey = key; if (wrap) wrap.className = cls; if (lbl) lbl.textContent = text
+    if (dots) dots.innerHTML = marks.map((m) => '<i class="' + m + '"></i>').join('')
   }
   function startBossDefenseSession(pat) {
     const mine = myPending()
@@ -511,7 +573,7 @@ export const BOSS_CLIENT_JS =
       const sel = ringSel(), move = sel === 'left' || sel === 'right'
       const html = ringSpecial === 'topple' ? '<b>推倒石柱</b><i>耗 ' + TOPPLE_COST + ' 專注</i><span>把石柱推向霸王，之後這一路不再有掩護</span>'
         : ringSpecial === 'rescue' ? '<b>救起隊友</b><i>用掉這回合</i><span>讓倒地的隊友站起來</span>'
-        : '<b>' + (meta.id === 'steady' ? BASIC_NAMES[sel] : meta.name) + '</b><i>命中 ' + Math.round(effectiveAcc(meta) * 100) + '%' + (debuff ? ' ▼' : '') + '・' + (meta.cost ? '耗 ' + meta.cost + ' 專注' : '免費') + '</i><span>' + (move ? '先移到' + LANE_NAMES[plannedLane] + '再普攻，回 1 專注' : meta.desc) + '</span>'
+        : '<b>' + (meta.id === 'steady' ? HEROES[myKind()].basic : meta.name) + '</b><i>命中 ' + Math.round(effectiveAcc(meta) * 100) + '%' + (debuff ? ' ▼' : '') + '・' + (meta.cost ? '耗 ' + meta.cost + ' 專注' : '免費') + '</i><span>' + (move ? '先移到' + LANE_NAMES[plannedLane] + '再普攻，回 1 專注' : meta.desc) + '</span>'
       if (html !== hintKey) { hintKey = html; hint.innerHTML = html }
     }
     const ready = isMyTurnReady()
@@ -523,11 +585,11 @@ export const BOSS_CLIENT_JS =
     const lb = $('boss-lock')
     if (lb) {
       if (!S || S.status !== 'playing') { lb.disabled = true; lb.textContent = S && S.status === 'finished' ? '結束' : '等待開戰' }
-      else if (qteActive) { lb.disabled = false; lb.textContent = '⚡ 點擊判定' }
+      else if (qteActive) { lb.disabled = false; lb.textContent = !qteActive.hold ? '⚡ 點擊判定' : qteActive.waiting ? '✊ 按住' : '✋ 放開' }
       else if (!me) { lb.disabled = true; lb.textContent = '觀戰中' }
       else if (me.downed) { lb.disabled = true; lb.textContent = '倒地中' }
       else if (!ready) { lb.disabled = true; lb.textContent = S.seatOrder.length > 1 ? '等待隊友…' : '稍候…' }
-      else { lb.disabled = false; lb.textContent = plannedLane !== null ? '👣 移動＋普攻' : '⚔️ 出擊' }
+      else { lb.disabled = false; lb.textContent = (needsHold() ? '✊ 按住' : '⚔️ ') + (plannedLane !== null ? '移動出擊' : '出擊') }
     }
   }
   let lanesKey = '', hintKey = ''
@@ -918,7 +980,14 @@ export const BOSS_CLIENT_JS =
       ePos[i * 3 + 2] = -2 - ((i * 29) % 100 / 100) * 9
     }
     eGeo.setAttribute('position', new THREE.BufferAttribute(ePos, 3))
-    envGroup.add(new THREE.Points(eGeo, new THREE.PointsMaterial({ color: 0xffaa44, size: 0.17, transparent: true, opacity: 0.88 })))
+    // 圓形火星；貼近鏡頭的縮小消失，特寫時不會變成大色塊
+    const eMat = new THREE.PointsMaterial({ color: 0xffaa44, size: 0.17, transparent: true, opacity: 0.88, depthWrite: false })
+    eMat.onBeforeCompile = (sh) => {
+      sh.vertexShader = sh.vertexShader.replace('#include <fog_vertex>', '#include <fog_vertex>\n  gl_PointSize = min(gl_PointSize, 9.0) * smoothstep(1.5, 5.0, -mvPosition.z);')
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_particle_fragment>', '#include <map_particle_fragment>\n  { float r = length(gl_PointCoord - 0.5) * 2.0; diffuseColor.a *= exp(-r * r * 3.0) * smoothstep(1.0, 0.8, r); }')
+    }
+    eMat.customProgramCacheKey = () => 'boss-ember'
+    envGroup.add(new THREE.Points(eGeo, eMat))
 
     const stageRig = new THREE.Group(); stageRig.position.y = 0.45; scene.add(stageRig)
 
@@ -1007,6 +1076,7 @@ export const BOSS_CLIENT_JS =
     }
 
     // 玄武岩柱（真實雕塑 GLB 退至兩側外緣並壓暗色調，完整露出霸王）
+    const flameTime = { value: 0 }
     loadGlb('pillar_basalt.glb').then((res) => {
       if (!res || !res.scene) return
       const sc = res.scene
@@ -1023,16 +1093,24 @@ export const BOSS_CLIENT_JS =
       inner.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.color.multiplyScalar(1.55) } })
       unit.add(inner); terrain.setPillarModel(unit); buildShieldRing()
       if (S) terrain.sync(S, true)
+      // 懸空的鬼火：永遠朝向鏡頭的一張面片，火舌由雜訊往上捲
+      const flameGeo = new THREE.PlaneGeometry(1, 1), flameMat = new THREE.ShaderMaterial({
+        uniforms: { uTime: flameTime }, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        vertexShader: 'varying vec2 vUv;varying float vS;void main(){vUv=uv;vec4 c=modelViewMatrix*vec4(0.,0.,0.,1.);vS=modelMatrix[3].z*1.7+modelMatrix[3].x;c.xy+=position.xy*vec2(.9,1.35);gl_Position=projectionMatrix*c;}',
+        fragmentShader: 'uniform float uTime;varying vec2 vUv;varying float vS;'
+          + 'float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}'
+          + 'float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}'
+          + 'void main(){vec2 p=vec2((vUv.x-.5)*2.,vUv.y);float t=uTime*1.5+vS;float w=n(vec2(p.x*2.+vS,p.y*2.6-t*1.6))*.65+n(vec2(p.x*5.,p.y*5.-t*2.6))*.35;'
+          + 'p.x+=(w-.5)*p.y*1.1;float body=1.-smoothstep(.0,1.,abs(p.x)/(.52*pow(max(0.,1.-p.y),.7)*smoothstep(0.,.22,p.y)+.001));float f=body*(.55+.75*w)*smoothstep(1.,.6,p.y);'
+          + 'vec3 c=mix(vec3(.85,.16,.03),vec3(1.,.55,.14),smoothstep(.15,.5,f));c=mix(c,vec3(1.,.9,.6),smoothstep(.55,.95,f));gl_FragColor=vec4(c,smoothstep(.05,.45,f));}',
+      })
       for (const pz of [2.4, -2.0, -5.8]) {
         for (const sx of [-6.4, 6.4]) {
           const col = proto.clone(true)
           col.position.set(sx, -0.35, pz)
           col.rotation.y = (pz * 1.3 + sx * 0.7)
           stageRig.add(col)
-          const flame = new THREE.Mesh(
-            new THREE.OctahedronGeometry(0.26, 0),
-            new THREE.MeshBasicMaterial({ color: 0xffaa44 }),
-          )
+          const flame = new THREE.Mesh(flameGeo, flameMat)
           flame.position.set(sx > 0 ? sx - 1.6 : sx + 1.6, 5.9, pz); stageRig.add(flame)
         }
       }
@@ -1043,7 +1121,7 @@ export const BOSS_CLIENT_JS =
     const shadowGeo = new THREE.PlaneGeometry(1.55, 1.55)
 
     // 4 位真實雕塑 CC0 GLB 英雄（已於 Blender 物理移除騎士圓盤並綁定骨架動畫）
-    const HERO_FILES = ['hero_knight.glb?v=4', 'hero_mage.glb?v=4', 'hero_archer.glb?v=4', 'hero_paladin.glb?v=4']
+    const HERO_FILES = ['hero_knight.glb?v=5', 'hero_mage.glb?v=4', 'hero_archer.glb?v=4', 'hero_paladin.glb?v=5']
     const V_SPOTS = [{ x: -1.15, z: 1.6 }, { x: 1.15, z: 1.6 }, { x: -2.25, z: 2.4 }, { x: 2.25, z: 2.4 }]
     const villagers = []
     for (let i = 0; i < 4; i++) {
@@ -1131,13 +1209,12 @@ export const BOSS_CLIENT_JS =
       getBossAnim: () => bossAnim, mySeat: () => seatOf(myUid), reduced: reducedMotion,
     })
 
-    // ── 環狀選單，見 h5-boss-ring.ts ──
-    let seenState = false, menuShot = null, menuW = 0, lastClose = ''
+    // ── 選招選單，見 h5-boss-ring.ts ──
+    let seenState = false, menuShot = null, menuW = 0, lastClose = '', pillarSeen = 1
     let lastItems = []
-    const tmpV = new THREE.Vector3(), ringAt = new THREE.Vector3(), glbCache = new Map()
+    const tmpV = new THREE.Vector3(), ringAt = new THREE.Vector3()
     const ring = BossRing.create(THREE, {
-      scene, camera, normalizeGlb, maxAniso, sfx,
-      loadGlb: (f) => { if (!glbCache.has(f)) glbCache.set(f, loadGlb(f)); return glbCache.get(f).then((r) => (r && r.scene ? { scene: r.scene.clone(true) } : null)) },
+      scene, camera, maxAniso, sfx,
       prewarm() {
         const rt = new THREE.WebGLRenderTarget(64, 64), prev = renderer.getRenderTarget()
         renderer.compile(scene, camera)
@@ -1164,18 +1241,22 @@ export const BOSS_CLIENT_JS =
     stageEl.addEventListener('pointerleave', () => { ptrX = 0; ptrY = 0; ring.leave(); stageEl.style.cursor = 'default' })
     stageEl.addEventListener('pointerdown', (e) => {
       if (onUi(e)) return
-      if (qteActive) { triggerAttackQteInput(); return }
+      if (qteActive) { e.preventDefault(); triggerAttackQteInput(); return }
       locate(e); drag = ring.over(ptrPx, ptrPy) ? { id: e.pointerId, y: ptrPy, moved: false } : null
     })
     window.addEventListener('pointerup', (e) => {
+      releaseAttack()
       const d = drag; drag = null; if (!d || d.id !== e.pointerId || d.moved) return
       locate(e); const s = ring.hit(ptrPx, ptrPy); if (!s) return
       if (s.id) pickRing(s.id, true); else pickCat(s.cat)
       spDolly.vel += 0.4
     })
-    window.addEventListener('pointercancel', () => { drag = null })
+    window.addEventListener('pointercancel', () => { drag = null; releaseAttack() })
+    window.addEventListener('blur', releaseAttack)
+    // 長按時不可跳出選單、捲動或選字
+    stageEl.addEventListener('contextmenu', (e) => { if (qteActive || needsHold()) e.preventDefault() })
     // 只在環上攔截，環外照常捲動頁面
-    stageEl.addEventListener('touchmove', (e) => { if (drag && e.cancelable) e.preventDefault() }, { passive: false })
+    stageEl.addEventListener('touchmove', (e) => { if ((drag || qteActive) && e.cancelable) e.preventDefault() }, { passive: false })
     stageEl.addEventListener('wheel', (e) => {
       const rect = stageEl.getBoundingClientRect(); if (!ring.over(e.clientX - rect.left, e.clientY - rect.top)) return
       e.preventDefault(); const now = performance.now(); if (now - wheelAt > 250) wheelAcc = 0
@@ -1220,11 +1301,11 @@ export const BOSS_CLIENT_JS =
     function step(now) {
       const realDt = Math.min(100, Math.max(0, now - lastT)); lastT = now
       // 進攻 QTE 期間衝刺跟著真實時間走，光環縮到底的瞬間就是揮擊接觸點
-      if (qteActive) director.syncOwn(now - qteActive.startedAt)
+      if (qteActive) tickAttack(now)
       director.step(realDt)
       pollDefenseGate()
       if (resultHold && now >= resultHold.until && !director.busy() && (S.winner !== 'village' || cine.sunk())) releaseResult()
-      // rdt：判定回饋與環狀選單；dt／t：會被頓幀與慢動作影響的畫面時間
+      // rdt：判定回饋與選招選單；dt／t：會被頓幀與慢動作影響的畫面時間
       const rdt = Math.min(0.05, realDt / 1000), dt = Math.min(0.05, director.clock.dVis / 1000)
       const t = director.clock.vis / 1000, reduced = reducedMotion()
 
@@ -1236,15 +1317,13 @@ export const BOSS_CLIENT_JS =
       for (const mp of mistPlanes) {
         mp.mesh.position.x = Math.sin(t * 0.25 + mp.phase) * 1.4
       }
+      flameTime.value = t
       const isRaged = !!(S && S.boss.raged)
       magmaMat.emissiveIntensity = (isRaged ? 1.45 : 0.88) + Math.sin(t * 2.4) * 0.22
 
       // ── 33 號遠征隊式：進攻 QTE 收縮光環 ──
       if (qteActive) {
-        const el = now - qteActive.startedAt
-        const ratio = clamp(1.0 - (el / QTE_DURATION_MS) * 0.78, 0.22, 1.0)
-        if (qteRingEl) qteRingEl.style.transform = 'scale(' + ratio.toFixed(3) + ')'
-        if (el >= QTE_DURATION_MS) finishAttackQte('miss')
+        drawQte(now)
       }
 
       // ── 33 號遠征隊式：霸王連擊前搖與格擋／閃避紅圈（只看真實時間；揮擊姿勢與斬波由 cine 依同一個 lead 推算）──
@@ -1375,9 +1454,7 @@ export const BOSS_CLIENT_JS =
       // 選招鏡位：亮出選單時決定機位，選單開著就不換邊
       const mv = villagers[Math.max(0, seatOf(myUid))]
       if (ring.open && mv && (!menuShot || menuShot.lane !== mv.home.x || menuShot.aspect !== camera.aspect)) {
-        const blocks = villagers.filter((v) => v !== mv && v.group.visible).map((v) => ({ x: v.home.x, z: v.home.z, r: 0.45 })), pl = terrain.pillarStanding()
-        if (pl >= 0) blocks.push({ x: BossCine.pillarX(pl), z: 0.2, r: 0.75 })
-        menuShot = BossCine.menuCam(mv.home, blocks, camera.aspect); menuShot.lane = mv.home.x; menuShot.aspect = camera.aspect
+        menuShot = BossCine.menuCam(mv.home, camera.aspect); menuShot.lane = mv.home.x; menuShot.aspect = camera.aspect
       }
       if (!ring.open && menuW < 0.02) menuShot = null
       menuW = reduced ? (ring.open ? 1 : 0) : cine.sway < 0.5 ? 0 : menuW + ((ring.open ? 1 : 0) - menuW) * (1 - Math.exp(-rdt * 5.5))
@@ -1390,24 +1467,30 @@ export const BOSS_CLIENT_JS =
       const close = cine.shot || (menuW > 0.3 ? 'menu' : ''), star = villagers[cine.shot ? cine.star : Math.max(0, seatOf(myUid))]
       tmpV.copy(camera.position); stageRig.worldToLocal(tmpV)
       for (const v of villagers) {
-        const block = close && star && v !== star && (BossCine.segDist(tmpV, star.group.position, v.group.position) < 0.7 || Math.hypot(tmpV.x - v.group.position.x, tmpV.z - v.group.position.z) < 1.5)
+        const block = close && star && v !== star && (cine.shot || Math.abs(v.home.x - star.home.x) < 1.4 || BossCine.segDist(tmpV, star.group.position, v.group.position) < 0.7 || Math.hypot(tmpV.x - v.group.position.x, tmpV.z - v.group.position.z) < 1.5)
         const to = block ? 0 : 1; v.seen = close !== lastClose && cine.shot ? to : v.seen + (to - v.seen) * (1 - Math.exp(-rdt * 12))
         if (Math.abs(v.seen - to) < 0.01) v.seen = to
         for (const m of v.mats) m.opacity = v.seen
       }
+      // 石柱擋在鏡頭與主角、或鏡頭與霸王之間時變淡
+      const pl = terrain.pillarStanding()
+      if (pl >= 0) {
+        const post = { x: BossCine.pillarX(pl), z: 0.2 }, hide = close && star && (BossCine.segDist(tmpV, star.group.position, post) < 1.15 || BossCine.segDist(tmpV, BossCine.HEAD, post) < 0.95 || Math.hypot(tmpV.x - post.x, tmpV.z - post.z) < 1.9), to = hide ? 0.22 : 1
+        pillarSeen = close !== lastClose && cine.shot ? to : pillarSeen + (to - pillarSeen) * (1 - Math.exp(-rdt * 10)); terrain.seePillar(pillarSeen)
+      }
       lastClose = close
       // 骰槽固定在畫面下緣：依當下 FOV 與寬高比換算，隨鏡頭縮放大小不變
       const dz = 1.6, halfH = Math.tan(camera.fov * Math.PI / 360) * dz, ds1 = halfH * Math.min(0.2, 0.2 * camera.aspect / 1.2)
-      diceRig.position.set(0, -halfH * 0.66, -dz); diceRig.scale.setScalar(ds1)
+      diceRig.position.set(0, -halfH * 0.66, -dz); diceRig.scale.setScalar(ds1); diceRig.visible = !ring.open // 隊友的命中骰不壓在選單上
 
       const me = getMe()
       const acting = !!me && S.status === 'playing' && !me.downed && S.phase === 'player_turn' && !(S.actedUids && S.actedUids.includes(myUid))
       const mine = villagers[Math.max(0, seatOf(myUid))], items = acting ? ringItems() : lastItems
       if (items.length) lastItems = items
-      ringAt.set(mine.home.x, stageRig.position.y + 0.35 + 1.12, mine.home.z)
+      ringAt.set(mine.home.x, stageRig.position.y + 0.35 + 1.0, mine.home.z)
       const sp = ringSpecial || (qteActive && qteActive.card === 'topple' ? 'topple' : null)
       ring.update(nowMs(), rdt, {
-        reduced, items: lastItems, at: ringAt, dir: menuShot ? menuShot.dir : 1, cast: qteActive, sel: ringSel(),
+        reduced, items: lastItems, at: ringAt, dir: 1, kind: myKind(), color: HEROES[myKind()].color, cast: qteActive, sel: ringSel(),
         show: acting && !castInFlight && !qteActive && !director.counter() && !director.own(),
         focus: focusAlloc, slots: sp ? 0 : (CARD_MAP[selectedCard] || CARDS[0]).slots,
       })
@@ -1483,7 +1566,11 @@ export const BOSS_CLIENT_JS =
   const btnParry = $('boss-btn-parry'), btnDodge = $('boss-btn-dodge')
   if (btnFm) btnFm.addEventListener('click', () => { btnFm.blur(); changeFocus(-1) })
   if (btnFp) btnFp.addEventListener('click', () => { btnFp.blur(); changeFocus(1) })
-  if (btnLock) btnLock.addEventListener('click', () => { btnLock.blur(); if (qteActive) triggerAttackQteInput(); else strike() })
+  if (btnLock) {
+    // 連拍要在按下的瞬間判定、按住型要從按下算起，都不能等 click
+    btnLock.addEventListener('pointerdown', (e) => { if (qteActive) { e.preventDefault(); triggerAttackQteInput() } else if (needsHold() && isMyTurnReady()) strike(true) })
+    btnLock.addEventListener('click', (e) => { btnLock.blur(); if (qteActive) { if (e.detail === 0) triggerAttackQteInput() } else if (!needsHold() || e.detail === 0) strike() })
+  }
   for (let i = 0; i < 3; i++) { const b = $('boss-lane-' + i); if (b) b.addEventListener('click', () => { b.blur(); planMove(i) }) }
   const heroBox = $('boss-heroes')
   if (heroBox) heroBox.addEventListener('click', (e) => { const b = e.target.closest('button[data-hero]'); if (b) { b.blur(); pickHero(Number(b.dataset.hero)) } })
@@ -1494,7 +1581,7 @@ export const BOSS_CLIENT_JS =
   if (btnDodge) btnDodge.addEventListener('click', () => { btnDodge.blur(); triggerDefenseInput('dodge') })
   document.addEventListener('keydown', (e) => {
     if (api.getCurrentTab && api.getCurrentTab() !== 'boss') return
-    if (e.repeat) return
+    if (e.repeat) { if (e.code === 'Space' && S && S.status === 'playing') e.preventDefault(); return }
     if (defSession && !defSession.sent) {
       if (e.code === 'Space' || e.code === 'KeyJ') { e.preventDefault(); triggerDefenseInput('parry'); return }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.code === 'KeyD' || e.code === 'KeyK') { e.preventDefault(); triggerDefenseInput('dodge'); return }
@@ -1511,8 +1598,9 @@ export const BOSS_CLIENT_JS =
     else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { if (isMyTurnReady()) { e.preventDefault(); rollRing(e.code === 'ArrowDown' ? 1 : -1) } }
     else if (e.code === 'ArrowRight' || e.key === '+' || e.key === '=') changeFocus(1)
     else if (e.code === 'ArrowLeft' || e.key === '-') changeFocus(-1)
-    else if (e.code === 'Space' || e.code === 'Enter') { if (isMyTurnReady()) { e.preventDefault(); strike() } }
+    else if (e.code === 'Space' || e.code === 'Enter') { if (isMyTurnReady()) { e.preventDefault(); strike(true) } }
   })
+  document.addEventListener('keyup', (e) => { if (e.code === 'Space' || e.code === 'Enter') releaseAttack() })
   const btnStart = $('boss-start')
   if (btnStart) btnStart.addEventListener('click', () => {
     btnStart.blur()

@@ -19,48 +19,50 @@ const ITEMS = [
 	...['topple', 'rescue'].map((id) => ({ id, cat: 'field' })),
 ]
 
-/** 選單鏡頭下英雄與霸王頭部在畫面上的位置（px） */
-function frame(w: number, h: number, home: { x: number; z: number }, blocks: object[]) {
-	const cam = Cine.menuCam(home, blocks, w / h)
+/** 選單鏡頭下的位置（px） */
+function frame(w: number, h: number, home: { x: number; z: number }) {
+	const cam = Cine.menuCam(home, w / h)
 	const at = (x: number, y: number, z: number) => {
 		const p = Cine.project(cam, { x, y, z }, w / h)
 		return { x: ((p.x + 1) / 2) * w, y: ((1 - p.y) / 2) * h, w: p.w }
 	}
 	return {
 		cam,
-		chest: at(home.x, 1.47, home.z),
+		pivot: at(home.x, 1.35, home.z),
+		tall: at(home.x, 0.35, home.z).y - at(home.x, 2.35, home.z).y,
 		head: at(Cine.HEAD.x, Cine.HEAD.y, Cine.HEAD.z),
 	}
 }
 
 describe('boss menu framing', () => {
-	const cases: [string, number, number, number, number | null, number][] = []
+	const cases: [string, number, number, number, number][] = []
 	for (const [name, w, h] of SCREENS)
 		for (const lane of [0, 1, 2])
-			for (const pillar of [null, 0, 1, 2])
-				for (const party of [1, 2, 4]) cases.push([name, w, h, lane, pillar, party])
+			for (const party of [1, 2, 4]) cases.push([name, w, h, lane, party])
 
-	it.each(cases)('%s %dx%d lane %d pillar %s party %d', (_n, w, h, lane, pillar, party) => {
-		const spots = Array.from({ length: party }, (_, i) => Cine.laneSpot(lane, i, party))
-		const blocks: object[] = spots.slice(1).map((s) => ({ ...s, r: 0.45 }))
-		if (pillar !== null) blocks.push({ x: Cine.pillarX(pillar), z: 0.35, r: 0.75 })
-		const { cam, chest, head } = frame(w, h, spots[0], blocks)
-		// 英雄在一側、霸王連頭在另一側，血條（上方 60px）不蓋住臉
-		expect(chest.w).toBeGreaterThan(1.5)
-		expect(cam.dir * (chest.x / w - 0.5)).toBeLessThan(-0.1)
-		expect(cam.dir * (head.x / w - 0.5)).toBeGreaterThan(-0.1)
-		expect(cam.dir * (head.x / w - 0.5)).toBeLessThan(0.46)
-		expect(head.y).toBeGreaterThan(80)
-		expect(Math.abs(cam.pos.x)).toBeLessThan(5)
-		// 選中的招式與相鄰兩格都在畫面內，且不被底部橫條蓋住
-		const m = Ring.metrics(w, h)
-		const floor = m.compact ? h - 132 : h
-		for (const o of [-1, 0, 1]) {
-			const s = Ring.spot(m, 2, o, 1, cam.dir)
-			expect(chest.x + s.x * 0.92).toBeGreaterThan(m.icon * 0.4)
-			expect(chest.x + s.x * 0.92).toBeLessThan(w - m.icon * 0.4)
-			const bottom = -Ring.layout(m, o === 0 ? 1 : 0).sub + m.sub * 0.6
-			expect(chest.y - s.y + bottom).toBeLessThan(floor)
+	it.each(cases)('%s %dx%d lane %d party %d', (_n, w, h, lane, party) => {
+		for (let seat = 0; seat < party; seat++) {
+			const { cam, pivot, tall, head } = frame(w, h, Cine.laneSpot(lane, seat, party))
+			// 英雄在左、霸王連頭在右，血條（上方 60px）不蓋住臉
+			expect(pivot.w).toBeGreaterThan(1.5)
+			expect(pivot.x / w).toBeLessThan(0.35)
+			expect(head.x - pivot.x).toBeGreaterThan(w * 0.12)
+			expect(head.x / w).toBeLessThan(0.86)
+			expect(head.y).toBeGreaterThan(70)
+			expect(Math.abs(cam.pos.x)).toBeLessThan(5)
+			for (const kind of [0, 1, 2, 3]) {
+				const m = Ring.metrics(w, h, kind)
+				// 弧離開身體：最近處在英雄身高三分之一以外
+				expect(m.r1).toBeGreaterThan(tall * 0.36)
+				// 四字招式名（含選中放大）放得進畫面，也不被底部橫條蓋住
+				const floor = m.compact ? h - 132 : h
+				for (const i of [0, 1, 2]) {
+					const s = Ring.spot(m, 2, i, 3, 1)
+					expect(pivot.x + s.x + m.f2 * 1.2 * 4 + 8).toBeLessThan(w)
+					expect(pivot.y - s.y + m.f2).toBeLessThan(floor)
+				}
+				expect(pivot.y - Ring.spot(m, 1, 3, 4, 1).y + m.f1).toBeLessThan(floor)
+			}
 		}
 	})
 })
@@ -73,26 +75,23 @@ describe('boss ring menu', () => {
 	it.each(SCREENS)(
 		'%s: labels readable, targets big enough, neighbours do not overlap',
 		(_n, w, h) => {
-			const m = Ring.metrics(w, h)
-			expect(m.f1).toBeGreaterThanOrEqual(12)
-			expect(m.f2).toBeGreaterThanOrEqual(m.compact ? 11 : 13)
-			expect(m.sub).toBeGreaterThanOrEqual(12)
-			const gap = (layer: number) => {
-				const a = Ring.spot(m, layer, 0, 1, 1)
-				const b = Ring.spot(m, layer, 1, 1, 1)
-				return Math.hypot(a.x - b.x, a.y - b.y)
+			for (const kind of [0, 1, 2, 3]) {
+				const m = Ring.metrics(w, h, kind)
+				expect(m.f1).toBeGreaterThanOrEqual(12)
+				expect(m.f2).toBeGreaterThanOrEqual(13)
+				expect(m.sub).toBeGreaterThanOrEqual(12)
+				const cats = [0, 1, 2, 3].map((i) => Ring.spot(m, 1, i, 4, 1))
+				const moves = [0, 1, 2].map((i) => Ring.spot(m, 2, i, 3, 1))
+				for (let i = 1; i < 4; i++) expect(cats[i - 1].y - cats[i].y).toBeGreaterThan(m.f1 * 1.7)
+				for (let i = 1; i < 3; i++)
+					expect(moves[i - 1].y - moves[i].y).toBeGreaterThan(m.f2 * 1.1 + m.sub * 1.3)
+				// 內排的字不壓到外排的弧
+				for (const c of cats) {
+					const right = c.x + m.f1 * 2.3 + (m.compact ? 5 : 10)
+					expect(right).toBeLessThan(Math.sqrt(m.r2 ** 2 - c.y ** 2))
+				}
+				expect(Ring.spot(m, 2, 0, 3, -1).x).toBeCloseTo(-moves[0].x)
 			}
-			expect(gap(1)).toBeGreaterThanOrEqual(m.f1 * 2)
-			// 選中項目最下面一行文字，不壓到下一項的上緣
-			const on = Ring.layout(m, 1)
-			const next = Ring.layout(m, 0)
-			const lowest = on.subA ? on.sub - m.sub * 0.5 : on.name - m.f2 * 0.5
-			const top = -gap(2) + (next.icon ? m.f2 * 0.55 + m.icon * 0.4 : next.name + m.f2 * 0.5)
-			expect(lowest).toBeGreaterThan(top)
-			// 四字招式名放得進外環
-			expect(m.f2 * 4).toBeLessThanOrEqual((m.r[3] - m.r[2]) * 1.05)
-			// 兩層互為鏡像
-			expect(Ring.spot(m, 2, 1, 1, -1).x).toBeCloseTo(-Ring.spot(m, 2, 1, 1, 1).x)
 		},
 	)
 
@@ -126,7 +125,7 @@ describe('boss ring menu', () => {
 
 describe('attack storyboard', () => {
 	const HOME = { x: 0, z: 1.6 }
-	const CARDS = ['steady', 'power', 'smash', 'guard', 'rally', 'topple']
+	const CARDS = ['power', 'smash', 'guard', 'rally', 'topple']
 	const camAt = (hero: number, card: string, t: number, impactT: number | null, x = 0) => {
 		const p = {
 			id: 1,
@@ -147,22 +146,6 @@ describe('attack storyboard', () => {
 
 	// 騎士胸口朝向（度，0＝朝霸王，正值＝朝 +x），由 __BOSS_CINE__.facing() 在實機逐格量得；動作改了要重量
 	const CHEST: Record<string, Record<number, number>> = {
-		steady: {
-			50: 51,
-			100: 55,
-			150: 64,
-			200: 73,
-			250: 80,
-			300: 84,
-			1110: 65,
-			1150: 70,
-			1200: 69,
-			1250: 67,
-			1300: 64,
-			1350: 60,
-			1400: 57,
-			1500: 51,
-		},
 		power: {
 			50: 42,
 			100: 39,
@@ -336,5 +319,87 @@ describe('attack storyboard', () => {
 			expect(Math.abs(c.pos.x)).toBeLessThan(5)
 			expect(c.pos.y).toBeGreaterThan(0.3)
 		}
+	})
+})
+
+describe('basic attack takes', () => {
+	const run = (hero: number, x: number, aspect: number, pillar: number | null, released = 780) => {
+		const home = { x, z: 1.6 }
+		const kindPat = Cine.patternOf(hero, 'steady')
+		const hitAt = kindPat.type === 'tap' ? kindPat.beats[0] : released + kindPat.loose
+		const out: {
+			t: number
+			hitAt: number
+			c: ReturnType<typeof Cine.attackCam>
+			pos: { x: number; y: number; z: number }
+		}[] = []
+		for (let t = 0; t < hitAt + 1300; t += 10) {
+			const p = {
+				id: 1,
+				hero,
+				own: true,
+				card: 'steady',
+				style: Cine.styleFor(hero, 'steady'),
+				t,
+				loose: t >= released ? released : null,
+				impactT: t >= hitAt ? hitAt : null,
+			}
+			const pos = Cine.heroPose(p, home).pos
+			out.push({ t, hitAt, c: Cine.attackCam(p, home, pos, aspect < 1, pillar, aspect), pos })
+		}
+		return out
+	}
+	const at = (f: ReturnType<typeof run>[number], x: number, y: number, z: number, aspect: number) =>
+		Cine.project(f.c, { x, y, z }, aspect)
+
+	it('is continuous inside a shot, inside the arena, and never cuts close to the hit', () => {
+		for (const hero of [0, 1, 2, 3])
+			for (const x of [-2.4, 0, 2.4])
+				for (const aspect of [1.8, 0.66])
+					for (const pillar of [null, Cine.pillarX(1)]) {
+						const f = run(hero, x, aspect, pillar)
+						for (let i = 1; i < f.length; i++) {
+							const [a, b] = [f[i - 1].c, f[i].c]
+							const tag = [hero, x, aspect, pillar, f[i].t].join(' ')
+							if (a.shot !== b.shot) expect(f[i].hitAt - f[i].t, tag).toBeGreaterThanOrEqual(300)
+							else
+								expect(
+									Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y, a.pos.z - b.pos.z),
+									tag,
+								).toBeLessThan(0.35)
+							expect(Math.abs(b.pos.x), tag).toBeLessThanOrEqual(4.5)
+							expect(b.pos.z, tag).toBeGreaterThan(-3.95)
+							expect(b.pos.y, tag).toBeGreaterThan(0.36)
+							// 場邊矮牆（x≈±4）會擋住貼地機位
+							if (Math.abs(b.pos.x) > 4) expect(b.pos.y, tag).toBeGreaterThan(1.1)
+						}
+					}
+	})
+
+	it('keeps the hero left and the boss right on the blow, and the body in frame', () => {
+		for (const hero of [0, 1, 2, 3])
+			for (const x of [-2.4, 0, 2.4])
+				for (const aspect of [1.8, 0.66]) {
+					const f = run(hero, x, aspect, null).find((k) => k.t >= k.hitAt)!
+					const chest = at(f, f.pos.x, 1.5, f.pos.z, aspect)
+					const boss = at(f, 0, 2.6, -4.6, aspect)
+					const tag = [hero, x, aspect].join(' ')
+					expect(chest.w, tag).toBeGreaterThan(1)
+					expect(Math.abs(chest.x), tag).toBeLessThan(0.75)
+					expect(boss.x, tag).toBeGreaterThan(chest.x + 0.2)
+				}
+	})
+
+	it('every hero is shot and timed differently', () => {
+		const hit = [0, 1, 2, 3].map((h) => run(h, 0, 1.8, null).find((k) => k.t >= k.hitAt)!.c)
+		const open = [0, 1, 2, 3].map((h) => run(h, 0, 1.8, null)[0].c)
+		for (let a = 0; a < 4; a++)
+			for (let b = a + 1; b < 4; b++) {
+				const far = (p: typeof hit) =>
+					Math.hypot(p[a].pos.x - p[b].pos.x, p[a].pos.y - p[b].pos.y, p[a].pos.z - p[b].pos.z) +
+					Math.abs(p[a].fov - p[b].fov) / 10
+				expect(far(hit) + far(open), a + '-' + b).toBeGreaterThan(0.8)
+				expect(Cine.patternOf(a, 'steady')).not.toEqual(Cine.patternOf(b, 'steady'))
+			}
 	})
 })

@@ -1749,6 +1749,29 @@ const ARCADE_HTML = `<!doctype html>
   .boss-qte-wrap.show{opacity:1}
   .boss-qte-target{position:absolute;width:62px;height:62px;border-radius:999px;border:3px solid rgba(255,224,102,.92);box-shadow:0 0 18px rgba(255,209,102,.55),inset 0 0 12px rgba(255,209,102,.25)}
   .boss-qte-ring{position:absolute;width:140px;height:140px;border-radius:999px;border:4px solid #ffe066;box-shadow:0 0 22px rgba(255,209,102,.85);will-change:transform}
+  /* 判定圈在霸王那一側，不壓在英雄身上 */
+  .boss-qte-wrap.tap,.boss-qte-wrap.charge,.boss-qte-wrap.draw{left:64%;top:46%}
+  @media(max-aspect-ratio:1/1){.boss-qte-wrap.tap,.boss-qte-wrap.charge,.boss-qte-wrap.draw{left:71%}}
+  .boss-qte-dots{position:absolute;top:-20px;display:flex;gap:9px}
+  .boss-qte-dots i{width:11px;height:11px;border-radius:50%;border:2px solid rgba(255,255,255,.55);background:rgba(8,12,26,.6);box-sizing:border-box}
+  .boss-qte-dots i.next{border-color:#fff}
+  .boss-qte-dots i.lit,.boss-qte-dots i.good{background:var(--hc);border-color:var(--hc)}
+  .boss-qte-dots i.perfect{background:#fff;border-color:var(--hc);box-shadow:0 0 12px 3px var(--hc)}
+  .boss-qte-dots i.miss,.boss-qte-dots i.hot{background:#59606e;border-color:#ff6b57}
+  .boss-qte-wrap.tap .boss-qte-ring,.boss-qte-wrap.tap .boss-qte-target,.boss-qte-wrap.charge .boss-qte-ring{border-color:var(--hc);box-shadow:0 0 16px -2px var(--hc)}
+  .boss-qte-wrap.charge .boss-qte-target{display:none}
+  .boss-qte-wrap.charge .boss-qte-ring{border-width:2px;border-style:dashed}
+  .boss-qte-wrap.charge .boss-qte-dots{top:auto}
+  .boss-qte-wrap.charge .boss-qte-dots i{width:17px;height:17px}
+  .boss-qte-wrap.charge.ready .boss-qte-ring{border-style:solid;border-width:5px}
+  .boss-qte-wrap.draw .boss-qte-target,.boss-qte-wrap.draw .boss-qte-ring{width:3px;height:92px;border:0;border-radius:2px;background:var(--hc);box-shadow:0 0 12px var(--hc)}
+  .boss-qte-wrap.draw .boss-qte-target{transform:translateX(calc(-7px - var(--gap,64px)))}
+  .boss-qte-wrap.draw .boss-qte-ring{transform:translateX(calc(7px + var(--gap,64px)))!important}
+  .boss-qte-wrap.draw.ready .boss-qte-target,.boss-qte-wrap.draw.ready .boss-qte-ring{background:#fff;width:6px;box-shadow:0 0 22px 5px var(--hc)}
+  .boss-qte-wrap.hot .boss-qte-target,.boss-qte-wrap.hot .boss-qte-ring{background-color:transparent;border-color:#ff6b57;box-shadow:0 0 14px #ff6b57}
+  .boss-qte-wrap.draw.hot .boss-qte-target,.boss-qte-wrap.draw.hot .boss-qte-ring{background:#ff6b57}
+  .boss-qte-on,.boss-qte-on *{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+  #boss-lock{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
   .boss-qte-wrap.boss .boss-qte-target{border-color:rgba(255,107,107,.95);box-shadow:0 0 20px rgba(255,82,82,.65)}
   .boss-qte-wrap.boss .boss-qte-ring{border-color:#ff6b57;box-shadow:0 0 24px rgba(255,82,82,.9)}
   .boss-qte-lbl{position:absolute;bottom:-26px;left:50%;transform:translateX(-50%);white-space:nowrap;font-size:12px;font-weight:900;color:#ffe066;text-shadow:0 2px 8px rgba(0,0,0,.95);background:rgba(10,6,14,.72);padding:2px 10px;border-radius:999px;border:1px solid rgba(255,209,102,.45)}
@@ -2578,6 +2601,7 @@ __VEIL_SCENE_CSS__
       <div class="boss-qte-wrap" id="boss-qte-wrap">
         <div class="boss-qte-target"></div>
         <div class="boss-qte-ring" id="boss-qte-ring"></div>
+        <div class="boss-qte-dots" id="boss-qte-dots"></div>
         <div class="boss-qte-lbl" id="boss-qte-lbl">⚡ 空白鍵 / 點擊！</div>
       </div>
       <div class="boss-defend-bar" id="boss-defend-bar">

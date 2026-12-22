@@ -8,6 +8,8 @@ import { BOSS_PATTERNS, BOSS_STAY_MULT, judgeDefense, tempoHits } from '../../sr
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const Cine: any = new Function(BOSS_CINE_CORE_JS + ';return BossCine')()
 const { T } = Cine
+/** 騎士三連斬最後一刀距第一刀的時間 */
+const KNIGHT_TAIL = Cine.beatsOf({ hero: 0, card: 'steady' }).at(-1)
 const HOME = { x: -1.15, z: 1.6 }
 const act = (uid: string, qte = 'good', card = 'steady') => ({ seq: 1, uid, roll: { card, qte } })
 
@@ -45,7 +47,38 @@ describe('boss cinematics core', () => {
 		d.action(act('me', 'perfect'), 0, true)
 		expect(d.perfs()).toHaveLength(1)
 		expect(hooks.onImpact).toHaveBeenCalledTimes(1)
-		run(T.PERFECT_FREEZE + T.POST)
+		run(T.PERFECT_FREEZE + T.POST + KNIGHT_TAIL)
+		expect(d.busy()).toBe(false)
+	})
+
+	it('plays one effect per beat, and keeps running until the last beat is graded', () => {
+		const { d, hooks, run } = director()
+		const onBeat = vi.fn()
+		Object.assign(hooks, { onBeat })
+		d.beginOwn(0, 'steady')
+		d.syncOwn(760)
+		d.impactOwn('perfect', true)
+		run(400)
+		expect(d.own().t).toBe(760) // 時間只跟真實時鐘走
+		d.syncOwn(1012)
+		run(10)
+		expect(onBeat.mock.calls.map((c) => c[1])).toEqual([1])
+		d.syncOwn(1262)
+		d.finishOwn('perfect')
+		run(T.PERFECT_FREEZE + 20)
+		expect(onBeat.mock.calls.map((c) => c[1])).toEqual([1, 2])
+		expect(d.settled()).toBe(false)
+	})
+
+	it('never replays an own attack whose confirmation comes late', () => {
+		const { d, hooks, run } = director()
+		d.beginOwn(0, 'steady')
+		d.syncOwn(760)
+		d.impactOwn('good')
+		run(T.POST + KNIGHT_TAIL + 1500)
+		d.action(act('me'), 0, true)
+		expect(hooks.onImpact).toHaveBeenCalledTimes(1)
+		run(20)
 		expect(d.busy()).toBe(false)
 	})
 
@@ -77,7 +110,7 @@ describe('boss cinematics core', () => {
 
 	it('defence gate waits for the attack, and is capped', () => {
 		const { d, hooks, run } = director()
-		d.action(act('mate'), 1, false)
+		d.action(act('mate', 'good', 'power'), 1, false)
 		d.armGate('t1', 0)
 		expect(d.pollGate(100)).toBe(false)
 		d.armGate('t1', 2000)
@@ -85,7 +118,7 @@ describe('boss cinematics core', () => {
 		expect(d.pollGate(T.DEFENSE_CAP)).toBe(true)
 		expect(d.busy()).toBe(false)
 		expect(hooks.onImpact).toHaveBeenCalledTimes(1)
-		d.action(act('mate'), 1, false)
+		d.action(act('mate', 'good', 'power'), 1, false)
 		d.armGate('t2', 0)
 		run(T.REMOTE_WINDUP + T.POST + 20)
 		expect(d.pollGate(1600)).toBe(true)
@@ -114,6 +147,8 @@ describe('boss cinematics core', () => {
 		d.action(act('mate'), 1, false)
 		expect(d.settled()).toBe(false)
 		run(T.REMOTE_WINDUP + 430)
+		expect(d.settled()).toBe(false) // 法師還有兩顆光點沒落地
+		run(260)
 		expect(d.settled()).toBe(true)
 		d.startCounter()
 		run(T.COUNTER_IMPACT)
@@ -262,6 +297,62 @@ describe('boss terrain client contract', () => {
 		expect(BOSS_CLIENT_JS).toContain('STAY_MULT = [' + BOSS_STAY_MULT.join(', ') + ']')
 		const arcade = readFileSync(new URL('../../src/cli/h5-arcade.ts', import.meta.url), 'utf8')
 		expect(arcade).not.toMatch(/tugBoss: (gh|h)\.tugBoss\b/)
+	})
+})
+
+describe('basic attack input patterns', () => {
+	const [knight, mage, archer, paladin] = [0, 1, 2, 3].map((k) => Cine.patternOf(k, 'steady'))
+	const taps = (pat: object, at: number[]) => Cine.judgeTaps(pat, at)
+
+	it('only the basic attack is hero specific; the other cards keep the single tap', () => {
+		for (const card of ['power', 'smash', 'guard', 'rally', 'topple'])
+			expect(Cine.patternOf(1, card)).toMatchObject({ type: 'tap', beats: [760] })
+		expect(taps(Cine.patternOf(0, 'power'), [760 + 115])).toEqual(['perfect'])
+		expect(taps(Cine.patternOf(0, 'power'), [760 - 230])).toEqual(['good'])
+		expect(taps(Cine.patternOf(0, 'power'), [300])).toEqual(['miss'])
+	})
+
+	it('grades every press against its nearest beat, once', () => {
+		expect(taps(knight, [770, 1000, 1300])).toEqual(['perfect', 'perfect', 'perfect'])
+		expect(taps(knight, [660, 760, 1010])).toEqual(['good', 'perfect', null])
+		// 亂按的第一下離拍子太遠，不佔掉那一拍
+		expect(taps(knight, [200, 760])).toEqual(['perfect', null, null])
+		expect(taps(paladin, [780, 1240])).toEqual(['perfect', 'perfect'])
+	})
+
+	it('combines beats into the one grade the server takes', () => {
+		expect(Cine.totalGrade(['perfect', 'perfect', 'good'])).toBe('perfect')
+		expect(Cine.totalGrade(['perfect', 'good', 'good'])).toBe('good')
+		expect(Cine.totalGrade(['good', 'miss', 'miss'])).toBe('miss')
+		expect(Cine.totalGrade(['perfect', 'good'])).toBe('good')
+	})
+
+	it('mage holds until three motes are lit; archer must let go at full draw', () => {
+		expect([300, 600, 800, 1200, 1500].map((t) => Cine.judgeHold(mage, t))).toEqual([
+			'miss',
+			'good',
+			'perfect',
+			'perfect',
+			'good',
+		])
+		expect([500, 660, 820, 890, 1000, 1150].map((t) => Cine.judgeHold(archer, t))).toEqual([
+			'miss',
+			'good',
+			'perfect',
+			'perfect',
+			'good',
+			'miss',
+		])
+	})
+
+	it('beats on screen line up with the blows of the clip and the last press', () => {
+		for (const [kind, pat] of [knight, null, null, paladin].entries()) {
+			if (!pat) continue
+			const beats = Cine.beatsOf({ hero: kind, card: 'steady' })
+			expect(pat.beats.map((b: number) => b - pat.beats[0])).toEqual(beats)
+			const m = Cine.moveOf(kind, 'steady')
+			expect(m.contact * 1000 + beats.at(-1)).toBeLessThan(m.end * 1000 - 300)
+		}
 	})
 })
 

@@ -8,7 +8,7 @@
 | 檔案                                | 角色                                                                                                                                                                                                                              |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/cloud/tugboss.ts`              | 反應回合制核心：`player_turn` 進攻 QTE（`perfect`/`good`/`miss`）→ `boss_turn` 多段預告攻擊（`abyss_slash` / `wolnir_slam` / `void_barrage` / `shield_ritual`）、即時格擋（`±145ms`）／閃避（`±245ms`）／全段格擋反擊、1~4 人支援 |
-| `src/cli/h5-boss-client.ts`         | Three.js 沃尼爾視角場景：Z 軸玄武岩石橋、暮色靛藍天空與漂浮霧氣、3 色調輪廓光、11 份 CC0 寫實 GLB、`THREE.AnimationMixer` 骨骼動畫、以英雄為圓心的環狀選單（`h5-boss-ring.ts`）、Dark Souls 極簡 HUD                        |
+| `src/cli/h5-boss-client.ts`         | Three.js 沃尼爾視角場景：Z 軸玄武岩石橋、暮色靛藍天空與漂浮霧氣、3 色調輪廓光、6 份 CC0 寫實 GLB、`THREE.AnimationMixer` 骨骼動畫、以英雄為圓心的環狀選單（`h5-boss-ring.ts`）、Dark Souls 極簡 HUD                        |
 | `src/cli/h5-boss-cinematics.ts`     | 電影化演出：`BOSS_CINE_CORE_JS`（雙時鐘、演出佇列、時間軸取樣，不碰 THREE）＋ `BOSS_CINE_STAGE_JS`（劍氣／斬波／星芒／光束／火花／殘影特效池、鏡位混合、暗角與黑邊疊層）。以字串串在 `BOSS_CLIENT_JS` 前面                        |
 | `src/cli/h5-boss-terrain.ts`        | 三路橋面、石柱碎裂、裂橋坍塌、符文陣與預告光                                                                                                                                                                                      |
 | `src/cli/h5-arcade.ts`              | 伺服器接線：`tugboss/*` 端點、`/api/arcade/assets/boss/<name>`、WS 推送、QTE 環 `#boss-qte-wrap` 與防守列 `#boss-defend-bar`                                                                                                      |
@@ -21,7 +21,7 @@
 
 - **禁止向量／積木拼湊**：禁止使用 SVG / CSS 幾何形狀或積木拼湊角色與場景；角色與武器一律採真實 Sculpted 3D GLB ＋ 3 色調輪廓光（避免黑底黑塊）。
 - **底座圓盤實體移除與快取控制**：角色 GLB 若帶底座圓盤，必須經 `scripts/rig_boss_characters.py` 以 Blender `bmesh` 實體移除並重綁骨架，不以埋地板 hack 掩蓋；替換 GLB 後須遞增 `src/cli/h5-boss-client.ts` 的 `?v=<n>`（目前為 `?v=3`）以避開瀏覽器 24h 快取。
-- **環狀選單在主場景**：圓環吃深度，後半圈繞到英雄身後；文字不吃深度，永遠可讀。
+- **選招選單在主場景**：弧線與文字都不吃深度，石柱擋在中間也看得到。
 
 ## 33 號遠征隊攻防電影化演出（已實作，純客戶端）
 
@@ -68,17 +68,25 @@
 - 弓手：弦與箭各有骨頭；箭在每個動作都要有 `Arrow.scale` 軌，缺了會憑空多一支箭。弓是第二個材質，載入後是兩個 SkinnedMesh。模型原點在腳下正中，`normalizeGlb` 對弓手不做外框置中，否則人會被弓推偏。
 - 遠程光束從 `MOVES[i].tip` 指定的骨頭射出，延後一幀開火，等骨架貼到接觸格。
 
-## 環狀選單與鏡位
+## 英雄專屬普攻（樣本，待使用者試玩）
 
-- 程式在 `h5-boss-ring.ts`（`BossRing`）。內環是類別（普攻／物攻／技能／地形），外環是該類別的招式，環外菱形是命中格與專注。版面、滾動與展開狀態是純函式。
+- 設計見 `docs/superpowers/specs/2026-12-23-boss-hero-identity-design.md`。只有普攻是專屬的，其他四張招式仍共用名稱、單擊判定與特效。
+- 座位與英雄分開：伺服器存 `players[uid].hero`，路由 `tugboss/hero`，大廳可選、允許重複。前端一律用 `kindOf`／`kindOfSeat` 取英雄，不可拿座位當英雄。
+- 按法在 `BossCine.PATTERNS`，判定是純函式 `judgeTaps`／`judgeHold`／`totalGrade`。`MOVES[i].steady.beats` 是每一下命中的時間差，騎士與聖騎士必須和動作檔的接觸格一致（騎士 .36／.61／.86，聖騎士 .36／.76），測試會檢查。
+- 按住型：按住未滿 180 ms 視為誤觸，回到等待。連拍型在第一拍就打出去，演出跟著真實時鐘走到最後一拍（`p.live`），期間不頓幀。
+- 自己的演出會等伺服器確認（最多 2.5 秒）才移除，免得晚到的結果又演一次。
+- 普攻分鏡在 `TAKES`（關鍵格），由 `frame()` 反推視線讓英雄落在指定的畫面位置。機位靠近場邊會自動抬高，避開矮牆。
+
+## 選招選單與鏡位
+
+- 程式在 `h5-boss-ring.ts`（`BossRing`）。英雄旁兩排開放短弧：內排類別、外排招式，弧內側菱形是命中格與專注。四種筆觸都在同一支著色器（`uKind`）。
 - 項目由 client 的 `ringItems()` 產生；普攻的左移／原地／右移對應 `plannedLane`，推倒石柱與救起隊友是 `ringSpecial`。操作：滾輪或 ↑↓、拖曳、點選，再點一次同一項即出擊；`1`–`5`、`Q`/`E`、`R`、`F` 照舊。
-- 金屬環 `menu_ring.glb` 由 `scripts/make_boss_menu_ring.py` 產生，圖示沿用 `card_*.glb`。載入後會預先算繪一次，避免首次亮出時卡頓。
-- 選招鏡位 `BossCine.menuCam`：英雄在一側、霸王連頭在另一側，依石柱、隊友與畫面比例評分選機位；選單開著就不換邊。
-- 進攻分鏡在 `SHOTS`：a 蓄力特寫、b 側後同框衝刺、c 正面收招。a 切 b 固定在出招進度 42%，之後到命中不切鏡，避免干擾判定；命中後先停在 b 鏡 350 ms，等霸王甩出的手收回再切 c。反擊分鏡在 `COUNTER_SHOTS`，共四鏡。
+- 選招鏡位 `BossCine.menuCam`：英雄永遠在左、霸王在右，同路隊友在選招時淡出。`card_*.glb` 目前沒有程式使用。
+- 其他招式的進攻分鏡在 `SHOTS`：a 蓄力特寫、b 側後同框衝刺、c 正面收招。a 切 b 固定在出招進度 42%，之後到命中不切鏡，避免干擾判定；命中後先停在 b 鏡 350 ms，等霸王甩出的手收回再切 c。反擊分鏡在 `COUNTER_SHOTS`，共四鏡。
 - **機位角是絕對方位，不可左右鏡像共用**：騎士每招都會扭身，鏡像會拍到披風。新動作先用 `__BOSS_CINE__.facing(座位)` 量胸口朝向，再定 `az`，並更新 `bossRing.spec.ts` 的 `CHEST` 表。`__BOSS_CINE__.block(1.25)` 可量出擋在鏡頭前的東西。
 - 還沒有專屬動作的近戰英雄用 `plain`，遠程用 `ranged`；做完專屬動作要改成逐招的鏡位。
 - 自己選招時，隊友出招不搶鏡頭；擋在鏡頭與主角之間的隊友以 `alphaHash` 淡出（載入時就開啟，執行中只改 `opacity`）。刀光與衝擊環由 `faceFx` 轉向鏡頭。
-- `bossRing.spec.ts` 以投影檢查三路 × 石柱位置 × 1／2／4 人 × 四種畫面的構圖，以及每招都有正面鏡頭、鏡內連續、不穿進霸王。
+- `bossRing.spec.ts` 以投影檢查三路 × 1／2／4 人 × 四種畫面的構圖，以及每招都有正面鏡頭、鏡內連續、不穿進霸王。
 - 除錯：`__BOSS_CINE__.ring()` 回傳展開次數與各項座標；`__BOSS_CINE__.cam([x,y,z, lookx,y,z, fov])` 固定鏡頭，傳 `null` 解除。
 
 ## 除錯鉤子

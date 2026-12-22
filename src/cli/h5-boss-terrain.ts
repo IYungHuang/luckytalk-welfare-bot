@@ -117,9 +117,12 @@ export const BOSS_TERRAIN_JS = String.raw`BossCine.createTerrain = (THREE, env) 
   const pillar = new THREE.Group(); pillar.visible = false; stageRig.add(pillar)
   const CHUNKS = 12, chunks = []
   let pillarLane = 0, pillarState = 'none', tipT = 0
+  const pillarMats = []
   /** proto：正規化後高 1 的石柱 */
   function setPillarModel(proto) {
     const p = proto.clone(true); p.scale.set(1.75, 2.9, 1.75); p.rotation.y = 0.6; pillar.add(p)
+    // 透明先開好，擋鏡頭時只改 opacity，不重編著色器
+    p.traverse((o) => { if (o.isMesh) { o.material = o.material.clone(); o.material.transparent = true; pillarMats.push(o.material) } })
     fracture(p)
   }
   /** 依最近的種子點把三角形分成碎片；碎片原點放在自己的重心，才能各自翻滾 */
@@ -249,6 +252,8 @@ export const BOSS_TERRAIN_JS = String.raw`BossCine.createTerrain = (THREE, env) 
     breakPillar(lane) { if (pillarLane === lane) shatter(false) },
     /** 重砸命中裂橋：先震動，等伺服器結果才墜落 */
     quake(lane) { lanes[lane].quake = 1 },
+    /** 擋住鏡頭時淡出（1＝完整） */
+    seePillar(v) { for (const m of pillarMats) m.opacity = v },
     pillarStanding() { return pillarState === 'intact' ? pillarLane : -1 },
   }
 };
