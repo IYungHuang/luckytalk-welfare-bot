@@ -58,6 +58,17 @@ import {
 	type TugRoomState,
 } from '../cloud/tugofwar.js'
 import {
+	bossTick,
+	formatBossShare,
+	joinBossRoom,
+	leaveBossRoom,
+	newBossRoom,
+	resetBossToLobby,
+	startBossMatch,
+	submitBossBeat,
+	type BossRoomState,
+} from '../cloud/tugboss.js'
+import {
 	drawMultipleItems,
 	formatOrderShare,
 	formatTeamsShare,
@@ -82,6 +93,7 @@ import { METALSLUG_CLIENT_JS } from './h5-metalslug-client.js'
 import { RACING_CLIENT_JS } from './h5-racing-client.js'
 import { TETRIS_CLIENT_JS } from './h5-tetris-client.js'
 import { TUG_CLIENT_JS } from './h5-tugofwar-client.js'
+import { BOSS_CLIENT_JS } from './h5-boss-client.js'
 
 interface Player {
 	uid: string
@@ -377,11 +389,13 @@ interface ArcadeHub {
 	race: RaceRoomState
 	metal: MetalRoomState
 	tug: TugRoomState
+	tugBoss: BossRoomState
 	wsClients: Set<{ ws: WebSocket; uid: string }>
 	disconnectTimers: Map<string, ReturnType<typeof setTimeout>>
 	lastMetalWsPushAt: number
 	lastRaceWsPushAt: number
 	lastTugWsPushAt: number
+	lastTugBossWsPushAt: number
 }
 
 const hubs = new Map<string, ArcadeHub>()
@@ -463,11 +477,13 @@ export async function initArcadePersistence(backend: KvBackend): Promise<number>
 			race: newRaceRoom(),
 			metal: newMetalRoom(),
 			tug: newTugRoom(),
+			tugBoss: newBossRoom(),
 			wsClients: new Set(),
 			disconnectTimers: new Map(),
 			lastMetalWsPushAt: 0,
 			lastRaceWsPushAt: 0,
 			lastTugWsPushAt: 0,
+			lastTugBossWsPushAt: 0,
 		})
 	}
 	return docs.length
@@ -519,11 +535,13 @@ function getHub(id: string): ArcadeHub {
 			race: newRaceRoom(),
 			metal: newMetalRoom(),
 			tug: newTugRoom(),
+			tugBoss: newBossRoom(),
 			wsClients: new Set(),
 			disconnectTimers: new Map(),
 			lastMetalWsPushAt: 0,
 			lastRaceWsPushAt: 0,
 			lastTugWsPushAt: 0,
+			lastTugBossWsPushAt: 0,
 		}
 		hubs.set(id, h)
 	}
@@ -630,6 +648,10 @@ function removePlayerFromGames(gh: ArcadeHub, uid: string): boolean {
 		leaveTugRoom(gh.tug, uid)
 		changed = true
 	}
+	if (gh.tugBoss.players[uid]) {
+		leaveBossRoom(gh.tugBoss, uid)
+		changed = true
+	}
 	if (gh.ttt.players.X?.uid === uid) {
 		gh.ttt.players.X = null
 		changed = true
@@ -700,6 +722,7 @@ function pruneStaleGamePlayers(gh: ArcadeHub, now: number): void {
 	}
 	for (const p of Object.values(gh.metal.players)) record(p.uid, p.updatedAt)
 	for (const r of Object.values(gh.race.players)) record(r.uid, r.updatedAt)
+	for (const b of Object.values(gh.tugBoss.players)) record(b.uid)
 	record(gh.ttt.players.X?.uid)
 	record(gh.ttt.players.O?.uid)
 	record(gh.oth.players.B?.uid)
@@ -735,6 +758,9 @@ function publicHub(h: ArcadeHub) {
 	if (tugTick(gh.tug, now)) {
 		// 拍時窗過期：缺勤視作 skip 強制解析，立即推一次（pushWs 不回流 publicHub）
 		pushWs(gh, { type: 'tug', serverNow: now, tug: gh.tug })
+	}
+	if (bossTick(gh.tugBoss, now)) {
+		pushWs(gh, { type: 'tugboss', serverNow: now, tugBoss: gh.tugBoss })
 	}
 	return {
 		id: h.id,
@@ -787,6 +813,7 @@ function publicHub(h: ArcadeHub) {
 		race: gh.race,
 		metal: gh.metal,
 		tug: gh.tug,
+		tugBoss: gh.tugBoss,
 	}
 }
 
@@ -846,6 +873,7 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						metal: gh.metal,
 						race: gh.race,
 						tug: gh.tug,
+						tugBoss: gh.tugBoss,
 					}),
 				)
 			} catch {
@@ -1037,6 +1065,23 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 					}
 					return
 				}
+				if (msg.type === 'tugboss/beat') {
+					const r = submitBossBeat(
+						gh.tugBoss,
+						player.uid,
+						{
+							quality: typeof body.quality === 'string' ? body.quality : undefined,
+							card: typeof body.card === 'string' ? body.card : undefined,
+						},
+						now,
+					)
+					const ticked = bossTick(gh.tugBoss, now)
+					if (r.resolved || ticked || now - gh.lastTugBossWsPushAt >= 33) {
+						gh.lastTugBossWsPushAt = now
+						pushWs(gh, { type: 'tugboss', serverNow: now, tugBoss: gh.tugBoss })
+					}
+					return
+				}
 				if (msg.type === 'island/sync') {
 					const payload = JSON.stringify({
 						type: 'island',
@@ -1108,7 +1153,14 @@ function pushSse(target: ArcadeHub) {
 function broadcastHub(h: ArcadeHub, persist = true) {
 	if (persist) persistHub(h)
 	if (getGameHub(h) === h) {
-		pushWs(h, { type: 'state', serverNow: Date.now(), metal: h.metal, race: h.race, tug: h.tug })
+		pushWs(h, {
+			type: 'state',
+			serverNow: Date.now(),
+			metal: h.metal,
+			race: h.race,
+			tug: h.tug,
+			tugBoss: h.tugBoss,
+		})
 	}
 	pushSse(h)
 }
@@ -1127,7 +1179,14 @@ function scheduleMetalLaunch(gh: ArcadeHub) {
 
 function broadcastGameHub(gh: ArcadeHub, persist = true) {
 	if (persist) persistHub(gh)
-	pushWs(gh, { type: 'state', serverNow: Date.now(), metal: gh.metal, race: gh.race, tug: gh.tug })
+	pushWs(gh, {
+		type: 'state',
+		serverNow: Date.now(),
+		metal: gh.metal,
+		race: gh.race,
+		tug: gh.tug,
+		tugBoss: gh.tugBoss,
+	})
 	pushSse(gh)
 	for (const linked of gh.linkedHubs) {
 		if (linked.subscribers.size > 0) pushSse(linked)
@@ -1727,6 +1786,66 @@ const ARCADE_HTML = `<!doctype html>
     .tug-hud-side{min-width:96px;padding:5px 8px}
   }
 
+  /* ── Boss 對決（合作節奏拔河） ── */
+  .boss-stage{position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 18%,#2b1a2e 0%,#120c1a 72%);border:1px solid rgba(255,255,255,.14);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05),0 14px 40px rgba(0,0,0,.55);padding:0;margin-top:4px;min-height:340px;height:min(56vh,520px);touch-action:none;user-select:none;-webkit-user-select:none}
+  #boss-cv{width:100%;height:100%;display:block}
+  .boss-hud{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;z-index:5}
+  .boss-hp-wrap{background:rgba(10,6,14,.6);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:6px 10px;min-width:170px;backdrop-filter:blur(4px)}
+  .boss-hp-name{font-size:11px;font-weight:800;color:#ff8d7a;margin-bottom:3px}
+  .boss-hp-bar{position:relative;height:14px;border-radius:7px;background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.18);overflow:hidden}
+  .boss-hp-fill{position:absolute;left:0;top:0;bottom:0;width:100%;border-radius:6px;background:linear-gradient(90deg,#ff5d5d,#ff9d4d);transition:width .3s}
+  .boss-hp-txt{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:800;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.8)}
+  .boss-ability{margin-top:5px;font-size:12px;font-weight:800;padding:3px 9px;border-radius:8px;background:rgba(10,6,14,.6);border:1px solid rgba(255,255,255,.16);color:#ffd166;display:inline-block;opacity:0;transition:opacity .2s}
+  .boss-ability.show{opacity:1}
+  .boss-ability.rage{color:#ff6b6b;border-color:rgba(255,107,107,.5)}
+  .boss-ability.shield{color:#7fd4ff;border-color:rgba(127,212,255,.5)}
+  .boss-hud-center{display:flex;flex-direction:column;align-items:center;gap:2px;flex:1}
+  .boss-callout{font-size:12px;font-weight:700;color:#ffd166;opacity:0;transform:translateY(4px);transition:opacity .25s,transform .25s;max-width:52%;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.7)}
+  .boss-callout.show{opacity:1;transform:translateY(0)}
+  .boss-callout-dim{color:#c9d4e0}
+  .boss-quality{font-size:30px;font-weight:900;letter-spacing:2px;opacity:0;transform:scale(.7);transition:opacity .18s,transform .18s;text-shadow:0 2px 10px rgba(0,0,0,.65)}
+  .boss-quality-show{opacity:1;transform:scale(1)}
+  .boss-q-perfect{color:#ffe066}
+  .boss-q-good{color:#7fd4ff}
+  .boss-q-miss{color:#ff5d5d}
+  .boss-countdown{position:absolute;top:36%;left:0;right:0;text-align:center;font-size:64px;font-weight:900;color:#fff;opacity:.92;text-shadow:0 3px 18px rgba(0,0,0,.7);pointer-events:none;z-index:6}
+  .boss-hud-right{display:flex;flex-direction:column;align-items:flex-end;background:rgba(10,6,14,.55);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:6px 10px;min-width:84px;backdrop-filter:blur(4px)}
+  .boss-flag-lbl{font-size:10px;font-weight:700;color:#9aa7b8}
+  .boss-flag-val{font-size:22px;font-weight:900;color:#fff;line-height:1.1}
+  .boss-flag-val.up{color:#7fe0a0}
+  .boss-flag-val.down{color:#ff7a7a}
+  .boss-mybar{display:flex;align-items:center;gap:8px;margin-top:8px}
+  .boss-energy{display:flex;gap:2px}
+  .boss-pip{width:8px;height:8px;border-radius:2px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.1)}
+  .boss-pip.on{background:linear-gradient(180deg,#ffe066,#ffb340);border-color:#ffd166;box-shadow:0 0 6px rgba(255,190,80,.6)}
+  .boss-streak{font-size:12px;font-weight:800;color:#ffb340}
+  .boss-team{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .boss-mate{display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:9px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.05);font-size:11.5px;font-weight:700;color:#dfe7f0}
+  .boss-mate.me{border-color:rgba(255,209,102,.6);color:#ffe066}
+  .boss-mate .boss-mate-e{font-size:10px;color:#9aa7b8;font-weight:800}
+  .boss-mate.stunned{border-color:rgba(255,120,120,.6);color:#ff9d9d}
+  .boss-cards{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .boss-card{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 9px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.03));color:#e8eef5;cursor:pointer;min-width:60px;transition:transform .08s,border-color .15s,box-shadow .15s}
+  .boss-card:not(:disabled):hover{border-color:rgba(255,140,90,.65);box-shadow:0 0 10px rgba(255,150,90,.25)}
+  .boss-card:not(:disabled):active{transform:scale(.95)}
+  .boss-card:disabled{opacity:.38;cursor:not-allowed}
+  .boss-card-emoji{font-size:18px;line-height:1.1}
+  .boss-card-name{font-size:11px;font-weight:800}
+  .boss-card-cost{font-size:10px;color:#ffd166;font-weight:700}
+  .boss-result{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(8,5,12,.74);z-index:20;backdrop-filter:blur(3px)}
+  .boss-result.hidden{display:none}
+  .boss-res-card{background:linear-gradient(180deg,#171022,#0c0814);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:18px 22px;max-width:360px;width:86%;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.6)}
+  .boss-res-title{font-size:20px;font-weight:900;margin-bottom:6px}
+  .boss-res-score{font-size:14px;font-weight:800;color:#ffd166;margin-bottom:8px}
+  .boss-res-row{font-size:12.5px;color:#c9d4e0;padding:2px 0}
+  .boss-res-actions{display:flex;gap:8px;justify-content:center;margin-top:12px}
+  @media (max-width:640px){
+    .boss-stage{min-height:300px;height:46vh}
+    .boss-quality{font-size:24px}
+    .boss-countdown{font-size:48px}
+    .boss-hp-wrap{min-width:130px}
+  }
+
   /* ── 鋼鐵突擊 IRON SQUAD 樣式（桌機寬版＋手機多點觸控） ── */
   #p-metal.card{background:#0b0f17;color:#e2e8f0;border-color:#1e293b}
   #p-metal .btn{background:#151c28;color:#e2e8f0;border-color:#263142}
@@ -1934,6 +2053,7 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-t="race">🏎️ 城市競速</button>
       <button class="btn sm" data-t="metal">🪖 鋼鐵突擊</button>
       <button class="btn sm" data-t="tug">🪢 節奏拔河</button>
+      <button class="btn sm" data-t="boss">🐲 Boss 對決</button>
       <button class="btn sm" data-t="aquarium">🐠 水族箱</button>
     </div>
   </div>
@@ -2491,7 +2611,68 @@ const ARCADE_HTML = `<!doctype html>
     </div>
   </section>
 
-  <!-- 13. 🐠 精品 3D 水族箱（個人雲端存檔＋島嶼星幣／釣魚連動） -->
+  <!-- 13. 🐲 Boss 對決（2–4 人合作節奏拔河＋討伐 Boss） -->
+  <section class="panel card" id="p-boss">
+    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+      <div id="boss-st" class="status">🐲 Boss 對決（合作討伐）・等待隊友入座</div>
+      <div id="boss-round-lbl" class="muted" style="font-size:12px"></div>
+    </div>
+    <div id="boss-stage" class="boss-stage">
+      <canvas id="boss-cv"></canvas>
+      <div class="boss-hud">
+        <div class="boss-hp-wrap">
+          <div class="boss-hp-name">🐲 岩魔・古拉</div>
+          <div class="boss-hp-bar">
+            <div class="boss-hp-fill" id="boss-hp-fill"></div>
+            <span class="boss-hp-txt" id="boss-hp-txt"></span>
+          </div>
+          <span id="boss-ability" class="boss-ability"></span>
+        </div>
+        <div class="boss-hud-center">
+          <div id="boss-callout" class="boss-callout"></div>
+          <div id="boss-quality" class="boss-quality"></div>
+          <div id="boss-countdown" class="boss-countdown"></div>
+        </div>
+        <div class="boss-hud-right">
+          <div class="boss-flag-lbl">旗位（村方＋）</div>
+          <div class="boss-flag-val" id="boss-flag">0</div>
+        </div>
+      </div>
+      <div id="boss-result" class="boss-result hidden" role="dialog" aria-label="討伐結算"></div>
+      <div id="boss-loading" class="arcade-veil">
+        <div class="av-card">
+          <div class="av-crest">🐲</div>
+          <div class="av-title">Boss 對決</div>
+          <div class="av-status">岩魔正從深處甦醒…</div>
+          <div class="av-bar"><div class="av-fill"></div></div>
+          <div class="av-meta">8% · 討伐隊集合中</div>
+        </div>
+      </div>
+    </div>
+    <div class="boss-mybar">
+      <span class="muted" style="font-size:12px;white-space:nowrap">⚡ 我的能量</span>
+      <div class="boss-energy" id="boss-energy-me"></div>
+      <span id="boss-streak" class="boss-streak"></span>
+    </div>
+    <div id="boss-team" class="boss-team"></div>
+    <div id="boss-cards" class="boss-cards">
+      <button class="boss-card" data-card="power" title="齊心聚力（2⚡）"><span class="boss-card-emoji">💥</span><span class="boss-card-name">齊心聚力</span><span class="boss-card-cost">2⚡</span></button>
+      <button class="boss-card" data-card="smash" title="破盾錘（3⚡）"><span class="boss-card-emoji">🔨</span><span class="boss-card-name">破盾錘</span><span class="boss-card-cost">3⚡</span></button>
+      <button class="boss-card" data-card="guard" title="護村（3⚡）"><span class="boss-card-emoji">🛡️</span><span class="boss-card-name">護村</span><span class="boss-card-cost">3⚡</span></button>
+      <button class="boss-card" data-card="surge" title="氣合（4⚡）"><span class="boss-card-emoji">🌿</span><span class="boss-card-name">氣合</span><span class="boss-card-cost">4⚡</span></button>
+      <button class="boss-card" data-card="ult" title="全村爆發（6⚡）"><span class="boss-card-emoji">🔥</span><span class="boss-card-name">全村爆發</span><span class="boss-card-cost">6⚡</span></button>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn pri" id="boss-start">⚔️ 開始討伐</button>
+      <button class="btn sm" id="boss-mute">🔊 音效：開</button>
+      <button class="btn sm" id="boss-reset">回大廳</button>
+      <button class="btn sm" id="boss-leave">離開</button>
+      <button class="btn sm" id="boss-share">📣 公佈戰報</button>
+      <span class="muted" style="font-size:12px">提示：點舞台或按「空白鍵」跟節拍拉繩；1–5 數字鍵出牌；震地前準備好護村！</span>
+    </div>
+  </section>
+
+  <!-- 14. 🐠 精品 3D 水族箱（個人雲端存檔＋島嶼星幣／釣魚連動） -->
   <section class="panel card" id="p-aquarium">
     <div id="aq-wrap">
       <div id="aq-stage"></div>
@@ -2884,6 +3065,7 @@ async function post(path, body = {}, retried = false) {
   const d = await r.json()
   if (d.state) renderAll(d.state)
   else if (d.tug && state) state.tug = d.tug // 拔河高頻回應只帶 tug：同步快取，渲染由客戶端 applyState 負責
+  else if (d.tugBoss && state) state.tugBoss = d.tugBoss // Boss 高頻回應只帶 tugBoss
   return d
 }
 
@@ -2944,6 +3126,7 @@ function connectArcadeWs() {
       try {
         const msg = JSON.parse(ev.data)
         if (msg.type === 'tug' && msg.tug && state) state.tug = msg.tug
+        if (msg.type === 'tugboss' && msg.tugBoss && state) state.tugBoss = msg.tugBoss
         for (const fn of wsListeners) fn(msg)
       } catch {}
     }
@@ -3180,6 +3363,24 @@ function ensureTugScript() {
   }
   document.body.appendChild(sc)
 }
+let bossScriptLoaded = false
+function ensureBossScript() {
+  if (bossScriptLoaded) return
+  bossScriptLoaded = true
+  ensureArcadeBridge()
+  veilStart('boss-loading', '岩魔正從深處甦醒…', '12% · 討伐隊集合中')
+  const sc = document.createElement('script')
+  sc.src = '/api/arcade/assets/boss.js?v=__BOSS_VER__'
+  sc.onload = () => {
+    veilSet('boss-loading', 92, '繩索架好，節拍器啟動…', '92% · 準備討伐')
+    requestAnimationFrame(() => requestAnimationFrame(() => veilDone('boss-loading', '討伐場已就緒！')))
+  }
+  sc.onerror = () => {
+    bossScriptLoaded = false
+    veilError('boss-loading', '討伐場的繩索斷了', '請重新整理或切換分頁重試')
+  }
+  document.body.appendChild(sc)
+}
 let aquariumScriptLoaded = false
 function ensureAquariumScript() {
   if (aquariumScriptLoaded) return
@@ -3220,8 +3421,9 @@ function updateNavBadges(s) {
     race: Object.keys(s.race?.players || {}).length,
     metal: Object.keys(s.metal?.players || {}).length,
     tug: Object.keys(s.tug?.players || {}).length,
+    boss: Object.keys(s.tugBoss?.players || {}).length,
   }
-  const caps = { ttt: 2, oth: 2, rps: 2, race: 6, metal: 4, tug: 2 }
+  const caps = { ttt: 2, oth: 2, rps: 2, race: 6, metal: 4, tug: 2, boss: 4 }
   document.querySelectorAll('#nav button[data-t]').forEach((b) => {
     const t = b.dataset.t
     if (!(t in counts)) return
@@ -3243,7 +3445,7 @@ function switchTab(t) {
   }
   document.querySelectorAll('button[data-t]').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
-  document.body.classList.toggle('race-wide', t === 'island' || t === 'race' || t === 'metal' || t === 'tetris' || t === 'aquarium' || t === 'tug')
+  document.body.classList.toggle('race-wide', t === 'island' || t === 'race' || t === 'metal' || t === 'tetris' || t === 'aquarium' || t === 'tug' || t === 'boss')
   document.body.classList.remove('landscape-off', 'landscape-force')
   if (t !== 'race' && t !== 'metal') document.body.classList.remove('in-play')
   const navEl = $('nav')
@@ -3255,6 +3457,7 @@ function switchTab(t) {
   if (t === 'metal') ensureMetalScript()
   if (t === 'tetris') ensureTetrisScript()
   if (t === 'tug') ensureTugScript()
+  if (t === 'boss') ensureBossScript()
   if (t === 'aquarium') ensureAquariumScript()
   if (window.__AQUARIUM_CTRL__) window.__AQUARIUM_CTRL__.setActive(t === 'aquarium')
   if (state && initialRenderDone) renderAll(state)
@@ -3777,6 +3980,11 @@ function renderAll(s) {
   if (s.tug && window.__TUG_ON_STATE__) {
     window.__TUG_ON_STATE__(s.tug)
   }
+
+  // 13. Boss 對決（合作討伐）
+  if (s.tugBoss && window.__BOSS_ON_STATE__) {
+    window.__BOSS_ON_STATE__(s.tugBoss)
+  }
 }
 
 // ── Wheel Canvas ──
@@ -3946,6 +4154,7 @@ const CLIENT_ASSETS = {
 	metalslug: createStaticAsset(METALSLUG_CLIENT_JS),
 	tetris: createStaticAsset(TETRIS_CLIENT_JS),
 	tug: createStaticAsset(TUG_CLIENT_JS),
+	boss: createStaticAsset(BOSS_CLIENT_JS),
 	aquarium: createStaticAsset(AQUARIUM_CLIENT_JS),
 }
 
@@ -4234,6 +4443,7 @@ export function renderArcadeHtml(metalJs?: string): string {
 		.replace(/__METALSLUG_VER__/g, ver(metalAsset))
 		.replace(/__TETRIS_VER__/g, ver(CLIENT_ASSETS.tetris))
 		.replace(/__TUG_VER__/g, ver(CLIENT_ASSETS.tug))
+		.replace(/__BOSS_VER__/g, ver(CLIENT_ASSETS.boss))
 		.replace(/__AQUARIUM_VER__/g, ver(CLIENT_ASSETS.aquarium))
 }
 
@@ -4317,6 +4527,15 @@ export async function handleArcadeRequest(
 
 	if (isGetOrHead && u.pathname === '/api/arcade/assets/tug.js') {
 		sendStaticAsset(req, res, CLIENT_ASSETS.tug, {
+			contentType: 'application/javascript; charset=utf-8',
+			cacheControl: staticAssetCacheControl(u),
+			compress: true,
+		})
+		return true
+	}
+
+	if (isGetOrHead && u.pathname === '/api/arcade/assets/boss.js') {
+		sendStaticAsset(req, res, CLIENT_ASSETS.boss, {
 			contentType: 'application/javascript; charset=utf-8',
 			cacheControl: staticAssetCacheControl(u),
 			compress: true,
@@ -5891,6 +6110,73 @@ export async function handleArcadeRequest(
 	}
 	if (action === 'tug/share') {
 		const r = await sendToRooms(gh, formatTugShare(gh.tug), ctx)
+		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
+	}
+
+	// ── 13. Boss 對決（2~4 人合作節奏拔河討伐） ──
+	if (action === 'tugboss/join') {
+		const ok = joinBossRoom(gh.tugBoss, player)
+		broadcastGameHub(gh, false)
+		return (
+			ctx.json(res, ok ? 200 : 400, {
+				ok,
+				error: ok ? undefined : '討伐場已滿（上限 4 人）',
+				state: publicHub(h),
+			}),
+			true
+		)
+	}
+	if (action === 'tugboss/leave') {
+		leaveBossRoom(gh.tugBoss, player.uid)
+		broadcastGameHub(gh, false)
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
+	}
+	if (action === 'tugboss/start') {
+		const started = startBossMatch(gh.tugBoss, player)
+		if (!started) {
+			return (
+				ctx.json(res, 409, {
+					ok: false,
+					error: '討伐進行中，或人數不足（需 2~4 人）',
+					state: publicHub(h),
+				}),
+				true
+			)
+		}
+		broadcastGameHub(gh, false)
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
+	}
+	if (action === 'tugboss/beat') {
+		const now = Date.now()
+		const r = submitBossBeat(
+			gh.tugBoss,
+			player.uid,
+			{
+				quality: typeof body.quality === 'string' ? body.quality : undefined,
+				card: typeof body.card === 'string' ? body.card : undefined,
+			},
+			now,
+		)
+		const ticked = bossTick(gh.tugBoss, now)
+		if (r.resolved || ticked) broadcastGameHub(gh, false)
+		return (
+			ctx.json(res, 200, {
+				ok: true,
+				serverNow: now,
+				resolved: r.resolved,
+				winner: r.winner,
+				tugBoss: gh.tugBoss,
+			}),
+			true
+		)
+	}
+	if (action === 'tugboss/reset') {
+		resetBossToLobby(gh.tugBoss)
+		broadcastGameHub(gh, false)
+		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
+	}
+	if (action === 'tugboss/share') {
+		const r = await sendToRooms(gh, formatBossShare(gh.tugBoss), ctx)
 		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 
