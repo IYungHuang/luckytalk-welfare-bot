@@ -22,10 +22,54 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     WINDUP_LEAD: 560,
     STRIKE_CONTACT: 267,    // Strike clip 的接觸幀
     WAVE_LEAD: 310,         // 斬波在揮杖下劈時才離手
+    GLEAM_LEAD: 250,        // 出刀閃光：真刀才有，假動作沒有
+    RECOVER: 100,           // 前一刀接觸後至少停這麼久才抬手（快刀的接觸幀才看得到）
   }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
   function lerp(a, b, k) { return a + (b - a) * k }
   function smooth(a, b, v) { const k = clamp((v - a) / (b - a), 0, 1); return k * k * (3 - 2 * k) }
+
+  // ── 防守判定：與 src/cloud/tugboss.ts 的 judgeDefense 同一份邏輯，改一邊要改兩邊 ──
+  const J = { PARRY: 145, DODGE: 245, LATE: 165, EARLY_FAIL: 380, COOLDOWN: 260 }
+  function judge(hits, inputs, bonus, until) {
+    const results = hits.map(() => null), leads = hits.map(() => 0)
+    const parryWin = J.PARRY + bonus, dodgeWin = J.DODGE + bonus, late = Math.max(J.LATE, parryWin)
+    const expire = (at) => {
+      for (let i = 0; i < hits.length; i++) if (results[i] === null && at - hits[i] > late) { results[i] = 'hit'; leads[i] = -late }
+    }
+    let lastAt = -Infinity
+    for (const input of inputs) {
+      if (input.at > until) break
+      if (input.at - lastAt < J.COOLDOWN) continue
+      lastAt = input.at
+      expire(input.at)
+      let best = -1, diff = Infinity
+      for (let i = 0; i < hits.length; i++) {
+        const d = Math.abs(input.at - hits[i])
+        if (results[i] === null && d < diff) { diff = d; best = i }
+      }
+      if (best < 0) continue
+      let result = null
+      if (input.mode === 'parry' && diff <= parryWin) result = 'parry'
+      else if (input.mode === 'dodge' && diff <= dodgeWin) result = 'dodge'
+      else if (diff <= J.EARLY_FAIL) result = 'hit'
+      if (result) { results[best] = result; leads[best] = hits[best] - input.at }
+    }
+    expire(until)
+    return { results, leads }
+  }
+
+  // ── 站位 ──
+  const LANE_X = [-2.4, 0, 2.4]
+  /** 同一路多人時錯開 */
+  function laneSpot(lane, idx, count) {
+    if (count <= 1) return { x: LANE_X[lane], z: 1.6 }
+    const row = Math.floor(idx / 2), inRow = Math.min(2, count - row * 2)
+    return { x: LANE_X[lane] + (inRow === 2 ? (idx % 2 ? 0.52 : -0.52) : 0), z: 1.5 + row * 0.95 }
+  }
+  /** 石柱在站位旁邊，不擋衝刺路線 */
+  function pillarX(lane) { return LANE_X[lane] + [-0.8, 0.98, 0.8][lane] }
+  function laneOf(x) { return x < -1.2 ? 0 : x > 1.2 ? 2 : 1 }
 
   // ── 雙時鐘：dir（只被頓幀暫停，推進時間軸）、vis（再乘慢動作，推進粒子／骨架／搖擺）──
   function createClock() {
@@ -51,7 +95,8 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
   }
 
   function styleFor(hero, card) {
-    if (card === 'guard' || card === 'rally') return 'support'
+    if (card === 'topple') return 'shove'
+    if (card === 'guard' || card === 'rally' || card === 'rescue') return 'support'
     return hero === 1 || hero === 2 ? 'ranged' : 'melee'
   }
 
@@ -73,12 +118,13 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
       pendingImpact() {
         return !!(counter && !counter.hit) || waiting.length > 0 || perfs.some((p) => p.act && p.impactT === null)
       },
-      beginOwn(hero, card) {
+      /** from：換位前的陣位（沒換位可省略） */
+      beginOwn(hero, card, from) {
         if (!d.enabled) return null
         // 自己出手優先：隊友的演出讓出鏡頭，殘留的頓幀不能卡住自己的 QTE
         for (const p of perfs) p.cam = false
         clock.clear()
-        const p = { id: nextId++, hero, own: true, cam: true, style: styleFor(hero, card), card, grade: null, t: 0, impactT: null, act: null, abort: false }
+        const p = { id: nextId++, hero, own: true, cam: true, style: styleFor(hero, card), card, from: from || null, grade: null, t: 0, impactT: null, act: null, abort: false }
         perfs.push(p)
         return p
       },
@@ -96,7 +142,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
         if (p && p.impactT === null) { p.abort = true; p.cam = false; p.impactT = p.t }
       },
       /** 伺服器確認的出招。自己的併入既有演出，隊友的另開一段 */
-      action(act, hero, mine) {
+      action(act, hero, mine, from) {
         if (!d.enabled) { if (h.onImpact) h.onImpact(null, act); return }
         const roll = act.roll || {}
         if (mine) {
@@ -107,9 +153,9 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
             return
           }
         }
-        if (counter) { waiting.push({ act, hero, mine }); return }
+        if (counter) { waiting.push({ act, hero, mine, from }); return }
         const cam = !perfs.some((p) => p.cam)
-        perfs.push({ id: nextId++, hero, own: false, cam, style: styleFor(hero, roll.card), card: roll.card, grade: null, t: 0, impactT: null, act, abort: false })
+        perfs.push({ id: nextId++, hero, own: false, cam, style: styleFor(hero, roll.card), card: roll.card, from: from || null, grade: null, t: 0, impactT: null, act, abort: false })
       },
       startCounter() {
         if (!d.enabled) { if (h.onCounterHit) h.onCounterHit(); return }
@@ -143,7 +189,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
           if (counter.t >= T.COUNTER_END) {
             counter = null
             const q = waiting; waiting = []
-            for (const w of q) d.action(w.act, w.hero, w.mine)
+            for (const w of q) d.action(w.act, w.hero, w.mine, w.from)
             if (h.onIdle) h.onIdle()
           }
         }
@@ -186,6 +232,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
   // ── 時間軸取樣（stageRig 座標；英雄位移相對於自己的陣位）──
   const CONTACT_Z = -2.75
   function heroContact(home, style, slot) {
+    if (style === 'shove') return { x: lerp(home.x, pillarX(laneOf(home.x)), 0.5), y: 0, z: 1.2 }
     if (style === 'ranged') return { x: home.x * 0.92, y: 0, z: home.z - 0.55 }
     if (style === 'support') return { x: home.x * 0.8, y: 0, z: home.z - 1.0 }
     if (slot !== undefined) return { x: [-0.75, 0.75, -1.75, 1.75][slot], y: 1.35, z: CONTACT_Z - (slot < 2 ? 0 : -0.35) }
@@ -206,22 +253,22 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
   /** 英雄位置與動作；p 為 perf，home 為陣位 */
   function heroPose(p, home) {
     const melee = p.style === 'melee'
-    const c = heroContact(home, p.style)
+    const c = heroContact(home, p.style), start = p.from || home
     const total = p.own ? T.QTE_TARGET : T.REMOTE_WINDUP
-    const clip = melee || p.style === 'ranged' ? 'Attack' : 'Cast'
+    const clip = p.style === 'support' ? 'Cast' : 'Attack'
     const raise = clip === 'Attack' ? 0.233 : 0.3, contact = clip === 'Attack' ? 0.433 : 0.36
     if (p.impactT === null) {
       const k = clamp(p.t / total, 0, 1)
-      const pos = windupPos(home, c, k, melee)
-      return { pos, clip, clipT: lerp(0.033, raise, smooth(0.1, 0.75, k)), lean: melee ? smooth(0.15, 0.5, k) * 0.42 : 0, snap: false, dash: melee && k > 0.22 }
+      const pos = windupPos(start, c, k, melee)
+      return { pos, clip, clipT: lerp(0.033, raise, smooth(0.1, 0.75, k)), lean: melee ? smooth(0.15, 0.5, k) * 0.42 : p.style === 'shove' ? smooth(0.4, 0.9, k) * 0.3 : 0, snap: false, dash: (melee || !!p.from) && k > 0.12 && k < 0.98 }
     }
     const q = p.t - p.impactT
     if (p.abort) {
-      const from = windupPos(home, c, clamp(p.impactT / total, 0, 1), melee), e = smooth(0, 420, q)
+      const from = windupPos(start, c, clamp(p.impactT / total, 0, 1), melee), e = smooth(0, 420, q)
       return { pos: { x: lerp(from.x, home.x, e), y: from.y * (1 - e), z: lerp(from.z, home.z, e) }, clip: null, clipT: 0, lean: 0, snap: false, dash: false }
     }
     // 提早按（含失誤）時從當下位置 60ms 內補到接觸點
-    const from = windupPos(home, c, clamp(p.impactT / total, 0, 1), melee)
+    const from = windupPos(start, c, clamp(p.impactT / total, 0, 1), melee)
     const land = recoverPos(home, c, q, melee), snapK = smooth(0, 60, q + 20)
     return {
       pos: { x: lerp(from.x, land.x, snapK), y: lerp(from.y, land.y, snapK), z: lerp(from.z, land.z, snapK) },
@@ -259,18 +306,32 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     // 提早格擋或失誤：立刻貼到接觸點。閃避照原速劈過去
     return (result === 'parry' || result === 'hit') && atLead > 0 ? lead - atLead : lead
   }
-  function bossPose(el, hits, results, at) {
+  function strikeRear(lead) { return lerp(-0.25, 1.15, smooth(T.STRIKE_CONTACT, 0, lead)) * (1 - smooth(-60, -400, lead)) }
+  function bossPose(el, hits, results, at, feintAt) {
     let past = null
     for (let i = 0; i < hits.length; i++) {
       const lead = visualLead(hits[i] - el, results[i], at[i])
-      if (lead > T.WINDUP_LEAD) break
-      if (lead > T.STRIKE_CONTACT) return { hit: i, clip: 'Windup', clipT: lerp(0.45, 0.033, (lead - T.STRIKE_CONTACT) / (T.WINDUP_LEAD - T.STRIKE_CONTACT)), lead, rear: -0.25 * smooth(T.WINDUP_LEAD, T.STRIKE_CONTACT, lead) }
-      if (lead > -400) past = { hit: i, clip: 'Strike', clipT: clamp((T.STRIKE_CONTACT - lead) / 1000, 0.033, 0.667), lead, rear: lerp(-0.25, 1.15, smooth(T.STRIKE_CONTACT, 0, lead)) * (1 - smooth(-60, -400, lead)) }
+      // 快刀：前一刀剛接觸時不可被下一刀的抬手蓋掉
+      const since = i > 0 ? el - hits[i - 1] : Infinity
+      if (since < T.RECOVER) break
+      if (lead > T.WINDUP_LEAD) {
+        // 假動作：抬手、急頓、收回，沒有閃光也沒有斬波
+        const f = feintAt ? el - feintAt : -999
+        if (i === hits.length - 1 && f > -300 && f < 260) {
+          const up = smooth(-300, -60, f) * (1 - smooth(120, 260, f)), jab = smooth(-20, 50, f) * (1 - smooth(70, 220, f))
+          return { hit: i, clip: 'Windup', clipT: lerp(0.033, 0.45, up), lead, rear: -0.25 * up + 0.5 * jab }
+        }
+        break
+      }
+      if (lead > T.STRIKE_CONTACT) return { hit: i, clip: 'Windup', clipT: lerp(0.45, 0.033, (lead - T.STRIKE_CONTACT) / (T.WINDUP_LEAD - T.STRIKE_CONTACT)), lead, rear: lerp(since < 400 ? strikeRear(-since) : 0, -0.25, smooth(T.WINDUP_LEAD, T.STRIKE_CONTACT, lead)) }
+      if (lead > -400) past = { hit: i, clip: 'Strike', clipT: clamp((T.STRIKE_CONTACT - lead) / 1000, 0.033, 0.667), lead, rear: strikeRear(lead) }
     }
     return past
   }
   /** 斬波位置：0 = 離手，1 = 抵達英雄；閃避後繼續穿過 */
   function waveAt(lead, result) {
+    // pass：不是打我的那一段（被石柱擋下或砸在別路），到點就消失
+    if (result === 'pass' && lead < 0) return null
     if (lead > T.WAVE_LEAD || result === 'parry' || result === 'hit') return null
     if (lead >= 0) { const k = 1 - lead / T.WAVE_LEAD; return { k: k * k * 0.55 + k * 0.45, fade: smooth(0, 0.18, k) } }
     if (result === 'dodge') return lead < -260 ? null : { k: 1 + -lead / 260 * 0.75, fade: 1 - smooth(60, 260, -lead) }
@@ -311,7 +372,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     return q < 0 ? 0 : smooth(-60, 170, q) * (1 - smooth(560, 1200, q))
   }
 
-  return { T, clamp, lerp, smooth, createClock, createDirector, styleFor, heroPose, attackCam, visualLead, bossPose, waveAt, counterBars, counterHero, counterCam, counterReel }
+  return { J, judge, LANE_X, laneSpot, laneOf, pillarX, T, clamp, lerp, smooth, createClock, createDirector, styleFor, heroPose, attackCam, visualLead, bossPose, waveAt, counterBars, counterHero, counterCam, counterReel }
 })();
 `
 
@@ -681,17 +742,21 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
   // 首次觸發不卡：所有特效先編譯一次（連同隱藏物件）
   function warm() { try { renderer.compile(scene, camera); renderer.compile(ovScene, ovCam) } catch {} }
 
-  let flash = 0, shake = 0, punch = 0, defW = 0, vig = 0, reel = 0, sink = 0
+  let flash = 0, shake = 0, punch = 0, defW = 0, vig = 0, reel = 0, sink = 0, stuck = 0
   const heroReact = heroes.map(() => null)
   const v3a = new THREE.Vector3(), v3b = new THREE.Vector3()
   const CHEST = { x: 0, y: 3.6, z: -3.9 }
-  const CARD_COL = { steady: 0x54e0a0, power: 0xff6a3c, smash: 0xffc23d, guard: 0x5ab4ff, rally: 0xff9a2e }
+  const CARD_COL = { steady: 0x54e0a0, power: 0xff6a3c, smash: 0xffc23d, guard: 0x5ab4ff, rally: 0xff9a2e, topple: 0xffa050, rescue: 0x7df0c0 }
 
   function onImpact(p) {
     const home = heroes[p.hero].home, hp = BossCine.heroPose(p, home).pos
     const perfect = p.grade === 'perfect', col = perfect ? 0xffa01a : (CARD_COL[p.card] || 0xffc23d)
     const miss = p.grade === 'miss', side = home.x <= 0 ? 1 : -1
-    if (p.style === 'melee') {
+    if (p.style === 'shove') {
+      star({ x: hp.x, y: 1.5, z: hp.z - 0.5, size: perfect ? 2.6 : 1.8, color: col })
+      ring({ x: hp.x, y: 0.42, z: hp.z - 0.4, size: 2.8, color: col, ground: true })
+      sparks({ x: hp.x, y: 1.4, z: hp.z - 0.6, count: perfect ? 90 : 50, speed: 8, color: col, life: 0.6, dz: -3 })
+    } else if (p.style === 'melee') {
       const y = 0.35 + 1.55 + 1.15
       const base = { x: p.hero === 0 || p.hero === 3 ? home.x * 0.45 : 0, y, z: -3.55, color: col, hot: perfect ? 0xfff0b8 : 0xfffaf0 }
       slash(Object.assign({}, base, { size: miss ? 1.25 : 1.95, rz: side * 0.62, ry: side * 0.25, flip: side < 0, body: 0.6 }))
@@ -714,25 +779,38 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
       sparks({ x: hp.x, y: 1.0, z: hp.z, count: perfect ? 90 : 46, speed: 2.6, dy: 3.6, color: col, life: 1.0, spread: 1.3 })
       ring({ x: 0, y: CHEST.y, z: CHEST.z, size: 1.9, color: col, age: 0 })
     }
-    reel = Math.max(reel, miss ? 0.12 : perfect ? 0.6 : 0.32)
+    if (p.style !== 'shove') reel = Math.max(reel, miss ? 0.12 : perfect ? 0.6 : 0.32)
     if (p.cam) { shake = Math.max(shake, perfect ? 1 : miss ? 0.2 : 0.5); if (perfect) flash = 0.14 }
   }
   function onParry() {
     const h = heroes[env.mySeat()] || heroes[0]
-    const x = h.home.x * 0.8, z = h.home.z - 0.85
+    const x = h.home.x * 0.94, z = h.home.z - 0.85
     star({ x, y: 1.75, z, size: 2.5, life: 400 }); star({ x, y: 1.75, z, size: 1.4, rot: 0.785, life: 260 })
     ring({ x, y: 1.75, z: z - 0.1, size: 2.0, color: 0xffb52e, life: 380 })
     sparks({ x, y: 1.75, z, count: 90, speed: 8, color: 0xffb52e, life: 0.6, dz: -1.5, size: 0.022 })
     flash = 0.1; shake = 1; punch = 1; reactAll('Parry')
   }
   function onDodge(dir) { reactAll('Dodge', dir) }
+  /** 落石或崩塌砸中霸王 */
+  function onRubble(big) {
+    ring({ x: 0, y: CHEST.y, z: CHEST.z, size: big ? 4 : 3, color: 0xffa050 })
+    star({ x: 0, y: CHEST.y, z: CHEST.z + 0.3, size: 2.2, color: 0xffa050 })
+    sparks({ x: 0, y: CHEST.y, z: CHEST.z + 0.2, count: 120, speed: 9, color: 0xffa050, life: 0.8, dz: 2, spread: 0.8 })
+    reel = Math.max(reel, 0.8); shake = Math.max(shake, 1.3)
+  }
+  /** 出刀閃光：看到才是真刀 */
+  function onGleam(i) {
+    star({ x: i % 2 ? 1.5 : -1.5, y: 5.0, z: -3.6, size: 2.1, color: 0xff6a4a, life: 260, rot: 0.4 })
+  }
+  function onAftershock(lane) { ring({ x: BossCine.LANE_X[lane], y: 0.44, z: 0.8, size: 5.2, color: 0xff4a22, ground: true, life: 620 }) }
   function onHit() {
     const h = heroes[env.mySeat()] || heroes[0]
     ring({ x: h.home.x, y: 0.42, z: h.home.z - 0.4, size: 3.4, color: 0xff2a1c, ground: true })
     sparks({ x: h.home.x, y: 1.4, z: h.home.z - 0.4, count: 60, speed: 7, color: 0xff3a1e, dz: 2.5, life: 0.6 })
     shake = 1.25; reactAll('Hit')
   }
-  function reactAll(kind, dir) { for (let i = 0; i < heroes.length; i++) if (heroes[i].group.visible) heroReact[i] = { kind, t: 0, dir: dir || 1 } }
+  // 只有自己：每個人面對的是不同站位的攻擊
+  function reactAll(kind, dir) { const i = env.mySeat(); if (heroes[i]) heroReact[i] = { kind, t: 0, dir: dir || 1 } }
   function onCounterHit() {
     slash({ blade: true, x: 0, y: 2.95, z: -2.9, size: 4.6, rz: 0.72, color: 0xff9c1c, hot: 0xffe9ae, life: 900, sweep: 90, age: 85, body: 0.75, grow: 0.06 })
     slash({ blade: true, x: 0, y: 2.95, z: -2.8, size: 4.6, rz: -0.72, color: 0xff9c1c, hot: 0xffe9ae, life: 900, sweep: 90, age: 85, body: 0.75, grow: 0.06, flip: true })
@@ -742,8 +820,19 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     flash = 0.26; shake = 1.8
   }
 
+  /** 陣位跟著站位走。出招中的人由演出帶位，其他人滑步過去 */
+  let camX = 0
+  function stepHomes(dv, perfs) {
+    for (let i = 0; i < heroes.length; i++) {
+      const v = heroes[i]; if (!v.goal) continue
+      const k = perfs.some((p) => p.hero === i && !p.abort) ? 1 : 1 - Math.exp(-dv * 0.007)
+      v.home.x += (v.goal.x - v.home.x) * k; v.home.z += (v.goal.z - v.home.z) * k
+    }
+    const me = heroes[env.mySeat()] || heroes[0]
+    camX += (me.home.x - camX) * (1 - Math.exp(-dv * 0.004)); out.camX = camX
+  }
   const cam = { w: 0, pos: new THREE.Vector3(), look: new THREE.Vector3(), fov: 62, roll: 0 }
-  const out = { sway: 1, camera(base) { return applyCamera(base) } }
+  const out = { sway: 1, camX: 0, camera(base) { return applyCamera(base) } }
   /**
    * 每幀更新。f: { dir, dDir, dVis, realDt（毫秒）, director, def（防守場次或 null）, defElapsed, defending, reduced, narrow, won }
    */
@@ -762,6 +851,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
 
     // 英雄
     const perfs = D.perfs()
+    stepHomes(dv, perfs)
     for (let i = 0; i < heroes.length; i++) {
       const v = heroes[i]; if (!v.group.visible) continue
       let pose = null
@@ -785,6 +875,9 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
         else { const s = smooth(0, 60, r.t) * (1 - smooth(150, dur, r.t)); z += 0.55 * s; lean = -0.22 * s; clip = 'Hit'; clipT = clamp(0.1 + r.t / 1000, 0, 0.6) }
       }
       v.group.position.set(x, 0.35 + y + (pose ? 0 : Math.sin(uTime.value * 2.8 + v.phase) * 0.012), z)
+      // 倒地：往後躺下，被救起時站回來
+      v.fall = clamp((v.fall || 0) + (v.downed && !pose ? dv / 520 : -dv / 420), 0, 1)
+      if (v.fall > 0) { const e = smooth(0, 1, v.fall); lean = lerp(lean, -1.42, e); v.group.position.y += 0.16 * e; clip = 'Hit'; clipT = 0.13 }
       v.group.rotation.set(lean, v.yaw, roll)
       if (v.shadow) v.shadow.position.y = 0.02 - y
       if (v.anim) v.anim.drive(clip, clipT, snap)
@@ -793,7 +886,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     // 霸王
     const D0 = f.def
     let rear = 0, bossClip = null, bossT = 0, bossSnap = false
-    const bp = D0 ? BossCine.bossPose(f.defElapsed, D0.hits, D0.results, D0.at) : null
+    const bp = D0 ? BossCine.bossPose(f.defElapsed, D0.hits, D0.results, D0.at, D0.feintAt) : null
     if (bp) { rear = bp.rear; bossClip = bp.clip; bossT = bp.clipT; bossSnap = Math.abs(bp.lead) < 20 }
     for (let i = 0; i < waves.length; i++) {
       const m = waves[i]
@@ -801,8 +894,8 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
       m.visible = !!w
       if (!w) continue
       const st = (WAVE_STYLE[D0.id] || WAVE_STYLE.abyss_slash)[i] || { rz: 0, s: 2.4 }
-      const h = heroes[env.mySeat()] || heroes[0], u = m.material.uniforms
-      m.position.set(lerp(0, h.home.x * 0.7, w.k), st.ground ? lerp(0.9, 0.35, Math.min(1, w.k)) : lerp(3.4, 1.35, Math.min(1, w.k)), lerp(-4.2, h.home.z - 0.55, w.k))
+      const u = m.material.uniforms
+      m.position.set(lerp(0, BossCine.LANE_X[D0.lane] * 0.94, w.k), st.ground ? lerp(0.9, 0.35, Math.min(1, w.k)) : lerp(3.4, 1.35, Math.min(1, w.k)), lerp(-4.2, 1.05, w.k))
       m.rotation.set(st.ground ? -0.25 : 0, 0, st.rz); m.scale.setScalar(st.s * lerp(0.55, 1, Math.min(1, w.k)))
       u.uFade.value = w.fade; u.uSeed.value = i * 4.7
       if (w.k > 0.1 && w.k < 1 && dv > 0) sparks({ x: m.position.x, y: m.position.y, z: m.position.z, count: 2, speed: 2.5, color: 0xff3a1e, spread: st.s * 1.1, life: 0.4, size: 0.02 })
@@ -818,9 +911,11 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     const boss = env.getBossAnim(); if (boss) boss.drive(bossClip, bossT, bossSnap)
     sink = clamp(sink + (f.won ? dv / 1500 : -dv / 300), 0, 1)
     const sk = sink * sink
+    stuck += ((f.stuck ? 1 : 0) - stuck) * (1 - Math.exp(-dv * 0.006))
+    const st0 = stuck, strain = st0 * Math.sin(uTime.value * 9) * 0.025
     out.rear = rear
-    bossGroup.position.set(0, -5.2 + Math.sin(uTime.value * 1.55) * 0.22 * (1 - sk) - sk * 11, -5.8 + rear * 0.9 - reel * 0.9 - cr * 1.7 - sk * 1.5)
-    bossGroup.rotation.set(0.12 + rear * 0.14 - reel * 0.16 - cr * 0.3 - sk * 0.35, 0, cr * 0.05)
+    bossGroup.position.set(0, -5.2 + Math.sin(uTime.value * 1.55) * 0.22 * (1 - sk) - sk * 11 - st0 * 1.5, -5.8 + st0 * 0.9 + rear * 0.9 - reel * 0.9 - cr * 1.7 - sk * 1.5)
+    bossGroup.rotation.set(0.12 + rear * 0.14 - reel * 0.16 - cr * 0.3 - sk * 0.35 + st0 * 0.16, strain, cr * 0.05 + st0 * 0.09 * (f.stuckLane === 0 ? 1 : -1) + strain)
 
     // 鏡位
     const kd = 1 - Math.exp(-f.realDt * 0.007)
@@ -848,8 +943,8 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
   function applyCamera(base) {
     const red = env.reduced(), rigY = stageRig.position.y, dw = red ? 0 : defW, w = red ? 0 : cam.w
     basePos.copy(base.pos); baseLook.copy(base.look)
-    v3a.set(0.25, 0.95 + rigY, base.pos.z - 1.35 - (out.rear || 0) * 0.25); basePos.lerp(v3a, dw)
-    v3a.set(0, 4.15 + rigY, -5.8); baseLook.lerp(v3a, dw)
+    v3a.set(0.25 + camX * 0.62, 0.95 + rigY, base.pos.z - 1.35 - (out.rear || 0) * 0.25); basePos.lerp(v3a, dw)
+    v3a.set(camX * 0.2, 4.15 + rigY, -5.8); baseLook.lerp(v3a, dw)
     let fov = lerp(base.fov, base.fov - 3, dw)
     v3a.copy(cam.pos); v3a.y += rigY; basePos.lerp(v3a, w)
     v3a.copy(cam.look); v3a.y += rigY; baseLook.lerp(v3a, w)
@@ -872,7 +967,11 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
   }
   return Object.assign(out, {
     sunk: () => sink >= 0.9,
-    update, cancel, warm, addHero, onImpact, onParry, onDodge, onHit, onCounterHit, sparks,
+    update, cancel, warm, addHero, onImpact, onParry, onDodge, onHit, onCounterHit, onRubble, onGleam, onAftershock, sparks,
+    /** goals: [{ x, z, downed }]，instant 用於開局 */
+    setHomes(goals, instant) {
+      goals.forEach((g, i) => { const v = heroes[i]; if (!v || !g) return; v.goal = { x: g.x, z: g.z }; v.downed = !!g.downed; if (instant) { v.home.x = g.x; v.home.z = g.z; v.fall = 0 } })
+    },
     renderOverlay() {
       if (ovU.uVig.value < 0.004 && ovU.uBar.value < 0.002 && ovU.uFlash.value < 0.004 && ovU.uSpeed.value < 0.004) return
       ovU.uAspect.value = camera.aspect; renderer.clearDepth(); renderer.render(ovScene, ovCam)

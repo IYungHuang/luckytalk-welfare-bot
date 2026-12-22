@@ -1,8 +1,11 @@
-// Boss 對決（33 號遠征隊式「反應式回合制」・1~4 人合作／單挑）房間引擎
+// Boss 對決（反應式回合制＋地形博弈・1~4 人合作／單挑）房間引擎
 // 戰鬥節奏：
-//   1. player_turn：從容選牌＋專注(AP) → 施放時觸發進攻 QTE（perfect 1.45× +1AP / good 1.0× / miss 0.65×）
-//   2. boss_turn：霸王依招式發動 1~3 段前搖連擊 → 即時「格擋 Parry / 閃避 Dodge」
-//      全段完美格擋觸發「完美反擊 Counterattack」（額外 24 傷害＋破盾＋全隊 +1AP）
+//   1. player_turn：看預告的兩個候選站位 → 普攻（可先移動）／物攻／技能／推倒石柱／救人
+//   2. boss_turn：全員行動後才抽出實際目標。目標站位吃完整連擊，其餘只吃一段餘波
+//      目標站位上全段格擋才觸發「完美反擊」；格擋與閃避由伺服器依按鍵時間判定（judgeDefense）
+// 規格：docs/superpowers/specs/2026-12-22-boss-terrain-gambit-design.md
+
+import { randomInt } from 'node:crypto'
 
 export type BossSlotOutcome = 'hit' | 'miss' | 'focus'
 export type BossCardId = 'steady' | 'power' | 'smash' | 'guard' | 'rally'
@@ -12,17 +15,37 @@ export type BossPhase = 'player_turn' | 'boss_turn'
 export type BossQteGrade = 'perfect' | 'good' | 'miss'
 export type BossPatternId = 'abyss_slash' | 'wolnir_slam' | 'void_barrage' | 'shield_ritual'
 
+export type BossLane = 0 | 1 | 2
+export type BossTerrainId = 'pillar' | 'bridge' | 'rune'
+export type BossTempo = 'quick' | 'even' | 'late'
+export type BossDefenseMode = 'parry' | 'dodge'
+export type BossHitResult = 'parry' | 'dodge' | 'hit'
+/** 出招紀錄用：五張卡之外的兩種行動 */
+export type BossActId = BossCardId | 'topple' | 'rescue'
+
+export const BOSS_LANES: readonly BossLane[] = [0, 1, 2]
+export const BOSS_TOPPLE_COST = 2
+export const BOSS_TOPPLE_DMG = 40
+export const BOSS_RUNE_MULT = 1.5
+export const BOSS_RUNE_HITS = 2
+export const BOSS_FALL_DMG = 10
+export const BOSS_AFTERSHOCK_SCALE = 0.4
+export const BOSS_RESCUE_RATIO = 0.3
+export const BOSS_MIN_GAP_MS = 380
+export const BOSS_MAX_COMBO_MS = 3600
+
 export const BOSS_MAX_PLAYERS = 4
 export const BOSS_MIN_PLAYERS = 1
 export const BOSS_HP = 120
+/** 每位成員的血量 */
 export const BOSS_PARTY_MAX_HP = 100
 
 export function bossMaxHpForParty(partySize: number): number {
 	const n = Math.max(1, Math.min(BOSS_MAX_PLAYERS, Math.floor(partySize)))
-	if (n === 1) return 85
-	if (n === 2) return 135
-	if (n === 3) return 185
-	return 235
+	if (n === 1) return 220
+	if (n === 2) return 470
+	if (n === 3) return 730
+	return 1000
 }
 
 export const BOSS_DMG_SCALE = 5
@@ -51,6 +74,10 @@ export interface BossAttackPattern {
 	name: string
 	hitOffsetsMs: number[]
 	dmgPerHit: number
+	/** 快慢刀：霸王回合開始才決定 */
+	tempo?: BossTempo
+	/** 假動作的時刻（沒有出刀閃光） */
+	feintAtMs?: number | null
 	appliesDebuff?: boolean
 	grantsShield?: boolean
 }
@@ -60,26 +87,26 @@ export const BOSS_PATTERNS: Record<BossPatternId, BossAttackPattern> = {
 		id: 'abyss_slash',
 		name: '深淵二連斬',
 		hitOffsetsMs: [950, 1850],
-		dmgPerHit: 16,
+		dmgPerHit: 20,
 	},
 	wolnir_slam: {
 		id: 'wolnir_slam',
 		name: '霸王延遲重砸',
 		hitOffsetsMs: [1050, 2350],
-		dmgPerHit: 24,
+		dmgPerHit: 28,
 		appliesDebuff: true,
 	},
 	void_barrage: {
 		id: 'void_barrage',
 		name: '虛空三連擊',
 		hitOffsetsMs: [850, 1550, 2250],
-		dmgPerHit: 14,
+		dmgPerHit: 16,
 	},
 	shield_ritual: {
 		id: 'shield_ritual',
 		name: '岩甲護盾衝擊',
-		hitOffsetsMs: [1100],
-		dmgPerHit: 15,
+		hitOffsetsMs: [1050, 1900],
+		dmgPerHit: 14,
 		grantsShield: true,
 	},
 }
@@ -106,7 +133,7 @@ export const BOSS_CARDS: Record<BossCardId, BossCardMeta> = {
 		pullPerHit: 0.75,
 		cost: 0,
 		color: '#4fc08d',
-		desc: '3格高命中快攻，配完美QTE超穩',
+		desc: '普攻：免費、回1專注，可先移動一格',
 	},
 	power: {
 		id: 'power',
@@ -114,10 +141,10 @@ export const BOSS_CARDS: Record<BossCardId, BossCardMeta> = {
 		emoji: '💥',
 		slots: 4,
 		accuracy: 0.65,
-		pullPerHit: 1.05,
-		cost: 0,
+		pullPerHit: 1.7,
+		cost: 2,
 		color: '#ff6b57',
-		desc: '4格高爆發重擊，配專注與QTE極痛',
+		desc: '物攻：傷害最高，不能移動',
 	},
 	smash: {
 		id: 'smash',
@@ -125,10 +152,10 @@ export const BOSS_CARDS: Record<BossCardId, BossCardMeta> = {
 		emoji: '🔨',
 		slots: 3,
 		accuracy: 0.75,
-		pullPerHit: 0.85,
-		cost: 0,
+		pullPerHit: 1.2,
+		cost: 2,
 		color: '#ffd166',
-		desc: '≥2中擊碎Boss護盾並造成1.5×傷害',
+		desc: '物攻：≥2中碎盾且傷害1.5倍，不能移動',
 	},
 	guard: {
 		id: 'guard',
@@ -137,9 +164,9 @@ export const BOSS_CARDS: Record<BossCardId, BossCardMeta> = {
 		slots: 3,
 		accuracy: 0.75,
 		pullPerHit: 0.35,
-		cost: 0,
+		cost: 1,
 		color: '#5aa9e6',
-		desc: '≥2中大幅放寬格擋判定且減傷50%',
+		desc: '技能：≥2中放寬格擋、全隊減傷50%',
 	},
 	rally: {
 		id: 'rally',
@@ -150,17 +177,11 @@ export const BOSS_CARDS: Record<BossCardId, BossCardMeta> = {
 		pullPerHit: 0.8,
 		cost: 1,
 		color: '#ff922b',
-		desc: '≥3中回血+15、全員+1AP並增傷2回',
+		desc: '技能：≥3中全隊回血15、+1專注、增傷2回合',
 	},
 }
 
-export const BOSS_CARD_LIST: readonly BossCardId[] = [
-	'steady',
-	'power',
-	'smash',
-	'guard',
-	'rally',
-]
+export const BOSS_CARD_LIST: readonly BossCardId[] = ['steady', 'power', 'smash', 'guard', 'rally']
 
 export interface BossPlayerState {
 	uid: string
@@ -172,6 +193,32 @@ export interface BossPlayerState {
 	totalSlots: number
 	perfectTurns: number
 	totalParries: number
+	lane: BossLane
+	/** 連續幾回合沒換站位：越久越容易被盯上 */
+	stay: number
+	hp: number
+	maxHp: number
+	downed: boolean
+}
+
+export interface BossTerrain {
+	id: BossTerrainId
+	/** spent：用掉或熄滅，仍可站；collapsed：坍塌，不能再站 */
+	state: 'intact' | 'spent' | 'collapsed'
+	hits: number
+}
+
+/** 某位玩家這回合要面對的攻擊 */
+export interface BossPendingHits {
+	hits: number[]
+	dmg: number
+	covered: boolean
+	aftershock: boolean
+}
+
+export interface BossDefenseInput {
+	at: number
+	mode: BossDefenseMode
 }
 
 export interface BossState {
@@ -185,7 +232,7 @@ export interface BossState {
 }
 
 export interface BossPlayerRoll {
-	card: BossCardId
+	card: BossActId
 	focusSpent: number
 	slots: BossSlotOutcome[]
 	hits: number
@@ -205,6 +252,11 @@ export interface BossActionRecord {
 	guarded: boolean
 	shieldBroken: boolean
 	rallied: boolean
+	/** 普攻前的換位（沒換則兩者相同） */
+	fromLane: BossLane
+	lane: BossLane
+	/** 救起的隊友 */
+	target?: string
 	at: number
 }
 
@@ -218,6 +270,11 @@ export interface BossDefenseRecord {
 	damageTaken: number
 	counterTriggered: boolean
 	counterDamage: number
+	lane: BossLane
+	/** 這一擊讓站位坍塌 */
+	collapsed: boolean
+	/** 各人實際受到的傷害 */
+	damageBy: Record<string, number>
 	at: number
 }
 
@@ -229,14 +286,16 @@ export interface BossDefenseSubmission {
 }
 
 export interface BossSubmitInput {
-	kind?: 'attack' | 'defend' | string
+	kind?: 'attack' | 'topple' | 'rescue' | 'defend' | string
 	card?: string
 	focus?: number
 	qte?: string
-	parries?: number
-	dodges?: number
-	hitsTaken?: number
-	fullParry?: boolean
+	/** 普攻前要移動到的站位 */
+	move?: number
+	/** 要救起的隊友 */
+	target?: string
+	/** 防守按鍵紀錄：相對於霸王出手起算的毫秒 */
+	inputs?: unknown
 }
 
 export interface BossRoomState {
@@ -253,6 +312,15 @@ export interface BossRoomState {
 	defendedUids: string[]
 	pendingDefenses: Record<string, BossDefenseSubmission>
 	bossPattern: BossAttackPattern | null
+	terrain: BossTerrain[]
+	/** 預告：這回合可能被打的站位（霸王卡住時為空） */
+	candidates: BossLane[]
+	/** 實際目標：全員行動後才抽出 */
+	strikeLane: BossLane | null
+	/** 霸王還要卡住幾次行動 */
+	stuckTurns: number
+	pendingHits: Record<string, BossPendingHits>
+	/** 全隊血量合計（由每人血量推算） */
 	partyHp: number
 	partyMaxHp: number
 	partyGuardTurns: number
@@ -313,6 +381,191 @@ export function pickBossPattern(intent: BossIntent, attackCount: number): BossAt
 	return attackCount % 2 === 0 ? BOSS_PATTERNS.abyss_slash : BOSS_PATTERNS.void_barrage
 }
 
+// ── 快慢刀 ─────────────────────────────────────────────
+
+/** 同一招的三種出刀節奏 */
+export function tempoHits(base: readonly number[], tempo: BossTempo): number[] {
+	if (tempo === 'even') return [...base]
+	const out = [tempo === 'quick' ? base[0] - 100 : base[0]]
+	for (let i = 1; i < base.length; i++) {
+		const gap = base[i] - base[i - 1]
+		const last = i === base.length - 1
+		const next = tempo === 'quick' ? gap * 0.5 : last ? gap * 1.6 : gap
+		out.push(Math.round(out[i - 1] + Math.max(BOSS_MIN_GAP_MS, next)))
+	}
+	const over = out[out.length - 1] - BOSS_MAX_COMBO_MS
+	if (over > 0) out[out.length - 1] -= over
+	return out
+}
+
+// ── 防守判定（客戶端 BossCine.judge 是同一份邏輯，改一邊要改兩邊）──
+
+export const BOSS_PARRY_MS = 145
+export const BOSS_DODGE_MS = 245
+export const BOSS_LATE_MS = 165
+export const BOSS_EARLY_FAIL_MS = 380
+export const BOSS_INPUT_COOLDOWN_MS = 260
+export const BOSS_GUARD_BONUS_MS = 45
+
+/** 依按鍵時間判定每一段。until：目前時刻，還沒過期的段回傳 null */
+export function judgeDefense(
+	hits: readonly number[],
+	inputs: readonly BossDefenseInput[],
+	bonus = 0,
+	until = Infinity,
+): { results: Array<BossHitResult | null>; leads: number[] } {
+	const results: Array<BossHitResult | null> = hits.map(() => null)
+	const leads = hits.map(() => 0)
+	const parryWin = BOSS_PARRY_MS + bonus
+	const dodgeWin = BOSS_DODGE_MS + bonus
+	// 晚按的上限：過了就算打中（閃避只放寬提早的一側）
+	const late = Math.max(BOSS_LATE_MS, parryWin)
+	const expire = (at: number) => {
+		for (let i = 0; i < hits.length; i++) {
+			if (results[i] === null && at - hits[i] > late) {
+				results[i] = 'hit'
+				leads[i] = -late
+			}
+		}
+	}
+	let lastAt = -Infinity
+	for (const input of inputs) {
+		if (input.at > until) break
+		if (input.at - lastAt < BOSS_INPUT_COOLDOWN_MS) continue
+		lastAt = input.at
+		expire(input.at)
+		let best = -1
+		let diff = Infinity
+		for (let i = 0; i < hits.length; i++) {
+			const d = Math.abs(input.at - hits[i])
+			if (results[i] === null && d < diff) {
+				diff = d
+				best = i
+			}
+		}
+		if (best < 0) continue
+		let result: BossHitResult | null = null
+		if (input.mode === 'parry' && diff <= parryWin) result = 'parry'
+		else if (input.mode === 'dodge' && diff <= dodgeWin) result = 'dodge'
+		else if (diff <= BOSS_EARLY_FAIL_MS) result = 'hit'
+		if (result) {
+			results[best] = result
+			leads[best] = hits[best] - input.at
+		}
+	}
+	expire(until)
+	return { results, leads }
+}
+
+/** 前端回報不可信：格式不對、時間倒退或超出範圍就整筆作廢 */
+function cleanInputs(raw: unknown, lastHit: number): BossDefenseInput[] {
+	if (!Array.isArray(raw) || raw.length > 40) return []
+	const out: BossDefenseInput[] = []
+	let prev = 0
+	for (const item of raw) {
+		const at = (item as BossDefenseInput | null)?.at
+		const mode = (item as BossDefenseInput | null)?.mode
+		if (typeof at !== 'number' || !Number.isFinite(at) || at < prev || at > lastHit + 1000)
+			return []
+		if (mode !== 'parry' && mode !== 'dodge') return []
+		out.push({ at, mode })
+		prev = at
+	}
+	return out
+}
+
+// ── 站位與地形 ──────────────────────────────────────────
+
+export function openLanes(room: BossRoomState): BossLane[] {
+	return BOSS_LANES.filter((l) => room.terrain[l].state !== 'collapsed')
+}
+
+/** 相鄰且沒坍塌才能走；中間坍塌時左右可直接互跳 */
+export function canMoveTo(room: BossRoomState, from: BossLane, to: unknown): to is BossLane {
+	const open = openLanes(room)
+	const a = open.indexOf(from)
+	const b = open.indexOf(to as BossLane)
+	return a >= 0 && b >= 0 && Math.abs(a - b) === 1
+}
+
+/** 還站著的成員：出招、防守、逾時與勝負都只看他們 */
+export function activeSeats(room: BossRoomState): string[] {
+	return room.seatOrder.filter((u) => room.players[u] && !room.players[u].downed)
+}
+
+function roll(room: BossRoomState, salt: number, idx = 0): number {
+	return rollBossSlot(room.seed, room.turnNo, 40 + salt, idx)
+}
+
+function laneStay(room: BossRoomState, lane: BossLane): number {
+	let best = 0
+	for (const u of activeSeats(room)) {
+		if (room.players[u].lane === lane) best = Math.max(best, Math.min(2, room.players[u].stay))
+	}
+	return best
+}
+
+function shuffledTerrain(room: BossRoomState): BossTerrain[] {
+	const ids: BossTerrainId[] = ['pillar', 'bridge', 'rune']
+	for (let i = ids.length - 1; i > 0; i--) {
+		const j = Math.floor(rollBossSlot(room.seed, 0, 90, i) * (i + 1))
+		;[ids[i], ids[j]] = [ids[j], ids[i]]
+	}
+	return ids.map((id) => ({ id, state: 'intact', hits: 0 }))
+}
+
+/** 預告兩個候選站位；待得久與亮著的符文陣更容易入選 */
+function pickCandidates(room: BossRoomState): BossLane[] {
+	if (room.stuckTurns > 0) return []
+	const pool = openLanes(room)
+	while (pool.length > 2) {
+		// 抽掉一個：權重越高越不容易被抽掉
+		const weights = pool.map((l) => {
+			const t = room.terrain[l]
+			const rune = t.id === 'rune' && t.state === 'intact' ? 0.5 : 0
+			return 1 / (1 + rune + laneStay(room, l) * 0.5)
+		})
+		let v = roll(room, 1) * weights.reduce((a, b) => a + b, 0)
+		let drop = 0
+		while (drop < pool.length - 1 && v >= weights[drop]) {
+			v -= weights[drop]
+			drop += 1
+		}
+		pool.splice(drop, 1)
+	}
+	return pool
+}
+
+/** 兩個候選各半，待得越久越容易被選中（最高 70%） */
+function pickStrikeLane(room: BossRoomState): BossLane {
+	const [a, b] = room.candidates
+	if (a === undefined) return openLanes(room)[0]
+	if (b === undefined) return a
+	const pa = 0.5 + 0.1 * (laneStay(room, a) - laneStay(room, b))
+	return roll(room, 2) < pa ? a : b
+}
+
+function syncPartyHp(room: BossRoomState): void {
+	const all = room.seatOrder.map((u) => room.players[u]).filter(Boolean)
+	room.partyHp = all.reduce((n, p) => n + p.hp, 0)
+	room.partyMaxHp = Math.max(
+		1,
+		all.reduce((n, p) => n + p.maxHp, 0),
+	)
+}
+
+function hurt(p: BossPlayerState, dmg: number): void {
+	p.hp = Math.max(0, p.hp - dmg)
+	if (p.hp <= 0) p.downed = true
+}
+
+/** 對外狀態：不含亂數種子，否則前端可推算命中與下一個目標 */
+export function publicBossView(room: BossRoomState): Omit<BossRoomState, 'seed'> {
+	const view: Partial<BossRoomState> = { ...room }
+	delete view.seed
+	return view as Omit<BossRoomState, 'seed'>
+}
+
 function freshBossPlayer(uid: string, name: string): BossPlayerState {
 	return {
 		uid,
@@ -324,6 +577,11 @@ function freshBossPlayer(uid: string, name: string): BossPlayerState {
 		totalSlots: 0,
 		perfectTurns: 0,
 		totalParries: 0,
+		lane: 1,
+		stay: 0,
+		hp: BOSS_PARTY_MAX_HP,
+		maxHp: BOSS_PARTY_MAX_HP,
+		downed: false,
 	}
 }
 
@@ -337,6 +595,10 @@ function freshBoss(): BossState {
 		attackCount: 0,
 		lastSlamAttack: 0,
 	}
+}
+
+function defaultTerrain(): BossTerrain[] {
+	return (['pillar', 'bridge', 'rune'] as const).map((id) => ({ id, state: 'intact', hits: 0 }))
 }
 
 export function newBossRoom(): BossRoomState {
@@ -354,6 +616,11 @@ export function newBossRoom(): BossRoomState {
 		defendedUids: [],
 		pendingDefenses: {},
 		bossPattern: null,
+		terrain: defaultTerrain(),
+		candidates: [],
+		strikeLane: null,
+		stuckTurns: 0,
+		pendingHits: {},
 		partyHp: BOSS_PARTY_MAX_HP,
 		partyMaxHp: BOSS_PARTY_MAX_HP,
 		partyGuardTurns: 0,
@@ -388,6 +655,7 @@ export function leaveBossRoom(room: BossRoomState, uid: string, now = Date.now()
 	room.actedUids = room.actedUids.filter((u) => u !== uid)
 	room.defendedUids = room.defendedUids.filter((u) => u !== uid)
 	delete room.pendingDefenses[uid]
+	delete room.pendingHits[uid]
 	if (room.hostUid === uid) room.hostUid = room.seatOrder[0] ?? null
 	if (room.status === 'playing' && room.seatOrder.length < BOSS_MIN_PLAYERS) {
 		room.status = 'finished'
@@ -398,11 +666,9 @@ export function leaveBossRoom(room: BossRoomState, uid: string, now = Date.now()
 	}
 	// 全隊只差離場者時，由這裡推進回合（否則單人剩餘時沒有逾時保護，會永遠卡住）
 	if (room.status !== 'playing') return
-	if (room.phase === 'player_turn') {
-		if (room.seatOrder.every((u) => room.actedUids.includes(u))) enterBossTurn(room, now)
-	} else if (room.seatOrder.every((u) => room.defendedUids.includes(u))) {
-		resolveBossDefensePhase(room, now)
-	}
+	syncPartyHp(room)
+	if (checkWipe(room)) return
+	advanceIfReady(room, now)
 }
 
 export function startBossMatch(
@@ -415,7 +681,8 @@ export function startBossMatch(
 	if (room.seatOrder.length < BOSS_MIN_PLAYERS || room.seatOrder.length > BOSS_MAX_PLAYERS)
 		return false
 	room.status = 'playing'
-	room.seed = (now & 0x7fffffff) || 1
+	// 不可由開局時間推回，否則前端能算出命中與目標站位
+	room.seed = randomInt(1, 0x7fffffff)
 	room.winner = null
 	room.boss = freshBoss()
 	const scaledHp = bossMaxHpForParty(room.seatOrder.length)
@@ -428,8 +695,9 @@ export function startBossMatch(
 	room.defendedUids = []
 	room.pendingDefenses = {}
 	room.bossPattern = null
-	room.partyHp = BOSS_PARTY_MAX_HP
-	room.partyMaxHp = BOSS_PARTY_MAX_HP
+	room.strikeLane = null
+	room.stuckTurns = 0
+	room.pendingHits = {}
 	room.partyGuardTurns = 0
 	room.partyBuffTurns = 0
 	room.actionSeq = 0
@@ -440,7 +708,47 @@ export function startBossMatch(
 		room.players[uid] = freshBossPlayer(uid, room.players[uid].name)
 	}
 	if (!room.hostUid) room.hostUid = starter.uid
+	room.terrain = shuffledTerrain(room)
+	room.candidates = pickCandidates(room)
+	syncPartyHp(room)
 	return true
+}
+
+function checkWipe(room: BossRoomState): boolean {
+	if (activeSeats(room).length > 0) return false
+	room.status = 'finished'
+	room.winner = 'boss'
+	room.bossPattern = null
+	return true
+}
+
+/** 站著的人都行動（或都防守）完就推進 */
+function advanceIfReady(room: BossRoomState, now: number): boolean {
+	if (room.status !== 'playing') return false
+	const done = room.phase === 'player_turn' ? room.actedUids : room.defendedUids
+	if (!activeSeats(room).every((u) => done.includes(u))) return false
+	if (room.phase === 'boss_turn') resolveBossDefensePhase(room, now)
+	else if (room.stuckTurns > 0) {
+		// 霸王卡在斷橋裡：這次行動直接跳過
+		room.stuckTurns -= 1
+		startNextPlayerTurn(room, now)
+	} else enterBossTurn(room, now)
+	return true
+}
+
+function startNextPlayerTurn(room: BossRoomState, now: number): void {
+	room.turnNo += 1
+	if (room.partyGuardTurns > 0) room.partyGuardTurns -= 1
+	if (room.partyBuffTurns > 0) room.partyBuffTurns -= 1
+	room.phase = 'player_turn'
+	room.phaseStartedAt = now
+	room.actedUids = []
+	room.defendedUids = []
+	room.pendingDefenses = {}
+	room.pendingHits = {}
+	room.bossPattern = null
+	room.strikeLane = null
+	room.candidates = pickCandidates(room)
 }
 
 function enterBossTurn(room: BossRoomState, now: number): void {
@@ -448,66 +756,106 @@ function enterBossTurn(room: BossRoomState, now: number): void {
 	room.phaseStartedAt = now
 	room.defendedUids = []
 	room.pendingDefenses = {}
-	room.bossPattern = pickBossPattern(room.boss.nextIntent, room.boss.attackCount)
+	const base = pickBossPattern(room.boss.nextIntent, room.boss.attackCount)
+	const v = roll(room, 3)
+	const quick = room.boss.raged ? 0.5 : 0.34
+	const tempo: BossTempo = v < quick ? 'quick' : v < quick + 0.33 ? 'late' : 'even'
+	const hits = tempoHits(base.hitOffsetsMs, tempo)
+	const n = hits.length
+	const feint = tempo === 'late' && n > 1 && roll(room, 4) < 0.5
+	room.bossPattern = {
+		...base,
+		hitOffsetsMs: hits,
+		tempo,
+		feintAtMs: feint ? Math.round((hits[n - 2] + hits[n - 1]) / 2) - 60 : null,
+	}
+	const lane = pickStrikeLane(room)
+	room.strikeLane = lane
+	const t = room.terrain[lane]
+	const covered = t.id === 'pillar' && t.state === 'intact'
+	room.pendingHits = {}
+	for (const uid of activeSeats(room)) {
+		const inLane = room.players[uid].lane === lane
+		room.pendingHits[uid] = inLane
+			? { hits: covered ? hits.slice(1) : hits, dmg: base.dmgPerHit, covered, aftershock: false }
+			: {
+					hits: hits.slice(-1),
+					dmg: base.dmgPerHit * BOSS_AFTERSHOCK_SCALE,
+					covered: false,
+					aftershock: true,
+				}
+	}
 }
 
 function resolveBossDefensePhase(room: BossRoomState, now: number): void {
 	const pat = room.bossPattern || BOSS_PATTERNS.abyss_slash
-	const nPlayers = Math.max(1, room.seatOrder.length)
+	const lane = room.strikeLane ?? 1
+	const seats = activeSeats(room)
+	const guardScale = room.partyGuardTurns > 0 ? 0.5 : 1.0
+	const soloScale = room.seatOrder.length <= 1 ? 0.85 : 1.0
+	const damageBy: Record<string, number> = {}
 	let totalParries = 0
 	let totalDodges = 0
 	let totalHitsTaken = 0
+	let damageTaken = 0
 	let anyFullParry = false
 
-	for (const uid of room.seatOrder) {
+	for (const uid of seats) {
+		const pend = room.pendingHits[uid]
+		if (!pend) continue
 		const sub = room.pendingDefenses[uid] || {
 			parries: 0,
 			dodges: 0,
-			hitsTaken: pat.hitOffsetsMs.length,
+			hitsTaken: pend.hits.length,
 			fullParry: false,
 		}
 		totalParries += sub.parries
 		totalDodges += sub.dodges
 		totalHitsTaken += sub.hitsTaken
 		if (sub.fullParry) anyFullParry = true
+		const dmg = Math.round(sub.hitsTaken * pend.dmg * guardScale * soloScale)
+		damageBy[uid] = dmg
+		damageTaken += dmg
+		hurt(room.players[uid], dmg)
+		if (pat.appliesDebuff && dmg > 0 && !pend.aftershock) room.players[uid].debuffTurns = 1
 	}
 
-	const avgHitsTaken = Math.round(totalHitsTaken / nPlayers)
-	const guardScale = room.partyGuardTurns > 0 ? 0.5 : 1.0
-	const soloScale = nPlayers <= 1 ? 0.85 : 1.0
-	const damageTaken = Math.round(avgHitsTaken * pat.dmgPerHit * guardScale * soloScale)
-	room.partyHp = Math.max(0, room.partyHp - damageTaken)
-
-	if (pat.grantsShield) {
-		room.boss.shieldActive = true
-	}
-	if (pat.appliesDebuff && damageTaken > 0) {
-		for (const uid of room.seatOrder) {
-			const sub = room.pendingDefenses[uid]
-			if (!sub || sub.hitsTaken > 0) {
-				if (room.players[uid]) room.players[uid].debuffTurns = 1
+	// 霸王這一擊也會破壞地形
+	const t = room.terrain[lane]
+	let collapsed = false
+	if (t.state === 'intact') {
+		t.hits += 1
+		if (t.id === 'pillar') t.state = 'spent'
+		else if (t.id === 'rune' && t.hits >= BOSS_RUNE_HITS) t.state = 'spent'
+		else if (t.id === 'bridge' && pat.id === 'wolnir_slam') {
+			t.state = 'collapsed'
+			collapsed = true
+			room.stuckTurns = 1
+			const open = openLanes(room)
+			for (const uid of room.seatOrder) {
+				const p = room.players[uid]
+				if (!p || p.lane !== lane) continue
+				p.lane = open.reduce((a, b) => (Math.abs(b - lane) < Math.abs(a - lane) ? b : a))
+				p.stay = 0
+				if (p.downed) continue
+				hurt(p, BOSS_FALL_DMG)
+				damageBy[uid] = (damageBy[uid] ?? 0) + BOSS_FALL_DMG
+				damageTaken += BOSS_FALL_DMG
 			}
 		}
 	}
 
+	if (pat.grantsShield) room.boss.shieldActive = true
 	let counterDamage = 0
 	if (anyFullParry) {
 		counterDamage = BOSS_COUNTER_DMG
 		room.boss.shieldActive = false
-		room.boss.hp = Math.max(0, room.boss.hp - counterDamage)
-		for (const uid of room.seatOrder) {
-			if (room.players[uid]) {
-				room.players[uid].focus = Math.min(room.players[uid].maxFocus, room.players[uid].focus + 1)
-			}
-		}
-		if (!room.boss.raged && room.boss.hp > 0 && room.boss.hp <= room.boss.maxHp * BOSS_RAGE_THRESHOLD) {
-			room.boss.raged = true
-		}
+		damageBoss(room, counterDamage)
+		for (const uid of activeSeats(room)) gainFocus(room.players[uid], 1)
 	}
 
 	room.boss.attackCount += 1
 	if (room.boss.nextIntent === 'slam') room.boss.lastSlamAttack = room.boss.attackCount
-
 	room.defenseSeq += 1
 	room.lastDefense = {
 		seq: room.defenseSeq,
@@ -519,8 +867,12 @@ function resolveBossDefensePhase(room: BossRoomState, now: number): void {
 		damageTaken,
 		counterTriggered: anyFullParry,
 		counterDamage,
+		lane,
+		collapsed,
+		damageBy,
 		at: now,
 	}
+	syncPartyHp(room)
 
 	if (room.boss.hp <= 0) {
 		room.status = 'finished'
@@ -528,24 +880,19 @@ function resolveBossDefensePhase(room: BossRoomState, now: number): void {
 		room.bossPattern = null
 		return
 	}
-	if (room.partyHp <= 0) {
-		room.status = 'finished'
-		room.winner = 'boss'
-		room.bossPattern = null
-		return
-	}
-
-	// 進入下一回合我方策略期
-	room.turnNo += 1
-	if (room.partyGuardTurns > 0) room.partyGuardTurns -= 1
-	if (room.partyBuffTurns > 0) room.partyBuffTurns -= 1
+	if (checkWipe(room)) return
 	room.boss.nextIntent = computeNextBossIntent(room.boss, room.boss.attackCount + 1)
-	room.phase = 'player_turn'
-	room.phaseStartedAt = now
-	room.actedUids = []
-	room.defendedUids = []
-	room.pendingDefenses = {}
-	room.bossPattern = null
+	startNextPlayerTurn(room, now)
+}
+
+function gainFocus(p: BossPlayerState, n: number): void {
+	p.focus = Math.min(p.maxFocus, p.focus + n)
+}
+
+function damageBoss(room: BossRoomState, dmg: number): void {
+	const b = room.boss
+	b.hp = Math.max(0, b.hp - dmg)
+	if (b.hp > 0 && b.hp <= b.maxHp * BOSS_RAGE_THRESHOLD) b.raged = true
 }
 
 export interface BossSubmitResult {
@@ -554,16 +901,125 @@ export interface BossSubmitResult {
 	winner: 'village' | 'boss' | null
 }
 
-function executePlayerAttack(
+const REJECTED = (room: BossRoomState): BossSubmitResult => ({
+	resolved: false,
+	accepted: false,
+	winner: room.winner,
+})
+
+function canAct(room: BossRoomState, uid: string): boolean {
+	const p = room.players[uid]
+	return !!p && !p.downed && room.phase === 'player_turn' && !room.actedUids.includes(uid)
+}
+
+/** 記錄行動、檢查勝負、推進回合 */
+function commitAction(
+	room: BossRoomState,
+	uid: string,
+	act: Omit<BossActionRecord, 'seq' | 'uid' | 'name' | 'lane' | 'at'>,
+	now: number,
+): BossSubmitResult {
+	const p = room.players[uid]
+	room.actionSeq += 1
+	room.actedUids.push(uid)
+	room.lastAction = { ...act, seq: room.actionSeq, uid, name: p.name, lane: p.lane, at: now }
+	syncPartyHp(room)
+	if (room.boss.hp <= 0) {
+		room.status = 'finished'
+		room.winner = 'village'
+	} else advanceIfReady(room, now)
+	return { resolved: true, accepted: true, winner: room.winner }
+}
+
+function plainRoll(card: BossActId, qte: BossQteGrade, focusAfter: number): BossPlayerRoll {
+	return {
+		card,
+		focusSpent: 0,
+		slots: [],
+		hits: 0,
+		perfect: false,
+		qte,
+		force: 0,
+		accuracy: 1,
+		focusAfter,
+	}
+}
+
+/** 推倒所在站位的石柱砸向霸王：掩護就此消失 */
+function executeTopple(
 	room: BossRoomState,
 	uid: string,
 	input: BossSubmitInput,
 	now: number,
 ): BossSubmitResult {
 	const p = room.players[uid]
-	if (!p || room.phase !== 'player_turn' || room.actedUids.includes(uid)) {
-		return { resolved: false, accepted: false, winner: room.winner }
-	}
+	if (!canAct(room, uid) || p.focus < BOSS_TOPPLE_COST) return REJECTED(room)
+	const t = room.terrain[p.lane]
+	if (t.id !== 'pillar' || t.state !== 'intact') return REJECTED(room)
+	const qte = normalizeQte(input.qte)
+	p.focus -= BOSS_TOPPLE_COST
+	p.stay += 1
+	t.state = 'spent'
+	const shieldBroken = room.boss.shieldActive
+	room.boss.shieldActive = false
+	const damage = Math.round(BOSS_TOPPLE_DMG * BOSS_QTE_MULT[qte])
+	damageBoss(room, damage)
+	if (qte === 'perfect') gainFocus(p, 1)
+	return commitAction(
+		room,
+		uid,
+		{
+			roll: plainRoll('topple', qte, p.focus),
+			damage,
+			guarded: false,
+			shieldBroken,
+			rallied: false,
+			fromLane: p.lane,
+		},
+		now,
+	)
+}
+
+/** 花一回合救起倒地的隊友 */
+function executeRescue(
+	room: BossRoomState,
+	uid: string,
+	input: BossSubmitInput,
+	now: number,
+): BossSubmitResult {
+	const mate = typeof input.target === 'string' ? room.players[input.target] : undefined
+	if (!canAct(room, uid) || !mate || !mate.downed) return REJECTED(room)
+	const p = room.players[uid]
+	mate.downed = false
+	mate.hp = Math.round(mate.maxHp * BOSS_RESCUE_RATIO)
+	mate.stay = 0
+	// 剛被救起的人這回合不行動
+	if (!room.actedUids.includes(mate.uid)) room.actedUids.push(mate.uid)
+	p.stay += 1
+	return commitAction(
+		room,
+		uid,
+		{
+			roll: plainRoll('rescue', 'good', p.focus),
+			damage: 0,
+			guarded: false,
+			shieldBroken: false,
+			rallied: false,
+			fromLane: p.lane,
+			target: mate.uid,
+		},
+		now,
+	)
+}
+
+function executePlayerAttack(
+	room: BossRoomState,
+	uid: string,
+	input: BossSubmitInput,
+	now: number,
+): BossSubmitResult {
+	if (!canAct(room, uid)) return REJECTED(room)
+	const p = room.players[uid]
 
 	const seatIdx = Math.max(0, room.seatOrder.indexOf(uid))
 	let cardId: BossCardId = isBossCard(input.card) ? input.card : 'steady'
@@ -573,6 +1029,13 @@ function executePlayerAttack(
 		meta = BOSS_CARDS.steady
 	}
 	p.focus -= meta.cost
+
+	// 只有普攻能先移動；不合法的站位視為原地
+	const fromLane = p.lane
+	if (cardId === 'steady' && canMoveTo(room, p.lane, input.move)) {
+		p.lane = input.move as BossLane
+		p.stay = 0
+	} else p.stay += 1
 
 	const reqFocus = Math.max(0, Math.floor(Number(input.focus) || 0))
 	const focusSpent = clamp(reqFocus, 0, Math.min(p.focus, meta.slots))
@@ -625,62 +1088,52 @@ function executePlayerAttack(
 	}
 	if (cardId === 'rally' && hits >= 3) {
 		rallied = true
-		room.partyHp = Math.min(room.partyMaxHp, room.partyHp + BOSS_RALLY_HEAL)
 		room.partyBuffTurns = 2
-		for (const u of room.seatOrder) {
-			if (room.players[u]) {
-				room.players[u].focus = Math.min(room.players[u].maxFocus, room.players[u].focus + 1)
-			}
+		for (const u of activeSeats(room)) {
+			const m = room.players[u]
+			m.hp = Math.min(m.maxHp, m.hp + BOSS_RALLY_HEAL)
+			gainFocus(m, 1)
 		}
+	}
+	const terrain = room.terrain[p.lane]
+	if (
+		(cardId === 'power' || cardId === 'smash') &&
+		terrain.id === 'rune' &&
+		terrain.state === 'intact'
+	) {
+		force *= BOSS_RUNE_MULT
 	}
 
 	const buffMult = room.partyBuffTurns > 0 ? BOSS_RALLY_MULT : 1
 	const resist = room.boss.shieldActive ? BOSS_SHIELD_RESIST : 1
 	const damage = Math.round(force * buffMult * BOSS_DMG_SCALE * resist)
-	room.boss.hp = Math.max(0, room.boss.hp - damage)
-	if (!room.boss.raged && room.boss.hp > 0 && room.boss.hp <= room.boss.maxHp * BOSS_RAGE_THRESHOLD) {
-		room.boss.raged = true
-	}
+	damageBoss(room, damage)
 
-	// QTE Perfect 額外 +1 AP
-	const regen = 1 + (perfect && meta.slots >= 3 ? 1 : 0) + (qte === 'perfect' ? 1 : 0)
-	p.focus = Math.min(p.maxFocus, p.focus + regen)
-
-	room.actionSeq = nextSeq
-	room.actedUids.push(uid)
-	room.lastAction = {
-		seq: nextSeq,
+	// 普攻回 1 專注；完美 QTE 再回 1
+	gainFocus(p, (cardId === 'steady' ? 1 : 0) + (qte === 'perfect' ? 1 : 0))
+	return commitAction(
+		room,
 		uid,
-		name: p.name,
-		roll: {
-			card: cardId,
-			focusSpent,
-			slots,
-			hits,
-			perfect,
-			qte,
-			force,
-			accuracy,
-			focusAfter: p.focus,
+		{
+			roll: {
+				card: cardId,
+				focusSpent,
+				slots,
+				hits,
+				perfect,
+				qte,
+				force,
+				accuracy,
+				focusAfter: p.focus,
+			},
+			damage,
+			guarded,
+			shieldBroken,
+			rallied,
+			fromLane,
 		},
-		damage,
-		guarded,
-		shieldBroken,
-		rallied,
-		at: now,
-	}
-
-	if (room.boss.hp <= 0) {
-		room.status = 'finished'
-		room.winner = 'village'
-		return { resolved: true, accepted: true, winner: room.winner }
-	}
-
-	const allActed = room.seatOrder.every((u) => room.actedUids.includes(u))
-	if (allActed) {
-		enterBossTurn(room, now)
-	}
-	return { resolved: true, accepted: true, winner: room.winner }
+		now,
+	)
 }
 
 function executePlayerDefense(
@@ -690,27 +1143,28 @@ function executePlayerDefense(
 	now: number,
 ): BossSubmitResult {
 	const p = room.players[uid]
-	if (!p || room.phase !== 'boss_turn' || !room.bossPattern || room.defendedUids.includes(uid)) {
-		return { resolved: false, accepted: false, winner: room.winner }
+	const pend = room.pendingHits[uid]
+	if (!p || p.downed || !pend || room.phase !== 'boss_turn' || room.defendedUids.includes(uid)) {
+		return REJECTED(room)
 	}
-	const hitCount = room.bossPattern.hitOffsetsMs.length
-	const parries = clamp(Math.floor(Number(input.parries) || 0), 0, hitCount)
-	const dodges = clamp(Math.floor(Number(input.dodges) || 0), 0, hitCount - parries)
-	const hitsTaken = clamp(Math.floor(Number(input.hitsTaken) || 0), 0, hitCount - parries - dodges)
-	const fullParry = Boolean(input.fullParry) && parries === hitCount
+	const lastHit = pend.hits[pend.hits.length - 1]
+	// 連擊還沒打完就回報：照單收下，但一律算全中（拒收會讓前端卡到逾時）
+	const tooEarly = now - room.phaseStartedAt < lastHit - 250
+	const inputs = tooEarly ? [] : cleanInputs(input.inputs, lastHit)
+	const bonus = room.partyGuardTurns > 0 ? BOSS_GUARD_BONUS_MS : 0
+	const { results } = judgeDefense(pend.hits, inputs, bonus)
+	const parries = results.filter((x) => x === 'parry').length
+	const dodges = results.filter((x) => x === 'dodge').length
+	const hitsTaken = pend.hits.length - parries - dodges
+	// 反擊只給在目標站位、沒躲在石柱後、每段都格擋的人
+	const fullParry = parries === pend.hits.length && !pend.covered && !pend.aftershock
 
 	p.totalParries += parries
-	if (parries > 0) {
-		p.focus = Math.min(p.maxFocus, p.focus + parries)
-	}
-
+	// 每次防守最多回 1 專注，物攻才不會無限連發
+	gainFocus(p, Math.min(1, parries))
 	room.pendingDefenses[uid] = { parries, dodges, hitsTaken, fullParry }
 	room.defendedUids.push(uid)
-
-	const allDefended = room.seatOrder.every((u) => room.defendedUids.includes(u))
-	if (allDefended) {
-		resolveBossDefensePhase(room, now)
-	}
+	const allDefended = advanceIfReady(room, now)
 	return { resolved: allDefended, accepted: true, winner: room.winner }
 }
 
@@ -727,6 +1181,8 @@ export function submitBossTurn(
 	if (input.kind === 'defend') {
 		return executePlayerDefense(room, uid, input, now)
 	}
+	if (input.kind === 'topple') return executeTopple(room, uid, input, now)
+	if (input.kind === 'rescue') return executeRescue(room, uid, input, now)
 	return executePlayerAttack(room, uid, input, now)
 }
 
@@ -739,7 +1195,7 @@ export function bossTick(room: BossRoomState, now = Date.now()): boolean {
 	if (room.phase === 'player_turn') {
 		if (room.seatOrder.length <= 1) return false
 		if (now - room.phaseStartedAt < BOSS_PLAYER_TIMEOUT_MS) return false
-		for (const uid of room.seatOrder) {
+		for (const uid of activeSeats(room)) {
 			if (!room.actedUids.includes(uid)) {
 				executePlayerAttack(room, uid, { card: 'steady', focus: 0, qte: 'good' }, now)
 				if (room.status !== 'playing' || room.phase !== 'player_turn') break
@@ -749,15 +1205,9 @@ export function bossTick(room: BossRoomState, now = Date.now()): boolean {
 	}
 	if (room.phase === 'boss_turn' && room.bossPattern) {
 		if (now - room.phaseStartedAt < BOSS_DEFENSE_TIMEOUT_MS) return false
-		const hitCount = room.bossPattern.hitOffsetsMs.length
-		for (const uid of room.seatOrder) {
+		for (const uid of activeSeats(room)) {
 			if (!room.defendedUids.includes(uid)) {
-				executePlayerDefense(
-					room,
-					uid,
-					{ parries: 0, dodges: 0, hitsTaken: hitCount, fullParry: false },
-					now,
-				)
+				executePlayerDefense(room, uid, {}, now)
 				if (room.status !== 'playing' || room.phase !== 'boss_turn') break
 			}
 		}
@@ -777,8 +1227,9 @@ export function resetBossToLobby(room: BossRoomState): void {
 	room.defendedUids = []
 	room.pendingDefenses = {}
 	room.bossPattern = null
-	room.partyHp = BOSS_PARTY_MAX_HP
-	room.partyMaxHp = BOSS_PARTY_MAX_HP
+	room.strikeLane = null
+	room.stuckTurns = 0
+	room.pendingHits = {}
 	room.partyGuardTurns = 0
 	room.partyBuffTurns = 0
 	room.actionSeq = 0
@@ -788,6 +1239,9 @@ export function resetBossToLobby(room: BossRoomState): void {
 	for (const uid of room.seatOrder) {
 		room.players[uid] = freshBossPlayer(uid, room.players[uid].name)
 	}
+	room.terrain = defaultTerrain()
+	room.candidates = []
+	syncPartyHp(room)
 }
 
 export function formatBossShare(room: BossRoomState): string {

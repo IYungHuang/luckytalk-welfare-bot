@@ -20,6 +20,22 @@ import { BOSS_CLIENT_JS } from '../../src/cli/h5-boss-client.js'
 const P1 = { uid: 'u1', name: '遠征甲' }
 const P2 = { uid: 'u2', name: '遠征乙' }
 
+/** 對準每一段按格擋／閃避 */
+function defend(
+	room: ReturnType<typeof newBossRoom>,
+	uid: string,
+	mode: 'parry' | 'dodge' | 'none',
+) {
+	const hits = room.pendingHits[uid].hits
+	const inputs = mode === 'none' ? [] : hits.map((at) => ({ at, mode }))
+	return submitBossBeat(room, uid, { kind: 'defend', inputs }, room.phaseStartedAt + 5000)
+}
+/** 讓霸王必定打 u1 所在的站位，且地形不干擾 */
+function plainArena(room: ReturnType<typeof newBossRoom>) {
+	for (const t of room.terrain) t.state = 'spent'
+	room.candidates = [room.players[P1.uid].lane]
+}
+
 describe('tugboss (Expedition 33 Reactive Turn-Based)', () => {
 	it('rotates boss intents: strike -> slam -> shield -> rage', () => {
 		const boss = {
@@ -44,7 +60,12 @@ describe('tugboss (Expedition 33 Reactive Turn-Based)', () => {
 		joinBossRoom(rPerf, P1)
 		startBossMatch(rPerf, P1, 1000)
 		expect(rPerf.phase).toBe('player_turn')
-		const a1 = submitBossBeat(rPerf, P1.uid, { kind: 'attack', card: 'steady', focus: 2, qte: 'perfect' }, 1100)
+		const a1 = submitBossBeat(
+			rPerf,
+			P1.uid,
+			{ kind: 'attack', card: 'steady', focus: 2, qte: 'perfect' },
+			1100,
+		)
 		expect(a1.accepted).toBe(true)
 		expect(rPerf.phase).toBe('boss_turn')
 		expect(rPerf.bossPattern).not.toBeNull()
@@ -62,17 +83,12 @@ describe('tugboss (Expedition 33 Reactive Turn-Based)', () => {
 		joinBossRoom(room, P1)
 		startBossMatch(room, P1, 1000)
 		room.boss.shieldActive = true
+		plainArena(room)
 		submitBossBeat(room, P1.uid, { kind: 'attack', card: 'steady', focus: 0, qte: 'good' }, 1100)
 		expect(room.phase).toBe('boss_turn')
 
 		const hpBefore = room.boss.hp
-		const hitCount = room.bossPattern!.hitOffsetsMs.length
-		const d = submitBossBeat(
-			room,
-			P1.uid,
-			{ kind: 'defend', parries: hitCount, dodges: 0, hitsTaken: 0, fullParry: true },
-			2200,
-		)
+		const d = defend(room, P1.uid, 'parry')
 		expect(d.resolved).toBe(true)
 		expect(room.lastDefense?.counterTriggered).toBe(true)
 		expect(room.lastDefense?.counterDamage).toBe(BOSS_COUNTER_DMG)
@@ -87,17 +103,18 @@ describe('tugboss (Expedition 33 Reactive Turn-Based)', () => {
 		const room = newBossRoom()
 		joinBossRoom(room, P1)
 		startBossMatch(room, P1, 1000)
+		plainArena(room)
 		submitBossBeat(room, P1.uid, { kind: 'attack', card: 'guard', focus: 2, qte: 'good' }, 1100)
 		expect(room.partyGuardTurns).toBe(1)
 
 		const hitCount = room.bossPattern!.hitOffsetsMs.length
-		submitBossBeat(room, P1.uid, { kind: 'defend', parries: 0, dodges: 0, hitsTaken: hitCount, fullParry: false }, 2200)
+		const dmgPerHit = room.bossPattern!.dmgPerHit
+		defend(room, P1.uid, 'none')
 		const guardedDmg = room.lastDefense!.damageTaken
-		expect(guardedDmg).toBeGreaterThan(0)
-		expect(guardedDmg).toBeLessThan(hitCount * room.lastDefense!.totalHitsTaken * 10)
+		expect(guardedDmg).toBe(Math.round(hitCount * dmgPerHit * 0.5 * 0.85))
 
 		// 下回合戰吼回血 + 增傷
-		room.partyHp = 50
+		room.players[P1.uid].hp = 50
 		room.players[P1.uid].focus = 4
 		submitBossBeat(room, P1.uid, { kind: 'attack', card: 'rally', focus: 3, qte: 'good' }, 3000)
 		expect(room.lastAction?.rallied).toBe(true)
@@ -120,7 +137,8 @@ describe('tugboss (Expedition 33 Reactive Turn-Based)', () => {
 		startBossMatch(room, P1, 3000)
 		leaveBossRoom(room, P2.uid)
 		expect(room.status).toBe('playing')
-		room.partyHp = 5
+		room.players[P1.uid].hp = 1
+		plainArena(room)
 		submitBossBeat(room, P1.uid, { kind: 'attack', card: 'steady', focus: 0, qte: 'good' }, 3100)
 		expect(bossTick(room, 3100 + BOSS_DEFENSE_TIMEOUT_MS)).toBe(true)
 		expect(room.status).toBe('finished')
@@ -143,8 +161,9 @@ describe('tugboss (Expedition 33 Reactive Turn-Based)', () => {
 		joinBossRoom(r2, P1)
 		joinBossRoom(r2, P2)
 		startBossMatch(r2, P1, 1000)
-		for (const p of [P1, P2]) submitBossBeat(r2, p.uid, { kind: 'attack', card: 'steady', qte: 'good' }, 1100)
-		submitBossBeat(r2, P1.uid, { kind: 'defend', parries: 0, dodges: 2, hitsTaken: 0 }, 1200)
+		for (const p of [P1, P2])
+			submitBossBeat(r2, p.uid, { kind: 'attack', card: 'steady', qte: 'good' }, 1100)
+		defend(r2, P1.uid, 'dodge')
 		expect(r2.phase).toBe('boss_turn')
 		leaveBossRoom(r2, P2.uid, 1300)
 		expect(r2.phase).toBe('player_turn')

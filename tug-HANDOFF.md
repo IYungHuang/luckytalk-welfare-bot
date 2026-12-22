@@ -10,11 +10,12 @@
 | `src/cloud/tugboss.ts`              | 反應回合制核心：`player_turn` 進攻 QTE（`perfect`/`good`/`miss`）→ `boss_turn` 多段預告攻擊（`abyss_slash` / `wolnir_slam` / `void_barrage` / `shield_ritual`）、即時格擋（`±145ms`）／閃避（`±245ms`）／全段格擋反擊、1~4 人支援 |
 | `src/cli/h5-boss-client.ts`         | Three.js 沃尼爾視角場景：Z 軸玄武岩石橋、暮色靛藍天空與漂浮霧氣、3 色調輪廓光、11 份 CC0 寫實 GLB、`THREE.AnimationMixer` 骨骼動畫、獨立 `cardScene` 覆蓋層 GLSL 內部視差 3D 典藏手牌、Dark Souls 極簡 HUD                        |
 | `src/cli/h5-boss-cinematics.ts`     | 電影化演出：`BOSS_CINE_CORE_JS`（雙時鐘、演出佇列、時間軸取樣，不碰 THREE）＋ `BOSS_CINE_STAGE_JS`（劍氣／斬波／星芒／光束／火花／殘影特效池、鏡位混合、暗角與黑邊疊層）。以字串串在 `BOSS_CLIENT_JS` 前面                        |
+| `src/cli/h5-boss-terrain.ts`        | 三路橋面、石柱碎裂、裂橋坍塌、符文陣與預告光                                                                                                                                                                                      |
 | `src/cli/h5-arcade.ts`              | 伺服器接線：`tugboss/*` 端點、`/api/arcade/assets/boss/<name>`、WS 推送、QTE 環 `#boss-qte-wrap` 與防守列 `#boss-defend-bar`                                                                                                      |
 | `scripts/rig_boss_characters.py`    | Blender 5.2.3 LTS 自動綁骨與動畫烘焙腳本：實體 `bmesh` 刪除腳底底座圓盤、為 4 英雄＋Boss 綁定 Humanoid 骨架與烘焙 NLA Clips                                                                                                       |
 | `assets/boss/`                      | 11 份 CC0 GLB 模型（`boss_lich.glb`、`hero_knight/mage/archer/paladin.glb`、`pillar_basalt.glb`、`card_*.glb`）與 `ATTRIBUTION.md`                                                                                                |
-| `test/cloud/tugboss.spec.ts`        | 核心與反應回合制測試（6 項）                                                                                                                                                                                                      |
-| `test/cloud/bossCinematics.spec.ts` | 演出佇列、雙時鐘、斬波與判定對齊、位移連續性測試（14 項）                                                                                                                                                                         |
+| `test/cloud/tugboss.spec.ts`        | 核心與反應回合制測試                                                                                                                                                                                                              |
+| `test/cloud/bossCinematics.spec.ts` | 演出佇列、雙時鐘、斬波與判定對齊、位移連續性、判定一致性測試                                                                                                                                                                      |
 
 ## 核心美術與技術規範（已確立）
 
@@ -42,6 +43,19 @@
 **減少動態效果**：關閉切鏡、傾斜、震動、慢動作與速度線。
 
 **待試玩判斷**：節奏長短、頓幀手感、音效。
+
+## 地形博弈（第 1 批，已實作）
+
+設計：`docs/superpowers/specs/2026-12-22-boss-terrain-gambit-design.md`；後續批次順序：大演出 → 角色與裝備 → 道具與增益。
+
+- **規則唯一來源** `src/cloud/tugboss.ts`。三路 `terrain[lane]`；回合開始公布兩個 `candidates`，全員行動後才揭曉 `strikeLane`。對外一律經 `publicBossView`，亂數種子不可送到客戶端。
+- **判定兩份、必須同步**：伺服器 `judgeDefense` 與客戶端 `BossCine.judge`。客戶端只送按鍵時間 `inputs`，結果由伺服器重算；`bossCinematics.spec.ts` 以 3000 組亂數比對兩者，改一邊就要改另一邊。
+- **個人受擊**：`pendingHits[uid]`＝這名玩家要擋的段數；石柱擋掉第一段（`covered`），不在被砸那一路只擋一段餘波（`aftershock`）。
+- **快慢刀**：`tempoHits` 產生 quick／even／late，late 可能帶 `feintAtMs`。假動作有抬手但沒有刀光；紅圈只提前 400ms 出現，不洩漏節奏。
+- **場景** `src/cli/h5-boss-terrain.ts`：三路 × 六段橋面。石柱碎片與岩甲碎片都由石柱 GLB 的三角形切出，不用幾何積木。預告光、裂痕、符文是地面著色器，不增減燈光。地形狀態要等命中演出結束（`pendingImpact`）才同步，否則石柱會提早消失。
+- **平衡**：`pnpm exec tsx test/cloud/bossBalance.ts` 跑模擬；`bossBalance.spec.ts` 守住「看局面出招」勝過任何固定打法。改數值後兩者都要跑。
+- **與設計稿的差異**：裂橋墜落固定 10 傷害；岩甲衝擊兩段；第 1 批全員 100 HP（職業差異在第 3 批）。
+- 操作：Q／E 換位（只能搭配普攻）、R 推倒石柱（2 專注）、F 救起隊友、Space 格擋、D／Shift 閃避。
 
 ## 除錯鉤子
 

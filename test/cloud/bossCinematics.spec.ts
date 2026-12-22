@@ -1,6 +1,8 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { BOSS_CINE_CORE_JS } from '../../src/cli/h5-boss-cinematics.js'
-import { BOSS_PATTERNS } from '../../src/cloud/tugboss.js'
+import { BOSS_TERRAIN_JS } from '../../src/cli/h5-boss-terrain.js'
+import { BOSS_PATTERNS, judgeDefense, tempoHits } from '../../src/cloud/tugboss.js'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const Cine: any = new Function(BOSS_CINE_CORE_JS + ';return BossCine')()
@@ -179,5 +181,84 @@ describe('boss cinematics core', () => {
 
 	it('contains no template-breaking characters', () => {
 		expect(BOSS_CINE_CORE_JS).not.toMatch(/`|\$\{/)
+	})
+})
+
+describe('boss terrain client contract', () => {
+	it('client judgement matches the server on random input, including partial time', () => {
+		let seed = 7
+		const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+		for (let n = 0; n < 3000; n++) {
+			const hits = [700 + rnd() * 400]
+			for (let i = Math.floor(rnd() * 3); i > 0; i--) hits.push(hits.at(-1)! + 380 + rnd() * 900)
+			const inputs: { at: number; mode: 'parry' | 'dodge' }[] = []
+			for (let at = rnd() * 900; at < 4000; at += 40 + rnd() * 900)
+				inputs.push({ at, mode: rnd() < 0.6 ? 'parry' : 'dodge' })
+			const bonus = rnd() < 0.3 ? 45 : 0
+			const until = rnd() < 0.5 ? Infinity : rnd() * 4000
+			expect(Cine.judge(hits, inputs, bonus, until)).toEqual(
+				judgeDefense(hits, inputs, bonus, until),
+			)
+		}
+	})
+
+	it('re-evaluating every frame never changes a hit that was already settled', () => {
+		const hits = [750, 1130, 1510]
+		const all = [700, 1000, 1200, 1530].map((at) => ({ at, mode: 'parry' as const }))
+		const seen: (string | null)[] = [null, null, null]
+		for (let t = 0; t < 2200; t += 16) {
+			const r = Cine.judge(
+				hits,
+				all.filter((i) => i.at <= t),
+				0,
+				t,
+			).results
+			r.forEach((x: string | null, i: number) => {
+				if (seen[i]) expect(x).toBe(seen[i])
+				seen[i] = x
+			})
+		}
+		expect(seen).toEqual(judgeDefense(hits, all).results)
+	})
+
+	it('shows the contact frame of every strike in every tempo', () => {
+		for (const pat of Object.values(BOSS_PATTERNS))
+			for (const tempo of ['quick', 'even', 'late'] as const) {
+				const hits = tempoHits(pat.hitOffsetsMs, tempo)
+				const none = hits.map(() => null)
+				hits.forEach((h, i) => {
+					for (const after of [0, 60]) {
+						const pose = Cine.bossPose(h + after, hits, none, none)
+						expect(pose).toMatchObject({ hit: i, clip: 'Strike' })
+					}
+				})
+			}
+	})
+
+	it('a feint raises the arm but never swings or throws a wave', () => {
+		const hits = tempoHits(BOSS_PATTERNS.wolnir_slam.hitOffsetsMs, 'late')
+		const feintAt = Math.round((hits[0] + hits[1]) / 2) - 60
+		const pose = Cine.bossPose(feintAt - 40, hits, ['parry', null], [0, null], feintAt)
+		expect(pose.clip).toBe('Windup')
+		expect(Cine.waveAt(hits[1] - feintAt, null)).toBeNull()
+	})
+
+	it('moving attack leaves from the old lane and lands in the new one', () => {
+		const from = { x: -2.4, z: 1.6 }
+		const home = { x: 0, z: 1.6 }
+		const { d } = director()
+		const p = d.beginOwn(0, 'steady', from)
+		expect(Cine.heroPose(p, home).pos.x).toBeCloseTo(from.x)
+		p.t = 760
+		d.impactOwn('good')
+		p.t = 760 + T.POST
+		expect(Cine.heroPose(p, home).pos.x).toBeCloseTo(home.x)
+	})
+
+	it('terrain script is valid JS and the raw boss room is never sent to clients', () => {
+		expect(BOSS_TERRAIN_JS).not.toMatch(/`|\$\{/)
+		expect(() => new Function(BOSS_CINE_CORE_JS + BOSS_TERRAIN_JS)).not.toThrow()
+		const arcade = readFileSync(new URL('../../src/cli/h5-arcade.ts', import.meta.url), 'utf8')
+		expect(arcade).not.toMatch(/tugBoss: (gh|h)\.tugBoss\b/)
 	})
 })

@@ -50,12 +50,14 @@ import {
 	bossTick,
 	formatBossShare,
 	joinBossRoom,
+	publicBossView,
 	leaveBossRoom,
 	newBossRoom,
 	resetBossToLobby,
 	startBossMatch,
 	submitBossBeat,
 	type BossRoomState,
+	type BossSubmitInput,
 } from '../cloud/tugboss.js'
 import {
 	drawMultipleItems,
@@ -390,13 +392,27 @@ interface ArcadeHub {
 	lastTugBossWsPushAt: number
 }
 
+/** WS 與 HTTP 共用：只挑出引擎認得的欄位，防守結果一律由伺服器重算 */
+function parseBossBeat(body: Record<string, unknown>): BossSubmitInput {
+	const str = (v: unknown) => (typeof v === 'string' ? v : undefined)
+	return {
+		kind: str(body.kind) ?? 'attack',
+		card: str(body.card),
+		focus: Number(body.focus) || 0,
+		qte: str(body.qte),
+		move: typeof body.move === 'number' ? body.move : undefined,
+		target: str(body.target),
+		inputs: body.inputs,
+	}
+}
+
 const hubs = new Map<string, ArcadeHub>()
 setInterval(() => {
 	const now = Date.now()
 	for (const h of hubs.values()) {
 		if (h.tugBoss.status !== 'playing') continue
 		if (bossTick(h.tugBoss, now)) {
-			pushWs(h, { type: 'tugboss', serverNow: now, tugBoss: h.tugBoss })
+			pushWs(h, { type: 'tugboss', serverNow: now, tugBoss: publicBossView(h.tugBoss) })
 			if (h.tugBoss.winner !== null) broadcastGameHub(h, false)
 		}
 	}
@@ -750,7 +766,7 @@ function publicHub(h: ArcadeHub) {
 	}
 	advanceRaceClock(gh.race, now)
 	if (bossTick(gh.tugBoss, now)) {
-		pushWs(gh, { type: 'tugboss', serverNow: now, tugBoss: gh.tugBoss })
+		pushWs(gh, { type: 'tugboss', serverNow: now, tugBoss: publicBossView(gh.tugBoss) })
 	}
 	return {
 		id: h.id,
@@ -802,7 +818,7 @@ function publicHub(h: ArcadeHub) {
 		team: h.team,
 		race: gh.race,
 		metal: gh.metal,
-		tugBoss: gh.tugBoss,
+		tugBoss: publicBossView(gh.tugBoss),
 	}
 }
 
@@ -861,7 +877,7 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						serverNow: Date.now(),
 						metal: gh.metal,
 						race: gh.race,
-						tugBoss: gh.tugBoss,
+						tugBoss: publicBossView(gh.tugBoss),
 					}),
 				)
 			} catch {
@@ -1040,23 +1056,13 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 					const r = submitBossBeat(
 						gh.tugBoss,
 						player.uid,
-						{
-							kind: typeof body.kind === 'string' ? body.kind : 'attack',
-							card: typeof body.card === 'string' ? body.card : undefined,
-							focus: typeof body.focus === 'number' ? body.focus : Number(body.focus) || 0,
-							qte: typeof body.qte === 'string' ? body.qte : undefined,
-							parries: typeof body.parries === 'number' ? body.parries : Number(body.parries) || 0,
-							dodges: typeof body.dodges === 'number' ? body.dodges : Number(body.dodges) || 0,
-							hitsTaken:
-								typeof body.hitsTaken === 'number' ? body.hitsTaken : Number(body.hitsTaken) || 0,
-							fullParry: Boolean(body.fullParry),
-						},
+						parseBossBeat(body),
 						now,
 					)
 					const ticked = bossTick(gh.tugBoss, now)
 					if (r.accepted || r.resolved || ticked || now - gh.lastTugBossWsPushAt >= 33) {
 						gh.lastTugBossWsPushAt = now
-						pushWs(gh, { type: 'tugboss', serverNow: now, tugBoss: gh.tugBoss })
+						pushWs(gh, { type: 'tugboss', serverNow: now, tugBoss: publicBossView(gh.tugBoss) })
 					}
 					return
 				}
@@ -1136,7 +1142,7 @@ function broadcastHub(h: ArcadeHub, persist = true) {
 			serverNow: Date.now(),
 			metal: h.metal,
 			race: h.race,
-			tugBoss: h.tugBoss,
+			tugBoss: publicBossView(h.tugBoss),
 		})
 	}
 	pushSse(h)
@@ -1161,7 +1167,7 @@ function broadcastGameHub(gh: ArcadeHub, persist = true) {
 		serverNow: Date.now(),
 		metal: gh.metal,
 		race: gh.race,
-		tugBoss: gh.tugBoss,
+		tugBoss: publicBossView(gh.tugBoss),
 	})
 	pushSse(gh)
 	for (const linked of gh.linkedHubs) {
@@ -1744,6 +1750,17 @@ const ARCADE_HTML = `<!doctype html>
   .boss-def-btn:active{transform:scale(.94)}
   .boss-def-btn.parry{background:linear-gradient(180deg,#f59f00,#d9480f);border-color:#ffe066;box-shadow:0 4px 16px rgba(245,159,0,.48)}
   .boss-def-btn.dodge{background:linear-gradient(180deg,#1c7ed6,#1864ab);border-color:#a5d8ff;box-shadow:0 4px 16px rgba(28,126,214,.42)}
+  .boss-lanes{position:absolute;left:50%;top:92px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:6px;z-index:9;width:min(94%,460px)}
+  .boss-lane{flex:1 1 0;min-width:0;min-height:44px;padding:4px 6px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(10,7,14,.7);color:#e2e8f0;cursor:pointer;backdrop-filter:blur(5px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
+  .boss-lane b{font-size:12.5px;white-space:nowrap}
+  .boss-lane span{font-size:10.5px;font-weight:700;color:#cbd5e1;white-space:nowrap}
+  .boss-lane.danger{border-color:rgba(255,98,64,.9);background:rgba(72,16,12,.74)}
+  .boss-lane.danger span{color:#ffb199}
+  .boss-lane.here{box-shadow:inset 0 0 0 1.5px #ffd166}
+  .boss-lane.plan{box-shadow:inset 0 0 0 2px #5df0b4}
+  .boss-lane:disabled{opacity:.48;cursor:not-allowed}
+  .boss-lane-acts{position:absolute;right:10px;bottom:52px;z-index:10;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+  .boss-act{min-height:36px;padding:6px 14px;border-radius:999px;border:1px solid #ffd8a8;background:linear-gradient(180deg,#a8662e,#6b3a16);color:#fff4e2;font-size:12.5px;font-weight:900;cursor:pointer;white-space:nowrap}
   .boss-ability{margin-top:3px;font-size:10px;font-weight:800;padding:1px 6px;border-radius:999px;background:rgba(10,6,14,.72);border:1px solid rgba(255,255,255,.16);color:#ffd166;display:inline-block;opacity:0;transition:opacity .2s}
   .boss-ability.show{opacity:1}
   .boss-ability.rage{color:#ff6b6b;border-color:rgba(255,107,107,.5)}
@@ -1787,6 +1804,9 @@ const ARCADE_HTML = `<!doctype html>
     .boss-stage{min-height:320px;height:50vh}
     .boss-ds-bar{width:60%;margin-left:auto}
     .boss-party-pill{min-width:96px}
+    .boss-hp-name{overflow:hidden;text-overflow:ellipsis;min-width:0}
+    .boss-ds-head{gap:5px}
+    .boss-hp-txt{flex:none}
     .ftk-sel-hint{display:none}
     .boss-quality{font-size:22px}
     .boss-countdown{font-size:48px}
@@ -2505,7 +2525,7 @@ __VEIL_SCENE_CSS__
       <canvas id="boss-cv"></canvas>
       <div class="boss-hud">
         <div class="boss-party-pill">
-          <div class="boss-party-row"><span>❤️ 隊伍</span><span id="boss-party-hp-txt">100/100</span></div>
+          <div class="boss-party-row"><span>❤️ 我</span><span id="boss-party-hp-txt">100/100</span></div>
           <div class="boss-party-bar"><div class="boss-party-fill" id="boss-party-hp-fill"></div></div>
           <span id="boss-ability" class="boss-ability"></span>
         </div>
@@ -2536,6 +2556,15 @@ __VEIL_SCENE_CSS__
           <button class="boss-def-btn dodge" id="boss-btn-dodge" type="button">💨 閃避 [D / Shift]</button>
         </div>
       </div>
+      <div class="boss-lanes" id="boss-lanes" style="display:none">
+        <button class="boss-lane" id="boss-lane-0" type="button"></button>
+        <button class="boss-lane" id="boss-lane-1" type="button"></button>
+        <button class="boss-lane" id="boss-lane-2" type="button"></button>
+      </div>
+      <div class="boss-lane-acts" id="boss-lane-acts" style="display:none">
+        <button class="boss-act" id="boss-topple" type="button" style="display:none">🗿 推倒石柱 ⚡2 [R]</button>
+        <button class="boss-act" id="boss-rescue" type="button" style="display:none">🤝 救起 [F]</button>
+      </div>
       <div class="ftk-sel-hint" id="boss-sel-hint">疾風連斬 · 3格高命中快攻</div>
       <div class="ftk-action-bar" id="boss-action-bar">
         <div class="ftk-focus-ctrl">
@@ -2563,11 +2592,11 @@ __VEIL_SCENE_CSS__
     </div>
     <div id="boss-team" class="boss-team"></div>
     <div id="boss-cards" class="boss-cards">
-      <button class="boss-card" data-card="steady" title="疾風連斬"><span class="boss-card-emoji">⚔️</span><span class="boss-card-name">疾風連斬</span><span class="boss-card-cost">3格·80%</span></button>
-      <button class="boss-card" data-card="power" title="全力重擊"><span class="boss-card-emoji">💥</span><span class="boss-card-name">全力重擊</span><span class="boss-card-cost">4格·65%</span></button>
-      <button class="boss-card" data-card="smash" title="破盾重錘"><span class="boss-card-emoji">🔨</span><span class="boss-card-name">破盾重錘</span><span class="boss-card-cost">3格·破盾</span></button>
-      <button class="boss-card" data-card="guard" title="守護結界"><span class="boss-card-emoji">🛡️</span><span class="boss-card-name">守護結界</span><span class="boss-card-cost">3格·格擋</span></button>
-      <button class="boss-card" data-card="rally" title="戰吼鼓舞（1⚡）"><span class="boss-card-emoji">🔥</span><span class="boss-card-name">戰吼鼓舞</span><span class="boss-card-cost">4格·1⚡</span></button>
+      <button class="boss-card" data-card="steady" title="疾風連斬"><span class="boss-card-emoji">⚔️</span><span class="boss-card-name">疾風連斬</span><span class="boss-card-cost">普攻·免費</span></button>
+      <button class="boss-card" data-card="power" title="全力重擊"><span class="boss-card-emoji">💥</span><span class="boss-card-name">全力重擊</span><span class="boss-card-cost">物攻·2⚡</span></button>
+      <button class="boss-card" data-card="smash" title="破盾重錘"><span class="boss-card-emoji">🔨</span><span class="boss-card-name">破盾重錘</span><span class="boss-card-cost">物攻·2⚡</span></button>
+      <button class="boss-card" data-card="guard" title="守護結界"><span class="boss-card-emoji">🛡️</span><span class="boss-card-name">守護結界</span><span class="boss-card-cost">技能·1⚡</span></button>
+      <button class="boss-card" data-card="rally" title="戰吼鼓舞（1⚡）"><span class="boss-card-emoji">🔥</span><span class="boss-card-name">戰吼鼓舞</span><span class="boss-card-cost">技能·1⚡</span></button>
     </div>
     <div class="row" style="margin-top:8px">
       <button class="btn pri" id="boss-start">⚔️ 開始討伐</button>
@@ -6005,17 +6034,7 @@ export async function handleArcadeRequest(
 		const r = submitBossBeat(
 			gh.tugBoss,
 			player.uid,
-			{
-				kind: typeof body.kind === 'string' ? body.kind : 'attack',
-				card: typeof body.card === 'string' ? body.card : undefined,
-				focus: typeof body.focus === 'number' ? body.focus : Number(body.focus) || 0,
-				qte: typeof body.qte === 'string' ? body.qte : undefined,
-				parries: typeof body.parries === 'number' ? body.parries : Number(body.parries) || 0,
-				dodges: typeof body.dodges === 'number' ? body.dodges : Number(body.dodges) || 0,
-				hitsTaken:
-					typeof body.hitsTaken === 'number' ? body.hitsTaken : Number(body.hitsTaken) || 0,
-				fullParry: Boolean(body.fullParry),
-			},
+			parseBossBeat(body),
 			now,
 		)
 		const ticked = bossTick(gh.tugBoss, now)
@@ -6027,7 +6046,7 @@ export async function handleArcadeRequest(
 				accepted: r.accepted,
 				resolved: r.resolved,
 				winner: r.winner,
-				tugBoss: gh.tugBoss,
+				tugBoss: publicBossView(gh.tugBoss),
 			}),
 			true
 		)
