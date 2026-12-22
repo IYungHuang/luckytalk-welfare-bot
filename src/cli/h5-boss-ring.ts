@@ -18,10 +18,10 @@ export const BOSS_RING_JS = String.raw`var BossRing = (() => {
   function metrics(w, h) {
     if (w / h < 1.05) {
       const k = clamp(Math.min(w / 344, h / 500), 0.86, 1.25)
-      return { compact: true, r: [48 * k, 82 * k, 90 * k, 158 * k], step1: 0.72, step2: 0.5, f1: 14 * k, f2: 13 * k, icon: 40 * k, gem: 172 * k, gemR: 6.5 * k }
+      return { compact: true, r: [48 * k, 82 * k, 90 * k, 158 * k], step1: 0.72, step2: 0.38, f1: 14 * k, f2: 13 * k, sub: Math.max(12, 12 * k), icon: 40 * k, gem: 172 * k, gemR: 6.5 * k }
     }
     const k = clamp(h / 631, 0.66, 1.25)
-    return { compact: false, r: [112 * k, 158 * k, 170 * k, 258 * k], step1: 0.6, step2: 0.52, f1: 19 * k, f2: 17.5 * k, icon: 62 * k, gem: 278 * k, gemR: 8.5 * k }
+    return { compact: false, r: [112 * k, 158 * k, 170 * k, 258 * k], step1: 0.6, step2: 0.52, f1: 19 * k, f2: 17.5 * k, sub: Math.max(12, 14 * k), icon: 62 * k, gem: 278 * k, gemR: 8.5 * k }
   }
   /** 依目前選項決定類別與兩層的滾動目標 */
   function target(items, id) {
@@ -33,6 +33,12 @@ export const BOSS_RING_JS = String.raw`var BossRing = (() => {
   function spot(m, layer, o, open, dir) {
     const r = layer === 1 ? (m.r[0] + m.r[1]) / 2 : lerp(m.r[1], (m.r[2] + m.r[3]) / 2, open), a = -o * (layer === 1 ? m.step1 : m.step2) * (layer === 1 ? 1 : open)
     return { x: Math.cos(a) * r * dir, y: Math.sin(a) * r, a }
+  }
+  /** 項目內的排版（px，相對項目中心）。窄螢幕沒選中的只留文字，三個選項才放得進底部橫條之上 */
+  function layout(m, near) {
+    if (!m.compact) return { icon: 1, name: -m.icon * 0.42, sub: -m.icon * 0.42 - m.f2 * 1.02, subA: 1 }
+    const name = lerp(7, -m.icon * 0.34, near)
+    return { icon: near, name, sub: name - m.f2 * 1.02, subA: 1 - near } // 選中項的副標已寫在路線列與說明板
   }
   /** 往前或往後滾一格，跨類別連續，不可用的也會停（看得到原因），到底就停 */
   function roll(items, id, d) {
@@ -269,12 +275,14 @@ export const BOSS_RING_JS = String.raw`var BossRing = (() => {
           const it = mine[i], s = spot(M, 2, i - idxF, wide, dir), near = Math.max(0, 1 - Math.abs(i - idxF)), hov = hover === n.id
           const pop = smooth(0.35 + Math.abs(i - tg.idx) * 0.12, 0.85, f.reduced ? 1 : Math.min(open, 0.35 + wide * 0.65))
           n.g.position.set(s.x, s.y, 8 + near * 10); n.g.scale.setScalar(pop * (1 + near * 0.12 + (hov ? 0.07 : 0)))
-          const op = fade * pop * (it.ok ? 1 : 0.5)
-          n.icon.scale.setScalar(M.icon * (n.id === 'guard' || n.id === 'rescue' ? 0.72 : n.id === 'topple' ? 0.8 : n.id === 'rally' ? 0.86 : 1)); n.icon.position.set(0, M.f2 * 0.55, 0)
+          const lay = layout(M, near), seen = fade * pop * (M.compact ? 1 - smooth(1.2, 1.7, Math.abs(i - idxF)) : 1), op = seen * (it.ok ? 1 : 0.5) * lay.icon
+          n.icon.visible = lay.icon > 0.02
+          n.icon.scale.setScalar(M.icon * Math.max(0.02, lay.icon) * (n.id === 'guard' || n.id === 'rescue' ? 0.72 : n.id === 'topple' ? 0.8 : n.id === 'rally' ? 0.86 : 1)); n.icon.position.set(0, M.f2 * 0.55, 0)
           n.icon.rotation.y = Math.sin(t * 1.3 + i) * 0.22 + near * Math.sin(t * 2) * 0.1
           for (const m of n.mats) { m.m.opacity = op; m.m.color.copy(m.base).multiplyScalar(it.ok ? 1 : 0.45); m.m.emissive.setScalar(1); m.m.emissiveIntensity = it.ok ? 0.3 + near * 0.2 + p.cast : 0.05 }
-          write(n.name, it.name, M.f2, it.ok ? ['#ffffff', near > 0.5 ? '#ffe2a0' : '#d5e0f2'] : ['#9aa3b5', '#7b8496']); n.name.position.set(0, -M.icon * 0.42, 6); n.name.material.opacity = fade * pop
-          n.sub.visible = !!it.sub; if (it.sub) { write(n.sub, it.sub, M.f2 * 0.8, it.danger ? ['#ffb09a', '#ff6a4a'] : ['#cfe6ff', '#9fc4ee']); n.sub.position.set(0, -M.icon * 0.42 - M.f2 * 1.02, 6); n.sub.material.opacity = fade * pop }
+          write(n.name, it.name, M.f2, it.ok ? ['#ffffff', near > 0.5 ? '#ffe2a0' : '#d5e0f2'] : ['#9aa3b5', '#7b8496']); n.name.position.set(0, lay.name, 6); n.name.material.opacity = seen
+          n.sub.visible = !!it.sub; if (it.sub) { write(n.sub, it.sub, M.sub, it.danger ? ['#ffb09a', '#ff6a4a'] : ['#cfe6ff', '#9fc4ee']); n.sub.position.set(0, lay.sub, 6); n.sub.material.opacity = seen * lay.subA }
+          if (seen < 0.3) continue
           const c = toScreen(s.x, s.y); out.push({ id: n.id, x: c.x, y: c.y, hw: Math.max(22, (M.r[3] - M.r[2]) / 2), hh: Math.max(22, M.step2 * (M.r[2] + M.r[3]) / 4) })
         }
         gems.forEach((g, i) => {
@@ -289,6 +297,6 @@ export const BOSS_RING_JS = String.raw`var BossRing = (() => {
       },
     }
   }
-  return { CATS, metrics, target, spot, roll, createFlow, create, OPEN_MS, CAST_MS }
+  return { CATS, metrics, target, spot, layout, roll, createFlow, create, OPEN_MS, CAST_MS }
 })();
 `

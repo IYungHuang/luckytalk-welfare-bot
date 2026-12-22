@@ -54,12 +54,13 @@ describe('boss menu framing', () => {
 		expect(Math.abs(cam.pos.x)).toBeLessThan(5)
 		// 選中的招式與相鄰兩格都在畫面內，且不被底部橫條蓋住
 		const m = Ring.metrics(w, h)
-		const floor = m.compact ? h - 134 : h
+		const floor = m.compact ? h - 132 : h
 		for (const o of [-1, 0, 1]) {
 			const s = Ring.spot(m, 2, o, 1, cam.dir)
 			expect(chest.x + s.x * 0.92).toBeGreaterThan(m.icon * 0.4)
 			expect(chest.x + s.x * 0.92).toBeLessThan(w - m.icon * 0.4)
-			if (o <= 0) expect(chest.y - s.y).toBeLessThan(floor - 10)
+			const bottom = -Ring.layout(m, o === 0 ? 1 : 0).sub + m.sub * 0.6
+			expect(chest.y - s.y + bottom).toBeLessThan(floor)
 		}
 	})
 })
@@ -75,13 +76,19 @@ describe('boss ring menu', () => {
 			const m = Ring.metrics(w, h)
 			expect(m.f1).toBeGreaterThanOrEqual(12)
 			expect(m.f2).toBeGreaterThanOrEqual(m.compact ? 11 : 13)
+			expect(m.sub).toBeGreaterThanOrEqual(12)
 			const gap = (layer: number) => {
 				const a = Ring.spot(m, layer, 0, 1, 1)
 				const b = Ring.spot(m, layer, 1, 1, 1)
 				return Math.hypot(a.x - b.x, a.y - b.y)
 			}
 			expect(gap(1)).toBeGreaterThanOrEqual(m.f1 * 2)
-			expect(gap(2)).toBeGreaterThanOrEqual(m.icon * 1.3)
+			// 選中項目最下面一行文字，不壓到下一項的上緣
+			const on = Ring.layout(m, 1)
+			const next = Ring.layout(m, 0)
+			const lowest = on.subA ? on.sub - m.sub * 0.5 : on.name - m.f2 * 0.5
+			const top = -gap(2) + (next.icon ? m.f2 * 0.55 + m.icon * 0.4 : next.name + m.f2 * 0.5)
+			expect(lowest).toBeGreaterThan(top)
 			// 四字招式名放得進外環
 			expect(m.f2 * 4).toBeLessThanOrEqual((m.r[3] - m.r[2]) * 1.05)
 			// 兩層互為鏡像
@@ -138,24 +145,181 @@ describe('attack storyboard', () => {
 		}
 	}
 
-	it('every action shows the hero from the front and never cuts close to the hit', () => {
+	// 騎士胸口朝向（度，0＝朝霸王，正值＝朝 +x），由 __BOSS_CINE__.facing() 在實機逐格量得；動作改了要重量
+	const CHEST: Record<string, Record<number, number>> = {
+		steady: {
+			50: 51,
+			100: 55,
+			150: 64,
+			200: 73,
+			250: 80,
+			300: 84,
+			1110: 65,
+			1150: 70,
+			1200: 69,
+			1250: 67,
+			1300: 64,
+			1350: 60,
+			1400: 57,
+			1500: 51,
+		},
+		power: {
+			50: 42,
+			100: 39,
+			150: 35,
+			200: 30,
+			250: 26,
+			300: 23,
+			1110: -24,
+			1150: -14,
+			1200: 13,
+			1250: 38,
+			1300: 50,
+			1350: 49,
+			1400: 48,
+			1500: 44,
+		},
+		smash: {
+			50: -56,
+			100: -62,
+			150: -68,
+			200: -53,
+			1110: 67,
+			1150: 66,
+			1200: 63,
+			1250: 60,
+			1300: 56,
+			1350: 54,
+			1400: 52,
+			1500: 50,
+		},
+		guard: {
+			50: -16,
+			100: -14,
+			150: -12,
+			200: -10,
+			250: -8,
+			300: -7,
+			760: 4,
+			800: 6,
+			900: 8,
+			1000: 8,
+			1100: 8,
+			1200: 8,
+		},
+		rally: {
+			50: 24,
+			100: 26,
+			150: 30,
+			200: 34,
+			250: 38,
+			300: 40,
+			760: 15,
+			800: 8,
+			900: 8,
+			1000: 8,
+			1100: 8,
+			1200: 8,
+		},
+		topple: {
+			50: 50,
+			100: 53,
+			150: 57,
+			200: 61,
+			250: 64,
+			300: 66,
+			1110: 82,
+			1150: 80,
+			1200: 76,
+			1250: 71,
+			1300: 66,
+			1350: 60,
+			1400: 56,
+		},
+	}
+	const COUNTER_CHEST = {
+		a: {
+			50: 40,
+			100: 35,
+			150: 13,
+			200: -16,
+			250: -41,
+			300: -58,
+			350: -66,
+			400: -69,
+			450: -69,
+			500: -69,
+			550: -67,
+		},
+		c: { 1550: -73, 1600: -72, 1700: -72, 1800: -73, 1900: -73, 2000: -73 },
+	}
+	const seen = (yaw: number, chest: number) => Math.abs(((yaw - chest + 540) % 360) - 180)
+	/** 連續看得到胸口（夾角小於 70 度）最久幾毫秒 */
+	const frontal = (
+		table: Record<number, number>,
+		shot: string,
+		cam: (t: number) => { shot: string; yaw: number },
+	) => {
+		let from = -1
+		let best = 0
+		for (const [k, chest] of Object.entries(table)) {
+			const c = cam(+k)
+			if (c.shot === shot && seen(c.yaw, chest) < 70) {
+				if (from < 0) from = +k
+				best = Math.max(best, +k - from)
+			} else from = -1
+		}
+		return best
+	}
+
+	it('the knight is seen from the chest side in the wind-up and the follow-through', () => {
+		for (const x of [-2.4, 0, 2.4])
+			for (const pillar of [null, Cine.pillarX(0), Cine.pillarX(1), Cine.pillarX(2)]) {
+				const home = { ...HOME, x }
+				for (const card of CARDS) {
+					// 推石柱只會發生在石柱所在的那一路
+					if (card === 'topple' && (pillar === null || Math.abs(pillar - x) > 1)) continue
+					const cam = (t: number) => {
+						const p = {
+							id: 1,
+							hero: 0,
+							own: true,
+							card,
+							style: Cine.styleFor(0, card),
+							t,
+							impactT: t > 750 ? 750 : null,
+							grade: null,
+						}
+						return Cine.attackCam(p, home, Cine.heroPose(p, home).pos, false, pillar)
+					}
+					for (const shot of ['a', 'c'])
+						expect(
+							frontal(CHEST[card], shot, cam),
+							[card, shot, x, pillar].join(' '),
+						).toBeGreaterThanOrEqual(150)
+				}
+				for (const shot of ['a', 'c'] as const)
+					expect(
+						frontal(COUNTER_CHEST[shot], shot, (t) => Cine.counterCam(t, home, false, 0, pillar)),
+						'counter ' + shot,
+					).toBeGreaterThanOrEqual(200)
+			}
+	})
+
+	it('stays continuous inside a shot and never cuts close to the hit', () => {
 		for (const hero of [0, 1, 2, 3])
 			for (const card of CARDS) {
-				let front = 0
 				let last = 0
 				let prev = camAt(hero, card, 0, null)
 				for (let t = 10; t < 760; t += 10) {
 					const now = camAt(hero, card, t, null)
-					if (now.c.pos.z < now.hero.z - 0.6) front += 10
 					if (now.c.shot !== prev.c.shot) last = t
-					// 同一鏡內連續
 					else
 						expect(Math.hypot(now.c.pos.x - prev.c.pos.x, now.c.pos.z - prev.c.pos.z)).toBeLessThan(
 							0.35,
 						)
 					prev = now
 				}
-				expect(front, hero + card).toBeGreaterThan(150)
 				expect(last).toBeLessThan(480)
 			}
 	})

@@ -1027,11 +1027,13 @@ export const BOSS_CLIENT_JS =
       const yaw = Math.PI + (V_SPOTS[i].x > 0 ? 0.14 : -0.14)
       g.rotation.order = 'YXZ'; g.rotation.y = yaw
       stageRig.add(g)
-      const vEntry = { group: g, phase: i * 1.1, anim: null, home: { x: V_SPOTS[i].x, z: V_SPOTS[i].z }, yaw, shadow: sh, skinned: null }
+      const vEntry = { group: g, phase: i * 1.1, anim: null, home: { x: V_SPOTS[i].x, z: V_SPOTS[i].z }, yaw, shadow: sh, skinned: null, mats: [], seen: 1 }
       villagers.push(vEntry)
       loadGlb(HERO_FILES[i]).then((res) => {
         if (!res || !res.scene) return
         const heroWrap = normalizeGlb(res.scene, 2.05)
+        // 載入時就開啟點狀透明，之後只改 opacity：隊友擋住特寫時淡出，不重編著色器
+        res.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { m.alphaHash = true; vEntry.mats.push(m) } })
         g.add(heroWrap)
         vEntry.anim = attachAnimRig(res.scene, res.animations)
         cine.addHero(i)
@@ -1087,7 +1089,7 @@ export const BOSS_CLIENT_JS =
     })
 
     // ── 環狀選單，見 h5-boss-ring.ts ──
-    let seenState = false, menuShot = null, menuW = 0
+    let seenState = false, menuShot = null, menuW = 0, lastClose = ''
     let lastItems = []
     const tmpV = new THREE.Vector3(), ringAt = new THREE.Vector3(), glbCache = new Map()
     const ring = BossRing.create(THREE, {
@@ -1335,12 +1337,22 @@ export const BOSS_CLIENT_JS =
         menuShot = BossCine.menuCam(mv.home, blocks, camera.aspect); menuShot.lane = mv.home.x; menuShot.aspect = camera.aspect
       }
       if (!ring.open && menuW < 0.02) menuShot = null
-      menuW = cine.sway < 0.5 ? 0 : menuW + ((ring.open ? 1 : 0) - menuW) * (1 - Math.exp(-rdt * 5.5))
-      if (menuShot && !reduced) {
+      menuW = reduced ? (ring.open ? 1 : 0) : cine.sway < 0.5 ? 0 : menuW + ((ring.open ? 1 : 0) - menuW) * (1 - Math.exp(-rdt * 5.5))
+      if (menuShot) {
         const m = menuShot, ry = stageRig.position.y
         baseCam.pos.lerp(tmpV.set(m.pos.x, m.pos.y + ry, m.pos.z), menuW); baseCam.look.lerp(tmpV.set(m.look.x, m.look.y + ry, m.look.z), menuW); baseCam.fov += (m.fov - baseCam.fov) * menuW
       }
       cine.camera(baseCam)
+      // 特寫或選招時，擋在鏡頭與主角之間的隊友淡出；切鏡當下直接換，不留殘影
+      const close = cine.shot || (menuW > 0.3 ? 'menu' : ''), star = villagers[cine.shot ? cine.star : Math.max(0, seatOf(myUid))]
+      tmpV.copy(camera.position); stageRig.worldToLocal(tmpV)
+      for (const v of villagers) {
+        const block = close && star && v !== star && (BossCine.segDist(tmpV, star.group.position, v.group.position) < 0.7 || Math.hypot(tmpV.x - v.group.position.x, tmpV.z - v.group.position.z) < 1.5)
+        const to = block ? 0 : 1; v.seen = close !== lastClose && cine.shot ? to : v.seen + (to - v.seen) * (1 - Math.exp(-rdt * 12))
+        if (Math.abs(v.seen - to) < 0.01) v.seen = to
+        for (const m of v.mats) m.opacity = v.seen
+      }
+      lastClose = close
       // 骰槽固定在畫面下緣：依當下 FOV 與寬高比換算，隨鏡頭縮放大小不變
       const dz = 1.6, halfH = Math.tan(camera.fov * Math.PI / 360) * dz, ds1 = halfH * Math.min(0.2, 0.2 * camera.aspect / 1.2)
       diceRig.position.set(0, -halfH * 0.66, -dz); diceRig.scale.setScalar(ds1)
@@ -1370,6 +1382,17 @@ export const BOSS_CLIENT_JS =
     return {
       onState(s, instant) { cine.setHomes(laneGoals(), instant); if (instant) terrain.sync(s, true); if (!seenState) { seenState = true; ring.flow.skip() } }, // 進房或重新整理：選單直接就位
       homes() { return villagers.map((v) => v.home) },
+      /** 英雄胸口朝向（度，局部座標；0＝朝霸王，正值＝朝 +x）與鏡頭看到的夾角（0＝正對胸口） */
+      debugFacing(seat) {
+        let sk = null; villagers[seat].group.traverse((o) => { if (o.isSkinnedMesh && !sk) sk = o })
+        if (!sk) return null
+        const i = sk.skeleton.bones.findIndex((x) => /chest|spine2|spine_02|upperchest/i.test(x.name)), j = i >= 0 ? i : sk.skeleton.bones.findIndex((x) => /spine/i.test(x.name)); if (j < 0) return null
+        const bone = sk.skeleton.bones[j], q = new THREE.Quaternion(), rest = new THREE.Matrix4().copy(sk.skeleton.boneInverses[j]).invert()
+        const f = new THREE.Vector3(0, 0, 1).applyQuaternion(new THREE.Quaternion().setFromRotationMatrix(rest.extractRotation(rest)).invert())
+        bone.updateWorldMatrix(true, false); f.applyQuaternion(bone.getWorldQuaternion(q))
+        const c = bone.getWorldPosition(new THREE.Vector3()).negate().add(camera.position), deg = 180 / Math.PI, beta = Math.atan2(f.x, -f.z) * deg
+        return { bone: bone.name, beta: Math.round(beta), see: Math.round(Math.abs(((Math.atan2(c.x, -c.z) * deg - beta + 540) % 360) - 180)) }
+      },
       debugBlock(near) {
         const rc = new THREE.Raycaster(), out = []; rc.far = near; rc.layers.mask = camera.layers.mask
         stageRig.traverse((o) => { if (o.isSkinnedMesh) { o.boundingSphere = null; o.boundingBox = null } })
@@ -1487,6 +1510,7 @@ export const BOSS_CLIENT_JS =
   if (cineDebug) window.__BOSS_CINE__ = {
     /** 勘景：固定機位 [x,y,z, 看向 x,y,z, fov]，傳 null 還原 */
     cam(d) { if (stage3d) stage3d.cine.debugCam = d },
+    facing(seat) { return stage3d ? stage3d.debugFacing(seat || 0) : null },
     /** 鏡頭前 near 公尺內擋住畫面的東西（九宮格射線）：[{ who, d }] */
     block(near) { return stage3d ? stage3d.debugBlock(near) : [] },
     ring() { return stage3d ? { ...stage3d.ring.events, open: stage3d.ring.open, spots: stage3d.ring.spots, center: stage3d.ring.center, sel: ringSel(), items: ringItems().map((x) => x.id) } : null },
