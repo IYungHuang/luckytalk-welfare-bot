@@ -8,8 +8,22 @@ export type BossStatus = 'lobby' | 'playing' | 'finished'
 export type BossIntent = 'pull' | 'slam' | 'shield' | 'rage'
 
 export const BOSS_MAX_PLAYERS = 4
-export const BOSS_MIN_PLAYERS = 2
+export const BOSS_MIN_PLAYERS = 1
 export const BOSS_HP = 120
+export function bossMaxHpForParty(partySize: number): number {
+	const n = Math.max(1, Math.min(BOSS_MAX_PLAYERS, Math.floor(partySize)))
+	if (n === 1) return 75
+	if (n === 2) return 120
+	if (n === 3) return 165
+	return 210
+}
+export function bossPullScaleForParty(partySize: number): number {
+	const n = Math.max(1, Math.min(BOSS_MAX_PLAYERS, Math.floor(partySize)))
+	if (n === 1) return 0.65
+	if (n === 2) return 1.0
+	if (n === 3) return 1.35
+	return 1.7
+}
 export const BOSS_WIN_FLAG = -8
 export const BOSS_FLAG_MAX = 10
 export const BOSS_DMG_SCALE = 5
@@ -389,14 +403,15 @@ export function resolveBossTurn(
 		boss.raged = true
 	}
 
-	// 4) Boss 反拉與震地
-	let bossPull = intent === 'rage' || boss.raged ? BOSS_RAGE_PULL : BOSS_BASE_PULL
+	// 4) Boss 反拉與震地（依隊伍人數動態縮放，支援單人挑戰）
+	const partyScale = bossPullScaleForParty(seatOrder.length)
+	let bossPull = (intent === 'rage' || boss.raged ? BOSS_RAGE_PULL : BOSS_BASE_PULL) * partyScale
 	let slamKnock = 0
 	let slamHit = false
 	if (intent === 'slam') {
 		boss.lastSlamTurn = turnNo
 		if (!guarded) {
-			slamKnock = BOSS_SLAM_KNOCK
+			slamKnock = BOSS_SLAM_KNOCK * (seatOrder.length <= 1 ? 0.72 : 1.0)
 			slamHit = true
 			for (const uid of seatOrder) {
 				if (players[uid]) players[uid].debuffTurns = 1
@@ -506,6 +521,9 @@ export function startBossMatch(
 	room.seed = (now & 0x7fffffff) || 1
 	room.winner = null
 	room.boss = freshBoss()
+	const scaledHp = bossMaxHpForParty(room.seatOrder.length)
+	room.boss.hp = scaledHp
+	room.boss.maxHp = scaledHp
 	room.round = freshBossRound()
 	room.lastRecord = null
 	for (const uid of room.seatOrder) {
@@ -601,7 +619,7 @@ export function formatBossShare(room: BossRoomState): string {
 	const names = room.seatOrder.map((u) => room.players[u]?.name ?? u)
 	const lines = [`⚔️ **Boss 對決戰報**（${BOSS_HP} HP・專注擲骰）`]
 	if (room.status === 'lobby' || room.seatOrder.length === 0) {
-		lines.push(`尚無討伐隊（需 ${BOSS_MIN_PLAYERS}~${BOSS_MAX_PLAYERS} 人），一起來討伐岩魔吧！`)
+		lines.push(`尚無討伐隊（支援 ${BOSS_MIN_PLAYERS}~${BOSS_MAX_PLAYERS} 人），一起來討伐岩魔吧！`)
 		return lines.join('\n')
 	}
 	lines.push(`👥 討伐隊：${names.join('、')}`)

@@ -47,17 +47,6 @@ import {
 	type RaceRoomState,
 } from '../cloud/racing.js'
 import {
-	formatTugShare,
-	joinTugRoom,
-	leaveTugRoom,
-	newTugRoom,
-	resetTugToLobby,
-	startTugMatch,
-	submitTugBeat,
-	tugTick,
-	type TugRoomState,
-} from '../cloud/tugofwar.js'
-import {
 	bossTick,
 	formatBossShare,
 	joinBossRoom,
@@ -92,7 +81,6 @@ import { ISLAND_CLIENT_JS } from './h5-island-client.js'
 import { METALSLUG_CLIENT_JS } from './h5-metalslug-client.js'
 import { RACING_CLIENT_JS } from './h5-racing-client.js'
 import { TETRIS_CLIENT_JS } from './h5-tetris-client.js'
-import { TUG_CLIENT_JS } from './h5-tugofwar-client.js'
 import { BOSS_CLIENT_JS } from './h5-boss-client.js'
 
 interface Player {
@@ -388,13 +376,11 @@ interface ArcadeHub {
 	team: TeamState
 	race: RaceRoomState
 	metal: MetalRoomState
-	tug: TugRoomState
 	tugBoss: BossRoomState
 	wsClients: Set<{ ws: WebSocket; uid: string }>
 	disconnectTimers: Map<string, ReturnType<typeof setTimeout>>
 	lastMetalWsPushAt: number
 	lastRaceWsPushAt: number
-	lastTugWsPushAt: number
 	lastTugBossWsPushAt: number
 }
 
@@ -476,13 +462,11 @@ export async function initArcadePersistence(backend: KvBackend): Promise<number>
 			team: (data.team as TeamState) ?? newTeamState(),
 			race: newRaceRoom(),
 			metal: newMetalRoom(),
-			tug: newTugRoom(),
 			tugBoss: newBossRoom(),
 			wsClients: new Set(),
 			disconnectTimers: new Map(),
 			lastMetalWsPushAt: 0,
 			lastRaceWsPushAt: 0,
-			lastTugWsPushAt: 0,
 			lastTugBossWsPushAt: 0,
 		})
 	}
@@ -534,13 +518,11 @@ function getHub(id: string): ArcadeHub {
 			team: newTeamState(),
 			race: newRaceRoom(),
 			metal: newMetalRoom(),
-			tug: newTugRoom(),
 			tugBoss: newBossRoom(),
 			wsClients: new Set(),
 			disconnectTimers: new Map(),
 			lastMetalWsPushAt: 0,
 			lastRaceWsPushAt: 0,
-			lastTugWsPushAt: 0,
 			lastTugBossWsPushAt: 0,
 		}
 		hubs.set(id, h)
@@ -642,10 +624,6 @@ function removePlayerFromGames(gh: ArcadeHub, uid: string): boolean {
 	}
 	if (gh.race.players[uid]) {
 		leaveRaceRoom(gh.race, uid)
-		changed = true
-	}
-	if (gh.tug.players[uid]) {
-		leaveTugRoom(gh.tug, uid)
 		changed = true
 	}
 	if (gh.tugBoss.players[uid]) {
@@ -755,10 +733,6 @@ function publicHub(h: ArcadeHub) {
 		gameOnline = gameUids.size
 	}
 	advanceRaceClock(gh.race, now)
-	if (tugTick(gh.tug, now)) {
-		// 拍時窗過期：缺勤視作 skip 強制解析，立即推一次（pushWs 不回流 publicHub）
-		pushWs(gh, { type: 'tug', serverNow: now, tug: gh.tug })
-	}
 	if (bossTick(gh.tugBoss, now)) {
 		pushWs(gh, { type: 'tugboss', serverNow: now, tugBoss: gh.tugBoss })
 	}
@@ -812,7 +786,6 @@ function publicHub(h: ArcadeHub) {
 		team: h.team,
 		race: gh.race,
 		metal: gh.metal,
-		tug: gh.tug,
 		tugBoss: gh.tugBoss,
 	}
 }
@@ -872,7 +845,6 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						serverNow: Date.now(),
 						metal: gh.metal,
 						race: gh.race,
-						tug: gh.tug,
 						tugBoss: gh.tugBoss,
 					}),
 				)
@@ -1048,23 +1020,6 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 					}
 					return
 				}
-				if (msg.type === 'tug/beat') {
-					const r = submitTugBeat(
-						gh.tug,
-						player.uid,
-						{
-							card: typeof body.card === 'string' ? body.card : undefined,
-							focus: typeof body.focus === 'number' ? body.focus : Number(body.focus) || 0,
-						},
-						now,
-					)
-					const ticked = tugTick(gh.tug, now)
-					if (r.accepted || r.resolved || ticked || now - gh.lastTugWsPushAt >= 33) {
-						gh.lastTugWsPushAt = now
-						pushWs(gh, { type: 'tug', serverNow: now, tug: gh.tug })
-					}
-					return
-				}
 				if (msg.type === 'tugboss/beat') {
 					const r = submitBossBeat(
 						gh.tugBoss,
@@ -1158,7 +1113,6 @@ function broadcastHub(h: ArcadeHub, persist = true) {
 			serverNow: Date.now(),
 			metal: h.metal,
 			race: h.race,
-			tug: h.tug,
 			tugBoss: h.tugBoss,
 		})
 	}
@@ -1184,7 +1138,6 @@ function broadcastGameHub(gh: ArcadeHub, persist = true) {
 		serverNow: Date.now(),
 		metal: gh.metal,
 		race: gh.race,
-		tug: gh.tug,
 		tugBoss: gh.tugBoss,
 	})
 	pushSse(gh)
@@ -1738,9 +1691,8 @@ const ARCADE_HTML = `<!doctype html>
     .aq-hud-bot .btn.sm, #aq-hall-bar .btn.sm, #aq-back-hall-btn { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
     #aq-drawer { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
   }
-  /* ── 🪢 節奏拔河（1v1 節奏＋卡牌） ── */
-  .tug-stage{position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 20%,#1b2f4a 0%,#101c2c 70%);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06),0 18px 46px rgba(0,0,0,.6);padding:0;margin-top:4px;min-height:440px;height:min(68vh,620px);touch-action:none;user-select:none;-webkit-user-select:none}
-  .tug-3d-on #tug-cards,.boss-3d-on #boss-cards{display:none}
+  /* ── 🎲 For The King 偽 3D 卡牌與 Boss 討伐共用樣式 ── */
+  .boss-3d-on #boss-cards{display:none}
   .ftk-action-bar{position:absolute;left:10px;right:10px;bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 12px;border-radius:12px;background:rgba(8,14,24,.78);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(8px);z-index:10;pointer-events:auto;flex-wrap:wrap}
   .ftk-sel-info{display:flex;flex-direction:column;gap:3px;min-width:160px;flex:1}
   .ftk-sel-title{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;color:#fff;flex-wrap:wrap}
@@ -1765,53 +1717,8 @@ const ARCADE_HTML = `<!doctype html>
   .boss-intent-banner.shield{border-color:rgba(127,212,255,.75);color:#91d5ff;background:rgba(12,26,44,.85)}
   .boss-intent-banner.rage{border-color:rgba(255,146,43,.8);color:#ffc078;background:rgba(48,20,8,.85)}
   .tug-lock-badge{display:inline-block;margin-left:4px;font-size:10px;padding:1px 5px;border-radius:5px;background:rgba(79,192,141,.28);border:1px solid rgba(79,192,141,.65);color:#9ef0c8;font-weight:800}
-  #tug-cv{width:100%;height:100%;display:block}
-  .tug-hud{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;z-index:5}
-  .tug-hud-side{background:rgba(6,12,20,.55);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:6px 10px;min-width:118px;backdrop-filter:blur(4px)}
-  .tug-hud-a .tug-team-name{color:#ff8d7a;font-weight:800;font-size:12px}
-  .tug-hud-b .tug-team-name{color:#7fc4ff;font-weight:800;font-size:12px;text-align:right}
-  .tug-team-score{font-size:24px;font-weight:900;color:#fff;line-height:1.05}
-  .tug-hud-b .tug-team-score{text-align:right}
-  .tug-energy{display:flex;gap:2px;margin-top:4px}
-  .tug-hud-b .tug-energy{justify-content:flex-end}
-  .tug-pip{width:8px;height:8px;border-radius:2px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.1)}
-  .tug-pip.on{background:linear-gradient(180deg,#ffe066,#ffb340);border-color:#ffd166;box-shadow:0 0 6px rgba(255,190,80,.6)}
-  .tug-hud-center{display:flex;flex-direction:column;align-items:center;gap:2px;flex:1}
-  .tug-callout{font-size:12px;font-weight:700;color:#ffd166;opacity:0;transform:translateY(4px);transition:opacity .25s,transform .25s;max-width:60%;text-align:center;text-shadow:0 1px 4px rgba(0,0,0,.7)}
-  .tug-callout.show{opacity:1;transform:translateY(0)}
-  .tug-callout-dim{color:#c9d4e0}
-  .tug-quality{font-size:30px;font-weight:900;letter-spacing:2px;opacity:0;transform:scale(.7);transition:opacity .18s,transform .18s;text-shadow:0 2px 10px rgba(0,0,0,.65)}
-  .tug-quality-show{opacity:1;transform:scale(1)}
-  .tug-q-perfect{color:#ffe066}
-  .tug-q-good{color:#7fd4ff}
-  .tug-q-miss{color:#ff5d5d}
-  .tug-countdown{position:absolute;top:38%;left:0;right:0;text-align:center;font-size:64px;font-weight:900;color:#fff;opacity:.92;text-shadow:0 3px 18px rgba(0,0,0,.7);pointer-events:none;z-index:6}
-  .tug-mybar{display:flex;align-items:center;gap:8px;margin-top:8px}
-  .tug-mybar .tug-energy{flex:0 1 auto}
-  .tug-streak{font-size:12px;font-weight:800;color:#ffb340}
-  .tug-cards{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
-  .tug-card{display:flex;flex-direction:column;align-items:center;gap:1px;padding:6px 8px;border-radius:10px;border:1px solid rgba(255,255,255,.16);background:linear-gradient(180deg,rgba(255,255,255,.09),rgba(255,255,255,.03));color:#e8eef5;cursor:pointer;min-width:58px;transition:transform .08s,border-color .15s,box-shadow .15s}
-  .tug-card:not(:disabled):hover{border-color:rgba(255,209,102,.65);box-shadow:0 0 10px rgba(255,190,80,.25)}
-  .tug-card:not(:disabled):active{transform:scale(.95)}
-  .tug-card:disabled{opacity:.38;cursor:not-allowed}
-  .tug-card-emoji{font-size:18px;line-height:1.1}
-  .tug-card-name{font-size:11px;font-weight:800}
-  .tug-card-cost{font-size:10px;color:#ffd166;font-weight:700}
-  .tug-result{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,10,18,.72);z-index:20;backdrop-filter:blur(3px)}
-  .tug-result.hidden{display:none}
-  .tug-res-card{background:linear-gradient(180deg,#101c2e,#0a121f);border:1px solid rgba(255,255,255,.16);border-radius:14px;padding:18px 22px;max-width:340px;width:86%;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.6)}
-  .tug-res-title{font-size:20px;font-weight:900;margin-bottom:6px}
-  .tug-res-score{font-size:15px;font-weight:800;color:#ffd166;margin-bottom:8px}
-  .tug-res-row{font-size:12.5px;color:#c9d4e0;padding:2px 0}
-  .tug-res-actions{display:flex;gap:8px;justify-content:center;margin-top:12px}
-  @media (max-width:640px){
-    .tug-stage{min-height:300px;height:46vh}
-    .tug-quality{font-size:24px}
-    .tug-countdown{font-size:48px}
-    .tug-hud-side{min-width:96px;padding:5px 8px}
-  }
 
-  /* ── Boss 對決（合作節奏拔河） ── */
+  /* ── Boss 對決（合作討伐） ── */
   .boss-stage{position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 18%,#2b1a2e 0%,#120c1a 72%);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06),0 18px 46px rgba(0,0,0,.6);padding:0;margin-top:4px;min-height:440px;height:min(68vh,620px);touch-action:none;user-select:none;-webkit-user-select:none}
   #boss-cv{width:100%;height:100%;display:block}
   .boss-hud{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;z-index:5}
@@ -2077,7 +1984,6 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" data-t="tetris">🧱 方塊Effect</button>
       <button class="btn sm" data-t="race">🏎️ 城市競速</button>
       <button class="btn sm" data-t="metal">🪖 鋼鐵突擊</button>
-      <button class="btn sm" data-t="tug">🪢 節奏拔河</button>
       <button class="btn sm" data-t="boss">🐲 Boss 對決</button>
       <button class="btn sm" data-t="aquarium">🐠 水族箱</button>
     </div>
@@ -2576,84 +2482,10 @@ const ARCADE_HTML = `<!doctype html>
     <div class="muted hint-touch">手機：左側搖桿移動／斜上瞄準・右側按住射擊、跳躍、小刀（解救戰俘）、手雷、戰車（橫放或全螢幕更順手）</div>
   </section>
 
-  <!-- 12. 🪢 節奏拔河（1v1 節奏＋卡牌對戰） -->
-  <section class="panel card" id="p-tug">
-    <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
-      <div id="tug-st" class="status">🪢 節奏拔河（1v1 對戰）・等待對手入座</div>
-      <div id="tug-round-lbl" class="muted" style="font-size:12px"></div>
-    </div>
-    <div id="tug-stage" class="tug-stage">
-      <canvas id="tug-cv"></canvas>
-      <div class="tug-hud">
-        <div class="tug-hud-side tug-hud-a">
-          <div class="tug-team-name" id="tug-name-a">紅方</div>
-          <div class="tug-team-score" id="tug-score-a">0</div>
-          <div class="tug-energy" id="tug-energy-a"></div>
-        </div>
-        <div class="tug-hud-center">
-          <div id="tug-callout" class="tug-callout"></div>
-          <div id="tug-quality" class="tug-quality"></div>
-          <div id="tug-countdown" class="tug-countdown"></div>
-        </div>
-        <div class="tug-hud-side tug-hud-b">
-          <div class="tug-team-name" id="tug-name-b">藍方</div>
-          <div class="tug-team-score" id="tug-score-b">0</div>
-          <div class="tug-energy" id="tug-energy-b"></div>
-        </div>
-      </div>
-      <div class="ftk-action-bar" id="tug-action-bar">
-        <div class="ftk-sel-info">
-          <div class="ftk-sel-title"><span id="tug-sel-name">🪢 穩健拉繩</span><span class="ftk-sel-acc" id="tug-sel-acc">80%</span><div class="ftk-slot-row" id="tug-slot-preview"></div></div>
-          <div class="ftk-sel-desc" id="tug-sel-desc">3 格高命中拉繩，穩定推進</div>
-        </div>
-        <div class="ftk-focus-ctrl">
-          <button class="ftk-focus-btn" id="tug-focus-minus" type="button" aria-label="減少專注">−</button>
-          <span class="ftk-focus-lbl" id="tug-focus-lbl">⚡ 專注 0/3</span>
-          <button class="ftk-focus-btn" id="tug-focus-plus" type="button" aria-label="增加專注">＋</button>
-        </div>
-        <div class="ftk-lock-wrap">
-          <span class="ftk-timer" id="tug-timer">12s</span>
-          <button class="ftk-lock-btn" id="tug-lock" type="button">🎲 鎖定拉繩！</button>
-        </div>
-      </div>
-      <div id="tug-result" class="tug-result hidden" role="dialog" aria-label="拔河結算"></div>
-      <div id="tug-loading" class="arcade-veil">
-        <div class="av-card">
-          <div class="av-crest">🪢</div>
-          <div class="av-title">卡牌拔河 1v1</div>
-          <div class="av-status">兩隊球員正走向立體拔河台…</div>
-          <div class="av-bar"><div class="av-fill"></div></div>
-          <div class="av-meta">8% · 桌遊舞台就位中</div>
-        </div>
-      </div>
-    </div>
-    <div class="tug-mybar">
-      <span class="muted" style="font-size:12px;white-space:nowrap">⚡ 我的專注</span>
-      <div class="tug-energy" id="tug-energy-me"></div>
-      <span id="tug-streak" class="tug-streak"></span>
-    </div>
-    <div id="tug-cards" class="tug-cards">
-      <button class="tug-card" data-card="steady" title="穩健拉繩"><span class="tug-card-emoji">🪢</span><span class="tug-card-name">穩健拉繩</span><span class="tug-card-cost">3格·80%</span></button>
-      <button class="tug-card" data-card="power" title="全力猛拉"><span class="tug-card-emoji">💥</span><span class="tug-card-name">全力猛拉</span><span class="tug-card-cost">4格·65%</span></button>
-      <button class="tug-card" data-card="wall" title="鐵壁防禦"><span class="tug-card-emoji">🛡️</span><span class="tug-card-name">鐵壁防禦</span><span class="tug-card-cost">3格·75%</span></button>
-      <button class="tug-card" data-card="entangle" title="絆繩干擾"><span class="tug-card-emoji">⛓️</span><span class="tug-card-name">絆繩干擾</span><span class="tug-card-cost">3格·70%</span></button>
-      <button class="tug-card" data-card="charge" title="聚氣回能"><span class="tug-card-emoji">✨</span><span class="tug-card-name">聚氣回能</span><span class="tug-card-cost">2格·85%</span></button>
-      <button class="tug-card" data-card="ultimate" title="破釜沉舟（2⚡）"><span class="tug-card-emoji">🔥</span><span class="tug-card-name">破釜沉舟</span><span class="tug-card-cost">5格·2⚡</span></button>
-    </div>
-    <div class="row" style="margin-top:8px">
-      <button class="btn pri" id="tug-start">🪢 開始對戰</button>
-      <button class="btn sm" id="tug-mute">🔊 音效：開</button>
-      <button class="btn sm" id="tug-reset">回大廳</button>
-      <button class="btn sm" id="tug-leave">離開</button>
-      <button class="btn sm" id="tug-share">📣 公佈戰報</button>
-      <span class="muted" style="font-size:12px">點選前景 3D 卡牌 → 按 ＋/− 分配專注鎖定必中金格 → 按「鎖定拉繩」或空白鍵同步開獎！（數字鍵 1–6 選卡）</span>
-    </div>
-  </section>
-
-  <!-- 13. 🐲 Boss 對決（2–4 人合作節奏拔河＋討伐 Boss） -->
+  <!-- 13. 🐲 Boss 對決（2–4 人合作討伐 Boss） -->
   <section class="panel card" id="p-boss">
     <div class="row" style="justify-content:space-between;align-items:center;margin-bottom:6px">
-      <div id="boss-st" class="status">🐲 Boss 對決（合作討伐）・等待隊友入座</div>
+      <div id="boss-st" class="status">🐲 Boss 對決（1~4 人討伐）・按「開始討伐」單人或組隊迎戰岩魔</div>
       <div id="boss-round-lbl" class="muted" style="font-size:12px"></div>
     </div>
     <div id="boss-stage" class="boss-stage">
@@ -3180,7 +3012,6 @@ function connectArcadeWs() {
     ws.onmessage = (ev) => {
       try {
         const msg = JSON.parse(ev.data)
-        if (msg.type === 'tug' && msg.tug && state) state.tug = msg.tug
         if (msg.type === 'tugboss' && msg.tugBoss && state) state.tugBoss = msg.tugBoss
         for (const fn of wsListeners) fn(msg)
       } catch {}
@@ -3400,24 +3231,6 @@ function ensureTetrisScript() {
   }
   document.body.appendChild(sc)
 }
-let tugScriptLoaded = false
-function ensureTugScript() {
-  if (tugScriptLoaded) return
-  tugScriptLoaded = true
-  ensureArcadeBridge()
-  veilStart('tug-loading', '兩隊球員正走向拔河場…', '12% · 繩索就位中')
-  const sc = document.createElement('script')
-  sc.src = '/api/arcade/assets/tug.js?v=__TUG_VER__'
-  sc.onload = () => {
-    veilSet('tug-loading', 92, '旗幟豎起，節拍器啟動…', '92% · 準備拉繩')
-    requestAnimationFrame(() => requestAnimationFrame(() => veilDone('tug-loading', '拔河場已就緒！')))
-  }
-  sc.onerror = () => {
-    tugScriptLoaded = false
-    veilError('tug-loading', '拔河場的繩索斷了', '請重新整理或切換分頁重試')
-  }
-  document.body.appendChild(sc)
-}
 let bossScriptLoaded = false
 function ensureBossScript() {
   if (bossScriptLoaded) return
@@ -3475,10 +3288,9 @@ function updateNavBadges(s) {
     tetris: (s.tetris?.ranking || []).filter((x) => x.alive && (!x.updatedAt || Date.now() - x.updatedAt < 120000)).length,
     race: Object.keys(s.race?.players || {}).length,
     metal: Object.keys(s.metal?.players || {}).length,
-    tug: Object.keys(s.tug?.players || {}).length,
     boss: Object.keys(s.tugBoss?.players || {}).length,
   }
-  const caps = { ttt: 2, oth: 2, rps: 2, race: 6, metal: 4, tug: 2, boss: 4 }
+  const caps = { ttt: 2, oth: 2, rps: 2, race: 6, metal: 4, boss: 4 }
   document.querySelectorAll('#nav button[data-t]').forEach((b) => {
     const t = b.dataset.t
     if (!(t in counts)) return
@@ -3500,7 +3312,7 @@ function switchTab(t) {
   }
   document.querySelectorAll('button[data-t]').forEach((b) => b.classList.toggle('active', b.dataset.t === t))
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'p-' + t))
-  document.body.classList.toggle('race-wide', t === 'island' || t === 'race' || t === 'metal' || t === 'tetris' || t === 'aquarium' || t === 'tug' || t === 'boss')
+  document.body.classList.toggle('race-wide', t === 'island' || t === 'race' || t === 'metal' || t === 'tetris' || t === 'aquarium' || t === 'boss')
   document.body.classList.remove('landscape-off', 'landscape-force')
   if (t !== 'race' && t !== 'metal') document.body.classList.remove('in-play')
   const navEl = $('nav')
@@ -3511,7 +3323,6 @@ function switchTab(t) {
   if (t === 'race') ensureRaceScript()
   if (t === 'metal') ensureMetalScript()
   if (t === 'tetris') ensureTetrisScript()
-  if (t === 'tug') ensureTugScript()
   if (t === 'boss') ensureBossScript()
   if (t === 'aquarium') ensureAquariumScript()
   if (window.__AQUARIUM_CTRL__) window.__AQUARIUM_CTRL__.setActive(t === 'aquarium')
@@ -4031,11 +3842,6 @@ function renderAll(s) {
     window.__METAL_ON_STATE__(s.metal)
   }
 
-  // 12. 節奏拔河（Tug of War）
-  if (s.tug && window.__TUG_ON_STATE__) {
-    window.__TUG_ON_STATE__(s.tug)
-  }
-
   // 13. Boss 對決（合作討伐）
   if (s.tugBoss && window.__BOSS_ON_STATE__) {
     window.__BOSS_ON_STATE__(s.tugBoss)
@@ -4208,7 +4014,6 @@ const CLIENT_ASSETS = {
 	racing: createStaticAsset(RACING_CLIENT_JS),
 	metalslug: createStaticAsset(METALSLUG_CLIENT_JS),
 	tetris: createStaticAsset(TETRIS_CLIENT_JS),
-	tug: createStaticAsset(TUG_CLIENT_JS),
 	boss: createStaticAsset(BOSS_CLIENT_JS),
 	aquarium: createStaticAsset(AQUARIUM_CLIENT_JS),
 }
@@ -4497,7 +4302,6 @@ export function renderArcadeHtml(metalJs?: string): string {
 		.replace(/__RACING_VER__/g, ver(CLIENT_ASSETS.racing))
 		.replace(/__METALSLUG_VER__/g, ver(metalAsset))
 		.replace(/__TETRIS_VER__/g, ver(CLIENT_ASSETS.tetris))
-		.replace(/__TUG_VER__/g, ver(CLIENT_ASSETS.tug))
 		.replace(/__BOSS_VER__/g, ver(CLIENT_ASSETS.boss))
 		.replace(/__AQUARIUM_VER__/g, ver(CLIENT_ASSETS.aquarium))
 }
@@ -4573,15 +4377,6 @@ export async function handleArcadeRequest(
 
 	if (isGetOrHead && u.pathname === '/api/arcade/assets/tetris.js') {
 		sendStaticAsset(req, res, CLIENT_ASSETS.tetris, {
-			contentType: 'application/javascript; charset=utf-8',
-			cacheControl: staticAssetCacheControl(u),
-			compress: true,
-		})
-		return true
-	}
-
-	if (isGetOrHead && u.pathname === '/api/arcade/assets/tug.js') {
-		sendStaticAsset(req, res, CLIENT_ASSETS.tug, {
 			contentType: 'application/javascript; charset=utf-8',
 			cacheControl: staticAssetCacheControl(u),
 			compress: true,
@@ -6100,76 +5895,7 @@ export async function handleArcadeRequest(
 		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
 	}
 
-	// ── 12. Tug of War (節奏卡牌 1v1 拔河) ──
-	if (action === 'tug/join') {
-		const ok = joinTugRoom(gh.tug, player)
-		broadcastGameHub(gh, false)
-		return (
-			ctx.json(res, ok ? 200 : 400, {
-				ok,
-				error: ok ? undefined : '拔河場已滿（上限 2 人）',
-				state: publicHub(h),
-			}),
-			true
-		)
-	}
-	if (action === 'tug/leave') {
-		leaveTugRoom(gh.tug, player.uid)
-		broadcastGameHub(gh, false)
-		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
-	}
-	if (action === 'tug/start') {
-		const started = startTugMatch(gh.tug, player)
-		if (!started) {
-			return (
-				ctx.json(res, 409, {
-					ok: false,
-					error: '對戰進行中，或人數不足（需 2 人）',
-					state: publicHub(h),
-				}),
-				true
-			)
-		}
-		broadcastGameHub(gh, false)
-		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
-	}
-	if (action === 'tug/beat') {
-		const now = Date.now()
-		const r = submitTugBeat(
-			gh.tug,
-			player.uid,
-			{
-				card: typeof body.card === 'string' ? body.card : undefined,
-				focus: typeof body.focus === 'number' ? body.focus : Number(body.focus) || 0,
-			},
-			now,
-		)
-		const ticked = tugTick(gh.tug, now)
-		if (r.accepted || r.resolved || ticked) broadcastGameHub(gh, false)
-		return (
-			ctx.json(res, 200, {
-				ok: true,
-				serverNow: now,
-				accepted: r.accepted,
-				resolved: r.resolved,
-				roundWinner: r.roundWinner,
-				matchWinner: r.matchWinner,
-				tug: gh.tug,
-			}),
-			true
-		)
-	}
-	if (action === 'tug/reset') {
-		resetTugToLobby(gh.tug)
-		broadcastGameHub(gh, false)
-		return (ctx.json(res, 200, { ok: true, state: publicHub(h) }), true)
-	}
-	if (action === 'tug/share') {
-		const r = await sendToRooms(gh, formatTugShare(gh.tug), ctx)
-		return (ctx.json(res, 200, { ...r, state: publicHub(h) }), true)
-	}
-
-	// ── 13. Boss 對決（2~4 人合作節奏拔河討伐） ──
+	// ── 13. Boss 對決（2~4 人合作討伐） ──
 	if (action === 'tugboss/join') {
 		const ok = joinBossRoom(gh.tugBoss, player)
 		broadcastGameHub(gh, false)
@@ -6193,7 +5919,7 @@ export async function handleArcadeRequest(
 			return (
 				ctx.json(res, 409, {
 					ok: false,
-					error: '討伐進行中，或人數不足（需 2~4 人）',
+					error: '討伐進行中，或人數不足（需 1~4 人）',
 					state: publicHub(h),
 				}),
 				true

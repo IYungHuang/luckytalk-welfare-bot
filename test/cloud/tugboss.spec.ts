@@ -17,6 +17,7 @@ import {
 	startBossMatch,
 	submitBossBeat,
 } from '../../src/cloud/tugboss.js'
+import { BOSS_CLIENT_JS } from '../../src/cli/h5-boss-client.js'
 
 const P1 = { uid: 'u1', name: '勇者甲' }
 const P2 = { uid: 'u2', name: '法師乙' }
@@ -89,12 +90,18 @@ describe('tugboss (For The King Co-op)', () => {
 		expect(res.players.u3.focus).toBe(6)
 	})
 
-	it('room lifecycle: start requires 2-4 players, lock-in, timeout, win/loss', () => {
+	it('room lifecycle: supports 1-4 players (solo scaled HP), lock-in, timeout, win/loss', () => {
 		const room = newBossRoom()
 		joinBossRoom(room, P1)
-		expect(startBossMatch(room, P1, 1000)).toBe(false)
+		expect(startBossMatch(room, P1, 1000)).toBe(true)
+		expect(room.boss.maxHp).toBe(75)
+		expect(submitBossBeat(room, P1.uid, { card: 'smash', focus: 2 }, 1050).resolved).toBe(true)
+		expect(room.round.turnIndex).toBe(1)
+
+		resetBossToLobby(room)
 		joinBossRoom(room, P2)
 		expect(startBossMatch(room, P1, 1000)).toBe(true)
+		expect(room.boss.maxHp).toBe(120)
 		expect(room.pending?.turn).toBe(1)
 
 		expect(submitBossBeat(room, P1.uid, { card: 'steady', focus: 1 }, 1100).resolved).toBe(false)
@@ -113,12 +120,21 @@ describe('tugboss (For The King Co-op)', () => {
 		expect(room.status).toBe('finished')
 		expect(formatBossShare(room)).toContain('討伐成功')
 
-		// 重置並驗證敗北條件
+		// 重置並驗證敗北條件（隊友離場後單人仍可繼續；旗達負線即敗）
 		resetBossToLobby(room)
 		expect(startBossMatch(room, P1, 3000)).toBe(true)
-		room.round.flag = BOSS_WIN_FLAG
+		room.round.flag = BOSS_WIN_FLAG - 1.5
 		leaveBossRoom(room, P2.uid)
+		expect(room.status).toBe('playing')
+		submitBossBeat(room, P1.uid, { card: 'guard', focus: 0 }, 3050)
 		expect(room.status).toBe('finished')
 		expect(room.winner).toBe('boss')
+	})
+
+	it('BOSS_CLIENT_JS bundle is valid JS with 3D debug hooks', () => {
+		expect(BOSS_CLIENT_JS).toContain('__BOSS_DEBUG__')
+		expect(BOSS_CLIENT_JS).toContain('boss-3d-on')
+		expect(BOSS_CLIENT_JS).toContain('PMREMGenerator')
+		expect(() => new Function(BOSS_CLIENT_JS)).not.toThrow()
 	})
 })
