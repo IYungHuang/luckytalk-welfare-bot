@@ -57,7 +57,12 @@ describe('lucky island 3D client & contracts', () => {
 		}
 
 		const arcadeRaw = readFileSync(resolve(ROOT, ARCADE_TS_FILE), 'utf8')
-		expect(arcadeRaw).not.toMatch(/\.(glb|gltf|obj|jpe?g|webp)\b/i)
+		// Boss 對決刻意使用 GLB：只豁免它素材路由的 content-type 判斷，其餘整檔仍禁止外部模型／照片
+		const bossGlbContentType = "name.endsWith('.glb') ? 'model/gltf-binary'"
+		expect(arcadeRaw.split(bossGlbContentType)).toHaveLength(2)
+		expect(arcadeRaw.replace(bossGlbContentType, '')).not.toMatch(
+			/\.(glb|gltf|obj|jpe?g|webp)\b/i,
+		)
 		const islandHtmlStart = arcadeRaw.indexOf('<!-- 0. 3D 可互動幸運島 -->')
 		const islandHtmlEnd = arcadeRaw.indexOf('<!-- 1. 井字棋', islandHtmlStart)
 		expect(islandHtmlStart).toBeGreaterThan(-1)
