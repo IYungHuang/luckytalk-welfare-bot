@@ -1696,12 +1696,22 @@ const ARCADE_HTML = `<!doctype html>
   }
   /* ── ⚔️ Boss 半即時策略動作精簡 HUD ── */
   .boss-3d-on #boss-cards{display:none}
-  .ftk-action-bar{position:absolute;right:10px;bottom:8px;left:auto;width:auto;display:flex;align-items:center;gap:6px;padding:4px 7px;border-radius:999px;background:rgba(10,7,14,.74);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(6px);z-index:10;pointer-events:auto}
-  .ftk-sel-hint{position:absolute;left:12px;bottom:12px;z-index:9;pointer-events:none;width:min(18.5%,240px);box-sizing:border-box;padding:9px 11px 10px;border-radius:4px;color:#f3ead9;background:linear-gradient(100deg,rgba(14,9,16,.9),rgba(14,9,16,.62));border-left:3px solid #d9a24a;display:flex;flex-direction:column;gap:3px;text-shadow:0 1px 2px #000}
-  .ftk-sel-hint b{font:900 19px/1.2 "Songti TC","Noto Serif TC",serif;color:#ffe3a6;letter-spacing:.06em}
+  .ftk-action-bar{width:auto;display:flex;align-items:center;gap:6px;padding:4px 7px;border-radius:999px;background:rgba(10,7,14,.74);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(6px);z-index:10;pointer-events:auto}
+  .boss-ring-panel{position:absolute;z-index:10;left:0;top:0;pointer-events:none;color:#f1f5ff}
+  .boss-ring-panel.side{width:216px;padding:10px 12px 11px;box-sizing:border-box;background:linear-gradient(100deg,rgba(8,12,26,.78),rgba(8,12,26,.42));border-left:2px solid rgba(255,198,92,.85);border-radius:2px 14px 14px 2px;backdrop-filter:blur(5px)}
+  .boss-ring-panel.strip,.boss-ring-panel.idle{left:auto;top:auto;right:10px;bottom:8px}
+  .boss-ring-panel.strip{left:8px;right:8px;display:flex;align-items:center;gap:8px;padding:7px 8px 7px 11px;background:rgba(8,12,26,.78);border:1px solid rgba(255,198,92,.45);border-radius:12px;backdrop-filter:blur(5px)}
+  .ftk-sel-hint{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1;text-shadow:0 1px 2px #000}
+  .ftk-sel-hint b{font:900 21px/1.2 "Songti TC","Noto Serif TC",serif;color:#ffe3a6;letter-spacing:.05em}
   .ftk-sel-hint i{font-style:normal;font-size:13px;font-weight:800;color:#ffc65c}
-  .ftk-sel-hint span{font-size:13px;line-height:1.45;font-weight:600}
-  @media (max-width:1085px){.ftk-sel-hint{width:auto;max-width:calc(100% - 270px);padding:5px 10px;bottom:8px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ftk-sel-hint b{display:none}.ftk-sel-hint i{margin-right:6px}}
+  .ftk-sel-hint span{font-size:13px;line-height:1.4;font-weight:600}
+  .boss-ring-panel.strip .ftk-sel-hint b{font-size:16px}
+  .boss-ring-panel.strip .ftk-sel-hint i{font-size:12px}
+  .boss-ring-panel.strip .ftk-sel-hint span{font-size:12px;line-height:1.3}
+  .boss-ring-panel.side .ftk-action-bar{margin-top:8px;padding:0;background:none;border:0;backdrop-filter:none;justify-content:space-between}
+  .boss-ring-panel.strip .ftk-action-bar{padding:0;background:none;border:0;backdrop-filter:none;flex-direction:column;gap:5px}
+  .boss-ring-panel.side .ftk-lock-btn,.boss-ring-panel.strip .ftk-lock-btn{font-size:14px;padding:8px 15px}
+  .boss-ring-panel.strip .ftk-focus-btn,.boss-ring-panel.side .ftk-focus-btn{width:28px;height:28px}
   .ftk-focus-ctrl{display:flex;align-items:center;gap:4px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:2px 6px}
   .ftk-focus-btn{width:22px;height:22px;border-radius:999px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);color:#fff;font-size:13px;font-weight:900;cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center}
   .ftk-focus-btn:not(:disabled):hover{background:rgba(255,209,102,.28);border-color:#ffd166}
@@ -1754,7 +1764,7 @@ const ARCADE_HTML = `<!doctype html>
   .boss-def-btn:active{transform:scale(.94)}
   .boss-def-btn.parry{background:linear-gradient(180deg,#f59f00,#d9480f);border-color:#ffe066;box-shadow:0 4px 16px rgba(245,159,0,.48)}
   .boss-def-btn.dodge{background:linear-gradient(180deg,#1c7ed6,#1864ab);border-color:#a5d8ff;box-shadow:0 4px 16px rgba(28,126,214,.42)}
-  .boss-lanes{position:absolute;left:50%;top:92px;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:6px;z-index:9;width:min(94%,460px)}
+  .boss-lanes{position:absolute;right:12px;bottom:12px;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;z-index:9;width:min(94%,460px)}
   .boss-lane{flex:1 1 0;min-width:0;min-height:44px;padding:4px 6px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(10,7,14,.7);color:#e2e8f0;cursor:pointer;backdrop-filter:blur(5px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
   .boss-lane b{font-size:12.5px;white-space:nowrap}
   .boss-lane span{font-size:10.5px;font-weight:700;color:#cbd5e1;white-space:nowrap}
@@ -1805,14 +1815,19 @@ const ARCADE_HTML = `<!doctype html>
   .boss-res-row{font-size:12.5px;color:#c9d4e0;padding:2px 0}
   .boss-res-actions{display:flex;gap:8px;justify-content:center;margin-top:12px}
   @media (max-width:640px){
-    .boss-stage{min-height:340px;height:56vh}
+    .boss-stage{min-height:340px;height:62vh}
     .boss-ds-bar{width:60%;margin-left:auto}
     .boss-party-pill{min-width:96px}
     .boss-lane-acts{top:148px;bottom:auto;right:0;left:0;align-items:center}
     .boss-hp-name{overflow:hidden;text-overflow:ellipsis;min-width:0}
     .boss-ds-head{gap:5px}
     .boss-hp-txt{flex:none}
-    .ftk-sel-hint{display:none}
+    .boss-lanes{right:8px;bottom:104px;width:calc(100% - 16px);gap:4px;flex-wrap:nowrap}
+    .boss-lane{min-height:28px;padding:2px 4px;border-radius:8px}
+    .boss-lane span{display:none}
+    .boss-ring-panel.strip{height:90px;box-sizing:border-box}
+    .boss-ring-panel.strip .ftk-action-bar{gap:3px}
+    .boss-ring-panel.strip .ftk-lock-btn{padding:7px 18px}
     .boss-quality{font-size:22px}
     .boss-countdown{font-size:48px}
   }
@@ -2570,6 +2585,7 @@ __VEIL_SCENE_CSS__
         <button class="boss-act" id="boss-topple" type="button" style="display:none">🗿 推倒石柱 ⚡2 [R]</button>
         <button class="boss-act" id="boss-rescue" type="button" style="display:none">🤝 救起 [F]</button>
       </div>
+      <div class="boss-ring-panel idle" id="boss-ring-panel">
       <div class="ftk-sel-hint" id="boss-sel-hint">疾風連斬 · 3格高命中快攻</div>
       <div class="ftk-action-bar" id="boss-action-bar">
         <div class="ftk-focus-ctrl">
@@ -2578,6 +2594,7 @@ __VEIL_SCENE_CSS__
           <button class="ftk-focus-btn" id="boss-focus-plus" type="button" aria-label="增加專注">＋</button>
         </div>
         <button class="ftk-lock-btn" id="boss-lock" type="button">⚔️ 出擊</button>
+      </div>
       </div>
       <div id="boss-result" class="boss-result hidden" role="dialog" aria-label="討伐結算"></div>
       <div id="boss-loading" class="arcade-veil">

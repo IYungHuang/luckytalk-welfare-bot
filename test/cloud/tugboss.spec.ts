@@ -185,7 +185,7 @@ describe('tugboss (Expedition 33 Reactive Turn-Based)', () => {
 		expect(BOSS_CLIENT_JS).toContain('__BOSS_DEBUG__')
 		expect(BOSS_CLIENT_JS).toContain('triggerDefenseInput')
 		expect(BOSS_CLIENT_JS).toContain('startAttackQte')
-		expect(BOSS_CLIENT_JS).toContain('cardScene')
+		expect(BOSS_CLIENT_JS).toContain('BossRing.create')
 		expect(() => new Function(BOSS_CLIENT_JS)).not.toThrow()
 	})
 })

@@ -309,29 +309,89 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
       snap: q < 40, dash: melee && (mv ? q > 660 && q < 960 : q > 430 && q < 800),
     }
   }
-  /** 進攻鏡位（越肩跟拍）。narrow：直式窄螢幕時往後退、少偏側 */
+  // ── 鏡位 ──  座標為 stageRig 局部；英雄面向 -z（霸王）
+  const HEAD = { x: 0, y: 7.2, z: -5.6 } // 霸王的頭
+  /** 繞著 c 取景：yaw 0＝正面，90＝側面，180＝背後；s＝拍哪一側 */
+  function around(c, yaw, dist, y, s) {
+    const a = yaw * Math.PI / 180
+    return { x: c.x + Math.sin(a) * dist * s, y: c.y + y, z: c.z - Math.cos(a) * dist }
+  }
+  /** 把點投影到畫面（-1..1），供構圖與測試使用 */
+  function project(cam, pt, aspect) {
+    const fx = cam.look.x - cam.pos.x, fy = cam.look.y - cam.pos.y, fz = cam.look.z - cam.pos.z, fl = Math.hypot(fx, fy, fz)
+    const f = [fx / fl, fy / fl, fz / fl], rl = Math.hypot(f[2], f[0]), r = [-f[2] / rl, 0, f[0] / rl]
+    const u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]]
+    const d = [pt.x - cam.pos.x, pt.y - cam.pos.y, pt.z - cam.pos.z], dot = (a) => a[0] * d[0] + a[1] * d[1] + a[2] * d[2]
+    const w = dot(f), t = Math.tan(cam.fov * Math.PI / 360)
+    return { x: dot(r) / (w * t * aspect), y: dot(u) / (w * t), w }
+  }
+  function segDist(a, b, p) {
+    const dx = b.x - a.x, dz = b.z - a.z, k = clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz), 0, 1)
+    return Math.hypot(a.x + dx * k - p.x, a.z + dz * k - p.z)
+  }
+  /**
+   * 選招鏡位：側後 3/4，英雄在一側、霸王連頭在另一側。blocks：[{x, z, r}] 石柱與隊友。
+   * dir：霸王與選單展開的方向（1＝畫面右側）
+   */
+  function menuCam(home, blocks, aspect) {
+    const narrow = aspect < 1.05, prefer = home.x > 0.6 ? -1 : 1, fov = narrow ? 70 : 60, tv = Math.tan((fov * Math.PI) / 360)
+    const offs = narrow
+      ? [[1.9, 3.3], [1.4, 3.7], [1.0, 4.0], [0.6, 4.2], [0.2, 4.3], [2.4, 3.0]]
+      : [[3.2, 1.7], [2.9, 2.3], [2.6, 2.9], [2.1, 3.4], [1.6, 3.8], [1.1, 4.1], [0.6, 4.3]]
+    let best = null, low = Infinity
+    offs.forEach(([ox, oz], i) => {
+      for (const dir of [prefer, -prefer]) {
+        const pos = { x: home.x + ox * dir, y: 1.25, z: home.z + oz }
+        // 英雄固定在畫面一側，霸王的頭固定在血條下方；橫向落點由機位決定，列入評分
+        const yaw = Math.atan2(home.x - pos.x, pos.z - home.z) + dir * Math.atan((narrow ? 0.36 : 0.4) * tv * aspect)
+        const elev = Math.atan2(HEAD.y - pos.y, Math.hypot(HEAD.x - pos.x, HEAD.z - pos.z)), pitch = elev - Math.atan((narrow ? 0.48 : 0.52) * tv)
+        const cam = { pos, look: { x: pos.x + Math.sin(yaw) * 10, y: pos.y + Math.tan(pitch) * 10, z: pos.z - Math.cos(yaw) * 10 }, fov, roll: 0, dir }
+        const hx = project(cam, HEAD, aspect).x * dir
+        let cost = i * 0.35 + (dir === prefer ? 0 : 0.3) + Math.max(0, Math.abs(pos.x) - 4) * 4 + (Math.max(0, hx - 0.66) + Math.max(0, 0.05 - hx)) * 30
+        for (const o of blocks) {
+          cost += Math.max(0, o.r + 0.45 - segDist(pos, home, o)) * 5 + Math.max(0, o.r + 0.35 - segDist(pos, HEAD, o)) * 3 + Math.max(0, o.r + 0.9 - Math.hypot(pos.x - o.x, pos.z - o.z)) * 5
+        }
+        if (cost < low) { low = cost; best = cam }
+      }
+    })
+    return best
+  }
+
+  // ── 進攻分鏡 ──  每鏡 [起始角, 結束角, 起始距離, 結束距離, 高度, 視角]；角度 0＝正面
+  // a 蓄力特寫 → b 衝刺（英雄與霸王同框）→ c 命中後的正面收招
+  const CUT = 0.42 // a 切 b 的時刻（出招進度）；之後到命中不再切鏡，留給玩家看判定圈
+  const SHOTS = {
+    steady: { a: [52, 34, 2.3, 1.9, 0.75, 46], b: [112, 122, 3.9, 3.9, 0.75, 56], c: [62, 40, 2.35, 2.35, 0.75, 54] },
+    power: { a: [16, 26, 2.2, 1.9, 0.1, 54], b: [104, 126, 4.0, 3.8, 0.4, 58], c: [44, 66, 2.4, 2.3, 0.35, 56] },
+    smash: { a: [96, 28, 2.6, 2.1, 0.55, 48], b: [118, 124, 4.1, 3.9, 1.3, 56], c: [66, 44, 2.7, 2.6, 0.6, 54] },
+    guard: { a: [30, 18, 2.4, 2.1, 0.45, 48], b: [26, 58, 2.6, 3.2, 0.5, 52], c: [58, 104, 3.2, 4.6, 0.9, 58] },
+    rally: { a: [40, 14, 2.5, 2.2, 0.15, 54], b: [20, 50, 2.6, 3.3, 0.1, 58], c: [50, 112, 3.3, 4.8, 0.6, 60] },
+    topple: { a: [40, 60, 2.4, 2.3, 0.7, 48], b: [70, 92, 3.0, 3.4, 0.9, 54], c: [92, 70, 3.4, 3.2, 0.8, 54] },
+    ranged: { a: [36, 24, 2.2, 1.9, 0.9, 46], b: [128, 108, 3.1, 3.0, 0.9, 56], c: [108, 60, 3.0, 2.7, 0.9, 54] },
+  }
+  /** 鏡頭離霸王的最近界線（z）：受擊時空著的那隻手會甩向右側機位，等手收回才推近 */
+  function robeLine(q, side) { return CONTACT_Z - (side > 0 ? lerp(-0.15, 1.05, smooth(330, 640, q)) : 1.05) }
+  /** 進攻鏡位。同一 shot 內連續，只在 shot 改變時切鏡；pillar：石柱 x（沒有則 null） */
   function attackCam(p, home, heroPos, narrow, pillar) {
-    // 石柱還立著就從另一側拍，不讓它擋住英雄
-    const side = typeof pillar === 'number' ? (heroPos.x < pillar ? -1 : 1) : home.x <= 0 ? 1 : -1, melee = p.style === 'melee'
-    const total = p.own ? T.QTE_TARGET : T.REMOTE_WINDUP
-    const k = p.impactT === null ? clamp(p.t / total, 0, 1) : 1
-    const q = p.impactT === null ? 0 : p.t - p.impactT
-    const e = smooth(0.15, 1, k), sx = narrow ? 0.6 : 1, bk = narrow ? 1.35 : 1
-    const w = p.impactT === null ? smooth(0, 240, p.t) : 1 - smooth(560, T.POST - 40, q)
-    // 落地後鏡頭不跟著英雄下墜與後撤，避免畫面亂晃
-    const anchor = p.impactT === null ? heroPos : heroContact(home, p.style)
-    const own = melee && !!moveOf(p.hero, p.card), settle = own ? smooth(20, 420, q) : 0
-    if (own && p.impactT !== null) anchor.y = lerp(MOVE_LEAP, 0, settle)
-    const off = melee
-      ? { x: side * lerp(1.15, own ? 2.5 : 2.1, e) * sx, y: lerp(1.95, own ? 1.35 : 1.05, e), z: lerp(2.5, own ? 3.7 : 3.1, e) * bk }
-      : { x: side * lerp(1.1, 1.5, e) * sx, y: lerp(1.95, 1.7, e), z: lerp(2.4, 2.7, e) * bk }
-    const roll = p.grade === 'perfect' ? side * -0.105 * (1 - smooth(60, 480, q)) : 0
+    const side = typeof pillar === 'number' && Math.abs(home.x) < 0.7 ? (pillar > 0 ? -1 : 1) : home.x > 0 ? -1 : 1
+    const total = p.own ? T.QTE_TARGET : T.REMOTE_WINDUP, hit = p.impactT !== null
+    const k = hit ? 1 : clamp(p.t / total, 0, 1), q = hit ? p.t - p.impactT : 0
+    const set = SHOTS[p.style === 'ranged' ? 'ranged' : p.card] || SHOTS.steady
+    const shot = hit ? 'c' : k < CUT ? 'a' : 'b'
+    const e = shot === 'a' ? k / CUT : shot === 'b' ? smooth(CUT, 1, k) : smooth(0, 720, q), g = set[shot]
+    const c = { x: heroPos.x, y: 0.35 + heroPos.y * (shot === 'b' ? 0.6 : 0.85), z: heroPos.z }
+    if (hit) { const h = heroContact(home, p.style); c.x = h.x; c.z = h.z } // 收招時英雄後撤，鏡頭留在原地
+    const yaw = lerp(g[0], g[1], e), dist = lerp(g[2], g[3], e) * (narrow ? 1.22 : 1)
+    const pos = around(c, narrow && shot !== 'a' ? lerp(yaw, 125, shot === 'b' ? 0.45 : 0) : yaw, dist, g[4], side)
+    // 側拍時把視線往霸王偏，兩人同框；正面特寫則把英雄放在三分線上，不被判定圈蓋住臉
+    if (shot === 'c') pos.z = Math.max(pos.z, robeLine(q, side)) // 不可鑽進霸王的袍子
+    const duo = smooth(55, 105, yaw), third = (narrow ? 0.12 : 0.46) * (1 - duo), a = yaw * Math.PI / 180
     return {
-      w,
-      pos: { x: anchor.x + off.x, y: anchor.y + 0.35 + off.y, z: anchor.z + off.z },
-      look: { x: lerp(0, anchor.x * 0.35, e), y: (melee ? lerp(3.3, 3.5, e) : 3.5) - (own ? 0.5 * e + 0.75 * settle : 0), z: -5.2 },
-      fov: lerp(60, melee ? 56 : 54, e) - (p.grade === 'perfect' ? 4 * (1 - smooth(40, 420, q)) : 0),
-      roll,
+      w: q < 760 ? 1 : 0, shot, id: p.id + shot, dir: side,
+      pos,
+      look: { x: lerp(c.x, 0, duo * 0.5) + Math.cos(a) * third * side, y: c.y + 1.2 + duo * 1.25 + (shot === 'a' ? 0.12 : 0), z: c.z - duo * 1.9 + Math.sin(a) * third },
+      fov: g[5] + (narrow ? 8 : 0) - (p.grade === 'perfect' ? 5 * (1 - smooth(40, 460, q)) : 0),
+      roll: p.grade === 'perfect' ? side * -0.1 * (1 - smooth(60, 480, q)) : shot === 'a' ? side * 0.035 : 0,
     }
   }
 
@@ -387,20 +447,23 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     const q = t - T.COUNTER_IMPACT
     return { pos: recoverPos(home, c, q, true), clip: mv ? (q < (mv.end - mv.contact) * 1000 ? mv.clip : null) : q < 700 ? 'Attack' : null, clipT: mv ? Math.min(mv.end, mv.contact + q / 1000) : Math.min(0.8, 0.433 + q * 0.0006), lean: body * 0.3 * (1 - smooth(60, 380, q)), snap: q < 40, dash: q > 430 && q < 800 }
   }
-  function counterCam(t, narrow, pillar) {
-    const sd = typeof pillar === 'number' && pillar > 0 ? -1 : 1
-    const bk = narrow ? 1.5 : 0
-    const a = { x: 1.5, y: 0.85, z: 5.6 + bk }, b = { x: 0.55, y: 0.72, z: 2.2 + bk }, c = { x: 0.2, y: 1.35, z: 0.9 + bk }
-    const k1 = smooth(420, 860, t), k2 = smooth(860, T.COUNTER_IMPACT, t)
-    const q = t - T.COUNTER_IMPACT
-    const mix = (n) => lerp(lerp(a[n], b[n], k1), c[n], k2)
+  /** 反擊分鏡：a 沉身正面特寫 → b 騰空側拍 → c 斬擊正面收招 → d 兩人對峙 */
+  function counterCam(t, home, narrow, slot, pillar) {
+    const side = typeof pillar === 'number' && Math.abs(home.x) < 0.7 ? (pillar > 0 ? -1 : 1) : home.x > 0 ? -1 : 1
+    const q = t - T.COUNTER_IMPACT, shot = t < 560 ? 'a' : q < 0 ? 'b' : q < 760 ? 'c' : 'd', far = narrow ? 1.22 : 1
+    const h = counterHero(t, home, slot || 0).pos, hc = heroContact(home, 'melee', slot || 0)
+    const g = { a: [24, 40, 2.3, 1.75, 0.2, 48], b: [84, 126, 3.4, 4.0, 0.4, 66], c: [58, 34, 3.3, 2.7, 0.35, 54], d: [122, 112, 3.4, 3.9, 0.7, 58] }[shot]
+    const e = shot === 'a' ? smooth(0, 560, t) : shot === 'b' ? smooth(560, T.COUNTER_IMPACT, t) : shot === 'c' ? smooth(0, 760, q) : smooth(760, 1320, q)
+    const c = shot === 'c' ? { x: hc.x, y: 0.35 + lerp(0.9, 0.1, smooth(0, 520, q)), z: hc.z } : { x: h.x, y: 0.35 + h.y * 0.75, z: h.z }
+    const yaw = lerp(g[0], g[1], e), duo = smooth(55, 105, yaw), a = yaw * Math.PI / 180, third = (narrow ? 0.1 : 0.4) * (1 - duo)
+    const pos = around(c, yaw, lerp(g[2], g[3], e) * far, g[4], side); pos.z = Math.max(pos.z, robeLine(shot === 'c' ? q : 900, side))
     return {
-      w: smooth(0, 300, t) * (1 - smooth(1700, 2380, t)),
-      pos: { x: mix('x') * sd, y: mix('y') + (q > 0 ? smooth(0, 500, q) * 0.5 : 0), z: mix('z') + (q > 0 ? smooth(0, 600, q) * 1.6 : 0) },
-      look: { x: 0, y: lerp(2.7, 4.1, k2) - (q > 0 ? smooth(180, 620, q) * 1.1 : 0), z: -5.4 },
-      fov: 58 + 20 * smooth(480, 900, t) * (1 - smooth(1080, T.COUNTER_IMPACT, t)),
-      roll: q > 0 ? 0.07 * (1 - smooth(80, 520, q)) : -0.035 * k1,
-      speed: smooth(480, 700, t) * (1 - smooth(1080, T.COUNTER_IMPACT, t)),
+      w: t < 2380 ? 1 : 0, shot, id: 'counter' + shot, dir: side,
+      pos,
+      look: { x: lerp(c.x, 0, duo * 0.5) + Math.cos(a) * third * side, y: c.y + 1.1 + duo * 1.5, z: c.z - duo * 1.9 + Math.sin(a) * third },
+      fov: g[5] + (narrow ? 8 : 0),
+      roll: q > 0 ? side * 0.08 * (1 - smooth(80, 520, q)) : side * -0.045,
+      speed: shot === 'b' ? smooth(560, 720, t) * (1 - smooth(1080, T.COUNTER_IMPACT, t)) : 0,
     }
   }
   /** 反擊命中後霸王後仰幅度 */
@@ -409,7 +472,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     return q < 0 ? 0 : smooth(-60, 170, q) * (1 - smooth(560, 1200, q))
   }
 
-  return { J, judge, LANE_X, laneSpot, laneOf, pillarX, T, clamp, lerp, smooth, createClock, createDirector, styleFor, MOVES, CLIP_FALLBACK, STANCE_LEN, moveOf, stanceOf, swingT, heroPose, attackCam, visualLead, bossPose, waveAt, counterBars, counterHero, counterCam, counterReel }
+  return { J, judge, LANE_X, laneSpot, laneOf, pillarX, menuCam, project, SHOTS, CUT, HEAD, T, clamp, lerp, smooth, createClock, createDirector, styleFor, MOVES, CLIP_FALLBACK, STANCE_LEN, moveOf, stanceOf, swingT, heroPose, attackCam, visualLead, bossPose, waveAt, counterBars, counterHero, counterCam, counterReel }
 })();
 `
 
@@ -514,7 +577,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     m.geometry = o.blade ? bladeGeo : arcGeo; m.material.depthTest = !o.blade
     m.userData.age = o.age === undefined ? 70 : o.age
     m.userData.life = o.life || 420; m.userData.sweep = o.sweep || 150; m.userData.grow = o.grow || 0.12; m.userData.size = o.size
-    m.position.set(o.x, o.y, o.z); m.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0)
+    m.position.set(o.x, o.y, o.z); m.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0); m.userData.ry = o.ry || 0
     setCol(u.uCol, o.color); setCol(u.uHot, o.hot || 0xfff3d0); u.uBody.value = o.body || 0.25; u.uSeed.value = Math.random() * 20
     m.userData.flip = o.flip ? -1 : 1
     m.visible = true; updateSlash(m, 0)
@@ -563,7 +626,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
   function ring(o) {
     const m = take(rings), u = m.material.uniforms
     m.userData.age = o.age || 40; m.userData.life = o.life || 520
-    m.position.set(o.x, o.y, o.z); m.rotation.set(o.ground ? -Math.PI / 2 : (o.rx || 0), 0, 0); m.scale.setScalar(o.size)
+    m.position.set(o.x, o.y, o.z); m.rotation.set(o.ground ? -Math.PI / 2 : (o.rx || 0), 0, 0); m.userData.ground = !!o.ground; m.scale.setScalar(o.size)
     setCol(u.uCol, o.color); u.uSeed.value = Math.random() * 30; m.visible = true; updateRing(m, 0)
   }
   function updateRing(m, dt) {
@@ -971,8 +1034,9 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     defW += ((f.defending && !counter ? 1 : 0) - defW) * kd
     vig += ((counter ? 0.7 : f.defending ? 1 : 0) - vig) * kd
     let c = null
-    if (counter) c = BossCine.counterCam(counter.t, f.narrow, f.pillarX)
-    else for (const p of perfs) if (p.cam) {
+    const me = heroes[env.mySeat()] || heroes[0]
+    if (counter) c = BossCine.counterCam(counter.t, me.home, f.narrow, env.mySeat(), f.pillarX)
+    else for (const p of perfs) if (p.cam && !(f.menuOpen && !p.own)) { // 自己正在選招時，隊友出招不搶鏡頭
       // 出招當下就決定從哪側拍，石柱中途碎掉也不換邊
       if (p.camPillar === undefined) p.camPillar = f.pillarX
       c = BossCine.attackCam(p, heroes[p.hero].home, BossCine.heroPose(p, heroes[p.hero].home).pos, f.narrow, p.camPillar)
@@ -991,6 +1055,12 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     if (m.userData.age < 0 && m.visible) { m.userData.age = Math.min(0.001, m.userData.age + dt); m.material.uniforms.uFade.value = 0; return }
     if (m.visible) fn(m, dt)
   }
+  /** 刀光與衝擊環轉向鏡頭（只轉水平），側拍才不會變成薄片。要在相機定位之後呼叫 */
+  function faceFx() {
+    v3a.copy(camera.position); fxRoot.updateWorldMatrix(true, false); fxRoot.worldToLocal(v3a)
+    for (const m of slashes) if (m.visible) m.rotation.y = m.userData.ry * 0.5 + Math.atan2(v3a.x - m.position.x, v3a.z - m.position.z)
+    for (const m of rings) if (m.visible && !m.userData.ground) m.rotation.y = Math.atan2(v3a.x - m.position.x, v3a.z - m.position.z)
+  }
   const basePos = new THREE.Vector3(), baseLook = new THREE.Vector3()
   /** base: { pos, look, fov }（世界座標）；反應期鏡位、演出鏡位、震動依序疊上去 */
   function applyCamera(base) {
@@ -1008,8 +1078,10 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
       basePos.x += Math.sin(t * 0.071) * s; basePos.y += Math.sin(t * 0.093 + 1.3) * s; roll += Math.sin(t * 0.059 + 0.6) * s * 0.14
       v3b.copy(baseLook).sub(basePos).normalize(); basePos.addScaledVector(v3b, punch * 0.75); fov -= punch * 3
     }
+    if (out.debugCam) { const d = out.debugCam; basePos.set(d[0], d[1] + rigY, d[2]); baseLook.set(d[3], d[4] + rigY, d[5]); fov = d[6]; roll = 0 }
     camera.position.copy(basePos); camera.lookAt(baseLook); camera.rotateZ(roll)
     if (Math.abs(camera.fov - fov) > 0.001) { camera.fov = fov; camera.updateProjectionMatrix() }
+    faceFx()
   }
   function cancel() {
     for (const m of slashes.concat(rings, stars, beams, waves, ghosts)) { m.visible = false; m.userData.age = -1 }

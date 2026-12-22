@@ -9,12 +9,12 @@
 
 import { BOSS_CINE_JS } from './h5-boss-cinematics.js'
 import { BOSS_TERRAIN_JS } from './h5-boss-terrain.js'
-import { BOSS_HAND_JS } from './h5-boss-hand.js'
+import { BOSS_RING_JS } from './h5-boss-ring.js'
 
 export const BOSS_CLIENT_JS =
 	BOSS_CINE_JS +
 	BOSS_TERRAIN_JS +
-	BOSS_HAND_JS +
+	BOSS_RING_JS +
 	String.raw`(async () => {
   'use strict'
   const api = window.__ARCADE_BRIDGE__
@@ -55,7 +55,7 @@ export const BOSS_CLIENT_JS =
 
   let S = null
   let myUid = ''
-  let selectedCard = 'steady'
+  let selectedCard = 'steady', ringSpecial = null // ringSpecial：環上選到的地形行動 topple｜rescue
   let focusAlloc = 0
   let muted = false
   let resolving = false
@@ -223,6 +223,7 @@ export const BOSS_CLIENT_JS =
     return a >= 0 && b >= 0 && Math.abs(a - b) === 1
   }
   function planMove(lane) {
+    ringSpecial = null
     const me = getMe(); if (!me || !isMyTurnReady()) return
     if (lane === me.lane || lane === plannedLane) { plannedLane = null; sfx.select(); renderHud(); return }
     if (!canReach(me.lane, lane)) { setCallout(laneOpen(lane) ? '一次只能移動一格' : LANE_NAMES[lane] + '已坍塌', 'dim'); return }
@@ -239,10 +240,54 @@ export const BOSS_CLIENT_JS =
     return !!t && t.id === 'pillar' && t.state === 'intact' && me.focus >= TOPPLE_COST && isMyTurnReady()
   }
   function downedMate() { return S && S.seatOrder ? S.seatOrder.find((u) => u !== myUid && S.players[u] && S.players[u].downed) || null : null }
+  // ── 環狀選單的項目 ──
+  const BASIC_NAMES = { left: '左移斬', stay: '原地斬', right: '右移斬' }
+  function ringItems() {
+    const me = getMe(); if (!me || !S.terrain) return []
+    const out = [], ap = (n) => me.focus >= n, open = [0, 1, 2].filter(laneOpen), at = open.indexOf(me.lane)
+    for (const [id, d] of [['left', -1], ['stay', 0], ['right', 1]]) {
+      const lane = d ? open[at + d] : me.lane; if (lane === undefined || (d && at < 0)) continue
+      const tr = S.terrain[lane], m = TERRAIN_META[tr.id], hot = S.candidates.includes(lane)
+      out.push({ id, cat: 'basic', lane, name: BASIC_NAMES[id], sub: (hot ? '⚠ ' : '') + (tr.state === 'intact' ? m.name : m.spent), danger: hot, ok: true })
+    }
+    for (const c of CARDS) if (c.id !== 'steady') out.push({ id: c.id, cat: c.id === 'power' || c.id === 'smash' ? 'phys' : 'skill', name: c.name, sub: '專注 ' + c.cost, danger: !ap(c.cost), ok: ap(c.cost) })
+    const t = terrainAt(me.lane)
+    if (t && t.id === 'pillar' && t.state === 'intact') out.push({ id: 'topple', cat: 'field', name: '推倒石柱', sub: '專注 ' + TOPPLE_COST, danger: !ap(TOPPLE_COST), ok: ap(TOPPLE_COST) })
+    if (downedMate()) out.push({ id: 'rescue', cat: 'field', name: '救起隊友', sub: '', ok: true })
+    return out
+  }
+  function ringSel() {
+    if (ringSpecial) return ringSpecial
+    if (selectedCard !== 'steady') return selectedCard
+    const me = getMe(); return plannedLane === null || !me ? 'stay' : plannedLane < me.lane ? 'left' : 'right'
+  }
+  /** 選環上的項目；再選一次同一個就出擊 */
+  function pickRing(id, castIfSame) {
+    const it = ringItems().find((x) => x.id === id); if (!it || qteActive || defSession) return
+    if (id === ringSel()) { if (castIfSame) strike(); return }
+    if (!it.ok) { setCallout('⚡ 專注不足：「' + it.name + '」' + it.sub, 'dim'); sfx.focus(false); return }
+    if (id === 'topple' || id === 'rescue') { ringSpecial = id; plannedLane = null; selectedCard = 'steady'; focusAlloc = 0; sfx.select(); renderHud(); return }
+    ringSpecial = null
+    if (it.cat !== 'basic') { selectCard(id, false); return }
+    selectedCard = 'steady'; plannedLane = id === 'stay' ? null : it.lane; clampFocusAlloc(); sfx.select(); renderHud()
+  }
+  /** 滾動一格；專注不足的跳過 */
+  function rollRing(d) {
+    const items = ringItems().filter((x) => x.ok); if (items.length) pickRing(BossRing.roll(items, ringSel(), d), false)
+  }
+  /** 點類別：已在該類別就不動；普攻停在原地斬，不替玩家決定移動 */
+  function pickCat(cat) {
+    const list = ringItems().filter((x) => x.cat === cat); if (list.some((x) => x.id === ringSel())) return
+    const it = list.find((x) => x.id === 'stay') || list.find((x) => x.ok) || list[0]; if (it) pickRing(it.id, false)
+  }
+  function strike() {
+    if (ringSpecial === 'topple') { if (canTopple()) startTopple(); else ringSpecial = null } else if (ringSpecial === 'rescue') startRescue()
+    else startAttackQte()
+  }
   function startTopple() { if (canTopple()) { plannedLane = null; startAttackQte('topple') } }
   function startRescue() {
     const mate = downedMate(); if (!mate || !isMyTurnReady()) return
-    castInFlight = true; sendBossPayload({ kind: 'rescue', target: mate })
+    ringSpecial = null; castInFlight = true; sendBossPayload({ kind: 'rescue', target: mate })
     setTimeout(() => { castInFlight = false; renderActionBar() }, 600); renderActionBar()
   }
   /** 每個座位的陣位；自己已出手但伺服器還沒確認時，以送出的站位為準 */
@@ -286,10 +331,10 @@ export const BOSS_CLIENT_JS =
       return
     }
     if (cardId !== 'steady' && plannedLane !== null) { plannedLane = null; setCallout('只有普攻能移動，已取消換位', 'dim') }
-    selectedCard = cardId; clampFocusAlloc(); sfx.select(); renderHud()
+    ringSpecial = null; selectedCard = cardId; clampFocusAlloc(); sfx.select(); renderHud()
   }
   function changeFocus(delta) {
-    if (qteActive || defSession) return
+    if (qteActive || defSession || ringSpecial) return
     const next = clamp(focusAlloc + delta, 0, maxAllocFor(selectedCard))
     if (next !== focusAlloc) { focusAlloc = next; sfx.focus(delta > 0); renderActionBar() }
   }
@@ -310,6 +355,7 @@ export const BOSS_CLIENT_JS =
     clampFocusAlloc()
     const act = special || selectedCard, seat = seatOf(myUid), from = homeOf(seat)
     const move = act === 'steady' && plannedLane !== null && canReach(me.lane, plannedLane) ? plannedLane : null
+    ringSpecial = null
     qteActive = { card: act, focus: special ? 0 : focusAlloc, move, startedAt: nowMs() }
     plannedLane = null
     if (move !== null) sentLane = move
@@ -452,7 +498,10 @@ export const BOSS_CLIENT_JS =
     if (hint) {
       hint.style.display = !isMyTurnReady() || inBossTurn || staging || qteActive ? 'none' : ''
       const debuff = me && me.debuffTurns > 0
-      const html = '<b>' + meta.name + '</b><i>命中 ' + Math.round(effectiveAcc(meta) * 100) + '%' + (debuff ? ' ▼' : '') + '・' + meta.slots + ' 格・' + (meta.cost ? '耗 ' + meta.cost + ' 專注' : '免費') + '</i><span>' + meta.desc + '</span>'
+      const sel = ringSel(), move = sel === 'left' || sel === 'right'
+      const html = ringSpecial === 'topple' ? '<b>推倒石柱</b><i>耗 ' + TOPPLE_COST + ' 專注</i><span>把石柱推向霸王，之後這一路不再有掩護</span>'
+        : ringSpecial === 'rescue' ? '<b>救起隊友</b><i>用掉這回合</i><span>讓倒地的隊友站起來</span>'
+        : '<b>' + (meta.id === 'steady' ? BASIC_NAMES[sel] : meta.name) + '</b><i>命中 ' + Math.round(effectiveAcc(meta) * 100) + '%' + (debuff ? ' ▼' : '') + '・' + (meta.cost ? '耗 ' + meta.cost + ' 專注' : '免費') + '</i><span>' + (move ? '先移到' + LANE_NAMES[plannedLane] + '再普攻，回 1 專注' : meta.desc) + '</span>'
       if (html !== hintKey) { hintKey = html; hint.innerHTML = html }
     }
     const ready = isMyTurnReady()
@@ -479,7 +528,7 @@ export const BOSS_CLIENT_JS =
     const key = choosing ? JSON.stringify([S.terrain, S.candidates, me.lane, me.stay, plannedLane, top, mate, isMyTurnReady()]) : ''
     if (key === lanesKey) return
     lanesKey = key
-    box.style.display = choosing ? 'flex' : 'none'; $('boss-lane-acts').style.display = choosing ? 'flex' : 'none'
+    box.style.display = choosing ? 'flex' : 'none'; $('boss-lane-acts').style.display = choosing && !stage3d ? 'flex' : 'none'
     if (!choosing) return
     for (let i = 0; i < 3; i++) {
       const b = $('boss-lane-' + i), t = S.terrain[i], m = TERRAIN_META[t.id], gone = t.state === 'collapsed', here = me.lane === i
@@ -636,7 +685,7 @@ export const BOSS_CLIENT_JS =
       focusAlloc = 0; selectedCard = 'steady'
       lastActionSeq = S.actionSeq || 0
       lastDefenseSeq = S.defenseSeq || 0
-      setCallout('霸王自深淵現身！從容選牌後按出擊', 'gold')
+      setCallout('霸王自深淵現身！從容選招後按出擊', 'gold')
       if (S.phase === 'boss_turn') { director.armGate(S.turnNo, nowMs()); gateTimer = setTimeout(pollDefenseGate, 50) }
     } else if (S.status === 'playing' || (S.status === 'finished' && prevStatus === 'playing')) {
       applyCombat(prevBossHp)
@@ -644,6 +693,7 @@ export const BOSS_CLIENT_JS =
       cancelCinematics()
     }
     if (plannedLane !== null && !(getMe() && S.phase === 'player_turn' && canReach(getMe().lane, plannedLane))) plannedLane = null
+    if ((ringSpecial === 'topple' && !(S.phase === 'player_turn' && canTopple())) || (ringSpecial === 'rescue' && !downedMate()) || S.phase !== 'player_turn') ringSpecial = null
     clampFocusAlloc(); renderHud()
     if (stage3d) stage3d.onState(S, prevStatus !== 'playing' && S.status !== 'finished')
     if (ctx2d) ctx2d.onState(S)
@@ -779,14 +829,6 @@ export const BOSS_CLIENT_JS =
     scene.fog = new THREE.FogExp2(0x181528, 0.022)
 
     const CAM_FOV = 62
-    const cardScene = new THREE.Scene()
-    const cardCamera = new THREE.PerspectiveCamera(CAM_FOV, 16 / 9, 0.1, 30)
-    cardScene.add(new THREE.HemisphereLight(0xf6f8ff, 0x46345c, 1.35))
-    const cardKey = new THREE.DirectionalLight(0xffe8c6, 1.9)
-    cardKey.position.set(-2.5, 4.5, 6); cardScene.add(cardKey)
-    const cardRim = new THREE.DirectionalLight(0x8bb8ff, 1.1)
-    cardRim.position.set(3, -1, 4); cardScene.add(cardRim)
-
     if (THREE.PMREMGenerator) {
       try {
         const pmrem = new THREE.PMREMGenerator(renderer)
@@ -803,7 +845,7 @@ export const BOSS_CLIENT_JS =
           const m = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color: p.col, side: THREE.DoubleSide }))
           m.position.set(p.pos[0], p.pos[1], p.pos[2]); m.rotation.set(p.rot[0], p.rot[1], p.rot[2]); envScene.add(m)
         }
-        scene.environment = pmrem.fromScene(envScene).texture; cardScene.environment = scene.environment; pmrem.dispose()
+        scene.environment = pmrem.fromScene(envScene).texture; pmrem.dispose()
       } catch {}
     }
 
@@ -1044,35 +1086,57 @@ export const BOSS_CLIENT_JS =
       getBossAnim: () => bossAnim, mySeat: () => seatOf(myUid), reduced: reducedMotion,
     })
 
-    // ── 手牌：獨立 cardScene，見 h5-boss-hand.ts ──
-    const HAND_Z = 5.6
-    function warmHand() {
-      const rt = new THREE.WebGLRenderTarget(64, 64), prev = renderer.getRenderTarget()
-      renderer.compile(cardScene, cardCamera) // 主畫布版本的著色器
-      renderer.setRenderTarget(rt); renderer.render(cardScene, cardCamera); renderer.setRenderTarget(prev); rt.dispose()
-    }
-    let seenState = false, handTilt = 0
-    const cardHand = new THREE.Group(); cardHand.position.z = -HAND_Z; cardScene.add(cardHand)
-    const hand = BossHand.create(THREE, { cards: CARDS, group: cardHand, fov: CAM_FOV, camZ: HAND_Z, loadGlb, normalizeGlb, maxAniso, sfx, prewarm: warmHand })
+    // ── 環狀選單，見 h5-boss-ring.ts ──
+    let seenState = false, menuShot = null, menuW = 0
+    let lastItems = []
+    const tmpV = new THREE.Vector3(), ringAt = new THREE.Vector3(), glbCache = new Map()
+    const ring = BossRing.create(THREE, {
+      scene, camera, normalizeGlb, maxAniso, sfx,
+      loadGlb: (f) => { if (!glbCache.has(f)) glbCache.set(f, loadGlb(f)); return glbCache.get(f).then((r) => (r && r.scene ? { scene: r.scene.clone(true) } : null)) },
+      prewarm() {
+        const rt = new THREE.WebGLRenderTarget(64, 64), prev = renderer.getRenderTarget()
+        renderer.compile(scene, camera)
+        renderer.setRenderTarget(rt); renderer.render(scene, camera); renderer.setRenderTarget(prev); rt.dispose()
+      },
+    })
 
     let ptrX = 0, ptrY = 0, ptrPx = 0, ptrPy = 0
-    /** 更新游標並回傳指到的牌 */
-    function updatePointer(e) {
-      const rect = stageEl.getBoundingClientRect(); if (rect.width < 10 || rect.height < 10) return null
-      const sx = stageEl.clientWidth / rect.width
-      ptrPx = (e.clientX - rect.left) * sx; ptrPy = (e.clientY - rect.top) * sx
-      ptrX = (e.clientX - rect.left) / rect.width * 2 - 1; ptrY = 1 - (e.clientY - rect.top) / rect.height * 2
-      const id = hand.hit(ptrPx, ptrPy, e.pointerType === 'touch')
-      stageEl.style.cursor = id ? 'pointer' : 'default'
-      return id
+    function locate(e) {
+      const rect = stageEl.getBoundingClientRect(), k = stageEl.clientWidth / Math.max(1, rect.width)
+      ptrPx = (e.clientX - rect.left) * k; ptrPy = (e.clientY - rect.top) * k
+      ptrX = (e.clientX - rect.left) / Math.max(1, rect.width) * 2 - 1; ptrY = 1 - (e.clientY - rect.top) / Math.max(1, rect.height) * 2
     }
-    stageEl.addEventListener('pointermove', updatePointer)
-    stageEl.addEventListener('pointerleave', () => { ptrX = 0; ptrY = 0; hand.leave(); stageEl.style.cursor = 'default' })
-    stageEl.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('button') || e.target.closest('.ftk-action-bar') || e.target.closest('.boss-defend-bar') || e.target.closest('.boss-lanes') || e.target.closest('.boss-lane-acts')) return
-      if (qteActive) { triggerAttackQteInput(); return }
-      const id = updatePointer(e); if (id) { selectCard(id, true); spDolly.vel += 0.8 }
+    const onUi = (e) => e.target.closest('button') || e.target.closest('.ftk-action-bar') || e.target.closest('.boss-defend-bar') || e.target.closest('.boss-lanes')
+    // 環：點選、拖曳滾動、滾輪滾動
+    let drag = null, wheelAcc = 0, wheelAt = 0
+    stageEl.addEventListener('pointermove', (e) => {
+      locate(e)
+      if (drag && drag.id === e.pointerId) {
+        const d = ptrPy - drag.y
+        if (Math.abs(d) > 38) { drag.moved = true; drag.y = ptrPy; rollRing(d < 0 ? 1 : -1) }
+      } else if (e.pointerType !== 'touch') stageEl.style.cursor = ring.hoverAt(ptrPx, ptrPy) ? 'pointer' : 'default'
     })
+    stageEl.addEventListener('pointerleave', () => { ptrX = 0; ptrY = 0; ring.leave(); stageEl.style.cursor = 'default' })
+    stageEl.addEventListener('pointerdown', (e) => {
+      if (onUi(e)) return
+      if (qteActive) { triggerAttackQteInput(); return }
+      locate(e); drag = ring.over(ptrPx, ptrPy) ? { id: e.pointerId, y: ptrPy, moved: false } : null
+    })
+    window.addEventListener('pointerup', (e) => {
+      const d = drag; drag = null; if (!d || d.id !== e.pointerId || d.moved) return
+      locate(e); const s = ring.hit(ptrPx, ptrPy); if (!s) return
+      if (s.id) pickRing(s.id, true); else pickCat(s.cat)
+      spDolly.vel += 0.4
+    })
+    window.addEventListener('pointercancel', () => { drag = null })
+    // 只在環上攔截，環外照常捲動頁面
+    stageEl.addEventListener('touchmove', (e) => { if (drag && e.cancelable) e.preventDefault() }, { passive: false })
+    stageEl.addEventListener('wheel', (e) => {
+      const rect = stageEl.getBoundingClientRect(); if (!ring.over(e.clientX - rect.left, e.clientY - rect.top)) return
+      e.preventDefault(); const now = performance.now(); if (now - wheelAt > 250) wheelAcc = 0
+      wheelAt = now; wheelAcc += e.deltaMode ? e.deltaY * 30 : e.deltaY
+      if (Math.abs(wheelAcc) > 40) { rollRing(Math.sign(wheelAcc)); wheelAcc = 0 }
+    }, { passive: false })
 
     const spYaw = { pos: 0, vel: 0 }, spPitch = { pos: 0, vel: 0 }, spRoll = { pos: 0, vel: 0 }, spDolly = { pos: 0, vel: 0 }
     function stepSpring(sp, dt) { sp.vel += (-68 * sp.pos - 10.5 * sp.vel) * dt; sp.pos += sp.vel * dt }
@@ -1080,12 +1144,26 @@ export const BOSS_CLIENT_JS =
     function resize() {
       const w = stageEl.clientWidth || 640, h = stageEl.clientHeight || 460
       renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix()
-      cardCamera.aspect = w / h; cardCamera.updateProjectionMatrix(); hand.resize(w, h)
+      ring.resize(w, h)
     }
     resize()
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null
     if (ro) ro.observe(stageEl); else window.addEventListener('resize', resize)
 
+    // 說明與出擊鈕貼在選中的扇區外側；窄螢幕改為底部橫條
+    const panelEl = $('boss-ring-panel')
+    let panelKey = ''
+    function placePanel() {
+      if (!panelEl) return
+      const on = ring.open, m = ring.metrics; let key = on ? (m.compact ? 'strip' : 'side') : 'idle'
+      if (on && !m.compact) {
+        const w = panelEl.offsetWidth || 220, h = panelEl.offsetHeight || 150, e = ring.edge
+        key += '|' + Math.round(clamp(e.dir > 0 ? e.x : e.x - w, 8, stageEl.clientWidth - w - 8)) + '|' + Math.round(clamp(e.y - h / 2, 70, stageEl.clientHeight - h - 8))
+      }
+      if (key === panelKey) return
+      panelKey = key; const a = key.split('|')
+      panelEl.className = 'boss-ring-panel ' + a[0]; panelEl.style.transform = a.length > 1 ? 'translate(' + a[1] + 'px,' + a[2] + 'px)' : ''
+    }
     let rafId = 0, lastT = nowMs(), baseCamZ = 8.4
     const baseCam = { pos: new THREE.Vector3(), look: new THREE.Vector3(0, 3.85, -6.2), fov: CAM_FOV }
     const chargeEl = $('boss-charge-fill')
@@ -1101,7 +1179,7 @@ export const BOSS_CLIENT_JS =
       director.step(realDt)
       pollDefenseGate()
       if (resultHold && now >= resultHold.until && !director.busy() && (S.winner !== 'village' || cine.sunk())) releaseResult()
-      // rdt：判定回饋與手牌 UI；dt／t：會被頓幀與慢動作影響的畫面時間
+      // rdt：判定回饋與環狀選單；dt／t：會被頓幀與慢動作影響的畫面時間
       const rdt = Math.min(0.05, realDt / 1000), dt = Math.min(0.05, director.clock.dVis / 1000)
       const t = director.clock.vis / 1000, reduced = reducedMotion()
 
@@ -1213,7 +1291,7 @@ export const BOSS_CLIENT_JS =
         stuck: !!(S && S.status === 'playing' && S.stuckTurns > 0), stuckLane: S && S.lastDefense ? S.lastDefense.lane : 1,
         defElapsed: ds ? now - ds.startedAt : 0,
         defending: !!(S && S.status === 'playing' && S.phase === 'boss_turn' && !director.busy()),
-        narrow: camera.aspect < 1.05,
+        narrow: camera.aspect < 1.05, menuOpen: ring.open,
         pillarX: terrain.pillarStanding() >= 0 ? BossCine.pillarX(terrain.pillarStanding()) : null,
         stance(i) {
           if (!S || S.status !== 'playing') return null
@@ -1241,15 +1319,27 @@ export const BOSS_CLIENT_JS =
 
       // 強化 pseudo-3d-camera-craft 錨點軌道呼吸與雙向反向視差
       stepSpring(spYaw, dt); stepSpring(spPitch, dt); stepSpring(spRoll, dt); stepSpring(spDolly, dt)
-      const sway = reduced ? 0 : cine.sway
+      const sway = reduced ? 0 : cine.sway * (1 - menuW * 0.7)
       const oYaw = sway * (Math.sin(t * 0.78) * 0.04 + Math.sin(t * 0.34) * 0.02 + ptrX * 0.085 + spYaw.pos)
       const oPitch = sway * (Math.cos(t * 0.62) * 0.02 - ptrY * 0.048 + spPitch.pos)
       const oRoll = sway * (Math.sin(t * 0.49 + 0.7) * 0.009 + spRoll.pos)
       stageRig.rotation.set(oPitch, oYaw, oRoll)
       envGroup.position.set(-oYaw * 4.0, oPitch * 2.0, 0)
       baseCamZ += ((8.4 - spDolly.pos * 0.45) - baseCamZ) * Math.min(1, dt * 7)
-      handTilt += ((hand.open && camera.aspect < 1.05 ? 1 : 0) - handTilt) * Math.min(1, rdt * 6) // 直式手機選牌時鏡頭略低，騎士不被手牌擋住
-      baseCam.pos.set(cine.camX * 0.42, 2.05, baseCamZ); baseCam.look.set(cine.camX * 0.12, 3.85 - handTilt * 1.25, -6.2)
+      baseCam.pos.set(cine.camX * 0.42, 2.05, baseCamZ); baseCam.look.set(cine.camX * 0.12, 3.85, -6.2); baseCam.fov = CAM_FOV
+      // 選招鏡位：亮出選單時決定機位，選單開著就不換邊
+      const mv = villagers[Math.max(0, seatOf(myUid))]
+      if (ring.open && mv && (!menuShot || menuShot.lane !== mv.home.x || menuShot.aspect !== camera.aspect)) {
+        const blocks = villagers.filter((v) => v !== mv && v.group.visible).map((v) => ({ x: v.home.x, z: v.home.z, r: 0.45 })), pl = terrain.pillarStanding()
+        if (pl >= 0) blocks.push({ x: BossCine.pillarX(pl), z: 0.2, r: 0.75 })
+        menuShot = BossCine.menuCam(mv.home, blocks, camera.aspect); menuShot.lane = mv.home.x; menuShot.aspect = camera.aspect
+      }
+      if (!ring.open && menuW < 0.02) menuShot = null
+      menuW = cine.sway < 0.5 ? 0 : menuW + ((ring.open ? 1 : 0) - menuW) * (1 - Math.exp(-rdt * 5.5))
+      if (menuShot && !reduced) {
+        const m = menuShot, ry = stageRig.position.y
+        baseCam.pos.lerp(tmpV.set(m.pos.x, m.pos.y + ry, m.pos.z), menuW); baseCam.look.lerp(tmpV.set(m.look.x, m.look.y + ry, m.look.z), menuW); baseCam.fov += (m.fov - baseCam.fov) * menuW
+      }
       cine.camera(baseCam)
       // 骰槽固定在畫面下緣：依當下 FOV 與寬高比換算，隨鏡頭縮放大小不變
       const dz = 1.6, halfH = Math.tan(camera.fov * Math.PI / 360) * dz, ds1 = halfH * Math.min(0.2, 0.2 * camera.aspect / 1.2)
@@ -1257,13 +1347,16 @@ export const BOSS_CLIENT_JS =
 
       const me = getMe()
       const acting = !!me && S.status === 'playing' && !me.downed && S.phase === 'player_turn' && !(S.actedUids && S.actedUids.includes(myUid))
-      hand.update(nowMs(), rdt, {
-        reduced,
-        show: acting && !qteActive && !director.counter() && !director.own(),
-        selected: selectedCard, focus: focusAlloc, castId: qteActive && CARD_MAP[qteActive.card] ? qteActive.card : null, px: ptrPx, py: ptrPy,
-        accuracy: effectiveAcc,
-        affordable: (c) => !S || S.status !== 'playing' || !me || me.focus >= c.cost,
+      const mine = villagers[Math.max(0, seatOf(myUid))], items = acting ? ringItems() : lastItems
+      if (items.length) lastItems = items
+      ringAt.set(mine.home.x, stageRig.position.y + 0.35 + 1.12, mine.home.z)
+      const sp = ringSpecial || (qteActive && qteActive.card === 'topple' ? 'topple' : null)
+      ring.update(nowMs(), rdt, {
+        reduced, items: lastItems, at: ringAt, dir: menuShot ? menuShot.dir : 1, cast: qteActive, sel: ringSel(),
+        show: acting && !castInFlight && !qteActive && !director.counter() && !director.own(),
+        focus: focusAlloc, slots: sp ? 0 : (CARD_MAP[selectedCard] || CARDS[0]).slots,
       })
+      placePanel()
 
       if (S && S.status === 'playing') renderActionBar()
     }
@@ -1271,15 +1364,23 @@ export const BOSS_CLIENT_JS =
       renderer.clear()
       renderer.render(scene, camera)
       cine.renderOverlay()
-      renderer.clearDepth()
-      renderer.render(cardScene, cardCamera)
     }
 
     rafId = requestAnimationFrame(frame)
     return {
-      onState(s, instant) { cine.setHomes(laneGoals(), instant); if (instant) terrain.sync(s, true); if (!seenState) { seenState = true; hand.flow.skip() } }, // 進房或重新整理：手牌直接就位
+      onState(s, instant) { cine.setHomes(laneGoals(), instant); if (instant) terrain.sync(s, true); if (!seenState) { seenState = true; ring.flow.skip() } }, // 進房或重新整理：選單直接就位
       homes() { return villagers.map((v) => v.home) },
-      cine, terrain, hand,
+      debugBlock(near) {
+        const rc = new THREE.Raycaster(), out = []; rc.far = near; rc.layers.mask = camera.layers.mask
+        stageRig.traverse((o) => { if (o.isSkinnedMesh) { o.boundingSphere = null; o.boundingBox = null } })
+        for (const x of [-0.6, 0, 0.6]) for (const y of [-0.6, 0, 0.6]) {
+          rc.setFromCamera(new THREE.Vector2(x, y), camera)
+          const h = rc.intersectObjects([bossGroup, ...villagers.map((v) => v.group)], true).find((k) => { const m = [].concat(k.object.material)[0]; for (let p = k.object; p; p = p.parent) if (!p.visible) return false; return m && !m.transparent })
+          if (h) { let p = h.object, who = 'hero'; while (p) { if (p === bossGroup) who = 'boss'; p = p.parent } out.push({ who, d: Math.round(h.distance * 100) / 100 }) }
+        }
+        return out
+      },
+      cine, terrain, ring,
       /** 除錯：把時鐘推進到指定時刻（16ms 一格）並重繪 */
       debugStep(to) { while (nowMs() < to) { manualNow = Math.min(to, nowMs() + 16); step(manualNow) } draw() },
       getMixerCount() { return mixers.length },
@@ -1316,7 +1417,7 @@ export const BOSS_CLIENT_JS =
   const btnParry = $('boss-btn-parry'), btnDodge = $('boss-btn-dodge')
   if (btnFm) btnFm.addEventListener('click', () => { btnFm.blur(); changeFocus(-1) })
   if (btnFp) btnFp.addEventListener('click', () => { btnFp.blur(); changeFocus(1) })
-  if (btnLock) btnLock.addEventListener('click', () => { btnLock.blur(); if (qteActive) triggerAttackQteInput(); else startAttackQte() })
+  if (btnLock) btnLock.addEventListener('click', () => { btnLock.blur(); if (qteActive) triggerAttackQteInput(); else strike() })
   for (let i = 0; i < 3; i++) { const b = $('boss-lane-' + i); if (b) b.addEventListener('click', () => { b.blur(); planMove(i) }) }
   const btnTopple = $('boss-topple'), btnRescue = $('boss-rescue')
   if (btnTopple) btnTopple.addEventListener('click', () => { btnTopple.blur(); startTopple() })
@@ -1338,9 +1439,10 @@ export const BOSS_CLIENT_JS =
     if (e.code === 'KeyR') { startTopple(); return }
     if (e.code === 'KeyF') { startRescue(); return }
     if (/^Digit[1-5]$/.test(e.code)) { const idx = Number(e.code.slice(5)) - 1; if (CARDS[idx]) selectCard(CARDS[idx].id, false) }
-    else if (e.code === 'ArrowUp' || e.code === 'ArrowRight' || e.key === '+' || e.key === '=') changeFocus(1)
-    else if (e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.key === '-') changeFocus(-1)
-    else if (e.code === 'Space' || e.code === 'Enter') { if (isMyTurnReady()) { e.preventDefault(); startAttackQte() } }
+    else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { if (isMyTurnReady()) { e.preventDefault(); rollRing(e.code === 'ArrowDown' ? 1 : -1) } }
+    else if (e.code === 'ArrowRight' || e.key === '+' || e.key === '=') changeFocus(1)
+    else if (e.code === 'ArrowLeft' || e.key === '-') changeFocus(-1)
+    else if (e.code === 'Space' || e.code === 'Enter') { if (isMyTurnReady()) { e.preventDefault(); strike() } }
   })
   const btnStart = $('boss-start')
   if (btnStart) btnStart.addEventListener('click', () => {
@@ -1383,7 +1485,11 @@ export const BOSS_CLIENT_JS =
   let cineDebug = false
   try { cineDebug = localStorage.getItem('bossCineDebug') === '1' } catch {}
   if (cineDebug) window.__BOSS_CINE__ = {
-    hand() { return stage3d ? { ...stage3d.hand.events, open: stage3d.hand.open } : null },
+    /** 勘景：固定機位 [x,y,z, 看向 x,y,z, fov]，傳 null 還原 */
+    cam(d) { if (stage3d) stage3d.cine.debugCam = d },
+    /** 鏡頭前 near 公尺內擋住畫面的東西（九宮格射線）：[{ who, d }] */
+    block(near) { return stage3d ? stage3d.debugBlock(near) : [] },
+    ring() { return stage3d ? { ...stage3d.ring.events, open: stage3d.ring.open, spots: stage3d.ring.spots, center: stage3d.ring.center, sel: ringSel(), items: ringItems().map((x) => x.id) } : null },
     director,
     hold() { if (manualNow === null) manualNow = performance.now() },
     advance(ms) { if (stage3d && manualNow !== null) stage3d.debugStep(manualNow + ms) },

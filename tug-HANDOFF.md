@@ -8,7 +8,7 @@
 | 檔案                                | 角色                                                                                                                                                                                                                              |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/cloud/tugboss.ts`              | 反應回合制核心：`player_turn` 進攻 QTE（`perfect`/`good`/`miss`）→ `boss_turn` 多段預告攻擊（`abyss_slash` / `wolnir_slam` / `void_barrage` / `shield_ritual`）、即時格擋（`±145ms`）／閃避（`±245ms`）／全段格擋反擊、1~4 人支援 |
-| `src/cli/h5-boss-client.ts`         | Three.js 沃尼爾視角場景：Z 軸玄武岩石橋、暮色靛藍天空與漂浮霧氣、3 色調輪廓光、11 份 CC0 寫實 GLB、`THREE.AnimationMixer` 骨骼動畫、獨立 `cardScene` 覆蓋層 GLSL 內部視差 3D 典藏手牌、Dark Souls 極簡 HUD                        |
+| `src/cli/h5-boss-client.ts`         | Three.js 沃尼爾視角場景：Z 軸玄武岩石橋、暮色靛藍天空與漂浮霧氣、3 色調輪廓光、11 份 CC0 寫實 GLB、`THREE.AnimationMixer` 骨骼動畫、以英雄為圓心的環狀選單（`h5-boss-ring.ts`）、Dark Souls 極簡 HUD                        |
 | `src/cli/h5-boss-cinematics.ts`     | 電影化演出：`BOSS_CINE_CORE_JS`（雙時鐘、演出佇列、時間軸取樣，不碰 THREE）＋ `BOSS_CINE_STAGE_JS`（劍氣／斬波／星芒／光束／火花／殘影特效池、鏡位混合、暗角與黑邊疊層）。以字串串在 `BOSS_CLIENT_JS` 前面                        |
 | `src/cli/h5-boss-terrain.ts`        | 三路橋面、石柱碎裂、裂橋坍塌、符文陣與預告光                                                                                                                                                                                      |
 | `src/cli/h5-arcade.ts`              | 伺服器接線：`tugboss/*` 端點、`/api/arcade/assets/boss/<name>`、WS 推送、QTE 環 `#boss-qte-wrap` 與防守列 `#boss-defend-bar`                                                                                                      |
@@ -21,7 +21,7 @@
 
 - **禁止向量／積木拼湊**：禁止使用 SVG / CSS 幾何形狀或積木拼湊角色與場景；角色與武器一律採真實 Sculpted 3D GLB ＋ 3 色調輪廓光（避免黑底黑塊）。
 - **底座圓盤實體移除與快取控制**：角色 GLB 若帶底座圓盤，必須經 `scripts/rig_boss_characters.py` 以 Blender `bmesh` 實體移除並重綁骨架，不以埋地板 hack 掩蓋；替換 GLB 後須遞增 `src/cli/h5-boss-client.ts` 的 `?v=<n>`（目前為 `?v=3`）以避開瀏覽器 24h 快取。
-- **獨立 3D 手牌覆蓋層**：3D 手牌渲染於獨立 `cardScene` + `cardCamera`（在 `renderer.clearDepth()` 之後），避免與石橋穿模，同時保留卡牌內部的 GLSL 視差景深。
+- **環狀選單在主場景**：圓環吃深度，後半圈繞到英雄身後；文字不吃深度，永遠可讀。
 
 ## 33 號遠征隊攻防電影化演出（已實作，純客戶端）
 
@@ -66,12 +66,17 @@
 - 玩家看到的是背面：設計姿勢時劍要露出披風外。
 - 其他三位英雄沒有 `MOVES` 項目，沿用通用動作（`CLIP_FALLBACK`），使用者已認可騎士（2026-12-22），其餘三位待製作。
 
-## 手牌選單
+## 環狀選單與鏡位
 
-- 程式在 `h5-boss-hand.ts`（`BossHand`），版面、點選與發牌狀態是純函式，`bossHand.spec.ts` 檢查字級、不出界、不遮騎士膝蓋以上。
-- 牌框 `card_frame.glb` 與石龕 `card_alcove.png`（R＝亮度、G＝深度）由 `scripts/make_boss_card_frame.py` 產生。牌色由材質名稱 `gold`／`iron`／`enamel`／`amber` 上色。
-- 刀、劍、鎚的模型以側刃朝前，顯示時要轉 90 度。
-- 只有輪到自己能出手時才亮牌；「收起 → 亮出」才發牌，重新整理直接就位。寬螢幕的數值寫在左側說明板，窄螢幕寫在選中的牌上。
+- 程式在 `h5-boss-ring.ts`（`BossRing`）。內環是類別（普攻／物攻／技能／地形），外環是該類別的招式，環外菱形是命中格與專注。版面、滾動與展開狀態是純函式。
+- 項目由 client 的 `ringItems()` 產生；普攻的左移／原地／右移對應 `plannedLane`，推倒石柱與救起隊友是 `ringSpecial`。操作：滾輪或 ↑↓、拖曳、點選，再點一次同一項即出擊；`1`–`5`、`Q`/`E`、`R`、`F` 照舊。
+- 金屬環 `menu_ring.glb` 由 `scripts/make_boss_menu_ring.py` 產生，圖示沿用 `card_*.glb`。載入後會預先算繪一次，避免首次亮出時卡頓。
+- 選招鏡位 `BossCine.menuCam`：英雄在一側、霸王連頭在另一側，依石柱、隊友與畫面比例評分選機位；選單開著就不換邊。
+- 進攻分鏡在 `SHOTS`：a 蓄力特寫、b 側後同框衝刺、c 命中後正面收招。a 切 b 固定在出招進度 42%，之後到命中不切鏡，避免干擾判定。反擊分鏡在 `counterCam`，共四鏡。
+- 霸王受擊時空手會甩向右側機位，`robeLine` 讓鏡頭先退開再推近；`__BOSS_CINE__.block(1.25)` 可量出擋在鏡頭前的東西。
+- 自己選招時，隊友出招不搶鏡頭。刀光與衝擊環由 `faceFx` 轉向鏡頭，側拍才不會變薄片。
+- `bossRing.spec.ts` 以投影檢查三路 × 石柱位置 × 1／2／4 人 × 四種畫面的構圖，以及每招都有正面鏡頭、鏡內連續、不穿進霸王。
+- 除錯：`__BOSS_CINE__.ring()` 回傳展開次數與各項座標；`__BOSS_CINE__.cam([x,y,z, lookx,y,z, fov])` 固定鏡頭，傳 `null` 解除。
 
 ## 除錯鉤子
 
