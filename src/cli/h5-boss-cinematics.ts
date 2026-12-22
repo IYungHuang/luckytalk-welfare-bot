@@ -125,7 +125,9 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
   // 沒有專屬動作的模型（或舊快取）退回通用動作，不可停在 Idle
   const CLIP_FALLBACK = { Slash: 'Attack', Cleave: 'Attack', Crush: 'Attack', Ram: 'Attack', Counter: 'Attack', Ward: 'Cast', Roar: 'Cast', ParryA: 'Parry', ParryB: 'Parry', Down: 'Hit' }
   const STANCE_LEN = { ReadyDefend: 1.4 }
-  function moveOf(hero, act) { return (MOVES[hero] && MOVES[hero][act]) || null }
+  function moveOf(kind, act) { return (MOVES[kind] && MOVES[kind][act]) || null }
+  /** 座位（p.hero）與角色（p.kind）是兩回事：同一角色可以重複上場 */
+  function kindOf(p) { return p.kind === undefined ? p.hero : p.kind }
   function stanceOf(hero, kind) { const m = moveOf(hero, 'stance'); return (m && m[kind]) || null }
   /** 蓄力 → 停住 → 命中前開始揮下，k 為 0..1 的出招進度 */
   function swingT(m, k) { return k < 0.84 ? lerp(0, m.raise, smooth(0.04, 0.66, k)) : lerp(m.raise, m.contact - 0.015, (k - 0.84) / 0.16) }
@@ -137,6 +139,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     const clock = createClock()
     let perfs = [], counter = null, waiting = [], nextId = 1
     let gate = null
+    const kindAt = (seat) => (h.kind ? h.kind(seat) : seat)
     const d = {
       enabled: false,
       clock,
@@ -154,7 +157,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
         // 自己出手優先：隊友的演出讓出鏡頭，殘留的頓幀不能卡住自己的 QTE
         for (const p of perfs) p.cam = false
         clock.clear()
-        const p = { id: nextId++, hero, own: true, cam: true, style: styleFor(hero, card), card, from: from || null, grade: null, t: 0, impactT: null, act: null, abort: false }
+        const kind = kindAt(hero), p = { id: nextId++, hero, kind, own: true, cam: true, style: styleFor(kind, card), card, from: from || null, grade: null, t: 0, impactT: null, act: null, abort: false }
         perfs.push(p)
         return p
       },
@@ -184,8 +187,8 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
           }
         }
         if (counter) { waiting.push({ act, hero, mine, from }); return }
-        const cam = !perfs.some((p) => p.cam)
-        perfs.push({ id: nextId++, hero, own: false, cam, style: styleFor(hero, roll.card), card: roll.card, from: from || null, grade: null, t: 0, impactT: null, act, abort: false })
+        const cam = !perfs.some((p) => p.cam), kind = kindAt(hero)
+        perfs.push({ id: nextId++, hero, kind, own: false, cam, style: styleFor(kind, roll.card), card: roll.card, from: from || null, grade: null, t: 0, impactT: null, act, abort: false })
       },
       startCounter() {
         if (!d.enabled) { if (h.onCounterHit) h.onCounterHit(); return }
@@ -289,7 +292,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
   /** 英雄位置與動作；p 為 perf，home 為陣位 */
   function heroPose(p, home) {
     const melee = p.style === 'melee'
-    const mv = moveOf(p.hero, p.card), body = mv ? 0.3 : 1 // 專屬動作自帶身體前傾
+    const mv = moveOf(kindOf(p), p.card), body = mv ? 0.3 : 1 // 專屬動作自帶身體前傾
     const c = heroContact(home, p.style), start = p.from || home
     if (mv && melee) c.y = MOVE_LEAP
     const total = p.own ? T.QTE_TARGET : T.REMOTE_WINDUP
@@ -431,7 +434,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
   function attackCam(p, home, heroPos, narrow, pillar) {
     const total = p.own ? T.QTE_TARGET : T.REMOTE_WINDUP, hit = p.impactT !== null, far = narrow ? 1.22 : 1
     const k = hit ? 1 : clamp(p.t / total, 0, 1), q = hit ? p.t - p.impactT : 0
-    const set = SHOTS[p.style === 'ranged' ? 'ranged' : p.style === 'melee' && !MOVES[p.hero] ? 'plain' : p.card] || SHOTS.steady, stay = p.style === 'support', melee = p.style === 'melee'
+    const set = SHOTS[p.style === 'ranged' ? 'ranged' : p.style === 'melee' && !MOVES[kindOf(p)] ? 'plain' : p.card] || SHOTS.steady, stay = p.style === 'support', melee = p.style === 'melee'
     const shot = hit && (stay || q >= HOLD) ? 'c' : !hit && k < CUT ? 'a' : 'b', g = set[shot], ct = heroContact(home, p.style)
     const e = shot === 'a' ? k / CUT : shot === 'b' ? smooth(CUT, 1, k) : stay ? smooth(0, 760, q) : smooth(HOLD, 760, q)
     const c = { x: heroPos.x, y: 0.35 + heroPos.y * (shot === 'b' ? 0.6 : 0.85), z: heroPos.z }
@@ -489,9 +492,9 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
 
   // ── 完美反擊 ──
   function counterBars(t) { return smooth(0, 260, t) * (1 - smooth(2080, 2460, t)) }
-  function counterHero(t, home, slot) {
+  function counterHero(t, home, slot, kind) {
     const c = heroContact(home, 'melee', slot), start = 560 + slot * 25
-    const mv = moveOf(slot, 'counter'), body = mv ? 0.25 : 1
+    const mv = moveOf(kind === undefined ? slot : kind, 'counter'), body = mv ? 0.25 : 1
     if (t < T.COUNTER_IMPACT) {
       const k = clamp((t - start) / (T.COUNTER_IMPACT - start), 0, 1)
       const crouch = smooth(180, 520, t) * (1 - smooth(560, 680, t))
@@ -531,7 +534,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     return q < 0 ? 0 : smooth(-60, 170, q) * (1 - smooth(560, 1200, q))
   }
 
-  return { J, judge, LANE_X, laneSpot, laneOf, pillarX, menuCam, project, segDist, SHOTS, CUT, HEAD, T, clamp, lerp, smooth, createClock, createDirector, styleFor, MOVES, CLIP_FALLBACK, STANCE_LEN, moveOf, stanceOf, swingT, heroPose, attackCam, visualLead, bossPose, waveAt, counterBars, counterHero, counterCam, counterReel }
+  return { J, judge, LANE_X, laneSpot, laneOf, pillarX, menuCam, project, segDist, SHOTS, CUT, HEAD, T, clamp, lerp, smooth, createClock, createDirector, styleFor, MOVES, CLIP_FALLBACK, STANCE_LEN, moveOf, kindOf, stanceOf, swingT, heroPose, attackCam, visualLead, bossPose, waveAt, counterBars, counterHero, counterCam, counterReel }
 })();
 `
 
@@ -539,6 +542,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
   'use strict'
   const { T, clamp, lerp, smooth } = BossCine
   const { scene, camera, stageRig, heroes, bossGroup, renderer } = env
+  const kindAt = (i) => (heroes[i] ? heroes[i].kind : i)
   const uTime = { value: 0 }
   const NOISE = [
     'float h21(vec2 p) { p = fract(p * vec2(123.34, 345.45)); p += dot(p, p + 34.345); return fract(p.x * p.y); }',
@@ -837,6 +841,13 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     'uniform vec3 uCol; uniform float uA; varying vec3 vN, vV;',
     'void main() { float f = 1.0 - abs(dot(normalize(vN), normalize(vV))); float g = pow(f, 1.6) * 0.85 + 0.10; gl_FragColor = vec4(uCol * g * uA, g * uA * 0.22); }',
   ].join('\n')
+  /** 換角色時先拿掉舊模型的殘影 */
+  function dropHero(i) {
+    heroes[i].skinned = null; heroReact[i] = null
+    for (let n = ghosts.length - 1; n >= 0; n--) if (ghosts[n].userData.hero === i) {
+      const g = ghosts[n]; scene.remove(g); g.skeleton.dispose(); g.material.dispose(); ghosts.splice(n, 1)
+    }
+  }
   function addHero(i) {
     // 弓手的弓是另一個材質（另一個 SkinnedMesh），殘影取面數最多的身體
     const v = heroes[i]; let sm = null
@@ -910,7 +921,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
 
   /** 光束起點：直接取杖頭、弓握把的骨頭位置（舞台座標） */
   function muzzle(i, to) {
-    const tip = BossCine.moveOf(i, 'tip'), sk = tip && heroes[i].skinned && heroes[i].skinned.skeleton
+    const tip = BossCine.moveOf(kindAt(i), 'tip'), sk = tip && heroes[i].skinned && heroes[i].skinned.skeleton
     const bone = sk && sk.bones.find((b) => b.name === tip[0])
     if (!bone) return false
     bone.updateWorldMatrix(true, false); to.set(0, tip[1], 0).applyMatrix4(bone.matrixWorld); stageRig.worldToLocal(to)
@@ -919,7 +930,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
   // 命中當下骨架還停在前一幀；遠程要等動作貼到接觸格，下一幀才開火
   const late = []
   function onImpact(p) {
-    if (p.style === 'ranged' && BossCine.moveOf(p.hero, 'tip')) late.push(p); else impactFx(p)
+    if (p.style === 'ranged' && BossCine.moveOf(BossCine.kindOf(p), 'tip')) late.push(p); else impactFx(p)
     if (p.cam) { shake = Math.max(shake, p.grade === 'perfect' ? 1 : p.grade === 'miss' ? 0.2 : 0.5); if (p.grade === 'perfect') flash = 0.14 }
   }
   function impactFx(p) {
@@ -931,15 +942,15 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
       ring({ x: hp.x, y: 0.42, z: hp.z - 0.4, size: 2.8, color: col, ground: true })
       sparks({ x: hp.x, y: 1.4, z: hp.z - 0.6, count: perfect ? 90 : 50, speed: 8, color: col, life: 0.6, dz: -3 })
     } else if (p.style === 'melee') {
-      const kn = !!BossCine.moveOf(p.hero, p.card), y = kn ? 2.55 : 0.35 + 1.55 + 1.15 // 有真的揮劍時，光效讓位給動作
-      const base = { x: p.hero === 0 || p.hero === 3 ? home.x * 0.45 : 0, y, z: -3.55, color: col, hot: perfect ? 0xfff0b8 : 0xfffaf0 }
+      const kn = !!BossCine.moveOf(BossCine.kindOf(p), p.card), y = kn ? 2.55 : 0.35 + 1.55 + 1.15 // 有真的揮劍時，光效讓位給動作
+      const base = { x: home.x * 0.45, y, z: -3.55, color: col, hot: perfect ? 0xfff0b8 : 0xfffaf0 }
       slash(Object.assign({}, base, { size: miss ? 1.25 : 1.95, rz: side * 0.62, ry: side * 0.25, flip: side < 0, body: 0.6 }))
       if (p.card === 'steady' && !miss) slash(Object.assign({}, base, { size: 1.6, rz: side * -0.95, age: -60, life: 380, flip: side > 0 }))
       if (p.card === 'power' || p.card === 'smash' || perfect) ring({ x: base.x, y, z: kn ? -4.1 : -3.6, size: perfect ? 3.0 : 2.3, color: col })
       if (perfect) star({ x: base.x, y, z: kn ? -3.9 : -3.3, size: kn ? 1.5 : 2.2, life: kn ? 220 : undefined })
       sparks({ x: base.x, y, z: -3.4, count: perfect ? 110 : miss ? 14 : 44, speed: perfect ? 10 : 6.5, color: col, life: perfect ? 0.85 : 0.55, size: perfect ? 0.036 : 0.028, dz: 2.2 })
     } else if (p.style === 'ranged') {
-      const mage = p.hero === 1, bc = perfect ? 0xffb21e : mage ? 0x6aa8ff : 0x7df0c0
+      const mage = BossCine.kindOf(p) === 1, bc = perfect ? 0xffb21e : mage ? 0x6aa8ff : 0x7df0c0
       if (!muzzle(p.hero, v3a)) v3a.set(hp.x, 0.35 + 1.45, hp.z - 0.55)
       if (mage) star({ x: v3a.x, y: v3a.y, z: v3a.z - 0.1, size: perfect ? 1.5 : 1.1, color: bc, life: 240 })
       v3b.set(CHEST.x + (Math.random() - 0.5) * 0.4, CHEST.y, CHEST.z)
@@ -963,7 +974,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     const h = heroes[env.mySeat()] || heroes[0]
     const x = h.home.x * 0.94, z = h.home.z - 0.85
     // 有專屬格擋動作時，火花落在劍身交擊處，不蓋住人
-    const kn = BossCine.moveOf(env.mySeat(), 'parry'), at = BossCine.moveOf(env.mySeat(), 'parryAt'), bx = kn ? x + at[parryNo % 2][0] : x, by = kn ? at[parryNo % 2][1] : 1.75
+    const kn = BossCine.moveOf(kindAt(env.mySeat()), 'parry'), at = BossCine.moveOf(kindAt(env.mySeat()), 'parryAt'), bx = kn ? x + at[parryNo % 2][0] : x, by = kn ? at[parryNo % 2][1] : 1.75
     star({ x: bx, y: by, z, size: kn ? 1.9 : 2.5, life: kn ? 300 : 400 }); star({ x: bx, y: by, z, size: 1.4, rot: 0.785, life: 260 })
     ring({ x, y: 1.75, z: z - 0.1, size: 2.0, color: 0xffb52e, life: 380 })
     sparks({ x: bx, y: by, z, count: 90, speed: 8, color: 0xffb52e, life: 0.6, dz: -1.5, size: 0.022 })
@@ -1035,7 +1046,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     for (let i = 0; i < heroes.length; i++) {
       const v = heroes[i]; if (!v.group.visible) continue
       let pose = null
-      if (counter) pose = BossCine.counterHero(counter.t, v.home, i)
+      if (counter) pose = BossCine.counterHero(counter.t, v.home, i, v.kind)
       else { for (const p of perfs) if (p.hero === i) pose = BossCine.heroPose(p, v.home) }
       let x = v.home.x, y = 0, z = v.home.z, lean = 0, roll = 0, clip = null, clipT = 0, snap = false
       const r = heroReact[i]
@@ -1051,8 +1062,8 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
           const s = smooth(0, 120, r.t) * (1 - smooth(250, dur, r.t))
           x += r.dir * 1.25 * s; z += 0.3 * s; roll = -r.dir * 0.3 * s; clip = 'Dodge'; clipT = clamp(0.06 + r.t / 1000, 0.033, 0.5)
           if (r.t < 190) trail(i, 0x7cc4ff, 60, 380)
-        } else if (r.kind === 'Parry') { const s = 1 - smooth(40, dur, r.t); z += 0.22 * s; const pc = BossCine.moveOf(i, 'parry')
-          if (pc) { clip = pc[parryNo % 2]; clipT = Math.min(0.5, BossCine.moveOf(i, 'parryContact') + r.t / 1000) } else { clip = 'Parry'; clipT = clamp(0.167 + r.t / 1400, 0, 0.55) }
+        } else if (r.kind === 'Parry') { const s = 1 - smooth(40, dur, r.t); z += 0.22 * s; const pc = BossCine.moveOf(v.kind, 'parry')
+          if (pc) { clip = pc[parryNo % 2]; clipT = Math.min(0.5, BossCine.moveOf(v.kind, 'parryContact') + r.t / 1000) } else { clip = 'Parry'; clipT = clamp(0.167 + r.t / 1400, 0, 0.55) }
           snap = r.t < 30 }
         else { const s = smooth(0, 60, r.t) * (1 - smooth(150, dur, r.t)); z += 0.55 * s; lean = -0.22 * s; clip = 'Hit'; clipT = clamp(0.1 + r.t / 1000, 0, 0.6) }
       }
@@ -1060,11 +1071,11 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
       // 倒地：往後躺下，被救起時站回來
       v.fall = clamp((v.fall || 0) + (v.downed && !pose ? dv / 520 : -dv / 420), 0, 1)
       if (v.fall > 0) {
-        const e = smooth(0, 1, v.fall), dn = BossCine.moveOf(i, 'down')
-        if (dn) { clip = dn; clipT = BossCine.moveOf(i, 'downEnd') * v.fall } else { lean = lerp(lean, -1.42, e); v.group.position.y += 0.16 * e; clip = 'Hit'; clipT = 0.13 }
+        const e = smooth(0, 1, v.fall), dn = BossCine.moveOf(v.kind, 'down')
+        if (dn) { clip = dn; clipT = BossCine.moveOf(v.kind, 'downEnd') * v.fall } else { lean = lerp(lean, -1.42, e); v.group.position.y += 0.16 * e; clip = 'Hit'; clipT = 0.13 }
       }
       // 沒有演出時擺起手式：選哪張牌就擺哪個架勢
-      const stance = !clip && f.stance ? BossCine.stanceOf(i, f.stance(i)) : null
+      const stance = !clip && f.stance ? BossCine.stanceOf(v.kind, f.stance(i)) : null
       if (stance) { clip = stance; clipT = uTime.value % (BossCine.STANCE_LEN[stance] || 2) }
       v.group.rotation.set(lean, v.yaw, roll)
       if (v.shadow) v.shadow.position.y = 0.02 - y
@@ -1169,7 +1180,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
   }
   return Object.assign(out, {
     sunk: () => sink >= 0.9,
-    update, cancel, warm, addHero, onImpact, onParry, onDodge, onHit, onCounterHit, onRubble, onGleam, onAftershock, sparks,
+    update, cancel, warm, addHero, dropHero, onImpact, onParry, onDodge, onHit, onCounterHit, onRubble, onGleam, onAftershock, sparks,
     /** goals: [{ x, z, downed }]，instant 用於開局 */
     setHomes(goals, instant) {
       goals.forEach((g, i) => { const v = heroes[i]; if (!v || !g) return; v.goal = { x: g.x, z: g.z }; v.downed = !!g.downed; if (instant) { v.home.x = g.x; v.home.z = g.z; v.fall = 0 } })

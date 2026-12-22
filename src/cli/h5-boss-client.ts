@@ -32,6 +32,13 @@ export const BOSS_CLIENT_JS =
     { id: 'guard', name: '守護姿態', emoji: '🛡️', slots: 3, accuracy: 0.75, pullPerHit: 0.35, cost: 1, color: '#5aa9e6', short: '技能・減傷', desc: '技能：≥2中放寬格擋、全隊減傷50%', glb: 'card_guard.glb' },
     { id: 'rally', name: '遠征戰吼', emoji: '🔥', slots: 4, accuracy: 0.65, pullPerHit: 0.8, cost: 1, color: '#ff922b', short: '技能・回血', desc: '技能：≥3中全隊回血15、+1專注、增傷2回合', glb: 'card_rally.glb' },
   ]
+  // 四個角色：名稱、代表色、普攻名稱與按法（判定規則在 BossCine.PATTERNS）
+  const HEROES = [
+    { name: '騎士', color: '#ff8a5c', basic: '疾風連斬', how: '三段快斬・跟著刀按三下', cue: '連按三下！' },
+    { name: '法師', color: '#6fd6ff', basic: '星火', how: '按住聚光・三顆亮起再放開', cue: '按住聚光' },
+    { name: '弓手', color: '#9be86a', basic: '三連矢', how: '按住拉弓・滿弦瞬間放開', cue: '按住拉弓' },
+    { name: '聖騎士', color: '#ffc850', basic: '掃盾', how: '錘接盾・兩下重拍', cue: '兩下重拍！' },
+  ]
   const CARD_MAP = {}
   for (const c of CARDS) CARD_MAP[c.id] = c
   const INTENT_META = {
@@ -144,6 +151,7 @@ export const BOSS_CLIENT_JS =
 
   // ── 電影化演出佇列（時間軸與規則見 h5-boss-cinematics.ts）──
   const director = BossCine.createDirector({
+    kind: kindOfSeat,
     reduced: () => reducedMotion(),
     onImpact(p, act) {
       if (p) {
@@ -181,6 +189,8 @@ export const BOSS_CLIENT_JS =
   }
   function reducedMotion() { return prefersReducedMotion() || !!(api.reducedMotion && api.reducedMotion()) }
   function seatOf(uid) { return S && S.seatOrder ? Math.max(0, S.seatOrder.indexOf(uid)) : 0 }
+  /** 座位上的角色：0 騎士、1 法師、2 弓手、3 聖騎士 */
+  function kindOfSeat(seat) { const p = S && S.players[S.seatOrder[seat]]; return p && p.hero >= 0 ? p.hero : seat }
   function hideQteUi() {
     const qw = $('boss-qte-wrap'), db = $('boss-defend-bar')
     if (qw) qw.className = 'boss-qte-wrap'
@@ -617,7 +627,21 @@ export const BOSS_CLIENT_JS =
         res.innerHTML = html; res.classList.remove('hidden')
       } else { res.classList.add('hidden'); res.innerHTML = '' }
     }
-    renderHtmlCards(); renderActionBar()
+    renderHeroPick(); renderHtmlCards(); renderActionBar()
+  }
+  function myKind() { return kindOfSeat(seatOf(myUid)) }
+  let heroKey = ''
+  function renderHeroPick() {
+    const box = $('boss-heroes'); if (!box) return
+    const show = !!(S && S.status === 'lobby' && getMe()), key = show ? 'k' + myKind() : ''
+    if (key === heroKey) return
+    heroKey = key; box.style.display = show ? 'flex' : 'none'
+    if (!show) return
+    box.innerHTML = HEROES.map((h, i) => { const on = i === myKind(); return '<button type="button" class="boss-hero' + (on ? ' on' : '') + '" role="radio" aria-checked="' + on + '" data-hero="' + i + '" style="--hc:' + h.color + '"><b>' + h.name + '</b><span>' + h.basic + '：' + h.how + '</span></button>' }).join('')
+  }
+  function pickHero(i) {
+    if (!S || S.status !== 'lobby' || !HEROES[i] || i === myKind()) return
+    sfx.select(); api.post('tugboss/hero', { hero: i }).then((d) => { if (d && !d.ok) api.toast(d.error || '換角色失敗') }).catch(() => api.toast('換角色失敗'))
   }
 
   let joinInFlight = false
@@ -956,6 +980,7 @@ export const BOSS_CLIENT_JS =
       mixers.push(mixer)
       let want = 'Idle', wantSnap = false, wantSoft = false
       return {
+        mixer,
         /** soft：換起手式時慢慢轉過去 */
         drive(name, time, snap, soft) {
           const alias = name && !actions[name] ? BossCine.CLIP_FALLBACK[name] : name
@@ -1028,19 +1053,35 @@ export const BOSS_CLIENT_JS =
       const yaw = Math.PI + (V_SPOTS[i].x > 0 ? 0.14 : -0.14)
       g.rotation.order = 'YXZ'; g.rotation.y = yaw
       stageRig.add(g)
-      const vEntry = { group: g, phase: i * 1.1, anim: null, home: { x: V_SPOTS[i].x, z: V_SPOTS[i].z }, yaw, shadow: sh, skinned: null, mats: [], seen: 1 }
+      const vEntry = { group: g, kind: i, body: null, rig: null, load: 0, phase: i * 1.1, anim: null, home: { x: V_SPOTS[i].x, z: V_SPOTS[i].z }, yaw, shadow: sh, skinned: null, mats: [], seen: 1 }
       villagers.push(vEntry)
-      loadGlb(HERO_FILES[i]).then((res) => {
-        if (!res || !res.scene) return
+    }
+    /** 把某個座位換成指定角色。每個座位各自解析一份模型，骨架才不會共用 */
+    function setHero(i, kind) {
+      const vEntry = villagers[i], ticket = ++vEntry.load
+      vEntry.kind = kind
+      loadGlb(HERO_FILES[kind]).then((res) => {
+        // 還沒載完又換了人：舊的作廢
+        if (!res || !res.scene || ticket !== vEntry.load) return
+        if (vEntry.body) {
+          cine.dropHero(i); vEntry.group.remove(vEntry.body)
+          mixers.splice(mixers.indexOf(vEntry.anim.mixer), 1)
+          vEntry.body.traverse((o) => { if (!o.isMesh) return; o.geometry.dispose(); if (o.skeleton) o.skeleton.dispose(); for (const m of [].concat(o.material)) { for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap']) if (m[k]) m[k].dispose(); m.dispose() } })
+        }
+        vEntry.mats = []
         // 英雄模型的原點就在腳下正中；用外框置中的話，弓手單手持弓會把人推偏
-        const heroWrap = normalizeGlb(res.scene, 2.05, i === 2)
+        const heroWrap = normalizeGlb(res.scene, 2.05, kind === 2)
         // 載入時就開啟點狀透明，之後只改 opacity：隊友擋住特寫時淡出，不重編著色器
         res.scene.traverse((o) => { if (o.isMesh) for (const m of [].concat(o.material)) { m.alphaHash = true; vEntry.mats.push(m) } })
-        g.add(heroWrap)
+        vEntry.group.add(heroWrap); vEntry.body = heroWrap
         vEntry.anim = attachAnimRig(res.scene, res.animations)
         cine.addHero(i)
       })
     }
+    function syncHeroes(s) {
+      for (let i = 0; i < 4; i++) { const p = s && s.players[s.seatOrder[i]], kind = p && p.hero >= 0 ? p.hero : i; if (villagers[i].load === 0 || villagers[i].kind !== kind) setHero(i, kind) }
+    }
+    syncHeroes(S)
 
     // 守護結界半透明光罩
     const guardDomeMat = new THREE.MeshBasicMaterial({ color: 0x5aa9e6, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
@@ -1382,7 +1423,7 @@ export const BOSS_CLIENT_JS =
 
     rafId = requestAnimationFrame(frame)
     return {
-      onState(s, instant) { cine.setHomes(laneGoals(), instant); if (instant) terrain.sync(s, true); if (!seenState) { seenState = true; ring.flow.skip() } }, // 進房或重新整理：選單直接就位
+      onState(s, instant) { syncHeroes(s); cine.setHomes(laneGoals(), instant); if (instant) terrain.sync(s, true); if (!seenState) { seenState = true; ring.flow.skip() } }, // 進房或重新整理：選單直接就位
       homes() { return villagers.map((v) => v.home) },
       /** 英雄胸口朝向（度，局部座標；0＝朝霸王，正值＝朝 +x）與鏡頭看到的夾角（0＝正對胸口） */
       debugFacing(seat) {
@@ -1444,6 +1485,8 @@ export const BOSS_CLIENT_JS =
   if (btnFp) btnFp.addEventListener('click', () => { btnFp.blur(); changeFocus(1) })
   if (btnLock) btnLock.addEventListener('click', () => { btnLock.blur(); if (qteActive) triggerAttackQteInput(); else strike() })
   for (let i = 0; i < 3; i++) { const b = $('boss-lane-' + i); if (b) b.addEventListener('click', () => { b.blur(); planMove(i) }) }
+  const heroBox = $('boss-heroes')
+  if (heroBox) heroBox.addEventListener('click', (e) => { const b = e.target.closest('button[data-hero]'); if (b) { b.blur(); pickHero(Number(b.dataset.hero)) } })
   const btnTopple = $('boss-topple'), btnRescue = $('boss-rescue')
   if (btnTopple) btnTopple.addEventListener('click', () => { btnTopple.blur(); startTopple() })
   if (btnRescue) btnRescue.addEventListener('click', () => { btnRescue.blur(); startRescue() })
@@ -1463,6 +1506,7 @@ export const BOSS_CLIENT_JS =
     if (e.code === 'KeyE') { planStep(1); return }
     if (e.code === 'KeyR') { startTopple(); return }
     if (e.code === 'KeyF') { startRescue(); return }
+    if (S && S.status === 'lobby' && /^Digit[1-4]$/.test(e.code)) { pickHero(Number(e.code.slice(5)) - 1); return }
     if (/^Digit[1-5]$/.test(e.code)) { const idx = Number(e.code.slice(5)) - 1; if (CARDS[idx]) selectCard(CARDS[idx].id, false) }
     else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { if (isMyTurnReady()) { e.preventDefault(); rollRing(e.code === 'ArrowDown' ? 1 : -1) } }
     else if (e.code === 'ArrowRight' || e.key === '+' || e.key === '=') changeFocus(1)

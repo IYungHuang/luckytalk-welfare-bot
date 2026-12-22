@@ -6,6 +6,7 @@ import {
 	BOSS_PARTY_MAX_HP,
 	BOSS_SLAM_PERIOD,
 	bossTick,
+	chooseBossHero,
 	computeNextBossIntent,
 	formatBossShare,
 	joinBossRoom,
@@ -53,6 +54,27 @@ describe('tugboss (Expedition 33 Reactive Turn-Based)', () => {
 		expect(computeNextBossIntent(boss, BOSS_SLAM_PERIOD + 1)).toBe('shield')
 		boss.hp = BOSS_HP * 0.2
 		expect(computeNextBossIntent(boss, 5)).toBe('rage')
+	})
+
+	it('lets players pick any hero, even the same one, and keeps it through start, reset and rematch', () => {
+		const room = newBossRoom()
+		joinBossRoom(room, P1)
+		joinBossRoom(room, P2)
+		const heroes = () => room.seatOrder.map((u) => room.players[u].hero)
+		expect(heroes()).toEqual([0, 1])
+		expect(chooseBossHero(room, P1.uid, 2)).toBe(true)
+		expect(chooseBossHero(room, P2.uid, 2)).toBe(true)
+		for (const bad of [-1, 4, 1.5, '2', null]) {
+			expect(chooseBossHero(room, P1.uid, bad)).toBe(false)
+		}
+		expect(chooseBossHero(room, 'stranger', 1)).toBe(false)
+		startBossMatch(room, P1)
+		expect(heroes()).toEqual([2, 2])
+		expect(chooseBossHero(room, P1.uid, 0)).toBe(false)
+		resetBossToLobby(room)
+		expect(heroes()).toEqual([2, 2])
+		startBossMatch(room, P1)
+		expect(heroes()).toEqual([2, 2])
 	})
 
 	it('transitions player_turn -> boss_turn -> player_turn and scales QTE damage', () => {

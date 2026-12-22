@@ -47,6 +47,7 @@ import {
 	type RaceRoomState,
 } from '../cloud/racing.js'
 import {
+	chooseBossHero,
 	bossTick,
 	formatBossShare,
 	joinBossRoom,
@@ -1764,6 +1765,13 @@ const ARCADE_HTML = `<!doctype html>
   .boss-def-btn:active{transform:scale(.94)}
   .boss-def-btn.parry{background:linear-gradient(180deg,#f59f00,#d9480f);border-color:#ffe066;box-shadow:0 4px 16px rgba(245,159,0,.48)}
   .boss-def-btn.dodge{background:linear-gradient(180deg,#1c7ed6,#1864ab);border-color:#a5d8ff;box-shadow:0 4px 16px rgba(28,126,214,.42)}
+  .boss-heroes{position:absolute;right:16px;top:50%;transform:translateY(-50%);z-index:9;width:min(46%,300px);flex-direction:column;gap:2px}
+  .boss-hero{display:block;text-align:left;padding:9px 14px;min-height:44px;border:0;border-left:3px solid rgba(255,255,255,.22);background:none;color:#e8edf8;cursor:pointer;text-shadow:0 1px 6px #000,0 0 2px #000}
+  .boss-hero b{display:block;font:900 19px/1.25 "Songti TC","Noto Serif TC","PMingLiU",serif}
+  .boss-hero span{display:block;font-size:12.5px;line-height:1.4;color:#c6d0e4}
+  .boss-hero:hover{border-left-color:rgba(255,255,255,.6)}
+  .boss-hero.on{border-left-color:var(--hc);background:linear-gradient(90deg,rgba(8,12,26,.72),rgba(8,12,26,0))}
+  .boss-hero.on b{color:var(--hc);font-size:23px}
   .boss-lanes{position:absolute;right:12px;bottom:12px;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;z-index:9;width:min(94%,460px)}
   .boss-lane{flex:1 1 0;min-width:0;min-height:44px;padding:4px 6px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(10,7,14,.7);color:#e2e8f0;cursor:pointer;backdrop-filter:blur(5px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
   .boss-lane b{font-size:12.5px;white-space:nowrap}
@@ -1822,6 +1830,9 @@ const ARCADE_HTML = `<!doctype html>
     .boss-hp-name{overflow:hidden;text-overflow:ellipsis;min-width:0}
     .boss-ds-head{gap:5px}
     .boss-hp-txt{flex:none}
+    .boss-heroes{top:auto;bottom:10px;left:8px;right:8px;width:auto;transform:none;flex-direction:row;flex-wrap:wrap}
+    .boss-hero{flex:1 1 46%;padding:6px 10px;background:rgba(8,12,26,.55)}
+    .boss-hero b,.boss-hero.on b{font-size:17px}
     .boss-lanes{right:8px;bottom:104px;width:calc(100% - 16px);gap:4px;flex-wrap:nowrap}
     .boss-lane{min-height:28px;padding:2px 4px;border-radius:8px}
     .boss-lane span{display:none}
@@ -2576,6 +2587,7 @@ __VEIL_SCENE_CSS__
           <button class="boss-def-btn dodge" id="boss-btn-dodge" type="button">💨 閃避 [D / Shift]</button>
         </div>
       </div>
+      <div class="boss-heroes" id="boss-heroes" role="radiogroup" aria-label="選擇角色" style="display:none"></div>
       <div class="boss-lanes" id="boss-lanes" style="display:none">
         <button class="boss-lane" id="boss-lane-0" type="button"></button>
         <button class="boss-lane" id="boss-lane-1" type="button"></button>
@@ -6026,6 +6038,18 @@ export async function handleArcadeRequest(
 					: gh.tugBoss.status === 'playing'
 						? '討伐進行中，結束後才能加入'
 						: '討伐場已滿（上限 4 人）',
+				state: publicHub(h),
+			}),
+			true
+		)
+	}
+	if (action === 'tugboss/hero') {
+		const ok = chooseBossHero(gh.tugBoss, player.uid, body.hero)
+		if (ok) broadcastGameHub(gh, false)
+		return (
+			ctx.json(res, ok ? 200 : 400, {
+				ok,
+				error: ok ? undefined : '現在不能換角色',
 				state: publicHub(h),
 			}),
 			true

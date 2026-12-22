@@ -187,9 +187,13 @@ export const BOSS_CARDS: Record<BossCardId, BossCardMeta> = {
 
 export const BOSS_CARD_LIST: readonly BossCardId[] = ['steady', 'power', 'smash', 'guard', 'rally']
 
+/** 可選角色：0 騎士、1 法師、2 弓手、3 聖騎士（可重複） */
+export const BOSS_HERO_COUNT = 4
+
 export interface BossPlayerState {
 	uid: string
 	name: string
+	hero: number
 	focus: number
 	maxFocus: number
 	debuffTurns: number
@@ -570,10 +574,11 @@ export function publicBossView(room: BossRoomState): Omit<BossRoomState, 'seed'>
 	return view as Omit<BossRoomState, 'seed'>
 }
 
-function freshBossPlayer(uid: string, name: string): BossPlayerState {
+function freshBossPlayer(uid: string, name: string, hero: number): BossPlayerState {
 	return {
 		uid,
 		name,
+		hero,
 		focus: BOSS_FOCUS_START,
 		maxFocus: BOSS_FOCUS_MAX,
 		debuffTurns: 0,
@@ -647,9 +652,22 @@ export function joinBossRoom(room: BossRoomState, player: { uid: string; name: s
 	// 開打後不收新人：否則只是打開分頁的人會變成全隊每回合都要等的席位
 	if (room.status === 'playing') return false
 	if (room.seatOrder.length >= BOSS_MAX_PLAYERS) return false
-	room.players[player.uid] = freshBossPlayer(player.uid, player.name)
+	const taken = room.seatOrder.map((u) => room.players[u].hero)
+	const hero = Array.from({ length: BOSS_HERO_COUNT }, (_, i) => i).find((i) => !taken.includes(i))
+	room.players[player.uid] = freshBossPlayer(player.uid, player.name, hero ?? 0)
 	room.seatOrder.push(player.uid)
 	if (!room.hostUid) room.hostUid = player.uid
+	return true
+}
+
+/** 選角：開打後不能換 */
+export function chooseBossHero(room: BossRoomState, uid: string, hero: unknown): boolean {
+	const p = room.players[uid]
+	if (!p || room.status === 'playing') return false
+	if (!Number.isInteger(hero) || (hero as number) < 0 || (hero as number) >= BOSS_HERO_COUNT) {
+		return false
+	}
+	p.hero = hero as number
 	return true
 }
 
@@ -709,7 +727,7 @@ export function startBossMatch(
 	room.lastAction = null
 	room.lastDefense = null
 	for (const uid of room.seatOrder) {
-		room.players[uid] = freshBossPlayer(uid, room.players[uid].name)
+		room.players[uid] = freshBossPlayer(uid, room.players[uid].name, room.players[uid].hero)
 	}
 	if (!room.hostUid) room.hostUid = starter.uid
 	room.terrain = shuffledTerrain(room)
@@ -1238,7 +1256,7 @@ export function resetBossToLobby(room: BossRoomState): void {
 	room.lastAction = null
 	room.lastDefense = null
 	for (const uid of room.seatOrder) {
-		room.players[uid] = freshBossPlayer(uid, room.players[uid].name)
+		room.players[uid] = freshBossPlayer(uid, room.players[uid].name, room.players[uid].hero)
 	}
 	room.terrain = defaultTerrain()
 	room.candidates = []
