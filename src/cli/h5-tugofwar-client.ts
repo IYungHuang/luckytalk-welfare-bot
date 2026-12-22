@@ -1,9 +1,10 @@
-// 節奏拔河 1v1 客戶端（由 /api/arcade/assets/tug.js 動態載入）
+// 卡牌拔河 1v1 客戶端（For The King 同步回合＋專注擲骰＋偽 3D 桌遊舞台與 3D 扇形卡牌）
 // 特色：
-//   1. Three.js 偽 3D 拔河舞台：低多邊角色隊、動態繩索、中央旗幟、勝線、節拍脈衝與揚塵粒子
-//   2. 節拍時鐘以「上一拍解析即新節拍」驅動（與伺服器 tugTick 時窗完全一致），無時鐘漂移
-//   3. 節奏判定 Perfect/Good/Miss＋7 張卡牌（猛拉/鐵壁/絆繩/蓄力/節奏破/反轉/大招），能量跨小節保留
-//   4. WebAudio 節拍與回饋音；Three.js 載入失敗自動降級 2D canvas 舞台（仍可對戰）
+//   1. 套用 pseudo-3d-camera-craft：廣角 FOV 60°、6 面 PMREM 柔光棚、三點式色溫打光、
+//      Lissajous 呼吸微擺＋指標微視差＋二階臨界阻尼彈簧鏡頭
+//   2. 前景真 3D 倒角扇形手牌（高解析 Canvas 貼圖＋金屬卡背＋光暈邊框＋Raycaster 懸停抬升與點選）
+//   3. 同步回合制：選卡 → 分配專注鎖定必中金格 → 鎖定拉繩 → 空中 3D 水晶判定格逐格翻轉開獎
+//   4. 2D 降級支援：WebGL 載入失敗時仍顯示 2D 舞台＋底部 HTML 卡牌列
 // 伺服器契約見 src/cloud/tugofwar.ts；卡牌常量須與 TUG_CARDS 保持一致
 
 export const TUG_CLIENT_JS = String.raw`(async () => {
@@ -17,42 +18,51 @@ export const TUG_CLIENT_JS = String.raw`(async () => {
 
   // ── 卡牌（與 src/cloud/tugofwar.ts 的 TUG_CARDS 鏡像）──
   const CARDS = [
-    { id: 'pull', name: '猛拉', emoji: '💥', cost: 2, desc: '本拍拉力 +60%' },
-    { id: 'wall', name: '鐵壁', emoji: '🛡️', cost: 3, desc: '吸收對方拉力 3 拍' },
-    { id: 'entangle', name: '絆繩', emoji: '🪢', cost: 2, desc: '對方拉力 -40%，2 拍' },
-    { id: 'charge', name: '蓄力', emoji: '⚡', cost: 1, desc: '下一個 Perfect 拉力 ×2' },
-    { id: 'tempo', name: '節奏破', emoji: '🌀', cost: 4, desc: '對方本拍自動 Miss' },
-    { id: 'reversal', name: '反轉', emoji: '🔄', cost: 5, desc: '翻轉本拍淨拉力（僅落後時）' },
-    { id: 'ultimate', name: '大招', emoji: '🔥', cost: 6, desc: '3 拍大力拉（需 3 連 Perfect）' },
+    { id: 'steady', name: '穩健拉繩', emoji: '🪢', slots: 3, accuracy: 0.8, pullPerHit: 0.7, cost: 0, color: '#4fc08d', short: '穩定推進', desc: '3 格高命中拉繩，穩定推進' },
+    { id: 'power', name: '全力猛拉', emoji: '💥', slots: 4, accuracy: 0.65, pullPerHit: 0.95, cost: 0, color: '#ff6b57', short: '高爆拉力', desc: '4 格高爆發拉力，配專注極強' },
+    { id: 'wall', name: '鐵壁防禦', emoji: '🛡️', slots: 3, accuracy: 0.75, pullPerHit: 0.35, cost: 0, color: '#5aa9e6', short: '減傷65%', desc: '≥2 中減免對方本回 65% 拉力（1 中減 35%）' },
+    { id: 'entangle', name: '絆繩干擾', emoji: '⛓️', slots: 3, accuracy: 0.7, pullPerHit: 0.45, cost: 0, color: '#b47cff', short: '命中-15%', desc: '≥2 中使對方命中 -15%，持續 2 回合' },
+    { id: 'charge', name: '聚氣回能', emoji: '✨', slots: 2, accuracy: 0.85, pullPerHit: 0.3, cost: 0, color: '#ffd166', short: '回復專注', desc: '≥1 中回復 +2 專注（全中 +3）' },
+    { id: 'ultimate', name: '破釜沉舟', emoji: '🔥', slots: 5, accuracy: 0.55, pullPerHit: 1.0, cost: 2, color: '#ff922b', short: '5格極爆', desc: '消耗 2 專注，5 格超強爆發拉繩' },
   ]
-  const ROUND_BPM = [72, 84, 96]
+  const CARD_MAP = {}
+  for (const c of CARDS) CARD_MAP[c.id] = c
   const FLAG_MAX = 10
-  const SIDE_COLOR = { A: 0xff5d47, B: 0x3fa7ff }
-  const SIDE_NAME = { A: '紅方', B: '藍方' }
+  const WIN_LINE = 8
+  const ENTANGLE_PENALTY = 0.15
 
   // ── 狀態 ──
-  let S = null              // 伺服器 TugRoomState
+  let S = null
   let myUid = ''
-  let mySide = null         // 'A' | 'B' | null
-  let lastRoundSeen = -1
-  let lastResolvedBeat = -1
-  let downbeatAt = 0        // 當前拍節拍點（ms，performance.now 基準）
-  let windowMs = 833        // 拍時窗（來自 state.round.beatWindowMs）
-  let beatMs = 833          // 節拍週期（裝飾性節拍器）
-  let submittedBeatNo = 0   // 已提交的拍序（防重複）
-  let lastTappedQuality = null
+  let mySide = null
+  let selectedCard = 'steady'
+  let focusAlloc = 0
+  let lockedLocal = false
+  let lastTurnSeen = 0
+  let lastRoundSeen = 0
   let muted = false
-  let stage3d = null        // { render(dt, now) } 或 null（2D 降級）
+  let resolving = false
+  let resolveStart = 0
+  let resolveRec = null
+  let resolveFlipIdx = -1
+  let resolveClashed = false
+  let displayFlag = 0
+  let targetFlag = 0
+  let teamLunge = { A: 0, B: 0 }
+  let stage3d = null
   let ctx2d = null
+  let serverOffsetMs = 0
 
   try { myUid = (api.getMe && api.getMe() && api.getMe().uid) || '' } catch { myUid = '' }
 
   function esc(x) {
     return String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
   }
-  function bpmForRound(r) { return ROUND_BPM[Math.min(Math.max(1, r) - 1, 2)] }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)) }
   function sfxOk() { return !muted && (api.sfxOn ? api.sfxOn() : true) }
+  function prefersReducedMotion() {
+    try { return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches } catch { return false }
+  }
 
   // ── WebAudio ──
   let audioCtx = null
@@ -60,9 +70,7 @@ export const TUG_CLIENT_JS = String.raw`(async () => {
   function ensureAudio() {
     if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {}); return audioCtx }
     let ctx = null
-    if (api.getAudioCtx) {
-      try { ctx = api.getAudioCtx() } catch { ctx = null }
-    }
+    if (api.getAudioCtx) { try { ctx = api.getAudioCtx() } catch { ctx = null } }
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext
       if (!AC) return null
@@ -71,7 +79,7 @@ export const TUG_CLIENT_JS = String.raw`(async () => {
     if (ctx.state === 'suspended') ctx.resume().catch(() => {})
     audioCtx = ctx
     masterGain = audioCtx.createGain()
-    masterGain.gain.value = 0.9
+    masterGain.gain.value = 0.85
     masterGain.connect(audioCtx.destination)
     return audioCtx
   }
@@ -92,87 +100,86 @@ export const TUG_CLIENT_JS = String.raw`(async () => {
     osc.start(t0); osc.stop(t0 + dur + 0.05)
   }
   const sfx = {
-    tick(accent) { tone(accent ? 1350 : 900, accent ? 0.07 : 0.045, accent ? 0.1 : 0.055, 'triangle') },
-    perfect() { tone(880, 0.14, 0.2, 'sine', 1760); tone(1320, 0.18, 0.1, 'sine', 2640, 0.03) },
-    good() { tone(660, 0.1, 0.15, 'sine', 880) },
-    miss() { tone(150, 0.16, 0.14, 'sawtooth', 90) },
-    card() { tone(520, 0.08, 0.12, 'square'); tone(780, 0.1, 0.1, 'square', null, 0.05) },
-    roundWin() { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.16, 0.16, 'triangle', null, i * 0.09)) },
-    matchWin() { [523, 659, 784, 1047, 1319, 1568].forEach((f, i) => tone(f, 0.22, 0.18, 'triangle', null, i * 0.11)) },
-    matchLose() { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.24, 0.14, 'sine', null, i * 0.13)) },
+    select() { tone(620, 0.06, 0.08, 'triangle', 760) },
+    focus(up) { tone(up ? 820 : 520, 0.07, 0.09, 'sine', up ? 1040 : 420) },
+    lock() { tone(440, 0.08, 0.12, 'triangle'); tone(660, 0.12, 0.14, 'triangle', 880, 0.05) },
+    launch() { tone(300, 0.18, 0.12, 'sawtooth', 780) },
+    flipFocus() { tone(1046, 0.14, 0.16, 'sine', 1568); tone(1318, 0.16, 0.09, 'triangle', null, 0.03) },
+    flipHit() { tone(784, 0.11, 0.13, 'triangle', 988) },
+    flipMiss() { tone(155, 0.15, 0.12, 'sawtooth', 92) },
+    clash() { tone(120, 0.25, 0.2, 'sawtooth', 55); tone(240, 0.18, 0.1, 'triangle', 90, 0.02) },
+    win() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.22, 0.16, 'triangle', null, i * 0.1)) },
+    lose() { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.24, 0.13, 'sine', null, i * 0.12)) },
   }
 
-  // ── 節拍時鐘：上一拍解析完成即為新節拍點；時窗 = 伺服器 beatWindowMs ──
-  function startRound(r) {
-    const bpm = bpmForRound(r)
-    beatMs = Math.round(60000 / bpm)
-    windowMs = beatMs
-    downbeatAt = performance.now() + 2000 // 準備節拍（約 2 拍計數）
-    lastResolvedBeat = S ? S.round.beatIndex : 0
-    submittedBeatNo = lastResolvedBeat
-    ringPulse = 1
-    setCallout('🪢 第 ' + r + ' 小節・準備…', 'gold')
+  // ── 遊戲輔助邏輯 ──
+  function getMe() { return S && S.players ? S.players[myUid] || null : null }
+  function isMyLocked() {
+    if (!S || !S.pending || !mySide) return lockedLocal
+    return Boolean(mySide === 'A' ? S.pending.a : S.pending.b) || lockedLocal
   }
-  function onBeatResolved() {
-    downbeatAt = performance.now() // 新節拍點＝現在
-    submittedBeatNo = -1
-    ringPulse = 1
+  function maxAllocFor(cardId) {
+    const me = getMe()
+    const meta = CARD_MAP[cardId] || CARDS[0]
+    if (!me) return 0
+    const avail = Math.max(0, me.focus - meta.cost)
+    return Math.min(avail, meta.slots)
   }
-
-  // ── 提交（WS 優先、HTTP 備援，同 metal 遙測模式）──
-  function submitBeat(payload) {
+  function effectiveAcc(meta) {
+    const me = getMe()
+    const pen = me && me.entangledTurns > 0 ? ENTANGLE_PENALTY : 0
+    return clamp(meta.accuracy - pen, 0.15, 0.98)
+  }
+  function clampFocusAlloc() {
+    focusAlloc = clamp(focusAlloc, 0, maxAllocFor(selectedCard))
+  }
+  function selectCard(cardId) {
+    if (!CARD_MAP[cardId] || isMyLocked() || resolving) return
+    const me = getMe()
+    const meta = CARD_MAP[cardId]
+    if (S && S.status === 'playing' && me && me.focus < meta.cost) {
+      setCallout('⚡ 專注不足，需要 ' + meta.cost + ' 點才能使用「' + meta.name + '」', 'dim')
+      return
+    }
+    selectedCard = cardId
+    clampFocusAlloc()
+    sfx.select()
+    renderActionBar()
+    renderHtmlCards()
+  }
+  function changeFocus(delta) {
+    if (isMyLocked() || resolving) return
+    const next = clamp(focusAlloc + delta, 0, maxAllocFor(selectedCard))
+    if (next !== focusAlloc) {
+      focusAlloc = next
+      sfx.focus(delta > 0)
+      renderActionBar()
+    }
+  }
+  function lockTurn() {
+    if (!S || S.status !== 'playing' || !mySide || isMyLocked() || resolving) return
+    const meta = CARD_MAP[selectedCard] || CARDS[0]
+    const me = getMe()
+    if (!me || me.focus < meta.cost) {
+      selectedCard = 'steady'
+      focusAlloc = 0
+    }
+    clampFocusAlloc()
+    lockedLocal = true
+    const payload = { card: selectedCard, focus: focusAlloc }
+    sfx.lock()
+    if (api.haptic) api.haptic(18, 0.3, 0.2)
+    setCallout('🔒 已鎖定「' + (CARD_MAP[selectedCard] || CARDS[0]).name + '」' + (focusAlloc > 0 ? '＋' + focusAlloc + ' 專注' : ''), 'gold')
     if (api.sendWs && api.isWsOpen && api.isWsOpen()) {
-      if (api.sendWs('tug/beat', payload)) return true
+      api.sendWs('tug/beat', payload)
+    } else {
+      api.post('tug/beat', payload).then((d) => {
+        if (d && d.serverNow) serverOffsetMs = d.serverNow - Date.now()
+        if (d && d.tug) applyState(d.tug)
+      }).catch(() => { lockedLocal = false; renderActionBar() })
     }
-    api.post('tug/beat', payload).then((d) => {
-      if (d && d.tug) applyState(d.tug)
-    }).catch(() => {})
-    return true
-  }
-
-  // ── 節奏輸入 ──
-  function doTap() {
-    if (!S || S.status !== 'playing' || !mySide) return
-    const now = performance.now()
-    const target = S.round.beatIndex + 1
-    if (submittedBeatNo === target) return // 本拍已提交
-    const f = (now - downbeatAt) / Math.max(120, windowMs)
-    if (f < -0.25) { setCallout('🎵 等節拍…', 'dim'); return }
-    let q
-    if (f <= 0.25) q = 'perfect'
-    else if (f <= 0.65) q = 'good'
-    else q = 'miss'
-    submittedBeatNo = target
-    lastTappedQuality = q
-    submitBeat({ quality: q })
-    haptic(q)
-    if (q === 'perfect') sfx.perfect()
-    else if (q === 'good') sfx.good()
-    else sfx.miss()
-    flashQuality(q)
-  }
-  function doCard(cardId) {
-    if (!S || S.status !== 'playing' || !mySide) return
-    const target = S.round.beatIndex + 1
-    if (submittedBeatNo === target && lastTappedQuality) return // 本拍已敲出節奏，牌跟下一拍
-    const me = S.players[myUid]
-    const meta = CARDS.find((c) => c.id === cardId)
-    if (!me || !meta || me.energy < meta.cost) { setCallout('⚡ 能量不足', 'dim'); return }
-    if (cardId === 'reversal') {
-      const behind = (mySide === 'A' && S.round.flag < 0) || (mySide === 'B' && S.round.flag > 0)
-      if (!behind) { setCallout('反轉只能在落後時用', 'dim'); return }
-    }
-    if (cardId === 'ultimate' && me.streak < 3) { setCallout('大招需要 3 連 Perfect', 'dim'); return }
-    submitBeat({ card: cardId })
-    sfx.card()
-    flashCard(meta)
-  }
-  function haptic(q) {
-    if (api.haptic) {
-      if (q === 'perfect') api.haptic(20, 0.3, 0.2)
-      else if (q === 'good') api.haptic(14, 0.2, 0.15)
-      else if (q === 'miss') api.haptic(34, 0.5, 0.3)
-    }
+    renderHud()
+    renderActionBar()
   }
 
   // ── HUD ──
@@ -180,88 +187,135 @@ export const TUG_CLIENT_JS = String.raw`(async () => {
     const el = $('tug-callout')
     if (!el) return
     el.textContent = text
-    el.className = 'tug-callout show tug-callout-' + (kind || '')
+    el.className = 'tug-callout show' + (kind === 'dim' ? ' tug-callout-dim' : '')
   }
-  let calloutTimer = null
-  function flashQuality(q) {
+  function flashQuality(text, cls) {
     const el = $('tug-quality')
     if (!el) return
-    const map = { perfect: ['PERFECT!', 'tug-q-perfect'], good: ['GOOD', 'tug-q-good'], miss: ['MISS', 'tug-q-miss'] }
-    const m = map[q] || map.miss
-    el.textContent = m[0]
-    el.className = m[1] + ' tug-quality-show'
-    if (calloutTimer) clearTimeout(calloutTimer)
-    calloutTimer = setTimeout(() => { el.className = el.className.replace('tug-quality-show', '') }, 650)
+    el.textContent = text
+    el.className = 'tug-quality ' + cls + ' tug-quality-show'
+    clearTimeout(flashQuality.t)
+    flashQuality.t = setTimeout(() => { el.className = 'tug-quality ' + cls }, 950)
   }
-  function flashCard(meta) {
-    setCallout(meta.emoji + ' ' + meta.name + ' 已出在當前拍', 'gold')
+  function renderHtmlCards() {
+    const me = getMe()
+    const playing = S && S.status === 'playing' && !!mySide
+    document.querySelectorAll('#tug-cards button[data-card]').forEach((b) => {
+      const meta = CARD_MAP[b.dataset.card]
+      if (!meta) return
+      const ok = !playing || (me && me.focus >= meta.cost && !isMyLocked() && !resolving)
+      b.disabled = !ok
+      b.style.borderColor = selectedCard === meta.id ? '#ffd166' : ''
+      b.style.boxShadow = selectedCard === meta.id ? '0 0 12px rgba(255,209,102,.45)' : ''
+    })
+  }
+  function renderActionBar() {
+    const bar = $('tug-action-bar')
+    if (!bar) return
+    const meta = CARD_MAP[selectedCard] || CARDS[0]
+    const me = getMe()
+    const playing = !!(S && S.status === 'playing' && mySide)
+    const locked = isMyLocked()
+    const accPct = Math.round(effectiveAcc(meta) * 100)
+    const nm = $('tug-sel-name')
+    if (nm) nm.textContent = meta.emoji + ' ' + meta.name + (meta.cost > 0 ? ' (' + meta.cost + '⚡)' : '')
+    const acc = $('tug-sel-acc')
+    if (acc) acc.textContent = '命中 ' + accPct + '%'
+    const desc = $('tug-sel-desc')
+    if (desc) desc.textContent = meta.desc + (me && me.entangledTurns > 0 ? '（被絆繩 -15%）' : '')
+
+    const pv = $('tug-slot-preview')
+    if (pv) {
+      let html = ''
+      const rndCnt = meta.slots - focusAlloc
+      for (let i = 0; i < meta.slots; i++) {
+        const isF = i >= rndCnt
+        html += '<span class="ftk-slot' + (isF ? ' focus' : '') + '">' + (isF ? '★' : '?') + '</span>'
+      }
+      pv.innerHTML = html
+    }
+
+    const avail = me ? Math.max(0, me.focus - meta.cost) : 0
+    const fl = $('tug-focus-lbl')
+    if (fl) fl.textContent = '⚡ 專注 ' + focusAlloc + '/' + avail
+    const fm = $('tug-focus-minus')
+    const fp = $('tug-focus-plus')
+    if (fm) fm.disabled = !playing || locked || resolving || focusAlloc <= 0
+    if (fp) fp.disabled = !playing || locked || resolving || focusAlloc >= maxAllocFor(selectedCard)
+
+    const lb = $('tug-lock')
+    if (lb) {
+      if (!playing) {
+        lb.disabled = true
+        lb.textContent = S && S.status === 'finished' ? '對戰結束' : '等待開戰'
+      } else if (resolving) {
+        lb.disabled = true
+        lb.textContent = '✨ 開獎中…'
+      } else if (locked) {
+        lb.disabled = true
+        lb.textContent = '⏳ 等待對手鎖定…'
+      } else {
+        lb.disabled = false
+        lb.textContent = '🎲 鎖定拉繩！'
+      }
+    }
   }
   function renderHud() {
     if (!S) return
-    const st = $('tug-st')
     const nameOf = (side) => {
       const uid = S.sides[side]
       if (!uid) return '空位'
       const p = S.players[uid]
       return p ? p.name + (uid === myUid ? '（你）' : '') : '空位'
     }
+    const lockHtml = (side) => {
+      if (!S.pending || S.status !== 'playing') return ''
+      const has = side === 'A' ? S.pending.a : S.pending.b
+      return has ? '<span class="tug-lock-badge">已鎖定</span>' : ''
+    }
     const nmA = $('tug-name-a'), nmB = $('tug-name-b')
-    if (nmA) nmA.textContent = nameOf('A')
-    if (nmB) nmB.textContent = nameOf('B')
+    if (nmA) nmA.innerHTML = esc(nameOf('A')) + lockHtml('A')
+    if (nmB) nmB.innerHTML = lockHtml('B') + esc(nameOf('B'))
     const scA = $('tug-score-a'), scB = $('tug-score-b')
     if (scA) scA.textContent = String(S.scores.A)
     if (scB) scB.textContent = String(S.scores.B)
     const rl = $('tug-round-lbl')
-    if (rl) rl.textContent = S.status === 'playing' ? '第 ' + S.round.round + ' 小節・' + bpmForRound(S.round.round) + ' BPM・第 ' + S.round.beatIndex + ' 拍' : (S.status === 'finished' ? '對戰結束' : '大廳')
-
-    // 能量條（雙方 HUD＋我的能量列）
-    const energyPips = (uid) => {
+    if (rl) {
+      rl.textContent = S.status === 'playing'
+        ? '第 ' + S.round.round + ' 小節・第 ' + (S.round.turnIndex + 1) + ' 回合・旗 ' + (S.round.flag >= 0 ? '+' : '') + S.round.flag.toFixed(1)
+        : (S.status === 'finished' ? '對戰結束' : '大廳')
+    }
+    const pips = (uid) => {
       const p = uid ? S.players[uid] : null
-      const e = p ? p.energy : 0
+      const e = p ? p.focus : 0
+      const mx = p ? p.maxFocus : 6
       let html = ''
-      for (let i = 0; i < 10; i++) html += '<span class="tug-pip' + (i < e ? ' on' : '') + '"></span>'
+      for (let i = 0; i < mx; i++) html += '<span class="tug-pip' + (i < e ? ' on' : '') + '"></span>'
       return html
     }
-    const uidA = S.sides.A, uidB = S.sides.B
-    const eA = $('tug-energy-a'), eB = $('tug-energy-b')
-    if (eA) eA.innerHTML = energyPips(uidA)
-    if (eB) eB.innerHTML = energyPips(uidB)
-    const eMe = $('tug-energy-me')
-    if (eMe) eMe.innerHTML = energyPips(myUid)
-    const streakEl = $('tug-streak')
-    if (streakEl) {
-      const p = S.players[myUid]
-      streakEl.textContent = p && p.streak >= 2 ? '🔥 ' + p.streak + ' 連 Perfect' : ''
+    const eA = $('tug-energy-a'), eB = $('tug-energy-b'), eMe = $('tug-energy-me')
+    if (eA) eA.innerHTML = pips(S.sides.A)
+    if (eB) eB.innerHTML = pips(S.sides.B)
+    if (eMe) eMe.innerHTML = pips(myUid)
+    const sk = $('tug-streak')
+    if (sk) {
+      const me = getMe()
+      sk.textContent = me && me.entangledTurns > 0 ? '⛓️ 被絆繩（' + me.entangledTurns + ' 回合命中 -15%）' : (me ? '🎯 命中 ' + me.totalHits + '/' + me.totalSlots : '')
     }
-
-    // 卡牌可用性
-    const me = S.players[myUid]
-    const playing = S.status === 'playing' && !!mySide && !!me
-    const behind = playing && ((mySide === 'A' && S.round.flag < 0) || (mySide === 'B' && S.round.flag > 0))
-    document.querySelectorAll('#tug-cards button[data-card]').forEach((b) => {
-      const meta = CARDS.find((c) => c.id === b.dataset.card)
-      let ok = playing && me.energy >= meta.cost
-      if (ok && meta.id === 'reversal') ok = behind
-      if (ok && meta.id === 'ultimate') ok = me.streak >= 3
-      b.disabled = !ok
-      b.title = meta.name + '（' + meta.cost + '⚡）：' + meta.desc
-    })
-
+    const st = $('tug-st')
     if (st) {
       if (S.status === 'lobby') {
         st.textContent = Object.keys(S.players).length < 2
-          ? '🪢 節奏拔河（1v1 對戰）・等待 1 位對手入座，兩人到齊即可開始'
-          : '🪢 兩人就緒！房主按「開始對戰」即拉繩'
+          ? '🪢 卡牌拔河（1v1）・等待對手入座，兩人到齊按「開始對戰」'
+          : '🪢 兩人就緒！按「開始對戰」開啟立體牌局'
       } else if (S.status === 'playing') {
-        st.textContent = '🪢 對戰中・先取 2 小節者贏（BO3）・跟隨節拍點螢幕或按空格拉繩'
+        st.textContent = '🎲 選 3D 卡牌 → 配專注鎖金格 → 同步開獎拉繩！（先贏 2 節奪冠）'
       } else {
         const wUid = S.sides[S.matchWinner]
         const wName = wUid && S.players[wUid] ? S.players[wUid].name : '?'
         st.textContent = '🏆 ' + wName + ' 奪冠 ' + S.scores.A + ' : ' + S.scores.B
       }
     }
-
-    // 結果面板
     const res = $('tug-result')
     if (res) {
       if (S.status === 'finished') {
@@ -273,22 +327,23 @@ export const TUG_CLIENT_JS = String.raw`(async () => {
         html += '<div class="tug-res-score">' + esc(nameOf('A')) + ' ' + S.scores.A + ' : ' + S.scores.B + ' ' + esc(nameOf('B')) + '</div>'
         for (const h of S.roundHistory) {
           const hn = h.winner === 'A' ? nameOf('A') : nameOf('B')
-          html += '<div class="tug-res-row">第 ' + h.round + ' 小節：' + esc(hn) + '（' + h.beats + ' 拍・旗 ' + (h.flag >= 0 ? '+' : '') + h.flag.toFixed(1) + '）</div>'
+          html += '<div class="tug-res-row">第 ' + h.round + ' 小節：' + esc(hn) + '（' + h.turns + ' 回合・旗 ' + (h.flag >= 0 ? '+' : '') + h.flag.toFixed(1) + '）</div>'
         }
-        const meP = S.players[myUid]
-        if (meP) html += '<div class="tug-res-row muted">你的節奏：Perfect ' + meP.perfects + ' / Good ' + meP.goods + ' / Miss ' + meP.misses + '</div>'
+        const me = getMe()
+        if (me) html += '<div class="tug-res-row muted">總命中：' + me.totalHits + '/' + me.totalSlots + '・全中 ' + me.perfectTurns + ' 次</div>'
         html += '<div class="tug-res-actions"><button class="btn pri sm" id="tug-again">🔁 再戰一場</button><button class="btn sm" id="tug-back">🚪 回大廳</button></div></div>'
         res.innerHTML = html
         res.classList.remove('hidden')
-        if (iWin) sfx.matchWin(); else sfx.matchLose()
       } else {
         res.classList.add('hidden')
         res.innerHTML = ''
       }
     }
+    renderHtmlCards()
+    renderActionBar()
   }
 
-  // ── 自動入座（大廳狀態且我還沒進房間時）──
+  // ── 自動入座 ──
   let joinInFlight = false
   function ensureJoin() {
     if (!S || !myUid || joinInFlight) return
@@ -301,360 +356,591 @@ export const TUG_CLIENT_JS = String.raw`(async () => {
   // ── 伺服器狀態應用 ──
   function applyState(s) {
     if (!s) return
-    const prevRound = S ? S.round.round : -1
-    const prevBeat = S ? S.round.beatIndex : -1
     const prevStatus = S ? S.status : null
     S = s
     mySide = S.sides.A === myUid ? 'A' : S.sides.B === myUid ? 'B' : null
     ensureJoin()
-    if (windowMs !== s.round.beatWindowMs) windowMs = s.round.beatWindowMs
-    beatMs = Math.round(windowMs)
 
     if (S.status === 'playing') {
-      if (prevStatus !== 'playing' || S.round.round !== prevRound) {
-        // 新小節：重新計拍
-        startRound(S.round.round)
-      } else if (S.round.beatIndex > prevBeat) {
-        // 一拍解析完成
-        onBeatResolved()
-        const rec = S.lastRecord
-        if (rec && mySide) {
-          const myQ = mySide === 'A' ? rec.a : rec.b
-          const oppQ = mySide === 'A' ? rec.b : rec.a
-          const oppCard = mySide === 'A' ? rec.cardB : rec.cardA
-          const oppMeta = oppCard ? CARDS.find((c) => c.id === oppCard) : null
-          if (lastTappedQuality) {
-            // 以「實際生效的 quality」回饋（被節奏破/踉蹌時會不一樣）
-            if (myQ !== lastTappedQuality) setCallout('⚠️ 本拍被干擾，判定為 ' + myQ.toUpperCase(), 'dim')
-          }
-          if (oppMeta) setCallout(oppMeta.emoji + ' 對方出了「' + oppMeta.name + '」', 'dim')
+      const roundChanged = S.round.round !== lastRoundSeen
+      const turnAdvanced = S.round.turnIndex > lastTurnSeen
+      if (prevStatus !== 'playing' || roundChanged) {
+        lockedLocal = false
+        resolving = false
+        resolveRec = null
+        targetFlag = S.round.flag
+        displayFlag = S.round.flag
+        selectedCard = 'steady'
+        focusAlloc = 0
+        setCallout('🪢 第 ' + S.round.round + ' 小節開始！點選前景 3D 卡牌', 'gold')
+      } else if (turnAdvanced && S.lastRecord) {
+        lockedLocal = false
+        resolving = true
+        resolveStart = performance.now()
+        resolveRec = S.lastRecord
+        resolveFlipIdx = -1
+        resolveClashed = false
+        targetFlag = S.lastRecord.flagAfter
+        focusAlloc = 0
+        const me = getMe()
+        if (me && me.focus < (CARD_MAP[selectedCard] || CARDS[0]).cost) selectedCard = 'steady'
+        sfx.launch()
+        const myR = mySide === 'A' ? resolveRec.a : resolveRec.b
+        if (myR) {
+          setCallout((CARD_MAP[myR.card] || CARDS[0]).emoji + ' 回合結算！' + myR.hits + '/' + myR.slots.length + ' 命中', 'gold')
         }
+        if (stage3d) stage3d.onResolve(resolveRec)
       }
-      // 節拍器與舞台脈衝由渲染迴圈驅動
+      lastRoundSeen = S.round.round
+      lastTurnSeen = S.round.turnIndex
     } else {
-      lastTappedQuality = null
-      submittedBeatNo = -1
-      ringPulse = 0
+      lockedLocal = false
+      resolving = false
+      resolveRec = null
+      targetFlag = 0
+      if (S.status === 'finished' && prevStatus === 'playing') {
+        const wUid = S.sides[S.matchWinner]
+        if (wUid === myUid) sfx.win(); else sfx.lose()
+      }
+      lastRoundSeen = 0
+      lastTurnSeen = 0
     }
-    lastRoundSeen = S.round.round
+    clampFocusAlloc()
     renderHud()
     if (stage3d) stage3d.onState(S)
     if (ctx2d) ctx2d.onState(S)
   }
 
-  // ── 舞台共用動畫狀態 ──
-  let ringPulse = 0
-  let displayFlag = 0
-  let teamLunge = { A: 0, B: 0 }
-  let nextTickAt = 0
-
-  function beatAndAnim(dt, now) {
-    if (!S || S.status !== 'playing' || !mySide) return
-    // 裝飾節拍器（以 bpm 週期輕響，強化節奏感）
-    if (now < downbeatAt) {
-      if (nextTickAt < downbeatAt) {
-        const remain = downbeatAt - now
-        const k = Math.ceil(remain / beatMs)
-        nextTickAt = downbeatAt - k * beatMs
-      }
-      const cdEl = $('tug-countdown')
-      if (cdEl) cdEl.textContent = Math.max(1, Math.ceil((downbeatAt - now) / 1000))
-    } else {
-      const cdEl = $('tug-countdown')
-      if (cdEl) cdEl.textContent = ''
-      if (nextTickAt < now - beatMs * 3) nextTickAt = now
-      while (now >= nextTickAt) {
-        const idx = Math.max(0, Math.round((nextTickAt - downbeatAt) / beatMs))
-        sfx.tick(idx % 4 === 0)
-        ringPulse = Math.max(ringPulse, idx % 4 === 0 ? 0.9 : 0.5)
-        nextTickAt += beatMs
-      }
+  // ── 倒數計時器更新 ──
+  function updateTimer() {
+    const el = $('tug-timer')
+    if (!el) return
+    if (!S || S.status !== 'playing' || !S.pending) {
+      el.textContent = '--'
+      return
     }
-    // 旗幟平滑
-    const target = S ? clamp(S.round.flag, -FLAG_MAX, FLAG_MAX) : 0
-    const prev = displayFlag
-    displayFlag += (target - displayFlag) * Math.min(1, dt * 7)
-    // 衝拉動能衰減
-    for (const sd of ['A', 'B']) {
-      teamLunge[sd] *= Math.exp(-dt * 5)
-    }
-    ringPulse *= Math.exp(-dt * 3.2)
-    // 解析動能：由 applyState 在 onBeatResolved 後設定（透過 lastRecord）
-    void prev
+    const leftMs = S.round.turnWindowMs - (Date.now() + serverOffsetMs - S.pending.startedAt)
+    const sec = Math.max(0, Math.ceil(leftMs / 1000))
+    el.textContent = sec + 's'
   }
 
-  function onStateAnim(s) {
-    // 由 onState 呼叫：依 lastRecord 設定衝拉
-    if (!s || !s.lastRecord) return
-    const rec = s.lastRecord
-    if (rec.a === 'perfect' || rec.a === 'good') teamLunge.A = Math.max(teamLunge.A, rec.a === 'perfect' ? 1 : 0.6)
-    if (rec.b === 'perfect' || rec.b === 'good') teamLunge.B = Math.max(teamLunge.B, rec.b === 'perfect' ? 1 : 0.6)
+  // ── 建立高解析 3D 卡牌貼圖 ──
+  function drawCardFront(card) {
+    const c = document.createElement('canvas')
+    c.width = 256
+    c.height = 360
+    const g = c.getContext('2d')
+    // 背景
+    const bg = g.createLinearGradient(0, 0, 256, 360)
+    bg.addColorStop(0, '#1e2c44')
+    bg.addColorStop(0.5, '#121b2c')
+    bg.addColorStop(1, '#0b101a')
+    g.fillStyle = bg
+    g.fillRect(0, 0, 256, 360)
+    // 內框光暈
+    g.strokeStyle = card.color
+    g.lineWidth = 10
+    g.strokeRect(10, 10, 236, 340)
+    g.strokeStyle = 'rgba(255,255,255,0.28)'
+    g.lineWidth = 2
+    g.strokeRect(20, 20, 216, 320)
+    // 頂部標籤色帶
+    const band = g.createLinearGradient(0, 22, 256, 22)
+    band.addColorStop(0, card.color)
+    band.addColorStop(1, '#182438')
+    g.globalAlpha = 0.35
+    g.fillStyle = band
+    g.fillRect(21, 21, 214, 52)
+    g.globalAlpha = 1
+    // 消耗徽章
+    if (card.cost > 0) {
+      g.fillStyle = '#f59f00'
+      g.beginPath(); g.arc(210, 48, 22, 0, Math.PI * 2); g.fill()
+      g.strokeStyle = '#fff3bf'; g.lineWidth = 3; g.stroke()
+      g.fillStyle = '#2b1900'; g.font = 'bold 20px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
+      g.fillText(card.cost + '⚡', 210, 49)
+    }
+    // 標題
+    g.fillStyle = '#ffffff'; g.font = 'bold 27px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'
+    g.fillText(card.name, 30, 48)
+    // 中央紋章圓底
+    const rad = g.createRadialGradient(128, 152, 8, 128, 152, 74)
+    rad.addColorStop(0, card.color)
+    rad.addColorStop(1, 'rgba(0,0,0,0)')
+    g.globalAlpha = 0.42
+    g.fillStyle = rad
+    g.beginPath(); g.arc(128, 152, 74, 0, Math.PI * 2); g.fill()
+    g.globalAlpha = 1
+    g.font = '86px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
+    g.fillText(card.emoji, 128, 156)
+    // 擲骰格預覽
+    const n = card.slots
+    const sw = 28, gap = 8
+    const totalW = n * sw + (n - 1) * gap
+    const sx = (256 - totalW) * 0.5
+    for (let i = 0; i < n; i++) {
+      g.fillStyle = 'rgba(255,255,255,0.14)'
+      g.fillRect(sx + i * (sw + gap), 238, sw, sw)
+      g.strokeStyle = card.color
+      g.lineWidth = 2.5
+      g.strokeRect(sx + i * (sw + gap), 238, sw, sw)
+    }
+    // 命中率與效果
+    g.fillStyle = '#9ed0ff'; g.font = 'bold 22px sans-serif'; g.textAlign = 'center'
+    g.fillText(card.slots + '格 · 命中 ' + Math.round(card.accuracy * 100) + '%', 128, 294)
+    g.fillStyle = '#e6eef8'; g.font = 'bold 20px sans-serif'
+    g.fillText(card.short, 128, 326)
+    return c
   }
 
-  // ── Three.js 舞台 ──
+  function drawCardBack() {
+    const c = document.createElement('canvas')
+    c.width = 256; c.height = 360
+    const g = c.getContext('2d')
+    g.fillStyle = '#182235'; g.fillRect(0, 0, 256, 360)
+    g.strokeStyle = '#d4a657'; g.lineWidth = 10; g.strokeRect(10, 10, 236, 340)
+    g.strokeStyle = 'rgba(255,214,102,0.35)'; g.lineWidth = 3; g.strokeRect(24, 24, 208, 312)
+    g.fillStyle = '#d4a657'; g.font = '72px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
+    g.fillText('🪢', 128, 180)
+    return c
+  }
+
+  // ── Three.js 偽 3D 桌遊舞台＋3D 扇形卡牌＋3D 擲骰水晶 ──
   async function buildThree() {
     let THREE
-    try {
-      THREE = await import('/api/arcade/assets/three.module.js')
-    } catch {
-      return null
-    }
+    try { THREE = await import('/api/arcade/assets/three.module.js') } catch { return null }
     let renderer
     try {
       renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' })
-    } catch {
-      return null
-    }
+    } catch { return null }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.toneMappingExposure = 1.12
+    renderer.toneMappingExposure = 1.16
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
 
+    stageEl.classList.add('tug-3d-on')
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color(0x14243a)
-    scene.fog = new THREE.Fog(0x14243a, 30, 78)
-    const camera = new THREE.PerspectiveCamera(48, 16 / 9, 0.1, 120)
-    camera.position.set(0, 5.4, 15.2)
-    camera.lookAt(0, 1.1, 0)
+    scene.background = new THREE.Color(0x132238)
+    scene.fog = new THREE.Fog(0x132238, 26, 64)
 
-    // 光
-    scene.add(new THREE.HemisphereLight(0xbfd9ff, 0x27402c, 0.85))
-    const sun = new THREE.DirectionalLight(0xffe3b3, 1.5)
-    sun.position.set(-10, 14, 8)
-    sun.castShadow = true
-    sun.shadow.mapSize.set(1024, 1024)
-    sun.shadow.camera.left = -20; sun.shadow.camera.right = 20
-    sun.shadow.camera.top = 14; sun.shadow.camera.bottom = -14
-    scene.add(sun)
-    // 遠空太陽
-    const sunDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(2.6, 32),
-      new THREE.MeshBasicMaterial({ color: 0xffd9a0, fog: false }),
-    )
-    sunDisc.position.set(-16, 10, -42)
-    scene.add(sunDisc)
+    // 6 面 PMREM 柔光棚（避免側面變黑貼紙）
+    if (THREE.PMREMGenerator) {
+      try {
+        const pmrem = new THREE.PMREMGenerator(renderer)
+        const envScene = new THREE.Scene()
+        envScene.background = new THREE.Color(0x3a527a)
+        const panelGeo = new THREE.PlaneGeometry(14, 14)
+        const panels = [
+          { pos: [0, 8, 0], rot: [Math.PI / 2, 0, 0], col: 0xfff6e8 },
+          { pos: [0, -8, 0], rot: [-Math.PI / 2, 0, 0], col: 0x3b4d68 },
+          { pos: [-9, 1, 0], rot: [0, Math.PI / 2, 0], col: 0xffd7b0 },
+          { pos: [9, 1, 0], rot: [0, -Math.PI / 2, 0], col: 0x99d0ff },
+          { pos: [0, 2, 9], rot: [0, Math.PI, 0], col: 0xdceaff },
+          { pos: [0, 2, -9], rot: [0, 0, 0], col: 0x6280b2 },
+        ]
+        for (const p of panels) {
+          const m = new THREE.Mesh(panelGeo, new THREE.MeshBasicMaterial({ color: p.col, side: THREE.DoubleSide }))
+          m.position.set(p.pos[0], p.pos[1], p.pos[2])
+          m.rotation.set(p.rot[0], p.rot[1], p.rot[2])
+          envScene.add(m)
+        }
+        scene.environment = pmrem.fromScene(envScene).texture
+        pmrem.dispose()
+      } catch {}
+    }
 
-    // 地面
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(120, 80),
-      new THREE.MeshStandardMaterial({ color: 0x2c4a38, roughness: 1 }),
+    // 廣角透視攝影機（pseudo-3d-camera-craft）
+    const CAM_FOV = 60
+    const camera = new THREE.PerspectiveCamera(CAM_FOV, 16 / 9, 0.1, 120)
+    camera.position.set(0, 4.7, 12.2)
+    camera.lookAt(0, 0.65, 0)
+    scene.add(camera)
+
+    // 三點式色溫燈光
+    scene.add(new THREE.HemisphereLight(0xeef6ff, 0x3f4e68, 0.95))
+    const keyLight = new THREE.DirectionalLight(0xffe7c2, 1.8)
+    keyLight.position.set(-9, 13, 9)
+    keyLight.castShadow = true
+    keyLight.shadow.mapSize.set(1024, 1024)
+    keyLight.shadow.camera.left = -16; keyLight.shadow.camera.right = 16
+    keyLight.shadow.camera.top = 12; keyLight.shadow.camera.bottom = -12
+    scene.add(keyLight)
+    const rimLight = new THREE.DirectionalLight(0x7cc4ff, 1.25)
+    rimLight.position.set(11, 6, -8)
+    scene.add(rimLight)
+
+    // 遠景反視差群組
+    const envGroup = new THREE.Group()
+    scene.add(envGroup)
+    for (let i = 0; i < 6; i++) {
+      const col = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.45, 0.65, 6 + (i % 2) * 2.5, 6),
+        new THREE.MeshStandardMaterial({ color: 0x263a57, flatShading: true, roughness: 0.72, metalness: 0.15 }),
+      )
+      const angle = (i / 6) * Math.PI * 1.15 - Math.PI * 0.58
+      col.position.set(Math.sin(angle) * 16, 1.5, -10 - Math.cos(angle) * 5)
+      envGroup.add(col)
+    }
+
+    // 舞台根群組（圍繞中心做 Lissajous 呼吸＋滑鼠視差＋彈簧衝擊）
+    const stageRig = new THREE.Group()
+    stageRig.position.y = 0.85
+    scene.add(stageRig)
+
+    // 桌遊厚體底座（四層 Z 軸立體盒）
+    const plinthOuter = new THREE.Mesh(
+      new THREE.BoxGeometry(21.6, 1.1, 7.6),
+      new THREE.MeshStandardMaterial({ color: 0x3b485e, flatShading: true, roughness: 0.55, metalness: 0.22 }),
     )
-    ground.rotation.x = -Math.PI / 2
-    ground.receiveShadow = true
-    scene.add(ground)
-    // 拔河跑道
-    const track = new THREE.Mesh(
-      new THREE.PlaneGeometry(36, 3.4),
-      new THREE.MeshStandardMaterial({ color: 0x4a5a42, roughness: 1 }),
+    plinthOuter.position.y = -0.68
+    plinthOuter.receiveShadow = true
+    stageRig.add(plinthOuter)
+    const boardRim = new THREE.Mesh(
+      new THREE.BoxGeometry(20.6, 0.34, 6.6),
+      new THREE.MeshStandardMaterial({ color: 0xd9a85c, flatShading: true, roughness: 0.42, metalness: 0.3 }),
     )
-    track.rotation.x = -Math.PI / 2
-    track.position.y = 0.012
-    track.receiveShadow = true
-    scene.add(track)
-    // 中線與勝線
-    const lineMatA = new THREE.MeshBasicMaterial({ color: 0xffd166 })
-    const lineMatB = new THREE.MeshBasicMaterial({ color: 0x7fd4ff })
-    const mkLine = (x, mat) => {
-      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.26, 3.4), mat)
-      m.rotation.x = -Math.PI / 2
-      m.position.set(x, 0.024, 0)
-      scene.add(m)
+    boardRim.position.y = -0.14
+    boardRim.receiveShadow = true
+    stageRig.add(boardRim)
+    const turf = new THREE.Mesh(
+      new THREE.BoxGeometry(19.6, 0.18, 5.8),
+      new THREE.MeshStandardMaterial({ color: 0x2e6448, flatShading: true, roughness: 0.85, metalness: 0.08 }),
+    )
+    turf.position.y = 0.02
+    turf.receiveShadow = true
+    stageRig.add(turf)
+    // 中央跑道溝槽
+    const lane = new THREE.Mesh(
+      new THREE.BoxGeometry(18.6, 0.04, 2.3),
+      new THREE.MeshStandardMaterial({ color: 0x566b4e, flatShading: true, roughness: 0.9 }),
+    )
+    lane.position.y = 0.12
+    lane.receiveShadow = true
+    stageRig.add(lane)
+
+    // 刻線與勝線（±WIN_LINE）
+    const mkLine = (x, color, w) => {
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(w || 0.18, 0.06, 2.35),
+        new THREE.MeshBasicMaterial({ color }),
+      )
+      m.position.set(x, 0.14, 0)
+      stageRig.add(m)
       return m
     }
-    mkLine(0, new THREE.MeshBasicMaterial({ color: 0xd8e2e8 }))
-    mkLine(-8, lineMatA)
-    mkLine(8, lineMatB)
-    // 節拍脈衝環
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.9, 1.15, 40),
-      new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.5, side: THREE.DoubleSide }),
-    )
-    ring.rotation.x = -Math.PI / 2
-    ring.position.y = 0.03
-    scene.add(ring)
+    mkLine(0, 0xf1f5f9, 0.14)
+    mkLine(-6.2, 0xffd166, 0.24)
+    mkLine(6.2, 0x7fd4ff, 0.24)
+    // 四角雕柱
+    for (const sx of [-9.4, 9.4]) {
+      for (const sz of [-2.6, 2.6]) {
+        const pillar = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.28, 0.34, 1.4, 6),
+          new THREE.MeshStandardMaterial({ color: 0xc9a36b, flatShading: true, roughness: 0.5, metalness: 0.25 }),
+        )
+        pillar.position.set(sx, 0.72, sz)
+        pillar.castShadow = true
+        stageRig.add(pillar)
+        const orb = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.22, 0),
+          new THREE.MeshStandardMaterial({ color: sx < 0 ? 0xff6b57 : 0x45b0ff, emissive: sx < 0 ? 0xff3b2f : 0x228be6, emissiveIntensity: 0.7, roughness: 0.25 }),
+        )
+        orb.position.set(sx, 1.65, sz)
+        stageRig.add(orb)
+      }
+    }
 
     // 旗幟
     const flagGroup = new THREE.Group()
     const pole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.05, 0.07, 3.4, 10),
-      new THREE.MeshStandardMaterial({ color: 0xd8dee9, roughness: 0.5, metalness: 0.4 }),
+      new THREE.CylinderGeometry(0.055, 0.075, 2.9, 8),
+      new THREE.MeshStandardMaterial({ color: 0xe6edf5, roughness: 0.35, metalness: 0.35 }),
     )
-    pole.position.y = 1.7
+    pole.position.y = 1.55
     pole.castShadow = true
     flagGroup.add(pole)
-    const base = new THREE.Mesh(
-      new THREE.ConeGeometry(0.3, 0.35, 12),
-      new THREE.MeshStandardMaterial({ color: 0x8a5a33, roughness: 0.9 }),
-    )
-    base.position.y = 0.17
-    flagGroup.add(base)
-    const clothGeo = new THREE.PlaneGeometry(1.5, 0.95, 10, 4)
+    const clothGeo = new THREE.PlaneGeometry(1.35, 0.85, 8, 3)
     const clothBase = clothGeo.attributes.position.array.slice()
     const cloth = new THREE.Mesh(
       clothGeo,
-      new THREE.MeshStandardMaterial({ color: 0xe6483d, roughness: 0.8, side: THREE.DoubleSide }),
+      new THREE.MeshStandardMaterial({ color: 0xffd166, roughness: 0.65, side: THREE.DoubleSide }),
     )
-    cloth.position.set(0.78, 2.85, 0)
+    cloth.position.set(0.68, 2.55, 0)
     cloth.castShadow = true
     flagGroup.add(cloth)
-    scene.add(flagGroup)
+    stageRig.add(flagGroup)
 
-    // 角色
-    function makeCharacter(baseColor) {
+    // 桌遊微縮棋子角色（faceted low-poly + 底座）
+    function makeFigurine(colorHex, dirX) {
       const g = new THREE.Group()
-      const mat = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.75 })
-      const bodyMat = new THREE.MeshStandardMaterial({ color: baseColor, roughness: 0.75 })
-      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.62, 4, 12), bodyMat)
-      body.position.y = 0.95
-      body.castShadow = true
-      g.add(body)
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 16, 12), new THREE.MeshStandardMaterial({ color: 0xf2c9a0, roughness: 0.6 }))
-      head.position.y = 1.62
+      const base = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.46, 0.52, 0.16, 10),
+        new THREE.MeshStandardMaterial({ color: 0x2b3648, flatShading: true, roughness: 0.45, metalness: 0.3 }),
+      )
+      base.position.y = 0.2
+      base.castShadow = true
+      g.add(base)
+      const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, flatShading: true, roughness: 0.52, metalness: 0.14 })
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, 0.82, 7), bodyMat)
+      torso.position.y = 0.68
+      torso.castShadow = true
+      g.add(torso)
+      const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25, 0), new THREE.MeshStandardMaterial({ color: 0xf4cfb0, flatShading: true, roughness: 0.55 }))
+      head.position.y = 1.32
       head.castShadow = true
       g.add(head)
-      const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.07, 8, 16), mat)
-      scarf.position.y = 1.42
-      scarf.rotation.x = Math.PI / 2.4
-      g.add(scarf)
-      for (const side of [-1, 1]) {
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.5, 8), new THREE.MeshStandardMaterial({ color: 0x2e3440, roughness: 0.9 }))
-        leg.position.set(0.14 * side, 0.25, 0)
-        g.add(leg)
-        const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.62, 8), bodyMat)
-        arm.position.set(0.42, 1.18, 0.15 * side) // 兩手都朝繩索（+x；B 隊由 group 翻轉對齊）
-        arm.rotation.z = Math.PI / 2 - 0.35
+      const helm = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.28, 6), bodyMat)
+      helm.position.y = 1.56
+      helm.castShadow = true
+      g.add(helm)
+      for (const sd of [-1, 1]) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.13, 0.13), bodyMat)
+        arm.position.set(dirX < 0 ? 0.34 : -0.34, 0.96, sd * 0.2)
+        arm.rotation.z = dirX < 0 ? -0.18 : 0.18
         arm.castShadow = true
         g.add(arm)
       }
-      // 特效掛件
       const shield = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.62, 0.62, 1.9, 18, 1, true),
-        new THREE.MeshBasicMaterial({ color: 0x7fd4ff, transparent: true, opacity: 0.28, side: THREE.DoubleSide }),
+        new THREE.OctahedronGeometry(0.58, 0),
+        new THREE.MeshBasicMaterial({ color: 0x7fd4ff, transparent: true, opacity: 0.28, wireframe: false }),
       )
-      shield.position.y = 0.95
+      shield.position.y = 0.92
       shield.visible = false
       g.add(shield)
-      const slowRing = new THREE.Mesh(
-        new THREE.TorusGeometry(0.42, 0.06, 8, 20),
-        new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.9 }),
-      )
-      slowRing.position.y = 0.95
-      slowRing.rotation.x = Math.PI / 2
-      slowRing.visible = false
-      g.add(slowRing)
-      const spark = new THREE.Mesh(
-        new THREE.SphereGeometry(0.12, 10, 8),
-        new THREE.MeshBasicMaterial({ color: 0xffe066 }),
-      )
-      spark.position.y = 2.05
-      spark.visible = false
-      g.add(spark)
-      return { group: g, bodyMat, shield, slowRing, spark, phase: Math.random() * 6.28 }
+      return { group: g, bodyMat, shield, phase: Math.random() * 6.28 }
     }
-    function makeTeam(color, dirX) {
-      const team = []
-      const spots = [
-        { x: 0, z: 0 }, { x: 1.5, z: -0.85 }, { x: 1.5, z: 0.85 }, { x: 3, z: 0 },
-      ]
-      for (const sp of spots) {
-        const c = makeCharacter(color)
-        c.group.position.set(dirX * sp.x, 0, sp.z)
-        c.group.rotation.y = dirX > 0 ? Math.PI : 0
-        scene.add(c.group)
-        team.push(c)
-      }
-      return team
+    const teamA = []
+    const teamB = []
+    const spots = [{ x: 0, z: 0 }, { x: 1.25, z: -0.78 }, { x: 1.25, z: 0.78 }]
+    for (const sp of spots) {
+      const a = makeFigurine(0xff6b57, -1)
+      a.group.userData.home = { x: -5.2 - sp.x, z: sp.z }
+      a.group.position.set(a.group.userData.home.x, 0, sp.z)
+      stageRig.add(a.group); teamA.push(a)
+      const b = makeFigurine(0x3fa7ff, 1)
+      b.group.userData.home = { x: 5.2 + sp.x, z: sp.z }
+      b.group.position.set(b.group.userData.home.x, 0, sp.z)
+      stageRig.add(b.group); teamB.push(b)
     }
-    const teamA = makeTeam(0xff5d47, -1)
-    const teamB = makeTeam(0x3fa7ff, 1)
 
-    // 繩索（實例化環節，每帧沿貝塞爾曲線擺放）
-    const ROPE_N = 34
-    const ropeGeo = new THREE.CylinderGeometry(0.055, 0.055, 1, 8)
-    const ropeMat = new THREE.MeshStandardMaterial({ color: 0xc9a06a, roughness: 0.85 })
-    const rope = new THREE.InstancedMesh(ropeGeo, ropeMat, ROPE_N)
+    // 編織繩索（InstancedMesh）
+    const ROPE_N = 28
+    const rope = new THREE.InstancedMesh(
+      new THREE.CylinderGeometry(0.06, 0.06, 1, 8),
+      new THREE.MeshStandardMaterial({ color: 0xd9b37c, roughness: 0.72, metalness: 0.1 }),
+      ROPE_N,
+    )
     rope.instanceMatrix.setUsage(THREE.DynamicDrawUsage)
-    scene.add(rope)
-    const _m = new THREE.Matrix4()
-    const _q = new THREE.Quaternion()
-    const _s = new THREE.Vector3()
-    const _p = new THREE.Vector3()
-    const _d = new THREE.Vector3()
+    stageRig.add(rope)
+    const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _p = new THREE.Vector3(), _d = new THREE.Vector3(), _a = new THREE.Vector3(), _b = new THREE.Vector3()
     const UP = new THREE.Vector3(0, 1, 0)
-    const ropeP0 = new THREE.Vector3(-13.6, 1.05, 0)
-    const ropeP2 = new THREE.Vector3(13.6, 1.05, 0)
-    const ropeP1 = new THREE.Vector3(0, 0.8, 0)
-    function ropePoint(t, out) {
-      const u = 1 - t
-      out.set(
-        u * u * ropeP0.x + 2 * u * t * ropeP1.x + t * t * ropeP2.x,
-        u * u * ropeP0.y + 2 * u * t * ropeP1.y + t * t * ropeP2.y,
-        0,
-      )
-      return out
-    }
-    const _a = new THREE.Vector3()
-    const _b = new THREE.Vector3()
+    const ropeP0 = new THREE.Vector3(), ropeP1 = new THREE.Vector3(), ropeP2 = new THREE.Vector3()
     function layoutRope() {
       for (let i = 0; i < ROPE_N; i++) {
-        const t0 = i / ROPE_N
-        const t1 = (i + 1) / ROPE_N
-        ropePoint(t0, _a)
-        ropePoint(t1, _b)
+        const t0 = i / ROPE_N, t1 = (i + 1) / ROPE_N
+        const u0 = 1 - t0, u1 = 1 - t1
+        _a.set(u0 * u0 * ropeP0.x + 2 * u0 * t0 * ropeP1.x + t0 * t0 * ropeP2.x, u0 * u0 * ropeP0.y + 2 * u0 * t0 * ropeP1.y + t0 * t0 * ropeP2.y, 0)
+        _b.set(u1 * u1 * ropeP0.x + 2 * u1 * t1 * ropeP1.x + t1 * t1 * ropeP2.x, u1 * u1 * ropeP0.y + 2 * u1 * t1 * ropeP1.y + t1 * t1 * ropeP2.y, 0)
         _p.copy(_a).add(_b).multiplyScalar(0.5)
         _d.copy(_b).sub(_a)
         const len = Math.max(0.001, _d.length())
         _q.setFromUnitVectors(UP, _d.normalize())
-        _s.set(1, len * 1.06, 1)
+        _s.set(1, len * 1.08, 1)
         _m.compose(_p, _q, _s)
         rope.setMatrixAt(i, _m)
       }
       rope.instanceMatrix.needsUpdate = true
     }
 
-    // 揚塵粒子
-    const P_N = 96
+    // 3D 水晶擲骰槽（開獎時在雙方上方逐格翻轉）
+    const MAX_SLOTS = 5
+    function makeSlotTokens(xCenter) {
+      const arr = []
+      const geo = new THREE.OctahedronGeometry(0.32, 0)
+      for (let i = 0; i < MAX_SLOTS; i++) {
+        const mat = new THREE.MeshStandardMaterial({ color: 0x3a4d68, emissive: 0x101828, emissiveIntensity: 0.35, flatShading: true, roughness: 0.25, metalness: 0.3 })
+        const mesh = new THREE.Mesh(geo, mat)
+        mesh.visible = false
+        mesh.position.set(xCenter, 3.05, 0.35)
+        stageRig.add(mesh)
+        arr.push({ mesh, mat, baseX: xCenter })
+      }
+      return arr
+    }
+    const tokensA = makeSlotTokens(-4.2)
+    const tokensB = makeSlotTokens(4.2)
+
+    // 揚塵與火花粒子
+    const P_N = 90
     const pGeo = new THREE.BufferGeometry()
     const pPos = new Float32Array(P_N * 3)
     const pVel = new Float32Array(P_N * 3)
     const pLife = new Float32Array(P_N)
     for (let i = 0; i < P_N; i++) pPos[i * 3 + 1] = -50
     pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3))
-    const pMat = new THREE.PointsMaterial({ color: 0xffd9a0, size: 0.14, transparent: true, opacity: 0.85 })
-    const particles = new THREE.Points(pGeo, pMat)
-    scene.add(particles)
-    function burstDust(x, z, color) {
+    const pMat = new THREE.PointsMaterial({ color: 0xffe066, size: 0.19, transparent: true, opacity: 0.9 })
+    stageRig.add(new THREE.Points(pGeo, pMat))
+    function burst(x, y, z, color, count) {
       let n = 0
-      for (let i = 0; i < P_N && n < 26; i++) {
+      const cap = count || 24
+      for (let i = 0; i < P_N && n < cap; i++) {
         if (pLife[i] > 0) continue
         pLife[i] = 0.55 + Math.random() * 0.4
-        pPos[i * 3] = x + (Math.random() - 0.5) * 3
-        pPos[i * 3 + 1] = 0.15 + Math.random() * 0.5
-        pPos[i * 3 + 2] = z + (Math.random() - 0.5) * 2.2
-        pVel[i * 3] = (Math.random() - 0.5) * 2.4
-        pVel[i * 3 + 1] = 1.2 + Math.random() * 1.8
-        pVel[i * 3 + 2] = (Math.random() - 0.5) * 1.6
+        pPos[i * 3] = x + (Math.random() - 0.5) * 1.4
+        pPos[i * 3 + 1] = y + (Math.random() - 0.5) * 0.5
+        pPos[i * 3 + 2] = z + (Math.random() - 0.5) * 1.2
+        pVel[i * 3] = (Math.random() - 0.5) * 3.4
+        pVel[i * 3 + 1] = 1.6 + Math.random() * 2.4
+        pVel[i * 3 + 2] = (Math.random() - 0.5) * 2.2
         n++
       }
-      pGeo.attributes.position.needsUpdate = true
       if (color) pMat.color.set(color)
+      pGeo.attributes.position.needsUpdate = true
+    }
+
+    // ── 前景真 3D 倒角扇形手牌（掛載於 camera 空間）──
+    const cardHand = new THREE.Group()
+    camera.add(cardHand)
+    const backTex = new THREE.CanvasTexture(drawCardBack())
+    backTex.colorSpace = THREE.SRGBColorSpace
+    const cardGeo = new THREE.BoxGeometry(1.12, 1.56, 0.075)
+    const cardSideMat = new THREE.MeshStandardMaterial({ color: 0xd4a657, roughness: 0.35, metalness: 0.36 })
+    const cardBackMat = new THREE.MeshStandardMaterial({ map: backTex, roughness: 0.45, metalness: 0.25 })
+    const cardMeshes = []
+    for (let i = 0; i < CARDS.length; i++) {
+      const card = CARDS[i]
+      const fTex = new THREE.CanvasTexture(drawCardFront(card))
+      fTex.colorSpace = THREE.SRGBColorSpace
+      const frontMat = new THREE.MeshStandardMaterial({ map: fTex, roughness: 0.32, metalness: 0.14 })
+      const mats = [cardSideMat, cardSideMat, cardSideMat, cardSideMat, frontMat, cardBackMat]
+      const mesh = new THREE.Mesh(cardGeo, mats)
+      mesh.userData.cardId = card.id
+      mesh.userData.idx = i
+      // 選中發光邊框
+      const rim = new THREE.Mesh(
+        new THREE.BoxGeometry(1.19, 1.63, 0.045),
+        new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0.0 }),
+      )
+      rim.position.z = -0.02
+      mesh.add(rim)
+      cardHand.add(mesh)
+      cardMeshes.push({ mesh, rim, frontMat, card, idx: i })
+    }
+    let hoveredCardId = null
+    let handScale = 1
+    function layoutHandTargets() {
+      const aspect = camera.aspect || 1.6
+      const z = -5.6
+      const visH = 2 * Math.abs(z) * Math.tan((CAM_FOV * Math.PI / 180) * 0.5)
+      const visW = visH * aspect
+      const count = cardMeshes.length
+      const maxSpan = Math.min(visW * 0.86, 7.2)
+      handScale = clamp(visW / 12.2, 0.48, 0.78)
+      cardHand.position.set(0, -visH * 0.145, z)
+      cardHand.scale.setScalar(handScale)
+      return { spread: maxSpan / Math.max(1, count - 1) / handScale }
+    }
+    let handLayout = layoutHandTargets()
+
+    // 飛出場中的出牌特效卡
+    const flyingCard = new THREE.Mesh(cardGeo, [cardSideMat, cardSideMat, cardSideMat, cardSideMat, cardBackMat, cardBackMat])
+    flyingCard.visible = false
+    stageRig.add(flyingCard)
+
+    // 滑鼠指標視差＋Raycaster 互動
+    const raycaster = new THREE.Raycaster()
+    const ndc = new THREE.Vector2(99, 99)
+    let ptrX = 0, ptrY = 0
+    function updatePointer(e) {
+      const rect = stageEl.getBoundingClientRect()
+      if (rect.width < 10 || rect.height < 10) return
+      ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1
+      ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1
+      ptrX = ndc.x
+      ptrY = ndc.y
+      raycaster.setFromCamera(ndc, camera)
+      const hits = raycaster.intersectObjects(cardMeshes.map((c) => c.mesh), false)
+      hoveredCardId = hits.length > 0 ? hits[0].object.userData.cardId : null
+      stageEl.style.cursor = hoveredCardId ? 'pointer' : 'default'
+    }
+    stageEl.addEventListener('pointermove', updatePointer)
+    stageEl.addEventListener('pointerleave', () => { ptrX = 0; ptrY = 0; hoveredCardId = null; ndc.set(99, 99); stageEl.style.cursor = 'default' })
+    stageEl.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button') || e.target.closest('.ftk-action-bar')) return
+      updatePointer(e)
+      if (hoveredCardId) {
+        selectCard(hoveredCardId)
+        spDolly.vel += 0.8
+      }
+    })
+
+    // 二階臨界阻尼彈簧鏡頭（stiff = 68, damp = 10.5）
+    const spYaw = { pos: 0, vel: 0 }
+    const spPitch = { pos: 0, vel: 0 }
+    const spRoll = { pos: 0, vel: 0 }
+    const spDolly = { pos: 0, vel: 0 }
+    function stepSpring(sp, dt) {
+      sp.vel += (-68 * sp.pos - 10.5 * sp.vel) * dt
+      sp.pos += sp.vel * dt
     }
 
     function resize() {
       const w = stageEl.clientWidth || 640
-      const h = stageEl.clientHeight || 360
+      const h = stageEl.clientHeight || 440
       renderer.setSize(w, h, false)
       camera.aspect = w / h
       camera.updateProjectionMatrix()
+      handLayout = layoutHandTargets()
     }
     resize()
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null
     if (ro) ro.observe(stageEl)
     else window.addEventListener('resize', resize)
 
-    let lastState = null
+    function updateTokens(tokens, roll, elapsed, xSign) {
+      if (!resolving || !roll || !roll.slots) {
+        for (const tk of tokens) tk.mesh.visible = false
+        return
+      }
+      const n = roll.slots.length
+      for (let i = 0; i < MAX_SLOTS; i++) {
+        const tk = tokens[i]
+        if (i >= n) { tk.mesh.visible = false; continue }
+        tk.mesh.visible = true
+        const tx = tk.baseX + (i - (n - 1) * 0.5) * 0.86
+        tk.mesh.position.set(tx, 3.0 + Math.sin(elapsed * 5 + i) * 0.08, 0.45)
+        const flipAt = 0.42 + i * 0.16
+        if (elapsed < flipAt) {
+          tk.mat.color.setHex(0x6c7f99)
+          tk.mat.emissive.setHex(0x162235)
+          tk.mat.emissiveIntensity = 0.35
+          tk.mesh.rotation.y = elapsed * 10 + i
+          tk.mesh.scale.setScalar(0.85)
+        } else {
+          const out = roll.slots[i]
+          if (out === 'focus') {
+            tk.mat.color.setHex(0xffe066)
+            tk.mat.emissive.setHex(0xf59f00)
+            tk.mat.emissiveIntensity = 1.15
+          } else if (out === 'hit') {
+            tk.mat.color.setHex(xSign < 0 ? 0xff7b66 : 0x59b8ff)
+            tk.mat.emissive.setHex(xSign < 0 ? 0xc92a2a : 0x1971c2)
+            tk.mat.emissiveIntensity = 0.8
+          } else {
+            tk.mat.color.setHex(0x3b4252)
+            tk.mat.emissive.setHex(0x11151d)
+            tk.mat.emissiveIntensity = 0.1
+          }
+          const pop = Math.max(0, 1 - (elapsed - flipAt) * 4.5)
+          tk.mesh.scale.setScalar(1.0 + pop * 0.55)
+          tk.mesh.rotation.y = (elapsed - flipAt) * 2.2
+        }
+      }
+    }
+
+    let rafId = 0
     let lastT = performance.now()
     function frame() {
       rafId = requestAnimationFrame(frame)
@@ -662,69 +948,88 @@ export const TUG_CLIENT_JS = String.raw`(async () => {
       const dt = Math.min(0.05, (now - lastT) / 1000)
       lastT = now
       const t = now / 1000
+      const reduced = prefersReducedMotion()
 
-      // 旗幟位置（displayFlag 由 beatAndAnim 更新；旗幟到 ±8 勝線）
-      const fx = clamp(-displayFlag, -8, 8)
-      flagGroup.position.x += (fx - flagGroup.position.x) * Math.min(1, dt * 8)
-      // 布面波紋
+      // 回合開獎節奏：飛卡 → 逐格翻晶 → 拔河衝撞
+      if (resolving && resolveRec) {
+        const el = (now - resolveStart) / 1000
+        if (el < 0.45) {
+          flyingCard.visible = true
+          const p = el / 0.45
+          flyingCard.position.set(0, Math.sin(p * Math.PI) * 2.4 + 0.9, 3.6 * (1 - p))
+          flyingCard.rotation.set(p * Math.PI * 2, p * Math.PI * 1.5, 0)
+        } else {
+          flyingCard.visible = false
+        }
+        const maxSlots = Math.max(resolveRec.a.slots.length, resolveRec.b.slots.length)
+        const flipIdx = Math.floor((el - 0.42) / 0.16)
+        if (flipIdx >= 0 && flipIdx < maxSlots && flipIdx > resolveFlipIdx) {
+          resolveFlipIdx = flipIdx
+          const aOut = resolveRec.a.slots[flipIdx]
+          const bOut = resolveRec.b.slots[flipIdx]
+          const myOut = mySide === 'B' ? bOut : aOut
+          if (myOut === 'focus') { sfx.flipFocus(); spDolly.vel += 1.5; burst(mySide === 'B' ? 4.2 : -4.2, 3.0, 0.4, 0xffe066, 14) }
+          else if (myOut === 'hit') { sfx.flipHit(); spDolly.vel += 0.9 }
+          else if (myOut === 'miss') { sfx.flipMiss() }
+        }
+        updateTokens(tokensA, resolveRec.a, el, -1)
+        updateTokens(tokensB, resolveRec.b, el, 1)
+
+        if (el >= 1.42 && !resolveClashed) {
+          resolveClashed = true
+          sfx.clash()
+          teamLunge.A = resolveRec.a.hits > 0 ? 1.0 : 0.15
+          teamLunge.B = resolveRec.b.hits > 0 ? 1.0 : 0.15
+          spPitch.vel += 0.28
+          spDolly.vel -= 2.4
+          spRoll.vel += (resolveRec.net >= 0 ? -0.18 : 0.18)
+          burst(-displayFlag * 0.72, 1.0, 0, resolveRec.net >= 0 ? 0xff8d7a : 0x7fd4ff, 28)
+          flashQuality(resolveRec.net >= 0 ? '紅方拉回 +' + Math.abs(resolveRec.net).toFixed(1) : '藍方拉回 +' + Math.abs(resolveRec.net).toFixed(1), resolveRec.net >= 0 ? 'tug-q-perfect' : 'tug-q-good')
+        }
+        if (el >= 2.35) {
+          resolving = false
+          resolveRec = null
+          for (const tk of tokensA) tk.mesh.visible = false
+          for (const tk of tokensB) tk.mesh.visible = false
+          renderActionBar()
+        }
+      } else {
+        flyingCard.visible = false
+        for (const tk of tokensA) tk.mesh.visible = false
+        for (const tk of tokensB) tk.mesh.visible = false
+      }
+
+      // 旗幟與隊伍動態（flag > 0 時紅方勝，旗向左 -X 移）
+      displayFlag += (targetFlag - displayFlag) * Math.min(1, dt * 6.5)
+      teamLunge.A *= Math.exp(-dt * 4.5)
+      teamLunge.B *= Math.exp(-dt * 4.5)
+      const fx = clamp((displayFlag / WIN_LINE) * -6.2, -6.2, 6.2)
+      flagGroup.position.x = fx
       const posAttr = clothGeo.attributes.position
-      const speed = 6 + Math.abs(displayFlag) * 0.4
       for (let i = 0; i < posAttr.count; i++) {
-        const bx = clothBase[i * 3]
-        const by = clothBase[i * 3 + 1]
-        posAttr.setZ(i, Math.sin(bx * 3 + t * speed) * 0.07 * (1 + by))
+        posAttr.setZ(i, Math.sin(clothBase[i * 3] * 3.2 + t * 6.5) * 0.08 * (1 + clothBase[i * 3 + 1]))
       }
       posAttr.needsUpdate = true
 
-      // 隊伍位置：衝拉＋被拖
-      const lagA = clamp(displayFlag, -FLAG_MAX, FLAG_MAX)
-      const aCx = -13 + lagA * 0.12 + teamLunge.A * -0.55
-      const bCx = 13 - lagA * 0.3 - teamLunge.B * 0.55
       for (const c of teamA) {
-        const home = c.group.userData.home
-        c.group.position.x = aCx + home.x + (Math.random() - 0.5) * 0.02
-        c.group.position.z = home.z
-        c.group.rotation.z = 0.3 + teamLunge.A * 0.24
-        c.group.position.y = Math.sin(t * 3 + c.phase) * 0.04
+        const h = c.group.userData.home
+        c.group.position.x = h.x + fx * 0.14 - teamLunge.A * 0.45
+        c.group.position.y = Math.sin(t * 2.8 + c.phase) * 0.04
+        c.group.rotation.z = 0.16 + teamLunge.A * 0.25
+        c.shield.visible = !!(resolveRec && resolveRec.a && resolveRec.a.card === 'wall' && resolveRec.a.hits >= 1)
       }
       for (const c of teamB) {
-        const home = c.group.userData.home
-        c.group.position.x = bCx + home.x + (Math.random() - 0.5) * 0.02
-        c.group.position.z = home.z
-        c.group.rotation.z = -(0.3 + teamLunge.B * 0.24)
-        c.group.position.y = Math.sin(t * 3 + c.phase) * 0.04
+        const h = c.group.userData.home
+        c.group.position.x = h.x + fx * 0.14 + teamLunge.B * 0.45
+        c.group.position.y = Math.sin(t * 2.8 + c.phase) * 0.04
+        c.group.rotation.z = -(0.16 + teamLunge.B * 0.25)
+        c.shield.visible = !!(resolveRec && resolveRec.b && resolveRec.b.card === 'wall' && resolveRec.b.hits >= 1)
       }
 
-      // 特效掛件
-      const st = lastState
-      const applyFx = (team, side) => {
-        const uid = st && st.sides[side]
-        const p = uid && st ? st.players[uid] : null
-        for (const c of team) {
-          c.shield.visible = !!(p && p.absorbedBeats > 0)
-          c.slowRing.visible = !!(p && p.slowedBeats > 0)
-          c.spark.visible = !!(p && (p.charged || p.ultimateBeats > 0))
-          if (c.spark.visible) c.spark.scale.setScalar(1 + Math.sin(t * 10) * 0.3)
-          const stuned = !!(p && p.stunBeats > 0)
-          if (stuned) c.group.rotation.z += Math.sin(t * 14 + c.phase) * 0.18
-          c.bodyMat.emissive.setHex(p && p.ultimateBeats > 0 ? 0xff7733 : 0x000000)
-          c.bodyMat.emissiveIntensity = p && p.ultimateBeats > 0 ? 0.5 + Math.sin(t * 8) * 0.2 : 0
-        }
-      }
-      applyFx(teamA, 'A')
-      applyFx(teamB, 'B')
-
-      // 繩索
-      ropeP0.set(aCx + 1.2, 1.05 + teamLunge.A * 0.1, 0)
-      ropeP2.set(bCx - 1.2, 1.05 - teamLunge.B * 0.1, 0)
-      ropeP1.set(fx * 1.05, 0.82, 0)
+      ropeP0.set(teamA[0].group.position.x + 0.45, 0.92, 0)
+      ropeP2.set(teamB[0].group.position.x - 0.45, 0.92, 0)
+      ropeP1.set(fx, 0.72 + (teamLunge.A + teamLunge.B) * 0.12, 0)
       layoutRope()
-
-      // 節拍脈衝環
-      const rs = 1 + ringPulse * 1.6
-      ring.scale.set(rs, rs, rs)
-      ring.material.opacity = 0.12 + ringPulse * 0.5
-      ring.position.x = flagGroup.position.x
 
       // 粒子
       for (let i = 0; i < P_N; i++) {
@@ -733,56 +1038,67 @@ export const TUG_CLIENT_JS = String.raw`(async () => {
         pPos[i * 3] += pVel[i * 3] * dt
         pPos[i * 3 + 1] += pVel[i * 3 + 1] * dt
         pPos[i * 3 + 2] += pVel[i * 3 + 2] * dt
-        pVel[i * 3 + 1] -= 3.2 * dt
-        if (pLife[i] <= 0 || pPos[i * 3 + 1] < 0.02) {
-          pLife[i] = 0
-          pPos[i * 3 + 1] = -50
-        }
+        pVel[i * 3 + 1] -= 4.2 * dt
+        if (pLife[i] <= 0 || pPos[i * 3 + 1] < 0.05) { pLife[i] = 0; pPos[i * 3 + 1] = -50 }
       }
       pGeo.attributes.position.needsUpdate = true
 
-      // 攝影機微視差
-      camera.position.x += (displayFlag * 0.35 - camera.position.x) * Math.min(1, dt * 3)
-      camera.lookAt(0, 1.1, 0)
+      // Anchored Lissajous + 滑鼠微視差 + 彈簧鏡頭
+      stepSpring(spYaw, dt); stepSpring(spPitch, dt); stepSpring(spRoll, dt); stepSpring(spDolly, dt)
+      const oYaw = reduced ? 0 : Math.sin(t * 0.82) * 0.06 + Math.sin(t * 0.35) * 0.025 + ptrX * 0.055 + spYaw.pos
+      const oPitch = reduced ? 0 : 0.025 + Math.cos(t * 0.66) * 0.028 - ptrY * 0.035 + spPitch.pos
+      const oRoll = reduced ? 0 : Math.sin(t * 0.51 + 0.7) * 0.012 + spRoll.pos
+      stageRig.rotation.set(oPitch, oYaw, oRoll)
+      envGroup.position.set(-oYaw * 3.2, oPitch * 1.8, 0)
+      camera.position.x += ((fx * 0.16) - camera.position.x) * Math.min(1, dt * 3.2)
+      camera.position.z += ((13.0 - spDolly.pos * 0.45) - camera.position.z) * Math.min(1, dt * 7)
+      camera.lookAt(0, 0.45, 0)
 
-      beatAndAnim(dt, now)
+      // 3D 扇形手牌動畫
+      const mid = (cardMeshes.length - 1) * 0.5
+      const me = getMe()
+      const locked = isMyLocked()
+      for (const cm of cardMeshes) {
+        const offset = cm.idx - mid
+        const isSel = selectedCard === cm.card.id
+        const isHov = hoveredCardId === cm.card.id
+        const afford = !S || S.status !== 'playing' || !me || me.focus >= cm.card.cost
+        const hideHand = resolving || locked
+        const tx = offset * handLayout.spread
+        const ty = (hideHand ? -0.95 : 0) - Math.abs(offset) * 0.08 + (isSel ? 0.36 : 0) + (isHov ? 0.28 : 0)
+        const tz = (isSel ? 0.82 : 0) + (isHov ? 0.48 : 0) - Math.abs(offset) * 0.05
+        const k = Math.min(1, dt * 11)
+        cm.mesh.position.x += (tx - cm.mesh.position.x) * k
+        cm.mesh.position.y += (ty - cm.mesh.position.y) * k
+        cm.mesh.position.z += (tz - cm.mesh.position.z) * k
+        const rz = (isSel || isHov) ? 0 : -offset * 0.075
+        const rx = isHov ? -ptrY * 0.18 - 0.08 : -0.14
+        const ry = isHov ? ptrX * 0.22 : -offset * 0.05
+        cm.mesh.rotation.x += (rx - cm.mesh.rotation.x) * k
+        cm.mesh.rotation.y += (ry - cm.mesh.rotation.y) * k
+        cm.mesh.rotation.z += (rz - cm.mesh.rotation.z) * k
+        cm.rim.material.opacity = isSel ? 0.72 + Math.sin(t * 6) * 0.18 : (isHov ? 0.38 : 0)
+        cm.frontMat.color.setHex(afford ? 0xffffff : 0x6b7280)
+      }
+
+      updateTimer()
       renderer.render(scene, camera)
     }
 
-    // 建立時補上 home 位置
-    for (const c of teamA) c.group.userData.home = { x: c.group.position.x, z: c.group.position.z }
-    for (const c of teamB) c.group.userData.home = { x: c.group.position.x, z: c.group.position.z }
-
-    let rafId = 0
-    let prevBeat = -1
-    const api3d = {
-      onState(s) {
-        lastState = s
-        if (s.status === 'playing' && s.round.beatIndex > prevBeat && prevBeat >= 0) {
-          const rec = s.lastRecord
-          if (rec) {
-            onStateAnim(s)
-            if (rec.a === 'perfect' || rec.a === 'good') burstDust(aCxCache, 0, 0xffb37a)
-            if (rec.b === 'perfect' || rec.b === 'good') burstDust(bCxCache, 0, 0x9fc9ff)
-          }
-        }
-        prevBeat = s.status === 'playing' ? s.round.beatIndex : -1
-        if (s.status !== 'playing') { displayFlag = 0; teamLunge.A = 0; teamLunge.B = 0 }
+    rafId = requestAnimationFrame(frame)
+    return {
+      onState() {},
+      onResolve() {
+        spDolly.vel += 1.6
       },
       resize,
       dispose() {
         cancelAnimationFrame(rafId)
         if (ro) ro.disconnect()
+        stageEl.classList.remove('tug-3d-on')
         renderer.dispose()
       },
     }
-    let aCxCache = -13
-    let bCxCache = 13
-    // 回寫隊位快取供粒子用
-    const _origLayout = layoutRope
-    layoutRope = function () { aCxCache = ropeP0.x - 1.2; bCxCache = ropeP2.x + 1.2; return _origLayout() }
-    rafId = requestAnimationFrame(frame)
-    return api3d
   }
 
   // ── 2D 降級舞台 ──
@@ -791,132 +1107,56 @@ export const TUG_CLIENT_JS = String.raw`(async () => {
     if (!ctx) return null
     function resize() {
       const w = stageEl.clientWidth || 640
-      const h = stageEl.clientHeight || 360
+      const h = stageEl.clientHeight || 440
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
-      cv.width = w * dpr
-      cv.height = h * dpr
+      cv.width = w * dpr; cv.height = h * dpr
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
     }
     resize()
-    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null
-    if (ro) ro.observe(stageEl)
-    else window.addEventListener('resize', resize)
-
-    let lastState = null
-    let prevBeat = -1
-    let lastT = performance.now()
     let rafId = 0
     function frame() {
       rafId = requestAnimationFrame(frame)
-      const now = performance.now()
-      const dt = Math.min(0.05, (now - lastT) / 1000)
-      lastT = now
-      const t = now / 1000
-      const w = stageEl.clientWidth || 640
-      const h = stageEl.clientHeight || 360
-      const s = lastState
-      // 天空
-      const sky = ctx.createLinearGradient(0, 0, 0, h)
-      sky.addColorStop(0, '#1b2f4a')
-      sky.addColorStop(0.7, '#2c4a38')
-      sky.addColorStop(1, '#243d2e')
-      ctx.fillStyle = sky
-      ctx.fillRect(0, 0, w, h)
-      // 太陽
-      ctx.beginPath()
-      ctx.arc(w * 0.18, h * 0.2, Math.min(w, h) * 0.07, 0, 6.28)
-      ctx.fillStyle = '#ffd9a0'
-      ctx.fill()
-      const horizon = h * 0.52
-      // 地面
-      ctx.fillStyle = '#31503c'
-      ctx.fillRect(0, horizon, w, h - horizon)
-      const cx = w / 2
-      const flag = displayFlag
-      const fx = cx - (flag / 10) * w * 0.32
-      // 勝線
-      ctx.strokeStyle = 'rgba(255,209,102,.6)'
-      ctx.beginPath(); ctx.moveTo(cx - w * 0.32, horizon); ctx.lineTo(cx - w * 0.36, h); ctx.stroke()
-      ctx.strokeStyle = 'rgba(127,212,255,.6)'
-      ctx.beginPath(); ctx.moveTo(cx + w * 0.32, horizon); ctx.lineTo(cx + w * 0.36, h); ctx.stroke()
-      // 隊伍
-      const drawTeam = (dir, color, lunge) => {
-        const bx = cx + dir * w * 0.34 + dir * lunge * -w * 0.03
-        for (let i = 0; i < 4; i++) {
-          const px = bx + dir * i * w * 0.02
-          const py = horizon + (i % 2) * h * 0.05 + h * 0.06
-          const r = Math.min(w, h) * 0.035
-          ctx.fillStyle = color
-          ctx.beginPath(); ctx.arc(px, py, r, 0, 6.28); ctx.fill()
-          ctx.fillStyle = '#f2c9a0'
-          ctx.beginPath(); ctx.arc(px, py - r * 1.3, r * 0.6, 0, 6.28); ctx.fill()
-        }
-      }
-      drawTeam(-1, '#ff5d47', teamLunge.A)
-      drawTeam(1, '#3fa7ff', teamLunge.B)
-      // 繩索
-      ctx.strokeStyle = '#c9a06a'
-      ctx.lineWidth = Math.max(2, Math.min(w, h) * 0.012)
-      ctx.beginPath()
-      ctx.moveTo(cx - w * 0.36, horizon + h * 0.05)
-      ctx.quadraticCurveTo(fx, horizon - h * 0.02, cx + w * 0.36, horizon + h * 0.05)
-      ctx.stroke()
-      // 旗
-      ctx.strokeStyle = '#d8dee9'
-      ctx.beginPath(); ctx.moveTo(fx, horizon + h * 0.02); ctx.lineTo(fx, horizon - h * 0.2); ctx.stroke()
-      ctx.fillStyle = '#e6483d'
-      ctx.beginPath()
-      ctx.moveTo(fx, horizon - h * 0.2)
-      ctx.lineTo(fx + w * 0.06 + Math.sin(t * 6) * 2, horizon - h * 0.17)
-      ctx.lineTo(fx, horizon - h * 0.13)
-      ctx.closePath(); ctx.fill()
-      // 節拍脈衝
-      if (ringPulse > 0.02) {
-        ctx.strokeStyle = 'rgba(255,209,102,' + (ringPulse * 0.7).toFixed(2) + ')'
-        ctx.lineWidth = 3
-        ctx.beginPath()
-        ctx.arc(fx, horizon, (1 + ringPulse * 1.6) * Math.min(w, h) * 0.05, 0, 6.28)
-        ctx.stroke()
-      }
-      beatAndAnim(dt, now)
+      const w = stageEl.clientWidth || 640, h = stageEl.clientHeight || 440
+      displayFlag += (targetFlag - displayFlag) * 0.12
+      ctx.fillStyle = '#132238'; ctx.fillRect(0, 0, w, h)
+      ctx.fillStyle = '#2e6448'; ctx.fillRect(0, h * 0.48, w, h * 0.52)
+      const fx = w * 0.5 - (displayFlag / WIN_LINE) * w * 0.32
+      ctx.strokeStyle = '#d9b37c'; ctx.lineWidth = 5
+      ctx.beginPath(); ctx.moveTo(w * 0.15, h * 0.56); ctx.lineTo(w * 0.85, h * 0.56); ctx.stroke()
+      ctx.fillStyle = '#ffd166'; ctx.fillRect(fx - 4, h * 0.42, 8, h * 0.16)
+      updateTimer()
     }
     rafId = requestAnimationFrame(frame)
-    return {
-      onState(s) {
-        lastState = s
-        if (s.status === 'playing' && s.round.beatIndex > prevBeat && prevBeat >= 0 && s.lastRecord) onStateAnim(s)
-        prevBeat = s.status === 'playing' ? s.round.beatIndex : -1
-        if (s.status !== 'playing') { displayFlag = 0; teamLunge.A = 0; teamLunge.B = 0 }
-      },
-      resize,
-      dispose() { cancelAnimationFrame(rafId); if (ro) ro.disconnect() },
-    }
+    return { onState() {}, resize, dispose() { cancelAnimationFrame(rafId) } }
   }
 
-  // ── 輸入 ──
-  stageEl.addEventListener('pointerdown', (e) => {
-    if (e.target.closest('button')) return
-    e.preventDefault()
-    doTap()
+  // ── DOM 事件綁定 ──
+  document.querySelectorAll('#tug-cards button[data-card]').forEach((b) => {
+    b.addEventListener('click', (e) => { e.currentTarget.blur(); selectCard(b.dataset.card) })
   })
+  const btnFm = $('tug-focus-minus')
+  const btnFp = $('tug-focus-plus')
+  const btnLock = $('tug-lock')
+  if (btnFm) btnFm.addEventListener('click', () => { btnFm.blur(); changeFocus(-1) })
+  if (btnFp) btnFp.addEventListener('click', () => { btnFp.blur(); changeFocus(1) })
+  if (btnLock) btnLock.addEventListener('click', () => { btnLock.blur(); lockTurn() })
+
   document.addEventListener('keydown', (e) => {
     if (api.getCurrentTab && api.getCurrentTab() !== 'tug') return
     if (e.repeat) return
-    if (e.code === 'Space' || e.code === 'KeyJ') {
-      e.preventDefault()
-      doTap()
-    } else if (/^Digit[1-7]$/.test(e.code)) {
+    if (/^Digit[1-6]$/.test(e.code)) {
       const idx = Number(e.code.slice(5)) - 1
-      if (CARDS[idx]) doCard(CARDS[idx].id)
+      if (CARDS[idx]) selectCard(CARDS[idx].id)
+    } else if (e.code === 'ArrowUp' || e.code === 'ArrowRight' || e.key === '+' || e.key === '=') {
+      changeFocus(1)
+    } else if (e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.key === '-') {
+      changeFocus(-1)
+    } else if (e.code === 'Space' || e.code === 'Enter') {
+      if (S && S.status === 'playing' && !isMyLocked() && !resolving) {
+        e.preventDefault()
+        lockTurn()
+      }
     }
-  })
-
-  // 卡牌按鈕（HTML 側用 data-card 宣告）
-  document.querySelectorAll('#tug-cards button[data-card]').forEach((b) => {
-    b.addEventListener('click', (e) => {
-      e.currentTarget.blur()
-      doCard(b.dataset.card)
-    })
   })
 
   const btnStart = $('tug-start')
@@ -924,73 +1164,67 @@ export const TUG_CLIENT_JS = String.raw`(async () => {
     btnStart.blur()
     api.post('tug/start').then((d) => {
       if (!d.ok) api.toast(d.error || '開始失敗')
-      else api.toast('🪢 對戰開始，跟住節拍！')
+      else api.toast('🪢 對戰開始！點選 3D 卡牌並分配專注')
     }).catch(() => api.toast('開始失敗'))
   })
   const btnLeave = $('tug-leave')
   if (btnLeave) btnLeave.addEventListener('click', () => {
     btnLeave.blur()
-    if (S && S.status === 'playing' && !confirm('現在離場等同棄權，對手將帶走整場！確定要離開嗎？')) return
-    api.post('tug/leave').then((d) => { if (d && !d.ok) api.toast(d.error || '離開失敗') }).catch(() => api.toast('離開失敗'))
+    if (S && S.status === 'playing' && !confirm('現在離場等同棄權，確定要離開嗎？')) return
+    api.post('tug/leave').then((d) => { if (d && !d.ok) api.toast(d.error || '離開失敗') }).catch(() => {})
   })
   const btnReset = $('tug-reset')
   if (btnReset) btnReset.addEventListener('click', () => {
     btnReset.blur()
     if (S && S.status === 'playing' && !confirm('對戰進行中，重置將回到大廳！確定？')) return
-    api.post('tug/reset').then((d) => { if (d && !d.ok) api.toast(d.error || '重置失敗') }).catch(() => api.toast('重置失敗'))
+    api.post('tug/reset').catch(() => {})
   })
   const btnShare = $('tug-share')
   if (btnShare) btnShare.addEventListener('click', () => {
     btnShare.blur()
-    api.post('tug/share').then((d) => api.toast(d && d.ok ? '📣 戰報已公佈到群組！' : (d && d.error) || '公佈失敗')).catch(() => api.toast('公佈失敗'))
+    api.post('tug/share').then((d) => api.toast(d && d.ok ? '📣 戰報已公佈！' : (d && d.error) || '公佈失敗')).catch(() => {})
   })
   const btnMute = $('tug-mute')
   if (btnMute) btnMute.addEventListener('click', (e) => {
     e.currentTarget.blur()
     muted = !muted
     btnMute.textContent = muted ? '🔇 音效：關' : '🔊 音效：開'
-    if (!muted) sfx.tick(true)
   })
   document.addEventListener('click', (e) => {
-    const again = e.target.closest && e.target.closest('#tug-again')
-    if (again) {
-      api.post('tug/start').then((d) => { if (!d.ok) api.toast(d.error || '再戰失敗（需兩人就位）') }).catch(() => api.toast('再戰失敗'))
+    if (e.target.closest && e.target.closest('#tug-again')) {
+      api.post('tug/start').then((d) => { if (!d.ok) api.toast(d.error || '再戰失敗') }).catch(() => {})
     }
-    const back = e.target.closest && e.target.closest('#tug-back')
-    if (back) api.post('tug/reset').catch(() => {})
+    if (e.target.closest && e.target.closest('#tug-back')) api.post('tug/reset').catch(() => {})
   })
-
   if (api.onSfxChange) api.onSfxChange((on) => { if (!on) muted = true })
 
-  // ── 啟動（先掛 hook 再建舞台，避免載入期間的 state 推送被遺漏）──
+  // ── 除錯鉤子與啟動 ──
   window.__TUG_ON_STATE__ = (s) => applyState(s)
-  if (api.onWsMessage) api.onWsMessage((msg) => { if (msg && msg.type === 'tug' && msg.tug) applyState(msg.tug) })
+  window.__TUG_DEBUG__ = () => ({ S, myUid, selectedCard, focusAlloc, locked: isMyLocked(), resolving, cardCount: CARDS.length })
+  if (api.onWsMessage) api.onWsMessage((msg) => {
+    if (msg && msg.type === 'tug' && msg.tug) {
+      if (msg.serverNow) serverOffsetMs = msg.serverNow - Date.now()
+      applyState(msg.tug)
+    }
+  })
   const readState = () => (api.getState ? (api.getState() || {}).tug : null) || null
   applyState(readState())
   stage3d = await buildThree()
   if (!stage3d) {
     ctx2d = build2d()
-    if (!ctx2d) { api.toast('拔河舞台初始化失敗，請重新整理'); return }
-    setCallout('⚠️ 3D 引擎載入失敗，已切換簡易畫面', 'dim')
+    if (!ctx2d) { api.toast('拔河舞台初始化失敗'); return }
   }
   applyState(readState())
-  // 主動進房（joinTugRoom 冪等；伺服器用 initData 解析身分，不依賴客戶端 me）
   if (api.post) {
-    api.post('tug/join')
-      .then((d) => { if (d && d.state && d.state.tug) applyState(d.state.tug) })
-      .catch(() => {})
+    api.post('tug/join').then((d) => { if (d && d.state && d.state.tug) applyState(d.state.tug) }).catch(() => {})
   }
-  // bridge 的 boot（me = d.player）可能尚未完成：等到 me 就位後補一次渲染（決定 mySide）
   let waited = 0
   const waitMe = setInterval(() => {
     waited += 150
     const m = api.getMe ? api.getMe() : null
     if ((m && m.uid && m.uid !== myUid) || waited >= 4500) {
       clearInterval(waitMe)
-      if (m && m.uid) {
-        myUid = m.uid
-        applyState(readState())
-      }
+      if (m && m.uid) { myUid = m.uid; applyState(readState()) }
     }
   }, 150)
 })()

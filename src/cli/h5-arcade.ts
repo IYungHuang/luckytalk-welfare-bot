@@ -1053,13 +1053,13 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						gh.tug,
 						player.uid,
 						{
-							quality: typeof body.quality === 'string' ? body.quality : undefined,
 							card: typeof body.card === 'string' ? body.card : undefined,
+							focus: typeof body.focus === 'number' ? body.focus : Number(body.focus) || 0,
 						},
 						now,
 					)
 					const ticked = tugTick(gh.tug, now)
-					if (r.resolved || ticked || now - gh.lastTugWsPushAt >= 33) {
+					if (r.accepted || r.resolved || ticked || now - gh.lastTugWsPushAt >= 33) {
 						gh.lastTugWsPushAt = now
 						pushWs(gh, { type: 'tug', serverNow: now, tug: gh.tug })
 					}
@@ -1070,13 +1070,13 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 						gh.tugBoss,
 						player.uid,
 						{
-							quality: typeof body.quality === 'string' ? body.quality : undefined,
 							card: typeof body.card === 'string' ? body.card : undefined,
+							focus: typeof body.focus === 'number' ? body.focus : Number(body.focus) || 0,
 						},
 						now,
 					)
 					const ticked = bossTick(gh.tugBoss, now)
-					if (r.resolved || ticked || now - gh.lastTugBossWsPushAt >= 33) {
+					if (r.accepted || r.resolved || ticked || now - gh.lastTugBossWsPushAt >= 33) {
 						gh.lastTugBossWsPushAt = now
 						pushWs(gh, { type: 'tugboss', serverNow: now, tugBoss: gh.tugBoss })
 					}
@@ -1739,7 +1739,32 @@ const ARCADE_HTML = `<!doctype html>
     #aq-drawer { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
   }
   /* ── 🪢 節奏拔河（1v1 節奏＋卡牌） ── */
-  .tug-stage{position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 20%,#1b2f4a 0%,#101c2c 70%);border:1px solid rgba(255,255,255,.14);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05),0 14px 40px rgba(0,0,0,.55);padding:0;margin-top:4px;min-height:340px;height:min(56vh,520px);touch-action:none;user-select:none;-webkit-user-select:none}
+  .tug-stage{position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 20%,#1b2f4a 0%,#101c2c 70%);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06),0 18px 46px rgba(0,0,0,.6);padding:0;margin-top:4px;min-height:440px;height:min(68vh,620px);touch-action:none;user-select:none;-webkit-user-select:none}
+  .tug-3d-on #tug-cards,.boss-3d-on #boss-cards{display:none}
+  .ftk-action-bar{position:absolute;left:10px;right:10px;bottom:10px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 12px;border-radius:12px;background:rgba(8,14,24,.78);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(8px);z-index:10;pointer-events:auto;flex-wrap:wrap}
+  .ftk-sel-info{display:flex;flex-direction:column;gap:3px;min-width:160px;flex:1}
+  .ftk-sel-title{display:flex;align-items:center;gap:6px;font-size:12.5px;font-weight:800;color:#fff;flex-wrap:wrap}
+  .ftk-sel-acc{font-size:11px;font-weight:700;color:#9ed0ff}
+  .ftk-sel-desc{font-size:10.5px;color:#b8c7d9;line-height:1.2}
+  .ftk-slot-row{display:flex;gap:4px;align-items:center}
+  .ftk-slot{width:18px;height:18px;border-radius:5px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.1);display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:900;color:#d6e4f2}
+  .ftk-slot.focus{background:linear-gradient(180deg,#ffe066,#f59f00);border-color:#fff3bf;color:#3d2400;box-shadow:0 0 8px rgba(255,209,102,.75)}
+  .ftk-focus-ctrl{display:flex;align-items:center;gap:6px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:4px 8px}
+  .ftk-focus-btn{width:26px;height:26px;border-radius:7px;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.1);color:#fff;font-size:15px;font-weight:900;cursor:pointer;line-height:1;display:flex;align-items:center;justify-content:center}
+  .ftk-focus-btn:not(:disabled):hover{background:rgba(255,209,102,.28);border-color:#ffd166}
+  .ftk-focus-btn:disabled{opacity:.35;cursor:not-allowed}
+  .ftk-focus-lbl{font-size:12px;font-weight:800;color:#ffe066;min-width:68px;text-align:center;white-space:nowrap}
+  .ftk-lock-wrap{display:flex;align-items:center;gap:8px}
+  .ftk-timer{font-size:12px;font-weight:800;color:#ffd166;background:rgba(255,209,102,.12);border:1px solid rgba(255,209,102,.32);border-radius:8px;padding:4px 8px;min-width:44px;text-align:center}
+  .ftk-lock-btn{padding:7px 14px;border-radius:10px;border:1px solid rgba(255,214,102,.7);background:linear-gradient(180deg,#ffca3a,#f59f00);color:#2b1900;font-size:12.5px;font-weight:900;cursor:pointer;white-space:nowrap;box-shadow:0 4px 14px rgba(245,159,0,.35);transition:transform .08s,opacity .15s}
+  .ftk-lock-btn:not(:disabled):hover{filter:brightness(1.06)}
+  .ftk-lock-btn:not(:disabled):active{transform:scale(.96)}
+  .ftk-lock-btn:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+  .boss-intent-banner{margin-top:5px;font-size:11.5px;font-weight:800;padding:4px 9px;border-radius:8px;background:rgba(15,8,22,.78);border:1px solid rgba(255,209,102,.42);color:#ffe066;display:inline-flex;align-items:center;gap:4px;max-width:260px}
+  .boss-intent-banner.slam{border-color:rgba(255,107,107,.75);color:#ff8787;background:rgba(50,12,16,.85)}
+  .boss-intent-banner.shield{border-color:rgba(127,212,255,.75);color:#91d5ff;background:rgba(12,26,44,.85)}
+  .boss-intent-banner.rage{border-color:rgba(255,146,43,.8);color:#ffc078;background:rgba(48,20,8,.85)}
+  .tug-lock-badge{display:inline-block;margin-left:4px;font-size:10px;padding:1px 5px;border-radius:5px;background:rgba(79,192,141,.28);border:1px solid rgba(79,192,141,.65);color:#9ef0c8;font-weight:800}
   #tug-cv{width:100%;height:100%;display:block}
   .tug-hud{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;z-index:5}
   .tug-hud-side{background:rgba(6,12,20,.55);border:1px solid rgba(255,255,255,.12);border-radius:10px;padding:6px 10px;min-width:118px;backdrop-filter:blur(4px)}
@@ -1787,7 +1812,7 @@ const ARCADE_HTML = `<!doctype html>
   }
 
   /* ── Boss 對決（合作節奏拔河） ── */
-  .boss-stage{position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 18%,#2b1a2e 0%,#120c1a 72%);border:1px solid rgba(255,255,255,.14);box-shadow:inset 0 0 0 1px rgba(255,255,255,.05),0 14px 40px rgba(0,0,0,.55);padding:0;margin-top:4px;min-height:340px;height:min(56vh,520px);touch-action:none;user-select:none;-webkit-user-select:none}
+  .boss-stage{position:relative;overflow:hidden;border-radius:14px;background:radial-gradient(ellipse at 50% 18%,#2b1a2e 0%,#120c1a 72%);border:1px solid rgba(255,255,255,.16);box-shadow:inset 0 0 0 1px rgba(255,255,255,.06),0 18px 46px rgba(0,0,0,.6);padding:0;margin-top:4px;min-height:440px;height:min(68vh,620px);touch-action:none;user-select:none;-webkit-user-select:none}
   #boss-cv{width:100%;height:100%;display:block}
   .boss-hud{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;z-index:5}
   .boss-hp-wrap{background:rgba(10,6,14,.6);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:6px 10px;min-width:170px;backdrop-filter:blur(4px)}
@@ -2576,30 +2601,44 @@ const ARCADE_HTML = `<!doctype html>
           <div class="tug-energy" id="tug-energy-b"></div>
         </div>
       </div>
+      <div class="ftk-action-bar" id="tug-action-bar">
+        <div class="ftk-sel-info">
+          <div class="ftk-sel-title"><span id="tug-sel-name">🪢 穩健拉繩</span><span class="ftk-sel-acc" id="tug-sel-acc">80%</span><div class="ftk-slot-row" id="tug-slot-preview"></div></div>
+          <div class="ftk-sel-desc" id="tug-sel-desc">3 格高命中拉繩，穩定推進</div>
+        </div>
+        <div class="ftk-focus-ctrl">
+          <button class="ftk-focus-btn" id="tug-focus-minus" type="button" aria-label="減少專注">−</button>
+          <span class="ftk-focus-lbl" id="tug-focus-lbl">⚡ 專注 0/3</span>
+          <button class="ftk-focus-btn" id="tug-focus-plus" type="button" aria-label="增加專注">＋</button>
+        </div>
+        <div class="ftk-lock-wrap">
+          <span class="ftk-timer" id="tug-timer">12s</span>
+          <button class="ftk-lock-btn" id="tug-lock" type="button">🎲 鎖定拉繩！</button>
+        </div>
+      </div>
       <div id="tug-result" class="tug-result hidden" role="dialog" aria-label="拔河結算"></div>
       <div id="tug-loading" class="arcade-veil">
         <div class="av-card">
           <div class="av-crest">🪢</div>
-          <div class="av-title">節奏拔河 1v1</div>
-          <div class="av-status">兩隊球員正走向拔河場…</div>
+          <div class="av-title">卡牌拔河 1v1</div>
+          <div class="av-status">兩隊球員正走向立體拔河台…</div>
           <div class="av-bar"><div class="av-fill"></div></div>
-          <div class="av-meta">8% · 繩索就位中</div>
+          <div class="av-meta">8% · 桌遊舞台就位中</div>
         </div>
       </div>
     </div>
     <div class="tug-mybar">
-      <span class="muted" style="font-size:12px;white-space:nowrap">⚡ 我的能量</span>
+      <span class="muted" style="font-size:12px;white-space:nowrap">⚡ 我的專注</span>
       <div class="tug-energy" id="tug-energy-me"></div>
       <span id="tug-streak" class="tug-streak"></span>
     </div>
     <div id="tug-cards" class="tug-cards">
-      <button class="tug-card" data-card="pull" title="猛拉（2⚡）"><span class="tug-card-emoji">💥</span><span class="tug-card-name">猛拉</span><span class="tug-card-cost">2⚡</span></button>
-      <button class="tug-card" data-card="wall" title="鐵壁（3⚡）"><span class="tug-card-emoji">🛡️</span><span class="tug-card-name">鐵壁</span><span class="tug-card-cost">3⚡</span></button>
-      <button class="tug-card" data-card="entangle" title="絆繩（2⚡）"><span class="tug-card-emoji">🪢</span><span class="tug-card-name">絆繩</span><span class="tug-card-cost">2⚡</span></button>
-      <button class="tug-card" data-card="charge" title="蓄力（1⚡）"><span class="tug-card-emoji">⚡</span><span class="tug-card-name">蓄力</span><span class="tug-card-cost">1⚡</span></button>
-      <button class="tug-card" data-card="tempo" title="節奏破（4⚡）"><span class="tug-card-emoji">🌀</span><span class="tug-card-name">節奏破</span><span class="tug-card-cost">4⚡</span></button>
-      <button class="tug-card" data-card="reversal" title="反轉（5⚡）"><span class="tug-card-emoji">🔄</span><span class="tug-card-name">反轉</span><span class="tug-card-cost">5⚡</span></button>
-      <button class="tug-card" data-card="ultimate" title="大招（6⚡）"><span class="tug-card-emoji">🔥</span><span class="tug-card-name">大招</span><span class="tug-card-cost">6⚡</span></button>
+      <button class="tug-card" data-card="steady" title="穩健拉繩"><span class="tug-card-emoji">🪢</span><span class="tug-card-name">穩健拉繩</span><span class="tug-card-cost">3格·80%</span></button>
+      <button class="tug-card" data-card="power" title="全力猛拉"><span class="tug-card-emoji">💥</span><span class="tug-card-name">全力猛拉</span><span class="tug-card-cost">4格·65%</span></button>
+      <button class="tug-card" data-card="wall" title="鐵壁防禦"><span class="tug-card-emoji">🛡️</span><span class="tug-card-name">鐵壁防禦</span><span class="tug-card-cost">3格·75%</span></button>
+      <button class="tug-card" data-card="entangle" title="絆繩干擾"><span class="tug-card-emoji">⛓️</span><span class="tug-card-name">絆繩干擾</span><span class="tug-card-cost">3格·70%</span></button>
+      <button class="tug-card" data-card="charge" title="聚氣回能"><span class="tug-card-emoji">✨</span><span class="tug-card-name">聚氣回能</span><span class="tug-card-cost">2格·85%</span></button>
+      <button class="tug-card" data-card="ultimate" title="破釜沉舟（2⚡）"><span class="tug-card-emoji">🔥</span><span class="tug-card-name">破釜沉舟</span><span class="tug-card-cost">5格·2⚡</span></button>
     </div>
     <div class="row" style="margin-top:8px">
       <button class="btn pri" id="tug-start">🪢 開始對戰</button>
@@ -2607,7 +2646,7 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" id="tug-reset">回大廳</button>
       <button class="btn sm" id="tug-leave">離開</button>
       <button class="btn sm" id="tug-share">📣 公佈戰報</button>
-      <span class="muted" style="font-size:12px">提示：點舞台或按「空白鍵」跟節拍拉繩；1–7 數字鍵出牌</span>
+      <span class="muted" style="font-size:12px">點選前景 3D 卡牌 → 按 ＋/− 分配專注鎖定必中金格 → 按「鎖定拉繩」或空白鍵同步開獎！（數字鍵 1–6 選卡）</span>
     </div>
   </section>
 
@@ -2627,6 +2666,7 @@ const ARCADE_HTML = `<!doctype html>
             <span class="boss-hp-txt" id="boss-hp-txt"></span>
           </div>
           <span id="boss-ability" class="boss-ability"></span>
+          <div id="boss-intent" class="boss-intent-banner">🪢 巨力反拉</div>
         </div>
         <div class="boss-hud-center">
           <div id="boss-callout" class="boss-callout"></div>
@@ -2636,6 +2676,21 @@ const ARCADE_HTML = `<!doctype html>
         <div class="boss-hud-right">
           <div class="boss-flag-lbl">旗位（村方＋）</div>
           <div class="boss-flag-val" id="boss-flag">0</div>
+        </div>
+      </div>
+      <div class="ftk-action-bar" id="boss-action-bar">
+        <div class="ftk-sel-info">
+          <div class="ftk-sel-title"><span id="boss-sel-name">🪢 合力拉繩</span><span class="ftk-sel-acc" id="boss-sel-acc">80%</span><div class="ftk-slot-row" id="boss-slot-preview"></div></div>
+          <div class="ftk-sel-desc" id="boss-sel-desc">3 格高命中拉繩，穩定傷害</div>
+        </div>
+        <div class="ftk-focus-ctrl">
+          <button class="ftk-focus-btn" id="boss-focus-minus" type="button" aria-label="減少專注">−</button>
+          <span class="ftk-focus-lbl" id="boss-focus-lbl">⚡ 專注 0/3</span>
+          <button class="ftk-focus-btn" id="boss-focus-plus" type="button" aria-label="增加專注">＋</button>
+        </div>
+        <div class="ftk-lock-wrap">
+          <span class="ftk-timer" id="boss-timer">14s</span>
+          <button class="ftk-lock-btn" id="boss-lock" type="button">🎲 鎖定出擊！</button>
         </div>
       </div>
       <div id="boss-result" class="boss-result hidden" role="dialog" aria-label="討伐結算"></div>
@@ -2650,17 +2705,17 @@ const ARCADE_HTML = `<!doctype html>
       </div>
     </div>
     <div class="boss-mybar">
-      <span class="muted" style="font-size:12px;white-space:nowrap">⚡ 我的能量</span>
+      <span class="muted" style="font-size:12px;white-space:nowrap">⚡ 我的專注</span>
       <div class="boss-energy" id="boss-energy-me"></div>
       <span id="boss-streak" class="boss-streak"></span>
     </div>
     <div id="boss-team" class="boss-team"></div>
     <div id="boss-cards" class="boss-cards">
-      <button class="boss-card" data-card="power" title="齊心聚力（2⚡）"><span class="boss-card-emoji">💥</span><span class="boss-card-name">齊心聚力</span><span class="boss-card-cost">2⚡</span></button>
-      <button class="boss-card" data-card="smash" title="破盾錘（3⚡）"><span class="boss-card-emoji">🔨</span><span class="boss-card-name">破盾錘</span><span class="boss-card-cost">3⚡</span></button>
-      <button class="boss-card" data-card="guard" title="護村（3⚡）"><span class="boss-card-emoji">🛡️</span><span class="boss-card-name">護村</span><span class="boss-card-cost">3⚡</span></button>
-      <button class="boss-card" data-card="surge" title="氣合（4⚡）"><span class="boss-card-emoji">🌿</span><span class="boss-card-name">氣合</span><span class="boss-card-cost">4⚡</span></button>
-      <button class="boss-card" data-card="ult" title="全村爆發（6⚡）"><span class="boss-card-emoji">🔥</span><span class="boss-card-name">全村爆發</span><span class="boss-card-cost">6⚡</span></button>
+      <button class="boss-card" data-card="steady" title="合力拉繩"><span class="boss-card-emoji">🪢</span><span class="boss-card-name">合力拉繩</span><span class="boss-card-cost">3格·80%</span></button>
+      <button class="boss-card" data-card="power" title="全力重擊"><span class="boss-card-emoji">💥</span><span class="boss-card-name">全力重擊</span><span class="boss-card-cost">4格·65%</span></button>
+      <button class="boss-card" data-card="smash" title="破盾重錘"><span class="boss-card-emoji">🔨</span><span class="boss-card-name">破盾重錘</span><span class="boss-card-cost">3格·破盾</span></button>
+      <button class="boss-card" data-card="guard" title="守護結界"><span class="boss-card-emoji">🛡️</span><span class="boss-card-name">守護結界</span><span class="boss-card-cost">3格·擋震</span></button>
+      <button class="boss-card" data-card="rally" title="全村鼓舞（1⚡）"><span class="boss-card-emoji">🔥</span><span class="boss-card-name">全村鼓舞</span><span class="boss-card-cost">4格·1⚡</span></button>
     </div>
     <div class="row" style="margin-top:8px">
       <button class="btn pri" id="boss-start">⚔️ 開始討伐</button>
@@ -2668,7 +2723,7 @@ const ARCADE_HTML = `<!doctype html>
       <button class="btn sm" id="boss-reset">回大廳</button>
       <button class="btn sm" id="boss-leave">離開</button>
       <button class="btn sm" id="boss-share">📣 公佈戰報</button>
-      <span class="muted" style="font-size:12px">提示：點舞台或按「空白鍵」跟節拍拉繩；1–5 數字鍵出牌；震地前準備好護村！</span>
+      <span class="muted" style="font-size:12px">看上方 Boss 預告 → 選前景 3D 卡牌 → 按 ＋/− 鎖定專注金格 → 同步開獎！（數字鍵 1–5 選卡）</span>
     </div>
   </section>
 
@@ -6084,17 +6139,18 @@ export async function handleArcadeRequest(
 			gh.tug,
 			player.uid,
 			{
-				quality: typeof body.quality === 'string' ? body.quality : undefined,
 				card: typeof body.card === 'string' ? body.card : undefined,
+				focus: typeof body.focus === 'number' ? body.focus : Number(body.focus) || 0,
 			},
 			now,
 		)
 		const ticked = tugTick(gh.tug, now)
-		if (r.resolved || ticked) broadcastGameHub(gh, false)
+		if (r.accepted || r.resolved || ticked) broadcastGameHub(gh, false)
 		return (
 			ctx.json(res, 200, {
 				ok: true,
 				serverNow: now,
+				accepted: r.accepted,
 				resolved: r.resolved,
 				roundWinner: r.roundWinner,
 				matchWinner: r.matchWinner,
@@ -6152,17 +6208,18 @@ export async function handleArcadeRequest(
 			gh.tugBoss,
 			player.uid,
 			{
-				quality: typeof body.quality === 'string' ? body.quality : undefined,
 				card: typeof body.card === 'string' ? body.card : undefined,
+				focus: typeof body.focus === 'number' ? body.focus : Number(body.focus) || 0,
 			},
 			now,
 		)
 		const ticked = bossTick(gh.tugBoss, now)
-		if (r.resolved || ticked) broadcastGameHub(gh, false)
+		if (r.accepted || r.resolved || ticked) broadcastGameHub(gh, false)
 		return (
 			ctx.json(res, 200, {
 				ok: true,
 				serverNow: now,
+				accepted: r.accepted,
 				resolved: r.resolved,
 				winner: r.winner,
 				tugBoss: gh.tugBoss,
