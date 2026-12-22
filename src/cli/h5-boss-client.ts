@@ -1,11 +1,9 @@
 // Boss 對決（半即時策略動作卡牌討伐・1~4 人合作／單挑）客戶端
-// 視角：黑暗靈魂 3「霸王沃尼爾」極致壓迫低角度仰視（僅見巨型上半身與金手環雙掌）
-// 美術升級：
-//   1. 漆黑深淵穹頂＋冷灰暗月＋火山紅暉＋飄升餘燼＋遠方斷橋岩柱
-//   2. Z 軸古老玄武岩石橋＋越靠近深淵越熾烈的熔岩裂縫（emissiveMap）
-//   3. 4 種職業微縮英雄棋子背對鏡頭迎戰＋展開「守護結界」時的半透明光罩（guardDome）
-//   4. 霸王沃尼爾比例巨型熔岩骸骨上半身：雙臂發光金手環、熔岩肋骨核心、尖刺金冠、微前傾壓迫姿態
-//   5. 獨立 cardScene 4 層偽 3D 景深盒手牌（零地面穿模、即時點擊出招）＋赤道光環水晶
+// 路線 A + B 融合架構（零積木硬拼、零黑底吃黑模）：
+//   1. 真實雕塑 CC0 GLB 模型（mintdotgg/free-3d-models）：巫妖巨魔上半身、4 職業英雄、玄武岩柱、5 件卡牌 3D 聖物
+//   2. 暮藍深淵穹頂（哥德拱門剪影＋冷灰月暈＋火山地平線）＋ 3 層體積流動迷霧（強烈反向視差）
+//   3. 三階色相打光＋明亮 6 面 PMREM 柔光箱＋石橋程序化法線貼圖（moving specular relief）
+//   4. 真・GLSL 內部視差景深盒卡牌：3 層光線投影符文深淵 Shader＋實體 3D 聖物 GLB 浮出框外＋即時專注晶石
 // 伺服器契約見 src/cloud/tugboss.ts；卡牌常量須與 BOSS_CARDS 保持一致
 
 export const BOSS_CLIENT_JS = String.raw`(async () => {
@@ -19,11 +17,11 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
 
   // ── 卡牌（與 src/cloud/tugboss.ts 的 BOSS_CARDS 鏡像）──
   const CARDS = [
-    { id: 'steady', name: '疾風連斬', emoji: '⚔️', slots: 3, accuracy: 0.8, pullPerHit: 0.75, cooldownMs: 1800, cost: 0, color: '#4fc08d', short: '短冷卻快攻', desc: '3格高命中快攻，冷卻短' },
-    { id: 'power', name: '全力重擊', emoji: '💥', slots: 4, accuracy: 0.65, pullPerHit: 1.05, cooldownMs: 2500, cost: 0, color: '#ff6b57', short: '高爆重擊', desc: '4格高爆發重擊，配專注極強' },
-    { id: 'smash', name: '破盾重錘', emoji: '🔨', slots: 3, accuracy: 0.75, pullPerHit: 0.85, cooldownMs: 2200, cost: 0, color: '#ffd166', short: '破盾＋打斷', desc: '≥2中擊碎護盾×1.5並打斷蓄力' },
-    { id: 'guard', name: '守護結界', emoji: '🛡️', slots: 3, accuracy: 0.75, pullPerHit: 0.35, cooldownMs: 2000, cost: 0, color: '#5aa9e6', short: '5.5s 格擋', desc: '≥2中展開護盾完全格擋下擊' },
-    { id: 'rally', name: '戰吼鼓舞', emoji: '🔥', slots: 4, accuracy: 0.65, pullPerHit: 0.8, cooldownMs: 2600, cost: 1, color: '#ff922b', short: '回血＋增傷', desc: '≥3中全隊回血+12、+1⚡且增傷7秒' },
+    { id: 'steady', name: '疾風連斬', emoji: '⚔️', slots: 3, accuracy: 0.8, pullPerHit: 0.75, cooldownMs: 1800, cost: 0, color: '#4fc08d', short: '短冷卻快攻', desc: '3格高命中快攻，冷卻短', glb: 'card_steady.glb' },
+    { id: 'power', name: '全力重擊', emoji: '💥', slots: 4, accuracy: 0.65, pullPerHit: 1.05, cooldownMs: 2500, cost: 0, color: '#ff6b57', short: '高爆重擊', desc: '4格高爆發重擊，配專注極強', glb: 'card_power.glb' },
+    { id: 'smash', name: '破盾重錘', emoji: '🔨', slots: 3, accuracy: 0.75, pullPerHit: 0.85, cooldownMs: 2200, cost: 0, color: '#ffd166', short: '破盾＋打斷', desc: '≥2中擊碎護盾×1.5並打斷蓄力', glb: 'card_smash.glb' },
+    { id: 'guard', name: '守護結界', emoji: '🛡️', slots: 3, accuracy: 0.75, pullPerHit: 0.35, cooldownMs: 2000, cost: 0, color: '#5aa9e6', short: '5.5s 格擋', desc: '≥2中展開護盾完全格擋下擊', glb: 'card_guard.glb' },
+    { id: 'rally', name: '戰吼鼓舞', emoji: '🔥', slots: 4, accuracy: 0.65, pullPerHit: 0.8, cooldownMs: 2600, cost: 1, color: '#ff922b', short: '回血＋增傷', desc: '≥3中全隊回血+12、+1⚡且增傷7秒', glb: 'card_rally.glb' },
   ]
   const CARD_MAP = {}
   for (const c of CARDS) CARD_MAP[c.id] = c
@@ -52,6 +50,8 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
   let slamWave = 0
   let guardFlash = 0
   let castInFlight = false
+  let assetsLoaded = 0
+  const assetsTotal = 11
   let stage3d = null
   let ctx2d = null
   let serverOffsetMs = 0
@@ -313,140 +313,207 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     if (ctx2d) ctx2d.onState(S)
   }
 
-  // ── 程序化貼圖工廠 ──
+  // ── 程序化貼圖工廠（暮藍大氣層、石橋法線、體積迷霧、卡牌銘牌）──
   function makeBossSkyCanvas() {
-    const c = document.createElement('canvas'); c.width = 512; c.height = 256
+    const c = document.createElement('canvas'); c.width = 1024; c.height = 512
     const g = c.getContext('2d')
-    const grad = g.createLinearGradient(0, 0, 0, 256)
-    grad.addColorStop(0.0, '#040308')
-    grad.addColorStop(0.45, '#0e0916')
-    grad.addColorStop(0.76, '#1e0f18')
-    grad.addColorStop(0.92, '#2d1414')
-    grad.addColorStop(1.0, '#09050a')
-    g.fillStyle = grad; g.fillRect(0, 0, 512, 256)
-    const moon = g.createRadialGradient(256, 62, 6, 256, 62, 92)
-    moon.addColorStop(0, 'rgba(205,212,235,0.36)')
-    moon.addColorStop(0.32, 'rgba(130,136,172,0.12)')
-    moon.addColorStop(1, 'rgba(130,136,172,0)')
-    g.fillStyle = moon; g.fillRect(0, 0, 512, 256)
-    const volc = g.createRadialGradient(256, 224, 14, 256, 224, 195)
-    volc.addColorStop(0, 'rgba(255,96,36,0.3)')
-    volc.addColorStop(0.55, 'rgba(140,42,20,0.12)')
+    const grad = g.createLinearGradient(0, 0, 0, 512)
+    grad.addColorStop(0.0, '#121024')
+    grad.addColorStop(0.32, '#222042')
+    grad.addColorStop(0.62, '#3a2b4d')
+    grad.addColorStop(0.82, '#5c3136')
+    grad.addColorStop(1.0, '#1e1628')
+    g.fillStyle = grad; g.fillRect(0, 0, 1024, 512)
+    // 冷灰暗月光暈
+    const moon = g.createRadialGradient(512, 128, 12, 512, 128, 220)
+    moon.addColorStop(0, 'rgba(220,230,255,0.48)')
+    moon.addColorStop(0.28, 'rgba(150,170,220,0.18)')
+    moon.addColorStop(1, 'rgba(130,145,200,0)')
+    g.fillStyle = moon; g.fillRect(0, 0, 1024, 512)
+    // 火山暖暉
+    const volc = g.createRadialGradient(512, 430, 30, 512, 430, 420)
+    volc.addColorStop(0, 'rgba(255,118,52,0.45)')
+    volc.addColorStop(0.55, 'rgba(168,58,36,0.18)')
     volc.addColorStop(1, 'rgba(255,96,36,0)')
-    g.fillStyle = volc; g.fillRect(0, 0, 512, 256)
-    for (let i = 0; i < 42; i++) {
-      g.fillStyle = 'rgba(210,214,235,' + (0.12 + (i % 4) * 0.08).toFixed(2) + ')'
-      g.beginPath(); g.arc((i * 193) % 512, (i * 67) % 108, i % 3 === 0 ? 1.1 : 0.7, 0, Math.PI * 2); g.fill()
+    g.fillStyle = volc; g.fillRect(0, 0, 1024, 512)
+    // 遠方哥德拱門剪影（強化空間景深）
+    g.fillStyle = 'rgba(18,16,32,0.52)'
+    for (let i = 0; i < 7; i++) {
+      const ax = i * 164 - 40
+      g.fillRect(ax, 180, 34, 332)
+      g.beginPath(); g.arc(ax + 82, 220, 62, Math.PI, 0); g.lineWidth = 22; g.strokeStyle = 'rgba(18,16,32,0.42)'; g.stroke()
+    }
+    for (let i = 0; i < 80; i++) {
+      g.fillStyle = 'rgba(225,232,255,' + (0.14 + (i % 4) * 0.1).toFixed(2) + ')'
+      g.beginPath(); g.arc((i * 257) % 1024, (i * 97) % 210, i % 3 === 0 ? 1.5 : 0.9, 0, Math.PI * 2); g.fill()
     }
     return c
   }
 
   function makeCausewayCanvases() {
-    const base = document.createElement('canvas'); base.width = 256; base.height = 512
-    const emis = document.createElement('canvas'); emis.width = 256; emis.height = 512
-    const bg = base.getContext('2d'), eg = emis.getContext('2d')
-    bg.fillStyle = '#221e28'; bg.fillRect(0, 0, 256, 512)
-    eg.fillStyle = '#000000'; eg.fillRect(0, 0, 256, 512)
+    const base = document.createElement('canvas'); base.width = 512; base.height = 1024
+    const emis = document.createElement('canvas'); emis.width = 512; emis.height = 1024
+    const norm = document.createElement('canvas'); norm.width = 512; norm.height = 1024
+    const bg = base.getContext('2d'), eg = emis.getContext('2d'), ng = norm.getContext('2d')
+    bg.fillStyle = '#332d3d'; bg.fillRect(0, 0, 512, 1024)
+    eg.fillStyle = '#000000'; eg.fillRect(0, 0, 512, 1024)
+    ng.fillStyle = '#8080ff'; ng.fillRect(0, 0, 512, 1024)
     for (let row = 0; row < 16; row++) {
-      const y = row * 32, offset = (row % 2) * 24
+      const y = row * 64, offset = (row % 2) * 48
       for (let col = -1; col < 5; col++) {
-        const x = col * 64 + offset, shade = ((row * 17 + col * 31) & 7) * 3
-        bg.fillStyle = 'rgb(' + (32 + shade) + ',' + (28 + shade) + ',' + (38 + shade) + ')'
-        bg.fillRect(x + 2, y + 2, 60, 28)
-        bg.strokeStyle = 'rgba(8,6,12,0.75)'; bg.lineWidth = 2; bg.strokeRect(x + 1, y + 1, 62, 30)
+        const x = col * 128 + offset, shade = ((row * 17 + col * 31) & 7) * 5
+        bg.fillStyle = 'rgb(' + (52 + shade) + ',' + (46 + shade) + ',' + (62 + shade) + ')'
+        bg.fillRect(x + 4, y + 4, 120, 56)
+        bg.strokeStyle = 'rgba(18,14,24,0.85)'; bg.lineWidth = 4; bg.strokeRect(x + 2, y + 2, 124, 60)
+        // 平滑倒角法線（讓石磚隨視角閃爍高光）
+        ng.fillStyle = 'rgb(128,175,245)'; ng.fillRect(x + 4, y + 4, 120, 7)
+        ng.fillStyle = 'rgb(128,85,245)'; ng.fillRect(x + 4, y + 53, 120, 7)
+        ng.fillStyle = 'rgb(85,128,245)'; ng.fillRect(x + 4, y + 4, 7, 56)
+        ng.fillStyle = 'rgb(175,128,245)'; ng.fillRect(x + 117, y + 4, 7, 56)
       }
     }
-    for (let i = 0; i < 650; i++) {
-      bg.fillStyle = i % 2 === 0 ? 'rgba(255,240,220,0.03)' : 'rgba(0,0,0,0.18)'
-      bg.fillRect((i * 89) % 256, (i * 53) % 512, 4, 4)
+    for (let i = 0; i < 900; i++) {
+      bg.fillStyle = i % 2 === 0 ? 'rgba(255,240,220,0.045)' : 'rgba(0,0,0,0.16)'
+      bg.fillRect((i * 137) % 512, (i * 89) % 1024, 5, 5)
     }
     const veins = [
-      [[42, 0], [64, 52], [38, 108], [72, 168], [54, 218]],
-      [[208, 0], [186, 48], [216, 118], [178, 174], [202, 232]],
-      [[112, 0], [126, 44], [104, 96], [134, 152]],
-      [[64, 52], [112, 68], [126, 44]],
-      [[186, 48], [148, 72], [126, 44]],
+      [[84, 0], [128, 104], [76, 216], [144, 336], [108, 436]],
+      [[416, 0], [372, 96], [432, 236], [356, 348], [404, 464]],
+      [[224, 0], [252, 88], [208, 192], [268, 304]],
+      [[128, 104], [224, 136], [252, 88]],
+      [[372, 96], [296, 144], [252, 88]],
     ]
     for (const v of veins) {
-      bg.strokeStyle = '#ff6b2b'; bg.lineWidth = 3.5; bg.beginPath()
-      eg.strokeStyle = '#ff5a1f'; eg.lineWidth = 5; eg.beginPath()
+      bg.strokeStyle = '#ff7b32'; bg.lineWidth = 7; bg.beginPath()
+      eg.strokeStyle = '#ff6b22'; eg.lineWidth = 9; eg.beginPath()
       v.forEach((pt, idx) => { if (idx === 0) { bg.moveTo(pt[0], pt[1]); eg.moveTo(pt[0], pt[1]) } else { bg.lineTo(pt[0], pt[1]); eg.lineTo(pt[0], pt[1]) } })
       bg.stroke(); eg.stroke()
-      eg.strokeStyle = '#ffd166'; eg.lineWidth = 1.8; eg.stroke()
+      eg.strokeStyle = '#ffe066'; eg.lineWidth = 3.5; eg.stroke()
     }
-    const fade = eg.createLinearGradient(0, 120, 0, 290)
+    const fade = eg.createLinearGradient(0, 240, 0, 560)
     fade.addColorStop(0, 'rgba(0,0,0,0)'); fade.addColorStop(1, 'rgba(0,0,0,1)')
-    eg.fillStyle = fade; eg.fillRect(0, 120, 256, 392)
-    return { base, emis }
+    eg.fillStyle = fade; eg.fillRect(0, 240, 512, 784)
+    return { base, emis, norm }
+  }
+
+  function makeMistCanvas(rgb) {
+    const c = document.createElement('canvas'); c.width = 256; c.height = 128
+    const g = c.getContext('2d')
+    const r = g.createRadialGradient(128, 72, 12, 128, 72, 120)
+    r.addColorStop(0, 'rgba(' + rgb + ',0.55)')
+    r.addColorStop(0.5, 'rgba(' + rgb + ',0.22)')
+    r.addColorStop(1, 'rgba(' + rgb + ',0)')
+    g.fillStyle = r; g.fillRect(0, 0, 256, 128)
+    return c
   }
 
   function makeShadowCanvas() {
     const c = document.createElement('canvas'); c.width = 64; c.height = 64
     const g = c.getContext('2d')
     const r = g.createRadialGradient(32, 32, 2, 32, 32, 30)
-    r.addColorStop(0, 'rgba(0,0,0,0.56)'); r.addColorStop(0.55, 'rgba(0,0,0,0.24)'); r.addColorStop(1, 'rgba(0,0,0,0)')
+    r.addColorStop(0, 'rgba(0,0,0,0.48)'); r.addColorStop(0.55, 'rgba(0,0,0,0.18)'); r.addColorStop(1, 'rgba(0,0,0,0)')
     g.fillStyle = r; g.fillRect(0, 0, 64, 64)
     return c
   }
 
-  // ── 512×720 典藏閃卡貼圖 ──
-  function drawCardFront(card) {
+  // 透明卡牌銘牌覆蓋層（搭配 GLSL 視差深淵窗與實體 3D GLB 聖物）
+  function drawCardOverlay(card) {
     const c = document.createElement('canvas'); c.width = 512; c.height = 720
     const g = c.getContext('2d')
-    const bg = g.createLinearGradient(0, 0, 512, 720)
-    bg.addColorStop(0, '#322146'); bg.addColorStop(0.5, '#1a1126'); bg.addColorStop(1, '#0d0814')
-    g.fillStyle = bg; g.fillRect(0, 0, 512, 720)
-    const foil = g.createLinearGradient(0, 0, 512, 460)
-    foil.addColorStop(0.0, 'rgba(255,255,255,0)'); foil.addColorStop(0.46, 'rgba(255,220,170,0.09)'); foil.addColorStop(0.54, 'rgba(255,200,130,0.16)'); foil.addColorStop(0.66, 'rgba(255,255,255,0)')
-    g.fillStyle = foil; g.fillRect(0, 0, 512, 720)
-    g.strokeStyle = card.color; g.lineWidth = 18; g.strokeRect(18, 18, 476, 684)
-    g.strokeStyle = 'rgba(255,226,166,0.58)'; g.lineWidth = 4; g.strokeRect(36, 36, 440, 648)
-    for (const cx of [44, 468]) for (const cy of [44, 676]) { g.fillStyle = '#ffd166'; g.beginPath(); g.arc(cx, cy, 8, 0, Math.PI * 2); g.fill() }
-    g.globalAlpha = 0.42; g.fillStyle = card.color; g.fillRect(38, 40, 436, 98); g.globalAlpha = 1
+    g.clearRect(0, 0, 512, 720)
+    // 上方標題帶
+    const topBar = g.createLinearGradient(0, 24, 0, 126)
+    topBar.addColorStop(0, 'rgba(18,14,28,0.88)'); topBar.addColorStop(1, 'rgba(18,14,28,0.4)')
+    g.fillStyle = topBar; g.fillRect(28, 28, 456, 96)
+    g.strokeStyle = card.color; g.lineWidth = 4; g.strokeRect(28, 28, 456, 96)
     g.fillStyle = '#fff'; g.font = 'bold 52px sans-serif'; g.textAlign = 'left'; g.textBaseline = 'middle'
-    g.fillText(card.name, 56, 92)
+    g.fillText(card.name, 48, 78)
     if (card.cost > 0) {
-      g.fillStyle = '#f59f00'; g.beginPath(); g.arc(424, 90, 40, 0, Math.PI * 2); g.fill()
-      g.strokeStyle = '#fff3bf'; g.lineWidth = 6; g.stroke()
-      g.fillStyle = '#2b1900'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
-      g.fillText(card.cost + '⚡', 424, 92)
+      g.fillStyle = '#f59f00'; g.beginPath(); g.arc(432, 76, 36, 0, Math.PI * 2); g.fill()
+      g.strokeStyle = '#fff3bf'; g.lineWidth = 5; g.stroke()
+      g.fillStyle = '#2b1900'; g.font = 'bold 30px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'
+      g.fillText(card.cost + '⚡', 432, 78)
     }
-    const rad = g.createRadialGradient(256, 304, 14, 256, 304, 152)
-    rad.addColorStop(0, card.color); rad.addColorStop(0.55, 'rgba(255,255,255,0.08)'); rad.addColorStop(1, 'rgba(0,0,0,0)')
-    g.globalAlpha = 0.54; g.fillStyle = rad; g.beginPath(); g.arc(256, 304, 152, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1
-    g.strokeStyle = card.color; g.globalAlpha = 0.45; g.lineWidth = 3
-    g.beginPath(); g.arc(256, 304, 118, 0, Math.PI * 2); g.stroke()
-    g.beginPath(); g.arc(256, 304, 98, 0, Math.PI * 2); g.stroke()
-    g.save(); g.translate(256, 304); g.rotate(Math.PI / 4); g.strokeRect(-72, -72, 144, 144); g.restore()
-    g.globalAlpha = 1
-    const well = g.createRadialGradient(256, 304, 48, 256, 304, 178)
-    well.addColorStop(0, 'rgba(0,0,0,0)'); well.addColorStop(0.75, 'rgba(0,0,0,0.34)'); well.addColorStop(1, 'rgba(0,0,0,0.68)')
-    g.fillStyle = well; g.fillRect(42, 142, 428, 312)
-    const n = card.slots, sw = 54, gap = 14, totalW = n * sw + (n - 1) * gap, sx = (512 - totalW) * 0.5
-    for (let i = 0; i < n; i++) {
-      g.fillStyle = 'rgba(0,0,0,0.42)'; g.fillRect(sx + i * (sw + gap), 472, sw, sw)
-      g.strokeStyle = 'rgba(255,255,255,0.22)'; g.lineWidth = 3; g.strokeRect(sx + i * (sw + gap), 472, sw, sw)
-    }
-    g.fillStyle = '#ffd8a8'; g.font = 'bold 40px sans-serif'; g.textAlign = 'center'
-    g.fillText(card.slots + '格 · ' + (card.cooldownMs / 1000).toFixed(1) + 's CD', 256, 580)
-    g.fillStyle = '#f1f5f9'; g.font = 'bold 38px sans-serif'; g.fillText(card.short, 256, 636)
-    g.fillStyle = card.color; g.beginPath(); g.moveTo(256, 666); g.lineTo(272, 682); g.lineTo(256, 698); g.lineTo(240, 682); g.closePath(); g.fill()
-    g.strokeStyle = '#fff'; g.lineWidth = 2; g.stroke()
-    return c
-  }
-  function drawCardBack() {
-    const c = document.createElement('canvas'); c.width = 512; c.height = 720
-    const g = c.getContext('2d')
-    g.fillStyle = '#1b1126'; g.fillRect(0, 0, 512, 720)
-    g.strokeStyle = '#ff922b'; g.lineWidth = 18; g.strokeRect(18, 18, 476, 684)
-    g.strokeStyle = 'rgba(255,146,43,0.42)'; g.lineWidth = 5; g.strokeRect(42, 42, 428, 636)
-    g.fillStyle = '#ff922b'; g.font = '144px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('🐲', 256, 360)
+    // 下方資訊帶
+    const botBar = g.createLinearGradient(0, 520, 0, 692)
+    botBar.addColorStop(0, 'rgba(18,14,28,0.35)'); botBar.addColorStop(1, 'rgba(14,10,24,0.92)')
+    g.fillStyle = botBar; g.fillRect(28, 522, 456, 170)
+    g.strokeStyle = card.color; g.lineWidth = 3; g.strokeRect(28, 522, 456, 170)
+    g.fillStyle = '#ffd8a8'; g.font = 'bold 38px sans-serif'; g.textAlign = 'center'
+    g.fillText(card.slots + '格 · ' + (card.cooldownMs / 1000).toFixed(1) + 's CD', 256, 588)
+    g.fillStyle = '#f8fafc'; g.font = 'bold 36px sans-serif'; g.fillText(card.short, 256, 646)
     return c
   }
 
+  function makePortalShader(THREE, accentHex) {
+    return new THREE.ShaderMaterial({
+      uniforms: {
+        uTilt: { value: new THREE.Vector2(0, 0) },
+        uTime: { value: 0 },
+        uAccent: { value: new THREE.Color(accentHex) },
+        uFocus: { value: 0 },
+        uDim: { value: 1 },
+      },
+      vertexShader: [
+        'varying vec2 vUv;',
+        'void main() {',
+        '  vUv = uv;',
+        '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+        '}',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec2 uTilt;',
+        'uniform float uTime;',
+        'uniform vec3 uAccent;',
+        'uniform float uFocus;',
+        'uniform float uDim;',
+        'varying vec2 vUv;',
+        'float runeRing(vec2 p, float r, float w) {',
+        '  return smoothstep(w, 0.0, abs(length(p) - r));',
+        '}',
+        'void main() {',
+        '  vec2 p = vUv - 0.5;',
+        '  p.y *= 1.38;',
+        '  vec3 col = mix(vec3(0.08, 0.07, 0.14), uAccent * 0.28 + vec3(0.10, 0.08, 0.18), 1.0 - clamp(length(p) * 1.4, 0.0, 1.0));',
+        '  // Layer 1 (deep recessed rune ring)',
+        '  vec2 p1 = p + uTilt * 0.18;',
+        '  float r1 = runeRing(p1, 0.42, 0.016) + runeRing(p1, 0.34, 0.010);',
+        '  col += uAccent * r1 * (0.45 + 0.2 * sin(uTime * 2.0));',
+        '  // Layer 2 (mid parallax diamond & crosshairs)',
+        '  vec2 p2 = p + uTilt * 0.10;',
+        '  float ang = uTime * 0.35;',
+        '  mat2 rot = mat2(cos(ang), -sin(ang), sin(ang), cos(ang));',
+        '  vec2 q2 = abs(rot * p2);',
+        '  float dia = smoothstep(0.014, 0.0, abs((q2.x + q2.y) - 0.30));',
+        '  col += mix(uAccent, vec3(1.0, 0.92, 0.72), 0.45) * dia * 0.65;',
+        '  // Layer 3 (deep volumetric glow core)',
+        '  vec2 p3 = p + uTilt * 0.24;',
+        '  float core = exp(-dot(p3, p3) * 14.0);',
+        '  col += uAccent * core * (0.85 + uFocus * 0.45);',
+        '  // Animated diagonal holographic foil sweep',
+        '  float sweep = sin((vUv.x + vUv.y * 0.65) * 9.0 - uTime * 1.8 + uTilt.x * 5.0);',
+        '  col += vec3(1.0, 0.95, 0.85) * smoothstep(0.86, 1.0, sweep) * (0.14 + uFocus * 0.18);',
+        '  // Inner shadow-box wall vignette',
+        '  float edgeX = smoothstep(0.0, 0.16, min(vUv.x, 1.0 - vUv.x));',
+        '  float edgeY = smoothstep(0.0, 0.14, min(vUv.y, 1.0 - vUv.y));',
+        '  float boxAo = 0.38 + 0.62 * edgeX * edgeY;',
+        '  col *= boxAo * uDim;',
+        '  // Crisp inner bevel rim highlight',
+        '  float rim = smoothstep(0.03, 0.0, min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y)));',
+        '  col += uAccent * rim * (0.35 + uFocus * 0.45);',
+        '  gl_FragColor = vec4(col, 1.0);',
+        '}',
+      ].join('\n'),
+    })
+  }
+
   async function buildThree() {
-    let THREE
-    try { THREE = await import('/api/arcade/assets/three.module.js') } catch { return null }
+    let THREE, GLTFLoader
+    try {
+      THREE = await import('/api/arcade/assets/three.module.js')
+      const mod = await import('/api/arcade/assets/jsm/loaders/GLTFLoader.js')
+      GLTFLoader = mod.GLTFLoader || mod.default
+    } catch { return null }
     let renderer
     try {
       renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' })
@@ -454,7 +521,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.outputColorSpace = THREE.SRGBColorSpace
     renderer.toneMapping = THREE.ACESFilmicToneMapping
-    renderer.toneMappingExposure = 1.2
+    renderer.toneMappingExposure = 1.24
     renderer.shadowMap.enabled = true
     renderer.shadowMap.type = THREE.PCFSoftShadowMap
     renderer.autoClear = false
@@ -462,34 +529,30 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
 
     stageEl.classList.add('boss-3d-on')
     const scene = new THREE.Scene()
-    scene.background = new THREE.Color(0x07050b)
-    scene.fog = new THREE.FogExp2(0x09060e, 0.032)
+    scene.background = new THREE.Color(0x141224)
+    scene.fog = new THREE.FogExp2(0x181528, 0.022)
 
-    const CAM_FOV = 64
+    const CAM_FOV = 62
     const cardScene = new THREE.Scene()
     const cardCamera = new THREE.PerspectiveCamera(CAM_FOV, 16 / 9, 0.1, 30)
-    cardScene.add(new THREE.HemisphereLight(0xfff4e0, 0x3b2c4c, 1.15))
-    const cardKey = new THREE.DirectionalLight(0xffe6c2, 1.45)
-    cardKey.position.set(-2, 4, 5); cardScene.add(cardKey)
-
-    const skyTex = new THREE.CanvasTexture(makeBossSkyCanvas()); skyTex.colorSpace = THREE.SRGBColorSpace
-    scene.add(new THREE.Mesh(
-      new THREE.SphereGeometry(58, 24, 16),
-      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false }),
-    ))
+    cardScene.add(new THREE.HemisphereLight(0xf6f8ff, 0x46345c, 1.35))
+    const cardKey = new THREE.DirectionalLight(0xffe8c6, 1.9)
+    cardKey.position.set(-2.5, 4.5, 6); cardScene.add(cardKey)
+    const cardRim = new THREE.DirectionalLight(0x8bb8ff, 1.1)
+    cardRim.position.set(3, -1, 4); cardScene.add(cardRim)
 
     if (THREE.PMREMGenerator) {
       try {
         const pmrem = new THREE.PMREMGenerator(renderer)
-        const envScene = new THREE.Scene(); envScene.background = new THREE.Color(0x1f182a)
+        const envScene = new THREE.Scene(); envScene.background = new THREE.Color(0x465278)
         const pGeo = new THREE.PlaneGeometry(14, 14)
         for (const p of [
-          { pos: [0, 8, 0], rot: [Math.PI / 2, 0, 0], col: 0x9aa4c2 },
-          { pos: [0, -8, 0], rot: [-Math.PI / 2, 0, 0], col: 0x1e1318 },
-          { pos: [-9, 1, 0], rot: [0, Math.PI / 2, 0], col: 0x5c688a },
-          { pos: [9, 1, 0], rot: [0, -Math.PI / 2, 0], col: 0x8f5232 },
-          { pos: [0, 2, 9], rot: [0, Math.PI, 0], col: 0x8a7d9e },
-          { pos: [0, 2, -9], rot: [0, 0, 0], col: 0xd96b27 },
+          { pos: [0, 8, 0], rot: [Math.PI / 2, 0, 0], col: 0xdae6ff },
+          { pos: [0, -8, 0], rot: [-Math.PI / 2, 0, 0], col: 0x3b2c44 },
+          { pos: [-9, 1, 0], rot: [0, Math.PI / 2, 0], col: 0xaac4ff },
+          { pos: [9, 1, 0], rot: [0, -Math.PI / 2, 0], col: 0xffb88c },
+          { pos: [0, 2, 9], rot: [0, Math.PI, 0], col: 0xe6e0ff },
+          { pos: [0, 2, -9], rot: [0, 0, 0], col: 0xff8a4c },
         ]) {
           const m = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color: p.col, side: THREE.DoubleSide }))
           m.position.set(p.pos[0], p.pos[1], p.pos[2]); m.rotation.set(p.rot[0], p.rot[1], p.rot[2]); envScene.add(m)
@@ -499,26 +562,41 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     }
 
     const camera = new THREE.PerspectiveCamera(CAM_FOV, 16 / 9, 0.1, 130)
-    camera.position.set(0, 1.95, 8.2); camera.lookAt(0, 4.15, -6.4); scene.add(camera)
+    camera.position.set(0, 2.05, 8.4); camera.lookAt(0, 3.85, -6.2); scene.add(camera)
 
-    scene.add(new THREE.HemisphereLight(0x7c7499, 0x160d18, 0.72))
-    const keyLight = new THREE.DirectionalLight(0xffcf96, 1.9)
-    keyLight.position.set(-4, 14, 10); keyLight.castShadow = true
+    // 三階色相立體打光（拒絕黑底吃黑模）
+    scene.add(new THREE.HemisphereLight(0xc8d8ff, 0x422a44, 1.15))
+    const keyLight = new THREE.DirectionalLight(0xffe0b8, 2.25)
+    keyLight.position.set(-5, 13, 10); keyLight.castShadow = true
     keyLight.shadow.mapSize.set(1024, 1024)
     keyLight.shadow.camera.left = -12; keyLight.shadow.camera.right = 12; keyLight.shadow.camera.top = 14; keyLight.shadow.camera.bottom = -12
     scene.add(keyLight)
-    const rimLight = new THREE.DirectionalLight(0xff6b2b, 2.3)
-    rimLight.position.set(0, 11, -15); scene.add(rimLight)
-    const bossGlowLight = new THREE.PointLight(0xff8c32, 3.8, 24, 1.35)
-    bossGlowLight.position.set(0, 4.4, -3.8); scene.add(bossGlowLight)
+    const rimLight = new THREE.DirectionalLight(0xff843d, 2.8)
+    rimLight.position.set(0, 11, -14); scene.add(rimLight)
+    const bossGlowLight = new THREE.PointLight(0xff7b2e, 4.4, 24, 1.3)
+    bossGlowLight.position.set(0, 3.8, -3.5); scene.add(bossGlowLight)
 
-    // 深淵遠景與飄升餘燼
+    // 反向視差深淵背景層（sky dome + volumetric mist + embers）
     const envGroup = new THREE.Group(); scene.add(envGroup)
-    const chasmGlow = new THREE.Mesh(
-      new THREE.PlaneGeometry(36, 14),
-      new THREE.MeshBasicMaterial({ color: 0x45140c, transparent: true, opacity: 0.45, depthWrite: false }),
-    )
-    chasmGlow.rotation.x = -Math.PI / 2; chasmGlow.position.set(0, -3.6, -10.5); envGroup.add(chasmGlow)
+    const skyTex = new THREE.CanvasTexture(makeBossSkyCanvas()); skyTex.colorSpace = THREE.SRGBColorSpace
+    envGroup.add(new THREE.Mesh(
+      new THREE.SphereGeometry(56, 28, 18),
+      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false }),
+    ))
+    const mistPlanes = []
+    const mistDefs = [
+      { z: -3.6, y: 1.5, w: 22, h: 6.5, rgb: '74,38,50', op: 0.48 },
+      { z: -5.2, y: 2.3, w: 26, h: 8.5, rgb: '42,36,68', op: 0.56 },
+      { z: -7.0, y: 3.1, w: 30, h: 10.5, rgb: '54,32,58', op: 0.42 },
+    ]
+    for (let i = 0; i < mistDefs.length; i++) {
+      const md = mistDefs[i]
+      const tex = new THREE.CanvasTexture(makeMistCanvas(md.rgb))
+      const mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: md.op, depthWrite: false })
+      const pl = new THREE.Mesh(new THREE.PlaneGeometry(md.w, md.h), mat)
+      pl.position.set(0, md.y, md.z); envGroup.add(pl)
+      mistPlanes.push({ mesh: pl, baseX: 0, phase: i * 2.1 })
+    }
     const EMBER_N = 96
     const eGeo = new THREE.BufferGeometry()
     const ePos = new Float32Array(EMBER_N * 3)
@@ -528,166 +606,134 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       ePos[i * 3 + 2] = -2 - ((i * 29) % 100 / 100) * 9
     }
     eGeo.setAttribute('position', new THREE.BufferAttribute(ePos, 3))
-    envGroup.add(new THREE.Points(eGeo, new THREE.PointsMaterial({ color: 0xff922b, size: 0.16, transparent: true, opacity: 0.85 })))
+    envGroup.add(new THREE.Points(eGeo, new THREE.PointsMaterial({ color: 0xffaa44, size: 0.17, transparent: true, opacity: 0.88 })))
 
     const stageRig = new THREE.Group(); stageRig.position.y = 0.45; scene.add(stageRig)
 
-    // ── Z 軸古老玄武岩石橋 ──
+    // ── Z 軸古老玄武岩石橋（含平滑法線貼圖與熔岩裂縫）──
     const cwCv = makeCausewayCanvases()
     const cwTex = new THREE.CanvasTexture(cwCv.base); cwTex.colorSpace = THREE.SRGBColorSpace; cwTex.anisotropy = maxAniso
     const cwEmisTex = new THREE.CanvasTexture(cwCv.emis); cwEmisTex.colorSpace = THREE.SRGBColorSpace
-    const magmaMat = new THREE.MeshStandardMaterial({ map: cwTex, emissive: 0xff6b2b, emissiveMap: cwEmisTex, emissiveIntensity: 0.9, roughness: 0.76, metalness: 0.14 })
+    const cwNormTex = new THREE.CanvasTexture(cwCv.norm); cwNormTex.minFilter = THREE.LinearMipmapLinearFilter; cwNormTex.magFilter = THREE.LinearFilter
+    const magmaMat = new THREE.MeshStandardMaterial({
+      map: cwTex, normalMap: cwNormTex, normalScale: new THREE.Vector2(0.85, 0.85),
+      emissive: 0xff702b, emissiveMap: cwEmisTex, emissiveIntensity: 0.95,
+      roughness: 0.62, metalness: 0.18,
+    })
     const causeway = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.1, 14.2), magmaMat)
     causeway.position.set(0, -0.2, 1.8); causeway.receiveShadow = true; stageRig.add(causeway)
 
-    const curbMat = new THREE.MeshStandardMaterial({ color: 0x322b3b, flatShading: true, roughness: 0.72, metalness: 0.22 })
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0x3b354a, roughness: 0.68, metalness: 0.24 })
     for (const sx of [-3.75, 3.75]) {
-      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.38, 14.3), curbMat)
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.38, 14.3), curbMat)
       curb.position.set(sx, 0.42, 1.8); curb.receiveShadow = true; stageRig.add(curb)
     }
 
-    const brazierEmberMat = new THREE.MeshBasicMaterial({ color: 0xff8c32 })
-    for (const pz of [2.9, -1.3, -4.6]) {
-      for (const sx of [-4.05, 4.05]) {
-        const pg = new THREE.Group()
-        const ph = pz < -3 ? 4.4 : (pz < 0 ? 3.5 : 2.8)
-        const plinthB = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.45, 0.95), curbMat)
-        plinthB.position.y = 0.22; pg.add(plinthB)
-        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, ph, 7), curbMat)
-        col.position.y = 0.45 + ph * 0.5; col.castShadow = true; pg.add(col)
-        const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.28, 0.32, 7), new THREE.MeshStandardMaterial({ color: 0x453528, roughness: 0.55, metalness: 0.45 }))
-        bowl.position.y = 0.45 + ph + 0.12; pg.add(bowl)
-        const flame = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), brazierEmberMat)
-        flame.position.y = 0.45 + ph + 0.38; pg.add(flame)
-        pg.position.set(sx, 0.35, pz); stageRig.add(pg)
-      }
+    // GLB 載入與正規化工具（防暗金屬吃光）
+    const loader = new GLTFLoader()
+    function normalizeGlb(root, targetHeight) {
+      root.updateMatrixWorld(true)
+      const box = new THREE.Box3().setFromObject(root)
+      const size = new THREE.Vector3(), center = new THREE.Vector3()
+      box.getSize(size); box.getCenter(center)
+      const scale = targetHeight / Math.max(0.001, size.y)
+      const wrap = new THREE.Group()
+      root.position.set(-center.x * scale, -box.min.y * scale, -center.z * scale)
+      root.scale.setScalar(scale)
+      root.traverse((obj) => {
+        if (!obj.isMesh) return
+        obj.castShadow = true; obj.receiveShadow = true
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+        for (const m of mats) {
+          if (!m) continue
+          if (typeof m.metalness === 'number') m.metalness = Math.min(m.metalness, 0.42)
+          if (typeof m.roughness === 'number') m.roughness = Math.max(m.roughness, 0.35)
+          m.needsUpdate = true
+        }
+      })
+      wrap.add(root)
+      return wrap
     }
+    function loadGlb(file) {
+      return new Promise((resolve) => {
+        loader.load('/api/arcade/assets/boss/' + file, (gltf) => {
+          assetsLoaded++
+          resolve(gltf.scene)
+        }, undefined, () => {
+          assetsLoaded++
+          resolve(null)
+        })
+      })
+    }
+
+    // 玄武岩柱（真實雕塑 GLB 退至兩側外緣並壓暗色調，完整露出霸王與雙手金環）
+    loadGlb('pillar_basalt.glb').then((sc) => {
+      if (!sc) return
+      sc.traverse((obj) => {
+        if (!obj.isMesh || !obj.material) return
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material]
+        for (const m of mats) {
+          if (m && m.color) m.color.multiplyScalar(0.42)
+        }
+      })
+      const proto = normalizeGlb(sc, 6.2)
+      for (const pz of [2.4, -2.0, -5.8]) {
+        for (const sx of [-6.4, 6.4]) {
+          const col = proto.clone(true)
+          col.position.set(sx, -0.35, pz)
+          col.rotation.y = (pz * 1.3 + sx * 0.7)
+          stageRig.add(col)
+          const flame = new THREE.Mesh(
+            new THREE.OctahedronGeometry(0.26, 0),
+            new THREE.MeshBasicMaterial({ color: 0xffaa44 }),
+          )
+          flame.position.set(sx > 0 ? sx - 1.6 : sx + 1.6, 5.9, pz); stageRig.add(flame)
+        }
+      }
+    })
 
     const shadowTex = new THREE.CanvasTexture(makeShadowCanvas())
     const shadowMat = new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false })
-    const shadowGeo = new THREE.PlaneGeometry(1.45, 1.45)
+    const shadowGeo = new THREE.PlaneGeometry(1.55, 1.55)
 
-    // 4 種職業微縮英雄棋子（背對鏡頭面向 -Z 迎戰霸王）
-    const V_COLORS = [0x4fc08d, 0x5aa9e6, 0xe6a13f, 0xc06fd4]
+    // 4 位真實雕塑 CC0 GLB 英雄
+    const HERO_FILES = ['hero_knight.glb', 'hero_mage.glb', 'hero_archer.glb', 'hero_paladin.glb']
     const V_SPOTS = [{ x: -1.15, z: 1.6 }, { x: 1.15, z: 1.6 }, { x: -2.25, z: 2.4 }, { x: 2.25, z: 2.4 }]
     const villagers = []
     for (let i = 0; i < 4; i++) {
       const g = new THREE.Group()
       const sh = new THREE.Mesh(shadowGeo, shadowMat); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.02; g.add(sh)
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.54, 0.16, 12), new THREE.MeshStandardMaterial({ color: 0x263142, flatShading: true, roughness: 0.42, metalness: 0.32 }))
-      base.position.y = 0.08; g.add(base)
-      const trim = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.04, 6, 16), new THREE.MeshStandardMaterial({ color: 0xe5b968, metalness: 0.55, roughness: 0.3 }))
-      trim.rotation.x = Math.PI / 2; trim.position.y = 0.15; g.add(trim)
-      const mat = new THREE.MeshStandardMaterial({ color: V_COLORS[i], flatShading: true, roughness: 0.48, metalness: 0.16 })
-      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 0.84, 7), mat); body.position.y = 0.56; body.castShadow = true; g.add(body)
-      const cape = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.72, 0.48), new THREE.MeshStandardMaterial({ color: V_COLORS[i], flatShading: true, roughness: 0.7 }))
-      cape.position.set(-0.3, 0.6, 0); cape.rotation.z = 0.26; g.add(cape)
-      for (const sd of [-1, 1]) {
-        const paul = new THREE.Mesh(new THREE.DodecahedronGeometry(0.15, 0), new THREE.MeshStandardMaterial({ color: 0xdde6f2, flatShading: true, metalness: 0.4, roughness: 0.32 }))
-        paul.position.set(0, 0.92, sd * 0.27); g.add(paul)
-        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.12, 0.12), mat); arm.position.set(0.35, 0.82, sd * 0.18); arm.rotation.z = -0.18; g.add(arm)
-      }
-      const head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.25, 0), new THREE.MeshStandardMaterial({ color: 0xf4cfb0, flatShading: true, roughness: 0.52 }))
-      head.position.y = 1.22; head.castShadow = true; g.add(head)
-      if (i === 0) {
-        const helm = new THREE.Mesh(new THREE.ConeGeometry(0.31, 0.32, 6), mat); helm.position.y = 1.48; g.add(helm)
-        const crest = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.18, 0.07), new THREE.MeshStandardMaterial({ color: 0xffe066, flatShading: true })); crest.position.set(-0.08, 1.68, 0); g.add(crest)
-      } else if (i === 1) {
-        const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.44, 0.06, 8), mat); brim.position.y = 1.38; g.add(brim)
-        const hat = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.68, 6), mat); hat.position.set(-0.06, 1.72, 0); hat.rotation.z = 0.18; g.add(hat)
-      } else if (i === 2) {
-        const hood = new THREE.Mesh(new THREE.DodecahedronGeometry(0.29, 0), mat); hood.position.set(-0.04, 1.38, 0); g.add(hood)
-        const feather = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.36, 0.08), new THREE.MeshStandardMaterial({ color: 0xffe066, flatShading: true })); feather.position.set(-0.18, 1.64, 0.18); feather.rotation.z = 0.4; g.add(feather)
-      } else {
-        const crown = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.06, 6, 8), new THREE.MeshStandardMaterial({ color: 0xffd166, metalness: 0.6, roughness: 0.25 })); crown.rotation.x = Math.PI / 2; crown.position.y = 1.44; g.add(crown)
-      }
       g.userData.home = V_SPOTS[i]
       g.position.set(V_SPOTS[i].x, 0.35, V_SPOTS[i].z)
-      g.rotation.y = Math.PI * 0.5 + (V_SPOTS[i].x > 0 ? 0.14 : -0.14)
+      g.rotation.y = Math.PI + (V_SPOTS[i].x > 0 ? 0.14 : -0.14)
       stageRig.add(g)
-      villagers.push({ group: g, cape, phase: i * 1.1 })
+      villagers.push({ group: g, phase: i * 1.1 })
+      loadGlb(HERO_FILES[i]).then((sc) => {
+        if (!sc) return
+        g.add(normalizeGlb(sc, 2.05))
+      })
     }
 
-    // 守護結界半透明光罩（展開結界時保護全隊）
+    // 守護結界半透明光罩
     const guardDomeMat = new THREE.MeshBasicMaterial({ color: 0x5aa9e6, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide })
-    const guardDome = new THREE.Mesh(new THREE.SphereGeometry(2.8, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52), guardDomeMat)
+    const guardDome = new THREE.Mesh(new THREE.SphereGeometry(2.8, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.52), guardDomeMat)
     guardDome.position.set(0, 0.35, 1.8); guardDome.visible = false; stageRig.add(guardDome)
 
-    // ── 霸王沃尼爾比例巨型熔岩骸骨上半身（極致壓迫前傾）──
+    // ── 真實雕塑 CC0 GLB 巨型霸王（僅見上半身自深淵探出）──
     const bossGroup = new THREE.Group()
-    bossGroup.position.set(0, -1.9, -6.4)
-    bossGroup.rotation.x = 0.14
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x2b2433, flatShading: true, roughness: 0.68, metalness: 0.26 })
-    const boneMat = new THREE.MeshStandardMaterial({ color: 0x473c4f, flatShading: true, roughness: 0.58, metalness: 0.22 })
-    const lavaMat = new THREE.MeshStandardMaterial({ color: 0xff702b, emissive: 0xff4500, emissiveIntensity: 1.3, flatShading: true, roughness: 0.25 })
-    const bangleMat = new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xf59f00, emissiveIntensity: 1.15, roughness: 0.22, metalness: 0.85 })
-    const crownGoldMat = new THREE.MeshStandardMaterial({ color: 0xf0c975, emissive: 0xb06d00, emissiveIntensity: 0.5, roughness: 0.24, metalness: 0.82 })
+    bossGroup.position.set(0, -5.2, -5.8)
+    bossGroup.rotation.x = 0.12
+    const bossModelSlot = new THREE.Group(); bossGroup.add(bossModelSlot)
+    loadGlb('boss_lich.glb').then((sc) => {
+      if (!sc) return
+      const m = normalizeGlb(sc, 14.5)
+      bossModelSlot.add(m)
+    })
 
-    const bTorso = new THREE.Mesh(new THREE.DodecahedronGeometry(4.4, 0), rockMat)
-    bTorso.position.set(0, 3.9, 0); bTorso.scale.set(1.58, 1.38, 0.95); bTorso.castShadow = true; bossGroup.add(bTorso)
-
-    for (const fy of [3.0, 3.75, 4.5, 5.25]) {
-      const rib = new THREE.Mesh(new THREE.BoxGeometry(5.2 - Math.abs(fy - 4.1) * 0.5, 0.34, 0.48), lavaMat)
-      rib.position.set(0, fy, 3.2); bossGroup.add(rib)
-    }
-    const core = new THREE.Mesh(new THREE.OctahedronGeometry(1.42, 0), lavaMat)
-    core.position.set(0, 4.25, 3.38); bossGroup.add(core)
-
-    for (const sx of [-4.5, 4.5]) {
-      const shoulder = new THREE.Mesh(new THREE.DodecahedronGeometry(2.1, 0), boneMat)
-      shoulder.position.set(sx, 6.2, 0.6); shoulder.castShadow = true; bossGroup.add(shoulder)
-    }
-
-    // 左前臂（雙金手環＋壓在斷橋邊緣）
-    const leftArm = new THREE.Group(); leftArm.position.set(-4.4, 5.2, 1.1)
-    const laMesh = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.75, 5.0), rockMat)
-    laMesh.position.set(0.95, -1.25, 2.2); laMesh.rotation.set(0.32, 0.25, 0); laMesh.castShadow = true; leftArm.add(laMesh)
-    const lFist = new THREE.Mesh(new THREE.DodecahedronGeometry(1.45, 0), boneMat)
-    lFist.position.set(1.75, -2.15, 4.15); leftArm.add(lFist)
-    for (const bz of [2.65, 3.28]) {
-      const bangle = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.19, 8, 18), bangleMat)
-      bangle.position.set(1.18, -1.48, bz); bangle.rotation.y = 0.25; leftArm.add(bangle)
-    }
-    bossGroup.add(leftArm)
-
-    // 右砸地巨臂（雙金手環＋高舉蓄力砸橋）
-    const smashArm = new THREE.Group(); smashArm.position.set(4.4, 5.3, 1.1)
-    const saMesh = new THREE.Mesh(new THREE.BoxGeometry(1.8, 1.8, 5.1), rockMat)
-    saMesh.position.set(-0.75, -1.15, 2.25); saMesh.rotation.set(0.28, -0.22, 0); saMesh.castShadow = true; smashArm.add(saMesh)
-    const fist = new THREE.Mesh(new THREE.DodecahedronGeometry(1.58, 0), boneMat)
-    fist.position.set(-1.45, -2.05, 4.35); fist.castShadow = true; smashArm.add(fist)
-    const fistGlow = new THREE.Mesh(new THREE.OctahedronGeometry(0.72, 0), lavaMat)
-    fistGlow.position.set(-1.45, -2.05, 4.95); smashArm.add(fistGlow)
-    for (const bz of [2.65, 3.35]) {
-      const bangle = new THREE.Mesh(new THREE.TorusGeometry(1.26, 0.2, 8, 18), bangleMat)
-      bangle.position.set(-0.98, -1.35, bz); bangle.rotation.y = -0.22; smashArm.add(bangle)
-    }
-    bossGroup.add(smashArm)
-
-    // 巨型骸骨石首＋發光裂顎＋霸王尖刺金冠
-    const bHead = new THREE.Mesh(new THREE.BoxGeometry(2.9, 2.35, 2.45), boneMat)
-    bHead.position.set(0, 7.9, 1.6); bHead.castShadow = true; bossGroup.add(bHead)
-    const jaw = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.34, 0.48), lavaMat)
-    jaw.position.set(0, 6.9, 2.75); bossGroup.add(jaw)
-    for (const ex of [-0.72, 0.72]) {
-      const eye = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.3, 0.28), new THREE.MeshBasicMaterial({ color: 0xffe066 }))
-      eye.position.set(ex, 8.15, 2.82); bossGroup.add(eye)
-    }
-    const crownBand = new THREE.Mesh(new THREE.TorusGeometry(1.52, 0.18, 6, 16), crownGoldMat)
-    crownBand.rotation.x = Math.PI / 2; crownBand.position.set(0, 9.15, 1.6); bossGroup.add(crownBand)
-    for (let si = 0; si < 5; si++) {
-      const a = (si - 2) * 0.52
-      const spH = si === 2 ? 1.55 : (si === 1 || si === 3 ? 1.2 : 0.9)
-      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.28, spH, 4), si === 2 ? crownGoldMat : rockMat)
-      spike.position.set(Math.sin(a) * 1.42, 9.15 + spH * 0.5, 1.6 + Math.cos(a) * 1.32)
-      spike.rotation.z = -a * 0.22; spike.rotation.x = 0.12
-      bossGroup.add(spike)
-    }
-
-    const shieldRing = new THREE.Group(); shieldRing.position.set(0, 4.7, 1.4)
+    const shieldRing = new THREE.Group(); shieldRing.position.set(0, 7.6, 0.8)
     for (let i = 0; i < 6; i++) {
-      const plate = new THREE.Mesh(new THREE.OctahedronGeometry(0.95, 0), new THREE.MeshBasicMaterial({ color: 0x7fd4ff, transparent: true, opacity: 0.62 }))
-      const a = (i / 6) * Math.PI * 2; plate.position.set(Math.cos(a) * 5.8, Math.sin(a) * 0.7, Math.sin(a) * 5.8)
+      const plate = new THREE.Mesh(new THREE.OctahedronGeometry(0.85, 0), new THREE.MeshBasicMaterial({ color: 0x7fd4ff, transparent: true, opacity: 0.62 }))
+      const a = (i / 6) * Math.PI * 2; plate.position.set(Math.cos(a) * 5.2, Math.sin(a) * 0.65, Math.sin(a) * 5.2)
       shieldRing.add(plate)
     }
     shieldRing.visible = false; bossGroup.add(shieldRing)
@@ -726,94 +772,65 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       if (color) pMat.color.set(color); pGeo.attributes.position.needsUpdate = true
     }
 
-    // ── 獨立 cardScene 4 層偽 3D 景深盒閃卡手牌（零地面穿模）──
+    // ── 獨立 cardScene：真・GLSL 內部視差景深盒卡牌＋實體 3D CC0 GLB 聖物 ──
     const cardHand = new THREE.Group(); cardScene.add(cardHand)
-    const backTex = new THREE.CanvasTexture(drawCardBack()); backTex.colorSpace = THREE.SRGBColorSpace; backTex.anisotropy = maxAniso
     const cardGeo = new THREE.BoxGeometry(1.16, 1.6, 0.08)
-    const cardSideMat = new THREE.MeshStandardMaterial({ color: 0xe6a65c, roughness: 0.28, metalness: 0.55 })
-    const brassMat = new THREE.MeshStandardMaterial({ color: 0xf0c975, roughness: 0.24, metalness: 0.68 })
-    const CardMat = THREE.MeshPhysicalMaterial || THREE.MeshStandardMaterial
-    const cardBackMat = new CardMat({ map: backTex, roughness: 0.34, metalness: 0.3, clearcoat: 0.65, clearcoatRoughness: 0.22 })
-
-    function buildCardEmblem3D(cardId) {
-      const eg = new THREE.Group()
-      if (cardId === 'steady') {
-        const ropeLoop = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.06, 8, 22), new THREE.MeshStandardMaterial({ color: 0xe5b869, roughness: 0.45, metalness: 0.25 }))
-        ropeLoop.rotation.x = 0.28; eg.add(ropeLoop)
-        for (const sx of [-0.22, 0.22]) {
-          const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), new THREE.MeshStandardMaterial({ color: 0x4fc08d, emissive: 0x2b8a3e, emissiveIntensity: 0.65, flatShading: true, roughness: 0.2, metalness: 0.3 }))
-          gem.position.set(sx, 0, 0.06); eg.add(gem)
-        }
-      } else if (cardId === 'power') {
-        const burstMat = new THREE.MeshStandardMaterial({ color: 0xff6b57, emissive: 0xd9480f, emissiveIntensity: 0.85, flatShading: true, roughness: 0.22, metalness: 0.3 })
-        for (let k = 0; k < 4; k++) {
-          const spike = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), burstMat)
-          spike.scale.set(0.32, 1.35, 0.32); spike.rotation.z = (k / 4) * Math.PI; eg.add(spike)
-        }
-        const core2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), new THREE.MeshStandardMaterial({ color: 0xffe066, emissive: 0xffa94d, emissiveIntensity: 1.15, flatShading: true }))
-        core2.position.z = 0.07; eg.add(core2)
-      } else if (cardId === 'smash') {
-        const hammer = new THREE.Group()
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.042, 0.56, 7), new THREE.MeshStandardMaterial({ color: 0x6e472b, flatShading: true, roughness: 0.65 }))
-        shaft.position.y = -0.06; hammer.add(shaft)
-        const head = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.2, 0.22), new THREE.MeshStandardMaterial({ color: 0xc8d4e3, flatShading: true, roughness: 0.25, metalness: 0.72 }))
-        head.position.y = 0.19; hammer.add(head)
-        const band = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.07, 0.25), new THREE.MeshStandardMaterial({ color: 0xffd166, emissive: 0xf59f00, emissiveIntensity: 0.7, roughness: 0.25, metalness: 0.55 }))
-        band.position.y = 0.19; hammer.add(band)
-        hammer.rotation.z = -0.52; hammer.rotation.x = 0.25; eg.add(hammer)
-      } else if (cardId === 'guard') {
-        const shieldMat = new THREE.MeshStandardMaterial({ color: 0x5aa9e6, emissive: 0x1971c2, emissiveIntensity: 0.55, flatShading: true, roughness: 0.24, metalness: 0.45 })
-        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.04, 0.48, 6), shieldMat)
-        body.scale.set(1.05, 1.0, 0.42); body.position.y = -0.02; eg.add(body)
-        const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), brassMat)
-        crest.position.set(0, 0.04, 0.09); eg.add(crest)
-        const halo = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.022, 6, 20), new THREE.MeshBasicMaterial({ color: 0x7fd4ff, transparent: true, opacity: 0.72 }))
-        halo.position.z = 0.02; eg.add(halo)
-      } else {
-        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.08, 0.18, 6), brassMat)
-        cup.position.y = -0.16; eg.add(cup)
-        const f1 = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.38, 6), new THREE.MeshStandardMaterial({ color: 0xff6b2b, emissive: 0xd9480f, emissiveIntensity: 0.9, flatShading: true }))
-        f1.position.y = 0.08; eg.add(f1)
-        const f2 = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), new THREE.MeshStandardMaterial({ color: 0xffe066, emissive: 0xff922b, emissiveIntensity: 1.25, flatShading: true }))
-        f2.position.set(0, 0.04, 0.06); eg.add(f2)
-      }
-      return eg
-    }
-
+    const cardSideMat = new THREE.MeshStandardMaterial({ color: 0xdca058, roughness: 0.32, metalness: 0.38 })
+    const brassMat = new THREE.MeshStandardMaterial({ color: 0xf0c975, roughness: 0.28, metalness: 0.42 })
     const cardMeshes = [], cardHitMeshes = []
     const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-    const sheenGeo = new THREE.PlaneGeometry(0.36, 1.5)
+
     for (let i = 0; i < CARDS.length; i++) {
       const card = CARDS[i], group = new THREE.Group()
       const hitMesh = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 1.62), hitMat)
-      hitMesh.position.z = 0.12; hitMesh.userData.cardId = card.id; group.add(hitMesh); cardHitMeshes.push(hitMesh)
-      const fTex = new THREE.CanvasTexture(drawCardFront(card)); fTex.colorSpace = THREE.SRGBColorSpace; fTex.anisotropy = maxAniso
-      const frontMat = new CardMat({ map: fTex, roughness: 0.28, metalness: 0.22, clearcoat: 0.78, clearcoatRoughness: 0.18 })
-      const plate = new THREE.Mesh(new THREE.BoxGeometry(1.12, 1.56, 0.06), [cardSideMat, cardSideMat, cardSideMat, cardSideMat, frontMat, cardBackMat])
-      plate.position.z = -0.055; group.add(plate)
-      const railMat = new THREE.MeshStandardMaterial({ color: card.color, roughness: 0.26, metalness: 0.52 })
-      const railTop = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.075, 0.11), railMat); railTop.position.set(0, 0.78, 0.0); group.add(railTop)
-      const railBot = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.075, 0.11), railMat); railBot.position.set(0, -0.78, 0.0); group.add(railBot)
-      const railL = new THREE.Mesh(new THREE.BoxGeometry(0.075, 1.63, 0.11), railMat); railL.position.set(-0.565, 0, 0.0); group.add(railL)
-      const railR = new THREE.Mesh(new THREE.BoxGeometry(0.075, 1.63, 0.11), railMat); railR.position.set(0.565, 0, 0.0); group.add(railR)
+      hitMesh.position.z = 0.16; hitMesh.userData.cardId = card.id; group.add(hitMesh); cardHitMeshes.push(hitMesh)
+
+      // 內層：GLSL 光線投影視差深淵窗
+      const portalMat = makePortalShader(THREE, card.color)
+      const portal = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 1.48), portalMat)
+      portal.position.z = -0.055; group.add(portal)
+
+      // 實體 3D 倒角金屬外框（加厚景深盒 depth = 0.14）
+      const railMat = new THREE.MeshStandardMaterial({ color: card.color, roughness: 0.28, metalness: 0.38 })
+      const railTop = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.14), railMat); railTop.position.set(0, 0.78, 0.0); group.add(railTop)
+      const railBot = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.14), railMat); railBot.position.set(0, -0.78, 0.0); group.add(railBot)
+      const railL = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.64, 0.14), railMat); railL.position.set(-0.56, 0, 0.0); group.add(railL)
+      const railR = new THREE.Mesh(new THREE.BoxGeometry(0.08, 1.64, 0.14), railMat); railR.position.set(0.56, 0, 0.0); group.add(railR)
       for (const sx of [-0.56, 0.56]) for (const sy of [-0.77, 0.77]) {
-        const stud = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), brassMat)
-        stud.position.set(sx, sy, 0.065); group.add(stud)
+        const stud = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), brassMat)
+        stud.position.set(sx, sy, 0.075); group.add(stud)
       }
-      const rimMesh = new THREE.Mesh(new THREE.BoxGeometry(1.28, 1.72, 0.045), new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0 }))
-      rimMesh.position.z = -0.09; group.add(rimMesh)
-      const sheenMat = new THREE.MeshBasicMaterial({ color: 0xfff3bf, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false })
-      const sheen = new THREE.Mesh(sheenGeo, sheenMat); sheen.position.set(0, 0, -0.01); sheen.rotation.z = -0.25; group.add(sheen)
-      const emblem = buildCardEmblem3D(card.id); emblem.position.set(0, 0.14, 0.095); group.add(emblem)
-      const slotGems = [], gemGeo = new THREE.OctahedronGeometry(0.068, 0)
-      const gapX = 0.19, startX = -((card.slots - 1) * gapX) * 0.5
+
+      // 透明文字銘牌覆蓋層
+      const ovTex = new THREE.CanvasTexture(drawCardOverlay(card)); ovTex.colorSpace = THREE.SRGBColorSpace; ovTex.anisotropy = maxAniso
+      const ovMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.06, 1.48),
+        new THREE.MeshBasicMaterial({ map: ovTex, transparent: true, depthWrite: false }),
+      )
+      ovMesh.position.z = 0.05; group.add(ovMesh)
+
+      // 選中發光外框
+      const rimMesh = new THREE.Mesh(new THREE.BoxGeometry(1.3, 1.74, 0.045), new THREE.MeshBasicMaterial({ color: 0xffd166, transparent: true, opacity: 0 }))
+      rimMesh.position.z = -0.10; group.add(rimMesh)
+
+      // 實體 3D 武器／聖物 GLB（浮出景深盒框外）
+      const relicSlot = new THREE.Group(); relicSlot.position.set(0, -0.18, 0.11); group.add(relicSlot)
+      loadGlb(card.glb).then((sc) => {
+        if (!sc) return
+        const r = normalizeGlb(sc, 0.62)
+        relicSlot.add(r)
+      })
+
+      // 即時 3D 專注晶石
+      const slotGems = [], gemGeo = new THREE.OctahedronGeometry(0.066, 0)
+      const gapX = 0.18, startX = -((card.slots - 1) * gapX) * 0.5
       for (let gIdx = 0; gIdx < card.slots; gIdx++) {
-        const gm = new THREE.MeshStandardMaterial({ color: card.color, emissive: card.color, emissiveIntensity: 0.25, flatShading: true, roughness: 0.2, metalness: 0.35 })
-        const gem = new THREE.Mesh(gemGeo, gm); gem.position.set(startX + gIdx * gapX, -0.34, 0.055); group.add(gem)
+        const gm = new THREE.MeshStandardMaterial({ color: card.color, emissive: card.color, emissiveIntensity: 0.3, flatShading: true, roughness: 0.22, metalness: 0.32 })
+        const gem = new THREE.Mesh(gemGeo, gm); gem.position.set(startX + gIdx * gapX, -0.34, 0.09); group.add(gem)
         slotGems.push({ mesh: gem, mat: gm })
       }
       cardHand.add(group)
-      cardMeshes.push({ mesh: group, rim: rimMesh, frontMat, emblem, slotGems, sheen, sheenMat, railMat, card, idx: i })
+      cardMeshes.push({ mesh: group, rim: rimMesh, portalMat, relicSlot, slotGems, card, idx: i })
     }
 
     let hoveredCardId = null, handScale = 1
@@ -827,7 +844,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     }
     let handLayout = layoutHandTargets()
 
-    const flyingCard = new THREE.Mesh(cardGeo, [cardSideMat, cardSideMat, cardSideMat, cardSideMat, cardBackMat, cardBackMat])
+    const flyingCard = new THREE.Mesh(cardGeo, [cardSideMat, cardSideMat, cardSideMat, cardSideMat, brassMat, brassMat])
     flyingCard.visible = false; stageRig.add(flyingCard)
 
     const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(99, 99)
@@ -871,17 +888,18 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
         if (ePos[i * 3 + 1] > 11.2) ePos[i * 3 + 1] = 0.2
       }
       eGeo.attributes.position.needsUpdate = true
+      for (const mp of mistPlanes) {
+        mp.mesh.position.x = Math.sin(t * 0.25 + mp.phase) * 1.4
+      }
       const isRaged = !!(S && S.boss.raged)
-      magmaMat.emissiveIntensity = (isRaged ? 1.35 : 0.78) + Math.sin(t * 2.4) * 0.22
+      magmaMat.emissiveIntensity = (isRaged ? 1.45 : 0.88) + Math.sin(t * 2.4) * 0.22
 
-      // Boss ATB 蓄力進度條（60fps 平滑推進）
       let charge = 0
       if (S && S.status === 'playing' && S.boss.attackDurationMs > 0) {
         charge = clamp((sNow - S.boss.attackStartedAt) / S.boss.attackDurationMs, 0, 1)
       }
       if (chargeEl) chargeEl.style.width = (charge * 100).toFixed(1) + '%'
 
-      // 玩家出招動畫（1.15s 快速節奏）
       if (resolving && resolveAct) {
         const el = (now - resolveStart) / 1000
         if (el < 0.3) {
@@ -937,20 +955,15 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       for (let i = 0; i < villagers.length; i++) {
         const v = villagers[i]; v.group.visible = i < seatCount; const h = v.group.userData.home
         v.group.position.set(h.x, 0.35 + Math.sin(t * 2.8 + v.phase) * 0.04, h.z - villageLunge * 0.55)
-        v.group.rotation.z = 0.08 - villageLunge * 0.18
-        v.cape.rotation.z = 0.28 + Math.sin(t * 5 + v.phase) * 0.08 + villageLunge * 0.22
       }
       const guardActive = !!(S && S.partyGuardUntil && S.partyGuardUntil > sNow)
       guardDome.visible = guardActive || guardFlash > 0.04
       guardDomeMat.opacity = guardActive ? (0.24 + Math.sin(t * 6) * 0.06 + guardFlash * 0.45) : guardFlash * 0.5
 
-      bossGroup.position.set(0, -1.9 + Math.sin(t * 1.7) * 0.18, -6.4 + bossLunge * 1.15)
-      core.rotation.y = t * 1.6
+      bossGroup.position.set(0, -5.2 + Math.sin(t * 1.55) * 0.22, -5.8 + bossLunge * 1.15)
+      bossGroup.rotation.x = 0.12 + charge * 0.08 + bossLunge * 0.14
+      bossGlowLight.intensity = (isRaged ? 5.2 : 4.2) + charge * 1.8 + Math.sin(t * 2.4) * 0.45
       const intent = S ? S.boss.nextIntent : 'strike'
-      smashArm.rotation.x = (intent === 'slam' ? -0.15 - charge * 0.85 : -0.05) + bossLunge * 1.05
-      leftArm.rotation.x = (intent === 'strike' || intent === 'rage' ? -0.08 - charge * 0.65 : -0.04) + bossLunge * 0.8
-      lavaMat.emissiveIntensity = isRaged ? 1.85 + Math.sin(t * 8) * 0.5 : 1.15 + charge * 0.45 + Math.sin(t * 3) * 0.2
-      bossGlowLight.intensity = (isRaged ? 4.8 : 3.6) + charge * 1.6 + Math.sin(t * 2.4) * 0.4
       shieldRing.visible = !!(S && (S.boss.shieldActive || intent === 'shield'))
       shieldRing.rotation.y = t * 0.9
       shockRing.scale.setScalar(1 + (1 - slamWave) * 5.2); shockRing.material.opacity = slamWave * 0.78
@@ -964,15 +977,17 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
       }
       pGeo.attributes.position.needsUpdate = true
 
+      // 強化 pseudo-3d-camera-craft 錨點軌道呼吸與雙向反向視差
       stepSpring(spYaw, dt); stepSpring(spPitch, dt); stepSpring(spRoll, dt); stepSpring(spDolly, dt)
-      const oYaw = reduced ? 0 : Math.sin(t * 0.78) * 0.028 + ptrX * 0.04 + spYaw.pos
-      const oPitch = reduced ? 0 : Math.cos(t * 0.62) * 0.014 - ptrY * 0.018 + spPitch.pos
-      const oRoll = reduced ? 0 : Math.sin(t * 0.49 + 0.7) * 0.007 + spRoll.pos
+      const oYaw = reduced ? 0 : Math.sin(t * 0.78) * 0.04 + Math.sin(t * 0.34) * 0.02 + ptrX * 0.085 + spYaw.pos
+      const oPitch = reduced ? 0 : Math.cos(t * 0.62) * 0.02 - ptrY * 0.048 + spPitch.pos
+      const oRoll = reduced ? 0 : Math.sin(t * 0.49 + 0.7) * 0.009 + spRoll.pos
       stageRig.rotation.set(oPitch, oYaw, oRoll)
-      envGroup.position.set(-oYaw * 2.0, oPitch * 1.1, 0)
-      camera.position.z += ((8.2 - spDolly.pos * 0.45) - camera.position.z) * Math.min(1, dt * 7)
-      camera.lookAt(0, 4.15, -6.4)
+      envGroup.position.set(-oYaw * 4.0, oPitch * 2.0, 0)
+      camera.position.z += ((8.4 - spDolly.pos * 0.45) - camera.position.z) * Math.min(1, dt * 7)
+      camera.lookAt(0, 3.85, -6.2)
 
+      // 緊湊疊扇＋單卡浮起放大＋GLSL 內部視差更新
       const mid = (cardMeshes.length - 1) * 0.5, me = getMe(), onCd = myCdLeftMs() > 0
       const activeFocusId = hoveredCardId || selectedCard
       for (const cm of cardMeshes) {
@@ -981,22 +996,32 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
         const isFocusCard = !onCd && activeFocusId === cm.card.id
         const afford = !S || S.status !== 'playing' || !me || me.focus >= cm.card.cost
         const tx = offset * handLayout.spread
-        const ty = onCd ? -0.65 : (isFocusCard ? 0.78 : -0.18 - Math.abs(offset) * 0.08)
+        const ty = onCd ? -0.68 : (isFocusCard ? 0.78 : -0.18 - Math.abs(offset) * 0.08)
         const tz = (isFocusCard ? 1.15 : cm.idx * 0.045) - Math.abs(offset) * 0.04
         const k = Math.min(1, dt * 11)
         cm.mesh.position.x += (tx - cm.mesh.position.x) * k
         cm.mesh.position.y += (ty - cm.mesh.position.y) * k
         cm.mesh.position.z += (tz - cm.mesh.position.z) * k
-        const ts = isFocusCard ? 1.18 : 0.92
+        const ts = isFocusCard ? 1.2 : 0.92
         cm.mesh.scale.setScalar(cm.mesh.scale.x + (ts - cm.mesh.scale.x) * k)
-        cm.mesh.rotation.x += ((isHov ? -ptrY * 0.26 - 0.1 : -0.14) - cm.mesh.rotation.x) * k
-        cm.mesh.rotation.y += ((isHov ? ptrX * 0.32 : -offset * 0.05) - cm.mesh.rotation.y) * k
+        cm.mesh.rotation.x += ((isHov ? -ptrY * 0.28 - 0.1 : -0.12) - cm.mesh.rotation.x) * k
+        cm.mesh.rotation.y += ((isHov ? ptrX * 0.36 : -offset * 0.06) - cm.mesh.rotation.y) * k
         cm.mesh.rotation.z += ((isFocusCard ? 0 : -offset * 0.095) - cm.mesh.rotation.z) * k
-        cm.emblem.position.x = isHov ? ptrX * 0.055 : 0
-        cm.emblem.position.y = 0.14 + Math.sin(t * 2.6 + cm.idx) * 0.032 + (isHov ? ptrY * 0.04 : 0)
-        cm.emblem.rotation.y = Math.sin(t * 1.4 + cm.idx * 1.2) * 0.35 + (isHov ? ptrX * 0.45 : 0)
-        cm.sheen.position.x = (isHov ? ptrX : Math.sin(t * 0.9 + cm.idx) * 0.4) * 0.36
-        cm.sheenMat.opacity = isFocusCard ? 0.2 : 0.04
+
+        // GLSL 內部視差深淵窗
+        cm.portalMat.uniforms.uTilt.value.set(
+          (isHov ? ptrX : Math.sin(t * 0.8 + cm.idx) * 0.35),
+          (isHov ? ptrY : Math.cos(t * 0.65 + cm.idx) * 0.25),
+        )
+        cm.portalMat.uniforms.uTime.value = t
+        cm.portalMat.uniforms.uFocus.value = isFocusCard ? 1.0 : 0.0
+        cm.portalMat.uniforms.uDim.value = afford ? (onCd ? 0.65 : 1.0) : 0.45
+
+        // 浮出框外的真實雕塑 3D 聖物逆視差旋轉
+        cm.relicSlot.position.x = isHov ? ptrX * 0.08 : 0
+        cm.relicSlot.position.y = -0.18 + Math.sin(t * 2.4 + cm.idx) * 0.03 + (isHov ? ptrY * 0.06 : 0)
+        cm.relicSlot.rotation.y = Math.sin(t * 1.2 + cm.idx) * 0.55 + (isHov ? ptrX * 0.75 : 0)
+
         const rndCnt = cm.card.slots - (isSel ? focusAlloc : 0)
         for (let gIdx = 0; gIdx < cm.slotGems.length; gIdx++) {
           const sg = cm.slotGems[gIdx], isFocus = isSel && gIdx >= rndCnt
@@ -1008,8 +1033,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
             sg.mesh.scale.setScalar(1.0); sg.mesh.rotation.y = t * 1.2 + gIdx
           }
         }
-        cm.rim.material.opacity = isFocusCard ? 0.78 + Math.sin(t * 6) * 0.18 : 0
-        cm.frontMat.color.setHex(afford ? (onCd ? 0x9ca3af : 0xffffff) : 0x6b7280)
+        cm.rim.material.opacity = isFocusCard ? 0.8 + Math.sin(t * 6) * 0.16 : 0
       }
 
       if (S && S.status === 'playing') renderActionBar()
@@ -1053,8 +1077,8 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
     function frame() {
       rafId = requestAnimationFrame(frame)
       const w = stageEl.clientWidth || 640, h = stageEl.clientHeight || 460
-      ctx.fillStyle = '#07050b'; ctx.fillRect(0, 0, w, h)
-      ctx.fillStyle = '#221e28'; ctx.beginPath()
+      ctx.fillStyle = '#141224'; ctx.fillRect(0, 0, w, h)
+      ctx.fillStyle = '#332d3d'; ctx.beginPath()
       ctx.moveTo(w * 0.36, h * 0.5); ctx.lineTo(w * 0.64, h * 0.5); ctx.lineTo(w * 0.88, h); ctx.lineTo(w * 0.12, h)
       ctx.closePath(); ctx.fill()
       if (S && S.status === 'playing') renderActionBar()
@@ -1111,7 +1135,7 @@ export const BOSS_CLIENT_JS = String.raw`(async () => {
   if (api.onSfxChange) api.onSfxChange((on) => { if (!on) muted = true })
 
   window.__BOSS_ON_STATE__ = (s) => applyState(s)
-  window.__BOSS_DEBUG__ = () => ({ S, myUid, selectedCard, focusAlloc, cdLeftMs: myCdLeftMs(), resolving, cardCount: CARDS.length })
+  window.__BOSS_DEBUG__ = () => ({ S, myUid, selectedCard, focusAlloc, cdLeftMs: myCdLeftMs(), resolving, cardCount: CARDS.length, assetsLoaded, assetsTotal })
   if (api.onWsMessage) api.onWsMessage((msg) => {
     if (msg && msg.type === 'tugboss' && msg.tugBoss) {
       if (msg.serverNow) serverOffsetMs = msg.serverNow - Date.now()

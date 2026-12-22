@@ -3241,12 +3241,12 @@ function ensureBossScript() {
   const sc = document.createElement('script')
   sc.src = '/api/arcade/assets/boss.js?v=__BOSS_VER__'
   sc.onload = () => {
-    veilSet('boss-loading', 92, '繩索架好，節拍器啟動…', '92% · 準備討伐')
+    veilSet('boss-loading', 92, '霸王正從深淵現身…', '92% · 準備討伐')
     requestAnimationFrame(() => requestAnimationFrame(() => veilDone('boss-loading', '討伐場已就緒！')))
   }
   sc.onerror = () => {
     bossScriptLoaded = false
-    veilError('boss-loading', '討伐場的繩索斷了', '請重新整理或切換分頁重試')
+    veilError('boss-loading', '討伐場開啟失敗', '請重新整理或切換分頁重試')
   }
   document.body.appendChild(sc)
 }
@@ -4147,6 +4147,22 @@ const AQUARIUM_ASSET_FILES = new Map<string, { file: string; contentType: string
 		{ file: 'inverts/blue_linckia_starfish.bin', contentType: 'model/gltf-binary' },
 	],
 ])
+const bossStaticAssetCache = new Map<string, { asset: StaticAsset; contentType: string }>()
+function getBossStaticAsset(name: string): { asset: StaticAsset; contentType: string } | null {
+	if (!/^[a-z0-9_]+\.(glb|png)$/.test(name)) return null
+	const cached = bossStaticAssetCache.get(name)
+	if (cached) return cached
+	try {
+		const buf = readFileSync(new URL(`../../assets/boss/${name}`, import.meta.url))
+		const contentType = name.endsWith('.glb') ? 'model/gltf-binary' : 'image/png'
+		const entry = { asset: createStaticAsset(buf), contentType }
+		bossStaticAssetCache.set(name, entry)
+		return entry
+	} catch {
+		return null
+	}
+}
+
 const aquariumStaticAssetCache = new Map<string, { asset: StaticAsset; contentType: string }>()
 function getAquariumStaticAsset(
 	assetId: string,
@@ -4652,6 +4668,22 @@ export async function handleArcadeRequest(
 				: 'application/javascript; charset=utf-8',
 			cacheControl: staticAssetCacheControl(u),
 			compress: true,
+		})
+		return true
+	}
+
+	const bossAssetMatch = u.pathname.match(/^\/api\/arcade\/assets\/boss\/([a-z0-9_]+\.(?:glb|png))$/)
+	if (isGetOrHead && bossAssetMatch) {
+		const entry = getBossStaticAsset(bossAssetMatch[1])
+		if (!entry) {
+			res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+			res.end('boss asset not found')
+			return true
+		}
+		sendStaticAsset(req, res, entry.asset, {
+			contentType: entry.contentType,
+			cacheControl: 'public, max-age=86400',
+			compress: false,
 		})
 		return true
 	}
