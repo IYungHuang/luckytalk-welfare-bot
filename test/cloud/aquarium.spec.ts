@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest'
 import { renderArcadeHtml } from '../../src/cli/h5-arcade.js'
 import { AQUARIUM_CLIENT_JS } from '../../src/cli/h5-aquarium-client.js'
 import { AQUARIUM_HALL_JS } from '../../src/cli/h5-aquarium-hall.js'
+import { AQUARIUM_JELLY_JS } from '../../src/cli/h5-aquarium-jelly.js'
 import { AQUARIUM_SHADERS_JS } from '../../src/cli/h5-aquarium-shaders.js'
+import { ISLAND_SCULPT_JS } from '../../src/cli/h5-island-sculpt.js'
 import {
 	applyAquariumAction,
 	AquariumStore,
@@ -175,7 +177,12 @@ describe('aquarium client bundle', () => {
 	})
 
 	it('keeps String.raw modules free of interpolation, parses cleanly, and exposes HDR/sync symbols without manual light toggle', () => {
-		for (const bundle of [AQUARIUM_SHADERS_JS, AQUARIUM_HALL_JS, AQUARIUM_CLIENT_JS]) {
+		for (const bundle of [
+			AQUARIUM_SHADERS_JS,
+			AQUARIUM_JELLY_JS,
+			AQUARIUM_HALL_JS,
+			AQUARIUM_CLIENT_JS,
+		]) {
 			expect(bundle).not.toContain('${')
 			expect(bundle).not.toContain('`')
 		}
@@ -380,10 +387,103 @@ describe('aquarium client bundle', () => {
 		expect(bcInstances[bcInstances.length - 1]!.closed).toBe(true)
 	})
 
+	it('long-tentacle jellyfish: tentacles never stretch, stay inside the tank and trail the bell', () => {
+		const createJellySim = new Function(AQUARIUM_JELLY_JS + '\nreturn createJellySim')()
+		const th = Math.PI - Math.PI / 3 + 0.12
+		const r = 13.72 + 1.45
+		const b = { rMin: 13.86, rMax: 18.1, yMin: 0.4, yMax: 8, thMin: 2.12, thMax: 4.17 }
+		const sim = createJellySim({
+			x: Math.sin(th) * r,
+			y: 5.75,
+			z: Math.cos(th) * r,
+			R: 0.55,
+			seed: 1.3,
+			bounds: b,
+		})
+		expect(sim.chains.length).toBe(28)
+		const longest = Math.max(...sim.chains.map((c: any) => c.seg * (c.n - 1)))
+		expect(longest).toBeGreaterThan(4)
+		let bellMin = 1
+		let bellMax = 0
+		let yMin = 99
+		let yMax = 0
+		for (let i = 0; i < 1500; i++) {
+			// 中途塞一次卡頓與壞值，模擬切換分頁回來
+			sim.step(i === 700 ? 9 : i === 800 ? NaN : 1 / 60)
+			bellMin = Math.min(bellMin, sim.bell)
+			bellMax = Math.max(bellMax, sim.bell)
+			yMin = Math.min(yMin, sim.pos[1])
+			yMax = Math.max(yMax, sim.pos[1])
+			if (i % 50) continue
+			for (const c of sim.chains)
+				for (let k = 1; k < c.n; k++) {
+					const [x, y, z] = c.p.slice(k * 3, k * 3 + 3)
+					const [px, py, pz] = c.p.slice(k * 3 - 3, k * 3)
+					expect(Math.abs(Math.hypot(x - px, y - py, z - pz) / c.seg - 1)).toBeLessThan(0.01)
+					expect(Math.hypot(x, z)).toBeGreaterThan(13.72)
+					expect(Math.hypot(x, z)).toBeLessThan(18.3)
+					expect(y).toBeGreaterThan(0.35)
+				}
+		}
+		expect(bellMin).toBeLessThan(0.1)
+		expect(bellMax).toBeGreaterThan(0.7)
+		expect(yMax - yMin).toBeGreaterThan(0.03)
+		expect(yMax - yMin).toBeLessThan(1.4)
+	})
+
+	it('jellyfish water only starts behind the glass, also when the hall camera is outside its radius', () => {
+		const glsl = new Function(AQUARIUM_JELLY_JS + '\nreturn JELLY_WATER_GLSL')() as string
+		const body = glsl.slice(glsl.indexOf('float jwPath'), glsl.indexOf('vec3 jwAbsorb'))
+		// 把這一小段 GLSL 轉成 JS 直接算
+		const js = body
+			.replace(/float jwPath\([^)]*\) \{/, '')
+			.replace(/\}\s*$/, '')
+			.replace('vec3 d = p - cam;', 'const d = [p[0] - cam[0], p[1] - cam[1], p[2] - cam[2]];')
+			.replace(/float /g, 'let ')
+			.replace(/(\w+)\.xz/g, '[$1[0], $1[2]]')
+		const path = new Function(
+			'cam',
+			'p',
+			'rGlass',
+			`const dot = (a, b) => a[0] * b[0] + a[1] * b[1], { max, min, sqrt, exp } = Math
+			const length = (v) => Math.hypot(...v), clamp = (x, a, b) => min(b, max(a, x))
+			${js}`,
+		) as (cam: number[], p: number[], r: number) => number
+		const jelly = [0, 4, -15.2]
+		const inside = path([0, 4, 13], jelly, 13.72)
+		const outside = path([0, 4, 14.13], jelly, 13.72)
+		expect(inside).toBeGreaterThan(1)
+		expect(inside).toBeLessThan(1.6)
+		expect(outside).toBeCloseTo(inside, 5)
+		expect(path([0, 4, 0], [0, 4, -13], 13.72)).toBe(0)
+	})
+
+	it('hall camera stays in front of the jellyfish tank glass and its end walls at every angle', () => {
+		const src = AQUARIUM_HALL_JS.replace(/\r\n/g, '\n')
+		const start = src.indexOf('    const JWALL_THETA_START =')
+		const fn = src.indexOf('const hallCamMaxR =')
+		const end = src.indexOf('\n    }\n', fn) + 6
+		expect(start).toBeGreaterThan(0)
+		expect(fn).toBeGreaterThan(start)
+		const { maxR, front, half } = new Function(
+			src.slice(start, end) +
+				'\nreturn { maxR: hallCamMaxR, front: JWALL_R_FRONT, half: JWALL_THETA_LEN / 2 }',
+		)() as { maxR: (x: number, z: number) => number; front: number; half: number }
+		for (let a = -Math.PI; a <= Math.PI; a += 0.01) {
+			const r = maxR(Math.sin(a), Math.cos(a))
+			const offTank = Math.PI - Math.abs(a) - half
+			if (offTank < 0.1) expect(r).toBeLessThan(front - 0.3)
+			expect(r).toBeLessThan(14.21)
+		}
+		// 預設視角（正對水母牆）不受影響
+		expect(maxR(0, 1)).toBeGreaterThan(14.13)
+	})
+
 	it('keeps String.raw templates safe and loads zero external 3D models or raster textures', () => {
 		const rawFiles = [
 			'src/cli/h5-aquarium-shaders.ts',
 			'src/cli/h5-aquarium-hall.ts',
+			'src/cli/h5-aquarium-jelly.ts',
 			'src/cli/h5-aquarium-client.ts',
 			'src/cli/h5-island-client.ts',
 		]
@@ -503,6 +603,10 @@ describe('aquarium client bundle', () => {
 			'localStorage',
 			'BroadcastChannel',
 			AQUARIUM_SHADERS_JS +
+				'\n' +
+				ISLAND_SCULPT_JS +
+				'\n' +
+				AQUARIUM_JELLY_JS +
 				'\n' +
 				AQUARIUM_HALL_JS +
 				'\nreturn { createAquariumShaders, createAquariumTimeSync, createBaroqueAquariumHall };',
@@ -658,9 +762,10 @@ describe('aquarium client bundle', () => {
 		expect(html).toContain('tet-loading')
 		expect(html).toContain('metal-loading')
 		expect(html).toContain('__ARCADE_VEIL__')
-		expect(html).toContain('aq-ld-surface')
-		expect(html).toContain('aq-ld-caustics')
-		expect(html).toContain('av-isl-clouds')
+		for (const plate of ['isl_far', 'isl_me_tall', 'aq_far', 'aq_orange_tall'])
+			expect(html).toContain(`/api/arcade/assets/veil/${plate}?v=`)
+		expect(html).not.toMatch(/class="vs[^>]*>\s*<svg/)
+		expect(html).not.toMatch(/__\w*VEIL_SCENE\w*__/)
 		expect(html).toContain('av-race-streaks')
 		expect(html).toContain('av-tet-eq')
 		expect(html).toContain('av-metal-radar')
@@ -790,6 +895,10 @@ describe('aquarium client bundle', () => {
 			'localStorage',
 			'BroadcastChannel',
 			AQUARIUM_SHADERS_JS +
+				'\n' +
+				ISLAND_SCULPT_JS +
+				'\n' +
+				AQUARIUM_JELLY_JS +
 				'\n' +
 				AQUARIUM_HALL_JS +
 				'\nreturn { createAquariumShaders, createAquariumTimeSync, createBaroqueAquariumHall };',
@@ -1062,6 +1171,10 @@ describe('aquarium client bundle', () => {
 			'localStorage',
 			'BroadcastChannel',
 			AQUARIUM_SHADERS_JS +
+				'\n' +
+				ISLAND_SCULPT_JS +
+				'\n' +
+				AQUARIUM_JELLY_JS +
 				'\n' +
 				AQUARIUM_HALL_JS +
 				'\nreturn { createAquariumShaders, createAquariumTimeSync, createBaroqueAquariumHall };',

@@ -4,6 +4,8 @@
 
 import { AQUARIUM_SHADERS_JS } from './h5-aquarium-shaders.js'
 import { AQUARIUM_HALL_JS } from './h5-aquarium-hall.js'
+import { AQUARIUM_JELLY_JS } from './h5-aquarium-jelly.js'
+import { ISLAND_SCULPT_JS } from './h5-island-sculpt.js'
 
 const AQUARIUM_BODY_JS = String.raw`
 ;(async function () {
@@ -4017,6 +4019,8 @@ const AQUARIUM_BODY_JS = String.raw`
     if (hallBar) hallBar.classList.toggle('hidden', viewMode !== 'hall')
     if (tankBar) tankBar.classList.toggle('hidden', viewMode !== 'tank')
     if (backBtn) backBtn.classList.toggle('hidden', viewMode !== 'tank')
+    const exitBtn = $('aq-hall-exit-btn')
+    if (exitBtn) exitBtn.classList.toggle('hidden', viewMode !== 'hall')
     if (wrap) wrap.classList.toggle('aq-readonly', viewMode === 'tank' && viewingReadOnly)
     if (viewMode === 'hall' && drawer) drawer.classList.add('hidden')
     if (hallCtrl) hallCtrl.setLabelsVisible(viewMode === 'hall')
@@ -5139,4 +5143,12 @@ const AQUARIUM_BODY_JS = String.raw`
 `
 
 export const AQUARIUM_CLIENT_JS =
-	AQUARIUM_SHADERS_JS + '\n' + AQUARIUM_HALL_JS + '\n' + AQUARIUM_BODY_JS
+	AQUARIUM_SHADERS_JS +
+	'\n' +
+	ISLAND_SCULPT_JS +
+	'\n' +
+	AQUARIUM_JELLY_JS +
+	'\n' +
+	AQUARIUM_HALL_JS +
+	'\n' +
+	AQUARIUM_BODY_JS

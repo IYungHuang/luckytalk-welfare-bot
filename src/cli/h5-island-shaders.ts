@@ -675,33 +675,8 @@ export const ISLAND_SHADERS_JS = String.raw`
     }
     const hdrPipeline = createHdrDioramaPipeline()
 
-    // 2) 256x256 黏土多尺度微粒貼圖 + Tri-planar patchClayMat
-    function makeClayNoiseTex() {
-      const size = 256
-      const data = new Uint8Array(size * size * 4)
-      for (let y = 0; y < size; y++) {
-        for (let x = 0; x < size; x++) {
-          const u = x / size, v = y / size
-          const gFine = Math.sin(u * 62.8318 + vnoise(x * 0.42, y * 0.42) * 3.1) * 0.5 + 0.5
-          const gMed = fbm(x * 0.08 + 1.7, y * 0.08 + 3.1, 3)
-          const gSwirl = Math.sin(u * 18.84 + Math.sin(v * 12.56) * 1.4) * 0.5 + 0.5
-          const gSpeck = hash2(x * 1.7, y * 1.7)
-          const idx = (y * size + x) * 4
-          data[idx] = Math.round(gFine * 255)
-          data[idx + 1] = Math.round(gMed * 255)
-          data[idx + 2] = Math.round(gSwirl * 255)
-          data[idx + 3] = Math.round(gSpeck * 255)
-        }
-      }
-      const tex = new THREE.DataTexture(data, size, size)
-      tex.wrapS = tex.wrapT = THREE.RepeatWrapping
-      tex.magFilter = THREE.LinearFilter
-      tex.minFilter = THREE.LinearMipmapLinearFilter
-      tex.generateMipmaps = true
-      tex.needsUpdate = true
-      return tex
-    }
-    const clayNoiseTex = makeClayNoiseTex()
+    // 2) 手捏黏土：與角色共用指紋、壓痕、抹痕貼圖（h5-island-sculpt.ts）
+    const clayTouchTex = clayTouchTexture(THREE)
 
     function patchClayMat(mat, key, opts) {
       const o = opts || {}
@@ -709,64 +684,92 @@ export const ISLAND_SHADERS_JS = String.raw`
       const uRim = { value: o.rimStrength !== undefined ? o.rimStrength : 0.095 }
       const uAo = { value: o.aoStrength !== undefined ? o.aoStrength : 0.42 }
       const uScale = { value: o.grainScale !== undefined ? o.grainScale : 1.0 }
-      mat.customProgramCacheKey = () => 'clay_v4_' + k
+      const uLump = { value: o.lump !== undefined ? o.lump : 0.034 }
+      const uBump = { value: o.touchBump !== undefined ? o.touchBump : 0.46 }
+      mat.customProgramCacheKey = () => 'clay_v5_' + k
       mat.onBeforeCompile = (sh) => {
-        sh.uniforms.uClayNoise = { value: clayNoiseTex }
+        sh.uniforms.uClayTouch = { value: clayTouchTex }
+        sh.uniforms.uClayBump = uBump
+        sh.uniforms.uClayLump = uLump
         sh.uniforms.uClayRim = uRim
         sh.uniforms.uClayAo = uAo
         sh.uniforms.uClayScale = uScale
         sh.vertexShader = sh.vertexShader
-          .replace('#include <common>', '#include <common>\nvarying highp vec3 vClayW;\nvarying highp vec3 vClayN;')
+          .replace('#include <common>', '#include <common>\nvarying highp vec3 vClayL;\nvarying highp vec3 vClayLN;\nvarying highp vec3 vClayN;')
           .replace('#include <project_vertex>', [
             '#include <project_vertex>',
             '{',
-            '  vec4 cw = vec4(transformed, 1.0);',
+            // 取樣座標跟著物件走（只取縮放），會動的東西紋理才不會滑動；實例以位置錯開，避免每顆一樣
             '  vec3 cn = objectNormal;',
+            '  vec3 cs = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));',
+            '  vec3 co = vec3(0.0);',
             '  #ifdef USE_BATCHING',
-            '    cw = batchingMatrix * cw;',
             '    cn = mat3(batchingMatrix) * cn;',
+            '    cs *= vec3(length(batchingMatrix[0].xyz), length(batchingMatrix[1].xyz), length(batchingMatrix[2].xyz));',
+            '    co = batchingMatrix[3].xyz;',
             '  #endif',
             '  #ifdef USE_INSTANCING',
-            '    cw = instanceMatrix * cw;',
             '    cn = mat3(instanceMatrix) * cn;',
+            '    cs *= vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));',
+            '    co = instanceMatrix[3].xyz;',
             '  #endif',
-            '  vClayW = (modelMatrix * cw).xyz;',
+            '  vClayL = position * cs + co;',
+            '  vClayLN = objectNormal / max(cs, vec3(1e-4));',
             '  vec3 wn = mat3(modelMatrix) * cn;',
             '  vClayN = dot(wn, wn) > 1e-6 ? normalize(wn) : vec3(0.0, 1.0, 0.0);',
             '}',
           ].join('\n'))
         sh.fragmentShader = sh.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform sampler2D uClayNoise;\nuniform float uClayRim, uClayAo, uClayScale;\nvarying highp vec3 vClayW;\nvarying highp vec3 vClayN;')
+          .replace('#include <common>', '#include <common>\nuniform sampler2D uClayTouch;\nuniform float uClayRim, uClayAo, uClayScale, uClayBump, uClayLump;\nvarying highp vec3 vClayL;\nvarying highp vec3 vClayLN;\nvarying highp vec3 vClayN;')
           .replace('#include <normal_fragment_maps>', [
             '#include <normal_fragment_maps>',
             '{',
             '  if (!(dot(normal, normal) > 0.5)) normal = vec3(0.0, 1.0, 0.0);',
             '  vec3 wn = dot(vClayN, vClayN) > 1e-6 ? normalize(vClayN) : vec3(0.0, 1.0, 0.0);',
-            '  vec3 an = abs(wn);',
-            '  vec2 cUv = (an.x > an.z ? vClayW.zy : vClayW.xy) * uClayScale;',
-            '  if (an.y > 0.65) cUv = vClayW.xz * uClayScale;',
-            '  vec4 cn1 = texture2D(uClayNoise, cUv * 0.42);',
-            '  vec4 cn2 = texture2D(uClayNoise, cUv * 1.95);',
-            '  float hClay = (cn1.g - 0.5) * 0.030 + (cn2.r - 0.5) * 0.011 + (cn1.b - 0.5) * 0.014;',
-            '  vec3 dx = dFdx(vViewPosition);',
-            '  vec3 dy = dFdy(vViewPosition);',
-            '  vec3 r1 = cross(dy, normal);',
-            '  vec3 r2 = cross(normal, dx);',
-            '  float det = dot(dx, r1);',
-            '  vec3 pert = (dFdx(hClay) * r1 + dFdy(hClay) * r2) / max(0.00001, abs(det));',
-            '  normal = normal - sign(det) * clamp(pert * 1.10, vec3(-0.20), vec3(0.20));',
-            '  if (!(dot(normal, normal) > 0.5)) normal = vec3(0.0, 1.0, 0.0);',
+            '  vec3 on = dot(vClayLN, vClayLN) > 1e-8 ? normalize(vClayLN) : vec3(0.0, 1.0, 0.0);',
+            '  vec3 w = pow(abs(on), vec3(5.0)); w /= max(1e-4, w.x + w.y + w.z);',
+            '  vec3 tp = vClayL * 0.78 * uClayScale;',
+            '  vec4 tx = texture2D(uClayTouch, tp.zy + vec2(0.31, 0.17));',
+            '  vec4 ty = texture2D(uClayTouch, tp.xz + vec2(0.73, 0.59));',
+            '  vec4 tz = texture2D(uClayTouch, tp.xy);',
+            '  vec2 gx = tx.xy * 2.0 - 1.0, gy = ty.xy * 2.0 - 1.0, gz = tz.xy * 2.0 - 1.0;',
+            '  vec3 grad = w.x * vec3(0.0, gx.y, gx.x) + w.y * vec3(gy.x, 0.0, gy.y) + w.z * vec3(gz.x, gz.y, 0.0);',
+            // 大面積（草地、牆面）靠非週期的緩起伏打散貼圖重複感：壓痕有深有淺
+            '  float sa = dot(vClayL, vec3(2.1, 1.3, -1.7)), sb = dot(vClayL, vec3(-1.4, 2.3, 1.9)), sc = dot(vClayL, vec3(0.83, -0.7, 0.61));',
+            '  float press = 0.62 + 0.38 * sin(sc + 1.3 * sin(sa * 0.41));',
+            '  grad = grad * uClayBump * press + uClayLump * (cos(sa) * vec3(2.1, 1.3, -1.7) + cos(sb + 1.7) * vec3(-1.4, 2.3, 1.9));',
+            '  grad -= on * dot(grad, on);',
+            // 由表面梯度換成視空間法線，不需要逐物件的法線矩陣
+            '  vec3 vx = dFdx(-vViewPosition), vy = dFdy(-vViewPosition);',
+            '  vec3 r1 = cross(vy, normal), r2 = cross(normal, vx);',
+            '  float det = dot(vx, r1);',
+            '  vec3 pert = sign(det) * (dot(grad, dFdx(vClayL)) * r1 + dot(grad, dFdy(vClayL)) * r2) / max(1e-9, abs(det));',
+            '  normal = normal - clamp(pert, vec3(-0.6), vec3(0.6));',
+            '  if (!(dot(normal, normal) > 0.01)) normal = vec3(0.0, 1.0, 0.0);',
             '  normal = normalize(normal);',
-            '  float pigment = 0.95 + (cn1.g - 0.5) * 0.10 - (cn2.a - 0.5) * 0.035;',
+            '  float hgt = tx.z * w.x + ty.z * w.y + tz.z * w.z;',
+            '  float oil = tx.w * w.x + ty.w * w.y + tz.w * w.z;',
+            '  float pigment = 0.90 + hgt * 0.20 + 0.035 * sin(sb * 0.37 + sin(sc));',
             '  float aoUnder = smoothstep(-0.85, 0.35, wn.y);',
             '  vec3 umberTint = mix(vec3(1.0), vec3(0.62, 0.49, 0.40), uClayAo);',
             '  diffuseColor.rgb *= pigment * mix(umberTint, vec3(1.0), aoUnder);',
-            '  roughnessFactor = clamp(roughnessFactor + (cn2.r - 0.5) * 0.12, 0.62, 0.94);',
+            '  roughnessFactor = clamp(roughnessFactor - 0.10 + (0.5 - oil) * 0.30, 0.46, 0.94);',
             '  float nv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);',
             '  float upBias = mix(0.24, 1.0, clamp(wn.y * 0.5 + 0.5, 0.0, 1.0));',
             '  float sheen = pow(1.0 - nv, 3.2) * uClayRim * upBias;',
             '  diffuseColor.rgb += diffuseColor.rgb * sheen * vec3(1.06, 0.98, 0.88);',
             '}',
+          ].join('\n'))
+          // 明暗交界透出暖色，與角色同一種淺層散射
+          .replace('#include <lights_fragment_end>', [
+            '#include <lights_fragment_end>',
+            '#if NUM_DIR_LIGHTS > 0',
+            '{',
+            '  float nl = dot(normal, directionalLights[0].direction);',
+            '  float wrapL = max(0.0, (nl + 0.55) / 1.55) - max(0.0, nl);',
+            '  reflectedLight.directDiffuse += wrapL * 0.20 * directionalLights[0].color * RECIPROCAL_PI * diffuseColor.rgb * vec3(1.0, 0.70, 0.52);',
+            '}',
+            '#endif',
           ].join('\n'))
           .replace('#include <opaque_fragment>', 'outgoingLight = min(outgoingLight, vec3(48.0));\n#include <opaque_fragment>')
       }
@@ -941,6 +944,12 @@ export const ISLAND_SHADERS_JS = String.raw`
     const vertexClayMat = patchClayMat(
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.87, metalness: 0.0 }),
       'vc_base'
+    )
+    // 草地：大片平面，拇指壓痕與起伏要比小物件深才看得出手捏
+    const groundClayMat = patchClayMat(
+      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.0 }),
+      'vc_base',
+      { touchBump: 0.95, grainScale: 0.62, lump: 0.085 }
     )
     const vertexPaperMat = patchPapercraftMat(
       new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.90, metalness: 0.0 }),
@@ -1197,6 +1206,7 @@ export const ISLAND_SHADERS_JS = String.raw`
       slateClayMat,
       mossClayMat,
       vertexClayMat,
+      groundClayMat,
       vertexPaperMat,
       skyUniforms,
       skyMesh,
@@ -1208,7 +1218,7 @@ export const ISLAND_SHADERS_JS = String.raw`
       getShaderPresetMat,
       dispose() {
         hdrPipeline.dispose()
-        clayNoiseTex.dispose()
+        clayTouchTex.dispose()
         paperNoiseTex.dispose()
       },
     }

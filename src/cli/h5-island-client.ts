@@ -3,6 +3,9 @@
 // 規則：禁止外部模型或點陣貼圖；String.raw 內禁止出現反引號或 dollar-brace 插值
 
 import { ISLAND_LANDMARKS_JS } from './h5-island-landmarks.js'
+import { ISLAND_CRITTERS_JS } from './h5-island-critters.js'
+import { ISLAND_SCENERY_JS } from './h5-island-scenery.js'
+import { ISLAND_SCULPT_JS } from './h5-island-sculpt.js'
 import { ISLAND_SHADERS_JS } from './h5-island-shaders.js'
 
 const ISLAND_CLIENT_HEAD = String.raw`(async () => {
@@ -568,6 +571,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     navyClayMat,
     burgundyClayMat,
     vertexClayMat,
+    groundClayMat,
     vertexPaperMat,
     skyUniforms,
     createShallowWaterSim,
@@ -622,6 +626,7 @@ const ISLAND_CLIENT_BODY = String.raw`
 
   // ── 核心地形：230+ 岩塊底座＋紙藝扇貝崖緣飾帶＋64 瓣苔綠草唇＋連續藤蔓與層次剪紙葉 ──
   const baseYard = createClayYard(THREE)
+  const scenery = createClayScenery(THREE)
   const paperYard = createPaperYard(THREE)
   const rockCols = ['#6b5a4e', '#56473d', '#7c695b', '#463931', '#877262']
   const rings = [
@@ -670,33 +675,17 @@ const ISLAND_CLIENT_BODY = String.raw`
     const wz = Math.sin(a) * rr
     if (isNearSkyBridgeMouth(wx, wz, 0.65)) continue
     const sc = 0.85 + hash2(i, 19) * 0.35
-    baseYard.sphere(
+    scenery.place(
+      baseYard, 'bush', i,
       [wx, 0.68 + (hash2(i, 23) - 0.5) * 0.10, wz],
-      0.68,
       turfCols[i % 3],
-      [1.18 * sc, 0.68 * sc, 1.05 * sc],
-      null,
+      [0.80 * sc, 0.46 * sc, 0.71 * sc],
+      [0, -a + hash2(i, 5) * 0.8, 0],
       0.38
     )
   }
 
-  // D1 修復：16 條清晰垂掛岩碗外側的連續木質藤蔓（TubeGeometry）＋沿線三層摺疊剪紙葉扇與紙藝小花
-  const leafShape = new THREE.Shape()
-  leafShape.moveTo(0, 0)
-  leafShape.quadraticCurveTo(0.18, 0.14, 0.02, 0.38)
-  leafShape.quadraticCurveTo(-0.16, 0.16, 0, 0)
-  leafShape.closePath()
-  const blossomShape = new THREE.Shape()
-  for (let p = 0; p < 5; p++) {
-    const pa = (p / 5) * Math.PI * 2
-    const ox = Math.cos(pa) * 0.12, oy = Math.sin(pa) * 0.12
-    const ix = Math.cos(pa + Math.PI / 5) * 0.05, iy = Math.sin(pa + Math.PI / 5) * 0.05
-    if (p === 0) blossomShape.moveTo(ox, oy)
-    else blossomShape.lineTo(ox, oy)
-    blossomShape.lineTo(ix, iy)
-  }
-  blossomShape.closePath()
-
+  // D1 修復：16 條清晰垂掛岩碗外側的連續木質藤蔓（TubeGeometry）＋沿線垂下的黏土葉與小花
   const vineLeafCols = ['#577e2e', '#6f963d', '#c86b35', '#dba046']
   const blossomCols = ['#ece2cf', '#e28574']
   function bowlRadiusAtY(y) {
@@ -724,35 +713,26 @@ const ISLAND_CLIENT_BODY = String.raw`
       const pt = curve.getPoint(u)
       const sideSign = k % 2 === 0 ? 1 : -1
       const angOut = Math.atan2(pt.x, pt.z)
-      for (let fan = -1; fan <= 1; fan++) {
-        paperYard.addExtrudedShape(leafShape, {
-          pos: [pt.x + Math.sin(angOut) * (0.02 + Math.abs(fan) * 0.02), pt.y - Math.abs(fan) * 0.03, pt.z + Math.cos(angOut) * (0.02 + Math.abs(fan) * 0.02)],
-          rot: [0.36 + fan * 0.18, angOut + sideSign * 0.50 + fan * 0.38, sideSign * 0.58 + fan * 0.24],
-          scale: [0.86 + (k % 2) * 0.18 - Math.abs(fan) * 0.12, 0.86 + (k % 2) * 0.18 - Math.abs(fan) * 0.12, 1],
-          depth: 0.026,
-          bevelThickness: 0.005,
-          bevelSize: 0.004,
-          color: vineLeafCols[(v + k + fan + 4) % vineLeafCols.length],
-          layerIdx: Math.abs(fan),
-        })
+      const ox = Math.sin(angOut), oz = Math.cos(angOut)
+      // 每節兩三片，順著藤往下垂、左右交錯
+      for (let fan = k % 2 ? -1 : 0; fan <= 1; fan++) {
+        const out = 0.03 + Math.abs(fan) * 0.02
+        scenery.leaf(
+          baseYard, v + k + fan + 1,
+          [pt.x + ox * out, pt.y - Math.abs(fan) * 0.03, pt.z + oz * out],
+          vineLeafCols[(v + k + fan + 4) % vineLeafCols.length],
+          0.185 + (k % 2) * 0.03 - Math.abs(fan) * 0.025,
+          [2.25 + fan * 0.16, angOut + sideSign * 0.42 + fan * 0.62, 0],
+          true
+        )
       }
       if (k % 3 === 1) {
-        paperYard.addExtrudedShape(blossomShape, {
-          pos: [pt.x + Math.sin(angOut) * 0.09, pt.y + 0.03, pt.z + Math.cos(angOut) * 0.09],
-          rot: [-0.25, angOut, 0],
-          scale: [0.92, 0.92, 1],
-          depth: 0.025,
-          bevelThickness: 0.004,
-          bevelSize: 0.003,
-          color: blossomCols[(v + k) % blossomCols.length],
-          center: true,
-          layerIdx: 0,
-        })
+        scenery.flower(baseYard, v + k, [pt.x + ox * 0.13, pt.y + 0.05, pt.z + oz * 0.13], blossomCols[(v + k) % blossomCols.length], 0.135, [-0.25, angOut, 0], true)
       }
     }
   }
 
-  // 48 顆圓潤砂岩踏腳石板＋鵝卵石圍邊＋紅傘小蘑菇＋層次剪紙蕨叢野花
+  // 48 顆圓潤砂岩踏腳石板＋鵝卵石圍邊＋紅傘小蘑菇＋草花叢
   const stoneCols = ['#d1c2aa', '#bfab90', '#dbd0bc']
   const steppingStones = []
   function addSteppingPath(tx, tz, count) {
@@ -762,7 +742,7 @@ const ISLAND_CLIENT_BODY = String.raw`
       if (pondSignedDist(px, pz) < 0.45) continue
       const sRad = 0.46 + (i % 2) * 0.1
       const sTopY = heightAt(px, pz) + 0.10
-      baseYard.cyl([px, heightAt(px, pz) + 0.03, pz], 0.42 + (i % 2) * 0.1, sRad, 0.14, 9, stoneCols[i % 3], [0, i * 1.2, 0], 0.32)
+      scenery.place(baseYard, 'slab', i, [px, heightAt(px, pz) + 0.03, pz], stoneCols[i % 3], [sRad, 0.07, sRad], [0, i * 1.2, 0], 0.32)
       steppingStones.push([px, pz, sRad, sTopY])
     }
   }
@@ -775,24 +755,24 @@ const ISLAND_CLIENT_BODY = String.raw`
     const pz = POND_Z + Math.sin(a) * (POND_R + 0.12)
     if (pondSignedDist(px, pz) < -0.02) continue
     if (Math.abs(px - POND_X) < 1.12 && (pz < POND_Z - 1.2 || pz > POND_Z + 1.2)) continue
-    baseYard.rock([px, heightAt(px, pz) + 0.08, pz], 0.36, stoneCols[i % 3], [1.15, 0.65, 0.95], [0.2, -a, 0.1], 0.38)
+    scenery.place(baseYard, 'pebble', i, [px, heightAt(px, pz) + 0.08, pz], stoneCols[i % 3], [0.41, 0.235, 0.34], [0.2, -a, 0.1], 0.38)
   }
   for (let i = 0; i < 22; i++) {
     const a = (i / 22) * Math.PI * 2
     const px = POND_B_X + Math.cos(a) * (POND_B_R + 0.12)
     const pz = POND_B_Z + Math.sin(a) * (POND_B_R + 0.12)
     if (pondSignedDist(px, pz) < -0.02) continue
-    baseYard.rock([px, heightAt(px, pz) + 0.08, pz], 0.32, stoneCols[i % 3], [1.12, 0.62, 0.92], [0.2, -a, 0.1], 0.38)
+    scenery.place(baseYard, 'pebble', i, [px, heightAt(px, pz) + 0.08, pz], stoneCols[i % 3], [0.36, 0.20, 0.295], [0.2, -a, 0.1], 0.38)
   }
-  for (const [mx, mz] of [[-2.9, 5.0], [2.2, 4.1], [-4.9, -2.5], [5.3, -2.1], [-2.2, -5.4], [2.3, -5.6]]) {
-    if (pondSignedDist(mx, mz) < 0.48) continue
-    const my = heightAt(mx, mz)
-    baseYard.cyl([mx, my + 0.12, mz], 0.06, 0.08, 0.24, 7, '#e8dcc6', null, 0.3)
-    baseYard.sphere([mx, my + 0.26, mz], 0.18, '#c94c38', [1.1, 0.72, 1.1], null, 0.25)
-    baseYard.sphere([mx + 0.07, my + 0.34, mz + 0.06], 0.04, '#ece2cf', null, null, 0)
-  }
+  ;[[-2.9, 5.0], [2.2, 4.1], [-4.9, -2.5], [5.3, -2.1], [-2.2, -5.4], [2.3, -5.6]].forEach(([mx, mz], i) => {
+    if (pondSignedDist(mx, mz) < 0.48) return
+    scenery.mushroom(baseYard, i, mx, heightAt(mx, mz) - 0.01, mz, 1)
+    // 旁邊冒一朵小的
+    const a = i * 1.9 + 0.6, sx = mx + Math.cos(a) * 0.25, sz = mz + Math.sin(a) * 0.25
+    scenery.mushroom(baseYard, i + 1, sx, heightAt(sx, sz) - 0.01, sz, 0.52)
+  })
 
-  // 層次剪紙蕨葉簇與野花（樹旁、池畔、草坪點綴）
+  // 草花叢（樹旁、池畔、草坪點綴）
   const flowerSpots = [
     [-3.4, -3.7], [3.6, -3.5], [-10.0, 3.8], [10.2, 3.5],
     [-9.2, -2.6], [9.4, -2.4], [1.0, 6.2], [6.8, 5.6],
@@ -801,27 +781,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   const wfColors = ['#e5989b', '#e8c468', '#ece2cf', '#8db8d9']
   flowerSpots.forEach(([fx, fz], idx) => {
     if (pondSignedDist(fx, fz) < 0.48) return
-    const fy = heightAt(fx, fz) + 0.02
-    for (let f = 0; f < 4; f++) {
-      const fa = (f / 4) * Math.PI * 2 + idx * 0.5
-      paperYard.addExtrudedShape(leafShape, {
-        pos: [fx + Math.cos(fa) * 0.08, fy, fz + Math.sin(fa) * 0.08],
-        rot: [-1.05, fa, 0],
-        scale: [0.95, 0.95, 1],
-        depth: 0.024,
-        color: f % 2 ? '#466b27' : '#5c8534',
-        layerIdx: f % 2,
-      })
-    }
-    paperYard.addExtrudedShape(blossomShape, {
-      pos: [fx, fy + 0.16, fz],
-      rot: [-Math.PI * 0.38, idx * 0.9, 0],
-      scale: [1.15, 1.15, 1],
-      depth: 0.026,
-      color: wfColors[idx % wfColors.length],
-      center: true,
-      layerIdx: 0,
-    })
+    scenery.flowerClump(baseYard, idx, fx, heightAt(fx, fz), fz, wfColors[idx % wfColors.length])
   })
 
   const baseMesh = new THREE.Mesh(baseYard.finish(), vertexClayMat)
@@ -857,7 +817,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   }
   topGrid.setAttribute('color', new THREE.BufferAttribute(tCol, 3))
   topGrid.computeVertexNormals()
-  const islandMesh = new THREE.Mesh(topGrid, vertexClayMat)
+  const islandMesh = new THREE.Mesh(topGrid, groundClayMat)
   islandMesh.receiveShadow = true
   islandMesh.castShadow = true
   scene.add(islandMesh)
@@ -922,7 +882,7 @@ const ISLAND_CLIENT_BODY = String.raw`
       const wz = sat.cz + Math.sin(a) * rr
       if (isNearSkyBridgeMouth(wx, wz, 0.65)) continue
       const sc = 0.8 + hash2(i, 19 + si) * 0.28
-      sy.sphere([wx, by - 0.24, wz], 0.58, satTurfCols[i % 3], [1.14 * sc, 0.64 * sc, 1.02 * sc], null, 0.36)
+      scenery.place(sy, 'bush', i, [wx, by - 0.24, wz], satTurfCols[i % 3], [0.66 * sc, 0.37 * sc, 0.59 * sc], [0, i * 1.7, 0], 0.36)
     }
     const baseSatMesh = new THREE.Mesh(sy.finish(), vertexClayMat)
     baseSatMesh.castShadow = true; baseSatMesh.receiveShadow = true
@@ -949,7 +909,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     }
     sg.setAttribute('color', new THREE.BufferAttribute(scArr, 3))
     sg.computeVertexNormals()
-    const topSatMesh = new THREE.Mesh(sg, vertexClayMat)
+    const topSatMesh = new THREE.Mesh(sg, groundClayMat)
     topSatMesh.position.set(sat.cx, 0, sat.cz)
     topSatMesh.receiveShadow = true; topSatMesh.castShadow = true
     archipelagoGroup.add(topSatMesh)
@@ -1100,7 +1060,7 @@ const ISLAND_CLIENT_BODY = String.raw`
       // 🏡 溫潤原木×鵝卵石花園拱橋：主題橋台踏階＋砂岩鵝卵石鋪面＋胡桃原木弧欄＋迷你花槽小花＋琥珀庭園燈
       const cobbleCols = ['#d7c9b0', '#c4b195', '#e2d7c2']
       const woodMat = new THREE.MeshStandardMaterial({ color: '#6b4730', roughness: 0.78 })
-      const planterMat = new THREE.MeshStandardMaterial({ color: '#b4744f', roughness: 0.75 })
+      const planterYard = createClayYard(THREE)
       const lanternMat = new THREE.MeshStandardMaterial({ color: '#fef3c7', emissive: '#f59e0b', emissiveIntensity: 0.92, roughness: 0.25 })
       const sillMat = new THREE.MeshStandardMaterial({ color: '#c4b195', roughness: 0.86 })
       if (typeof regNightGlow === 'function') regNightGlow(lanternMat, 2.3, 0.35, 1.35)
@@ -1141,19 +1101,15 @@ const ISLAND_CLIENT_BODY = String.raw`
             }
           }
           if (i === 2 || i === 5 || i === 8) {
-            const box = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.16, 0.42), planterMat)
-            box.position.set(px + nx * side * (b.halfW + 0.14), py + 0.22, pz + nz * side * (b.halfW + 0.14))
-            box.rotation.y = yaw
-            bg.add(box)
-            const bloom = new THREE.Mesh(
-              new THREE.SphereGeometry(0.11, 8, 6),
-              new THREE.MeshStandardMaterial({ color: i === 5 ? '#f472b6' : '#facc15', roughness: 0.6 })
-            )
-            bloom.position.set(px + nx * side * (b.halfW + 0.14), py + 0.36, pz + nz * side * (b.halfW + 0.14))
-            bg.add(bloom)
+            // 花槽貼著橋板外緣，花低於扶手
+            const off = side * (b.halfW + 0.15)
+            scenery.planter(planterYard, i + (side > 0 ? 1 : 0), px + nx * off, py + 0.08, pz + nz * off, yaw, nx * side * Math.cos(yaw) - nz * side * Math.sin(yaw) > 0 ? 1 : -1, i === 5 ? '#e5989b' : '#e8c468')
           }
         }
       }
+      const planters = new THREE.Mesh(planterYard.finish(), vertexClayMat)
+      planters.castShadow = true; planters.receiveShadow = true
+      bg.add(planters)
       for (const side of [-1, 1]) {
         const railPts = []
         for (let s = 0; s <= 12; s++) {
@@ -1237,20 +1193,15 @@ const ISLAND_CLIENT_BODY = String.raw`
   function spawnClayTree(x, z, sc, pal) {
     const g = new THREE.Group()
     g.position.set(x, heightAt(x, z) - 0.10, z)
-    const ty = createClayYard(THREE)
-    ty.lathe([0, 0, 0], [[0.24 * sc, 0], [0.16 * sc, 0.55 * sc], [0.11 * sc, 1.45 * sc], [0.06 * sc, 1.7 * sc]], 10, '#5c3e2a', null, 0.35)
-    ty.rod([0, 1.0 * sc, 0], [0.42 * sc, 1.48 * sc, 0.18 * sc], 0.065 * sc, '#5c3e2a')
-    ty.rod([0, 1.08 * sc, 0], [-0.38 * sc, 1.52 * sc, -0.15 * sc], 0.06 * sc, '#5c3e2a')
-    const trunkMesh = new THREE.Mesh(ty.finish(), vertexClayMat)
+    const shapes = scenery.tree(animatedFoliage.length, pal)
+    // 每棵轉不同角度，三款樹冠才不顯重複
+    const turn = hash2(z, x) * 6.28
+    const trunkMesh = new THREE.Mesh(shapes.trunk, vertexClayMat)
+    trunkMesh.scale.setScalar(sc); trunkMesh.rotation.y = turn
     trunkMesh.castShadow = true; g.add(trunkMesh)
     const crown = new THREE.Group(); crown.position.y = 1.65 * sc
-    const cy = createClayYard(THREE)
-    ;[
-      [0, 0.46, 0, 0.78, pal[0]], [-0.48, 0.10, 0.30, 0.56, pal[1]], [0.50, 0.12, 0.24, 0.58, pal[1]],
-      [0.06, 0.08, -0.50, 0.58, pal[2]], [-0.34, 0.58, -0.28, 0.48, pal[0]], [0.36, 0.54, -0.18, 0.46, pal[0]],
-      [0.0, 0.14, 0.52, 0.44, pal[1]],
-    ].forEach(([px, py, pz, pr, col]) => cy.rock([px * sc, py * sc, pz * sc], pr * sc, col, [1.06, 0.90, 1.06], [px, py, pz], 0.36))
-    const cMesh = new THREE.Mesh(cy.finish(), vertexClayMat)
+    const cMesh = new THREE.Mesh(shapes.crown, vertexClayMat)
+    cMesh.scale.setScalar(sc); cMesh.rotation.y = turn
     cMesh.castShadow = true; cMesh.receiveShadow = true
     crown.add(cMesh); g.add(crown); scene.add(g)
     animatedFoliage.push({ crown, phase: hash2(x, z) * 6.28, amp: 0.028 })
@@ -1285,6 +1236,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   // ── 建置噴泉、池塘與碼頭、6 大地標、6 大建設（來自 h5-island-landmarks.ts）──
   let focusTargetFn = null
   const sharedBuildCtx = {
+    scenery,
     THREE,
     scene,
     heightAt,
@@ -1360,9 +1312,21 @@ const ISLAND_CLIENT_BODY = String.raw`
     { x: POND_B_X + 2.26, z: POND_B_Z - 0.27, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
     { x: POND_X - 3.15, z: POND_Z + 2.40, r: 0.52, active: () => Boolean(save.upgrades && save.upgrades.beach) },
   ]
+  // steerAround 傳入移動者本身時會記住繞行方向
   function resolveWalkStep(curX, curZ, nextX, nextZ, pad, steerAround, customMaxR) {
     const p = pad !== undefined ? pad : 0.24
     let x = nextX, z = nextZ
+    // 貼著障礙繞行的方向（順或逆時針）選定後維持到離開障礙一小段時間，免得每格重選而來回抖
+    const slipSign = (mover, dot) => {
+      const side = dot >= 0 ? 1 : -1
+      if (typeof mover !== 'object') return side
+      const now = performance.now()
+      if (!mover.slipSide || now > mover.slipUntil) mover.slipSide = side
+      mover.slipUntil = now + 350
+      return mover.slipSide
+    }
+    // 繞行障礙的側移不得超過這一步的步幅，否則慢速的人會突然衝出去
+    const slip = Math.min(0.14, Math.hypot(nextX - curX, nextZ - curZ))
     const maxR = customMaxR !== undefined ? customMaxR : (ISLAND_R - 1.15)
     const wasOnBridge = Math.abs(curX - POND_X) <= PIER_HALF_W + 0.08 && curZ >= PIER_Z_MIN - 0.16 && curZ <= PIER_Z_MAX + 0.16
     const enteringNorth = curZ <= PIER_Z_MIN + 0.12 && Math.abs(curX - POND_X) <= PIER_HALF_W + 0.16 && Math.abs(x - POND_X) <= PIER_HALF_W + 0.16 && z >= PIER_Z_MIN - 0.18
@@ -1386,9 +1350,9 @@ const ISLAND_CLIENT_BODY = String.raw`
             if (steerAround && iter === 0) {
               const tx = -dz / d, tz = dx / d
               const vx = nextX - curX, vz = nextZ - curZ
-              const sgn = vx * tx + vz * tz >= 0 ? 1 : -1
-              x += tx * sgn * 0.14
-              z += tz * sgn * 0.14
+              const sgn = slipSign(steerAround, vx * tx + vz * tz)
+              x += tx * sgn * slip
+              z += tz * sgn * slip
             }
           }
         }
@@ -1428,9 +1392,9 @@ const ISLAND_CLIENT_BODY = String.raw`
           if (steerAround && iter === 0) {
             const tx = -gz / gl, tz = gx / gl
             const vx = nextX - curX, vz = nextZ - curZ
-            const sgn = vx * tx + vz * tz >= 0 ? 1 : -1
-            x += tx * sgn * 0.15
-            z += tz * sgn * 0.15
+            const sgn = slipSign(steerAround, vx * tx + vz * tz)
+            x += tx * sgn * slip
+            z += tz * sgn * slip
           }
         }
       }
@@ -1486,9 +1450,9 @@ const ISLAND_CLIENT_BODY = String.raw`
               if (steerAround && iter === 0) {
                 const tx = -dz / d, tz = dx / d
                 const vx = nextX - curX, vz = nextZ - curZ
-                const sgn = vx * tx + vz * tz >= 0 ? 1 : -1
-                x += tx * sgn * 0.12
-                z += tz * sgn * 0.12
+                const sgn = slipSign(steerAround, vx * tx + vz * tz)
+                x += tx * sgn * slip
+                z += tz * sgn * slip
                 dx = x - targetSat.cx; dz = z - targetSat.cz
                 d = Math.hypot(dx, dz) || 1
                 x = targetSat.cx + (dx / d) * satLim
@@ -1500,9 +1464,9 @@ const ISLAND_CLIENT_BODY = String.raw`
               if (steerAround && iter === 0) {
                 const tx = -z / mainLim, tz = x / mainLim
                 const vx = nextX - curX, vz = nextZ - curZ
-                const sgn = vx * tx + vz * tz >= 0 ? 1 : -1
-                x += tx * sgn * 0.12
-                z += tz * sgn * 0.12
+                const sgn = slipSign(steerAround, vx * tx + vz * tz)
+                x += tx * sgn * slip
+                z += tz * sgn * slip
                 const nr = Math.hypot(x, z) || 1
                 x = (x / nr) * mainLim
                 z = (z / nr) * mainLim
@@ -2380,44 +2344,16 @@ const ISLAND_CLIENT_BODY = String.raw`
   })
 
   // ── Q 版黏土人偶（15 束波浪髮絲＋層次大衣＋針織圍巾）──
-  function createClayAvatar(coatHex, hairHex, scarfHex, name, isMe) {
+  const avatarShadowGeo = new THREE.CircleGeometry(0.52, 16)
+  const avatarShadowMat = new THREE.MeshBasicMaterial({ color: '#241b14', transparent: true, opacity: 0.28, depthWrite: false })
+  function createClayAvatar(name, isMe, role) {
     const g = new THREE.Group()
-    const bodyRig = new THREE.Group()
+    // 造型一律來自共用名冊（h5-island-cast.ts）
+    const rig = createCastAvatarRig(THREE, role)
+    const { bodyRig } = rig
     bodyRig.scale.set(1.22, 1.22, 1.22)
-    const ay = createClayYard(THREE)
-    ay.lathe([0, 0.18, 0], [[0.01, 0], [0.34, 0], [0.31, 0.34], [0.22, 0.54], [0.01, 0.54]], 14, coatHex, null, 0.30)
-    ay.bevelBox([0, 0.42, 0.20], [0.16, 0.34, 0.12], '#e8dac3', 0.04, null, 0.15)
-    ay.bevelBox([0, 0.46, -0.25], [0.30, 0.32, 0.16], '#5c3e2a', 0.06, null, 0.30)
-    ay.cyl([0, 0.72, 0], 0.27, 0.29, 0.14, 14, scarfHex, null, 0.20)
-    ay.bevelBox([0.14, 0.52, 0.26], [0.11, 0.34, 0.08], scarfHex, 0.04, [0, 0, -0.14], 0.18)
-    ay.sphere([0, 1.08, 0], 0.38, '#f0d8bd', [1.02, 0.98, 0.98], null, 0.18)
-    for (const sx of [-1, 1]) ay.sphere([sx * 0.37, 1.04, -0.02], 0.085, '#f0d8bd', null, null, 0.20)
-    ay.sphere([0, 1.18, -0.09], 0.40, hairHex, [1.05, 0.92, 1.04], null, 0.28)
-    for (let i = -3; i <= 3; i++) {
-      ay.sphere([i * 0.105, 1.32 - Math.abs(i) * 0.035, 0.20 - Math.abs(i) * 0.04], 0.15, hairHex, [1.05, 0.80, 1.22], [0.2, i * 0.18, 0], 0.22)
-    }
-    for (let i = 0; i < 6; i++) {
-      const ha = -2.2 + (i / 5) * 4.4
-      ay.sphere([Math.sin(ha) * 0.34, 1.26, Math.cos(ha) * 0.28 - 0.12], 0.17, hairHex, [1.0, 0.85, 1.0], null, 0.28)
-    }
-    const mesh = new THREE.Mesh(ay.finish(), vertexClayMat); mesh.castShadow = true; bodyRig.add(mesh)
 
-    const eyeMat = new THREE.MeshStandardMaterial({ color: '#1b1d24', roughness: 0.08, metalness: 0.1 })
-    const shineMat = new THREE.MeshBasicMaterial({ color: '#ffffff' })
-    const cheekMat = new THREE.MeshBasicMaterial({ color: '#eb94a8', transparent: true, opacity: 0.46 })
-    for (const sx of [-1, 1]) {
-      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), eyeMat); eye.position.set(sx * 0.135, 1.02, 0.355)
-      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), shineMat); shine.position.set(sx * 0.125, 1.04, 0.396)
-      const cheek = new THREE.Mesh(new THREE.CircleGeometry(0.068, 12), cheekMat); cheek.position.set(sx * 0.215, 0.95, 0.325); cheek.rotation.y = sx * 0.45
-      bodyRig.add(eye, shine, cheek)
-    }
-    const armL = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), clayMat(coatHex)); armL.scale.set(0.92, 1.38, 0.92); armL.position.set(-0.33, 0.48, 0)
-    const armR = armL.clone(); armR.position.x = 0.33
-    const legL = new THREE.Mesh(makeRoundedBoxGeo(THREE, 0.16, 0.18, 0.26, 0.05), walnutMat); legL.position.set(-0.13, 0.10, 0.04)
-    const legR = legL.clone(); legR.position.x = 0.13
-    bodyRig.add(armL, armR, legL, legR)
-
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.52, 16), new THREE.MeshBasicMaterial({ color: '#241b14', transparent: true, opacity: 0.28, depthWrite: false }))
+    const shadow = new THREE.Mesh(avatarShadowGeo, avatarShadowMat)
     shadow.rotation.x = -Math.PI * 0.5; shadow.position.y = 0.04
     g.add(shadow, bodyRig)
 
@@ -2434,10 +2370,10 @@ const ISLAND_CLIENT_BODY = String.raw`
       bubbleEl.style.display = 'none'
       labelsEl.appendChild(bubbleEl)
     }
-    return { name, isMe: Boolean(isMe), group: g, bodyRig, armL, armR, legL, legR, tagEl, bubbleEl, bubbleUntil: 0, waveTimer: 0 }
+    return { ...rig, name, isMe: Boolean(isMe), group: g, tagEl, bubbleEl, bubbleUntil: 0, waveTimer: 0 }
   }
 
-  const player = createClayAvatar('#566b46', '#4a3324', '#c97a36', '你', true)
+  const player = createClayAvatar('你', true, 'me')
   const pState = { x: 0, z: 3.6, y: 0, vy: 0, rot: Math.PI, target: null, via: null, chaseCritter: null, walkPhase: 0, squash: 1, dustTimer: 0, stepDistAcc: 0, stepSide: 1 }
 
   // ── 通用腳印池（220 個循環緩衝：雙部件靴印／3 趾鳥爪印／橢圓蛋印，貼合石板、橋面與草坡）──
@@ -2445,6 +2381,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   function makeFpExtrude(shapes) {
     const g = new THREE.ExtrudeGeometry(shapes, { depth: 0.014, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 1, curveSegments: 8 })
     g.rotateX(-Math.PI * 0.5)
+    g.rotateY(Math.PI)
     return g
   }
   const bootSoleSh = new THREE.Shape()
@@ -2581,9 +2518,9 @@ const ISLAND_CLIENT_BODY = String.raw`
   // ── 角色／NPC／連線群友（分散站位＋防卡死與彼此彈開）──
   const GREETINGS = ['歡迎來到典藏幸運島！', '去琉璃小池塘釣金鮪魚吧～', '快來追追看小雞和走路蛋！', '點許願噴泉放煙火 ✨', '今天一起團購珍奶嗎？', '拱頂圖書館裡有寶藏喔！']
   const npcs = [
-    { av: createClayAvatar('#7d323c', '#36261d', '#dba444', '小橘', false), x: -1.8, z: 5.2, tx: -3.2, tz: 8.6, wait: 0, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: 1.55, aMax: 3.10 },
-    { av: createClayAvatar('#2a3d5c', '#5e402b', '#c86842', '阿藍', false), x: -3.8, z: -2.4, tx: -5.4, tz: -0.8, wait: 1.0, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: 3.25, aMax: 5.05 },
-    { av: createClayAvatar('#a86e38', '#2b2019', '#4f6d8e', '米粒', false), x: 5.2, z: -1.4, tx: 6.2, tz: 2.8, wait: 0.6, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: -0.95, aMax: 0.95 },
+    { av: createClayAvatar('小橘', false, 'orange'), x: -1.8, z: 5.2, tx: -3.2, tz: 8.6, wait: 0, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: 1.55, aMax: 3.10 },
+    { av: createClayAvatar('阿藍', false, 'blue'), x: -3.8, z: -2.4, tx: -5.4, tz: -0.8, wait: 1.0, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: 3.25, aMax: 5.05 },
+    { av: createClayAvatar('米粒', false, 'rice'), x: 5.2, z: -1.4, tx: 6.2, tz: 2.8, wait: 0.6, hopPhase: 0, stuckTimer: 0, legTimer: 0, aMin: -0.95, aMax: 0.95 },
   ]
   function pickNpcWaypoint(npcIdx) {
     const n = npcs[npcIdx]
@@ -2600,6 +2537,8 @@ const ISLAND_CLIENT_BODY = String.raw`
       }
       if (!clear) continue
       if (Math.hypot(tx - POND_X, tz - POND_Z) < POND_BLOCK_R + 0.55) continue
+      // 不挑玩家身邊休息，免得一直貼著站
+      if (Math.hypot(tx - pState.x, tz - pState.z) < 2.4) continue
       for (let j = 0; j < npcs.length; j++) {
         if (j === npcIdx) continue
         if (Math.hypot(tx - npcs[j].x, tz - npcs[j].z) < 3.0 || Math.hypot(tx - npcs[j].tx, tz - npcs[j].tz) < 3.0) {
@@ -2646,163 +2585,10 @@ const ISLAND_CLIENT_BODY = String.raw`
     }
   }
 
-  function makeCritterShapeMesh(pts, colHex, depth) {
-    const sh = new THREE.Shape()
-    for (let i = 0; i < pts.length; i++) {
-      if (i === 0) sh.moveTo(pts[i][0], pts[i][1])
-      else sh.lineTo(pts[i][0], pts[i][1])
-    }
-    sh.closePath()
-    const g = new THREE.ExtrudeGeometry(sh, { depth: depth || 0.04, bevelEnabled: true, bevelThickness: 0.008, bevelSize: 0.006, bevelSegments: 1 })
-    g.center()
-    return new THREE.Mesh(g, paperMat(colHex))
-  }
-
+  const sculptCritter = createClayCritters(THREE)
   function buildCritterModel(spec) {
     const root = new THREE.Group()
-    const bodyRig = new THREE.Group()
-    const eyeMat = new THREE.MeshStandardMaterial({ color: '#1b1d24', roughness: 0.08, metalness: 0.1 })
-    const shineMat = new THREE.MeshBasicMaterial({ color: '#ffffff' })
-    const cheekMat = new THREE.MeshBasicMaterial({ color: '#eb94a8', transparent: true, opacity: 0.50 })
-    const footMat = clayMat('#e08a2e', { roughness: 0.72 })
-
-    const legL = new THREE.Mesh(makeRoundedBoxGeo(THREE, 0.07, 0.12, 0.14, 0.025), footMat)
-    const legR = legL.clone()
-    let wingL = null, wingR = null, shellCap = null
-
-    if (spec.kind === 'rooster' || spec.kind === 'hen') {
-      const isR = spec.kind === 'rooster'
-      const sc = isR ? 1.05 : 0.94
-      bodyRig.scale.set(sc, sc, sc)
-      const cy = createClayYard(THREE)
-      cy.sphere([0, 0.34, 0], 0.28, isR ? '#efe6d5' : '#c97b42', [0.95, 0.88, 1.15], null, 0.26)
-      cy.sphere([0, 0.56, 0.18], 0.18, isR ? '#b85a32' : '#e8d5b7', [0.92, 1.05, 0.96], null, 0.22)
-      cy.sphere([0, 0.56, 0.35], 0.06, '#e89532', [0.9, 0.75, 1.4], [0.2, 0, 0], 0.15)
-      const bodyMesh = new THREE.Mesh(cy.finish(), vertexClayMat)
-      bodyMesh.castShadow = true
-      bodyRig.add(bodyMesh)
-
-      for (const sx of [-1, 1]) {
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), eyeMat)
-        eye.position.set(sx * 0.10, 0.60, 0.30)
-        const sh = new THREE.Mesh(new THREE.SphereGeometry(0.011, 5, 5), shineMat)
-        sh.position.set(sx * 0.095, 0.615, 0.326)
-        const ch = new THREE.Mesh(new THREE.CircleGeometry(0.042, 8), cheekMat)
-        ch.position.set(sx * 0.14, 0.53, 0.27); ch.rotation.y = sx * 0.5
-        bodyRig.add(eye, sh, ch)
-      }
-
-      const combPts = isR
-        ? [[-0.09, -0.06], [-0.07, 0.12], [-0.02, 0.04], [0.02, 0.16], [0.07, 0.05], [0.10, 0.11], [0.11, -0.06]]
-        : [[-0.07, -0.05], [-0.04, 0.09], [0.0, 0.04], [0.04, 0.10], [0.07, -0.05]]
-      const comb = makeCritterShapeMesh(combPts, '#c9343b', 0.035)
-      comb.rotation.y = Math.PI * 0.5
-      comb.position.set(0, 0.74, 0.19)
-      bodyRig.add(comb)
-      if (isR) {
-        const wattle = new THREE.Mesh(new THREE.SphereGeometry(0.045, 7, 6), paperMat('#c9343b'))
-        wattle.scale.set(0.8, 1.35, 0.8)
-        wattle.position.set(0, 0.48, 0.32)
-        bodyRig.add(wattle)
-      }
-
-      // 紙雕扇形尾羽
-      const tailCols = isR ? ['#2a6f54', '#284166', '#c85a32', '#d9a441', '#2a6f54'] : ['#e8d5b7', '#b86832', '#8d4c26']
-      const tailGroup = new THREE.Group()
-      tailGroup.position.set(0, 0.48, -0.26)
-      for (let i = 0; i < tailCols.length; i++) {
-        const frac = (i / Math.max(1, tailCols.length - 1)) - 0.5
-        const fMesh = makeCritterShapeMesh([[0, -0.04], [-0.07, 0.14], [0, 0.34 + (isR ? 0.08 : 0)], [0.07, 0.14]], tailCols[i], 0.026)
-        fMesh.position.set(frac * 0.12, 0.10, -Math.abs(frac) * 0.06)
-        fMesh.rotation.set(-0.42 - Math.abs(frac) * 0.25, 0, -frac * 0.65)
-        tailGroup.add(fMesh)
-      }
-      bodyRig.add(tailGroup)
-
-      const wCol = isR ? '#c85a32' : '#d6985e'
-      wingL = new THREE.Group(); wingL.position.set(-0.24, 0.38, 0)
-      const wlM = makeCritterShapeMesh([[0, 0.06], [-0.18, 0.02], [-0.14, -0.16], [0, -0.12]], wCol, 0.04)
-      wlM.position.set(-0.08, -0.04, 0); wlM.rotation.y = Math.PI * 0.5
-      wingL.add(wlM)
-      wingR = new THREE.Group(); wingR.position.set(0.24, 0.38, 0)
-      const wrM = makeCritterShapeMesh([[0, 0.06], [0.18, 0.02], [0.14, -0.16], [0, -0.12]], wCol, 0.04)
-      wrM.position.set(0.08, -0.04, 0); wrM.rotation.y = Math.PI * 0.5
-      wingR.add(wrM)
-      bodyRig.add(wingL, wingR)
-
-      legL.position.set(-0.10, 0.08, 0.03)
-      legR.position.set(0.10, 0.08, 0.03)
-      bodyRig.add(legL, legR)
-    } else if (spec.kind === 'chick') {
-      bodyRig.scale.set(0.64, 0.64, 0.64)
-      const cy = createClayYard(THREE)
-      cy.sphere([0, 0.25, -0.02], 0.25, spec.color, [1.06, 0.94, 1.08], null, 0.20)
-      cy.sphere([0, 0.49, 0.07], 0.20, spec.color, [1.02, 0.98, 1.02], null, 0.18)
-      cy.sphere([-0.035, 0.70, 0.06], 0.055, spec.accent || '#e0483e', [0.65, 1.35, 0.65], [0.25, 0, 0.28], 0.12)
-      cy.sphere([0.035, 0.69, 0.05], 0.048, spec.color, [0.65, 1.25, 0.65], [0.2, 0, -0.28], 0.12)
-      cy.sphere([0, 0.47, 0.27], 0.058, '#ea5d1c', [1.05, 0.72, 1.35], null, 0.10)
-      const bMesh = new THREE.Mesh(cy.finish(), vertexClayMat)
-      bMesh.castShadow = true
-      bodyRig.add(bMesh)
-
-      const collar = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.026, 7, 16), paperMat(spec.accent || '#e0483e'))
-      collar.rotation.x = Math.PI * 0.5
-      collar.position.set(0, 0.36, 0.04)
-      bodyRig.add(collar)
-
-      for (const sx of [-1, 1]) {
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 6), eyeMat)
-        eye.position.set(sx * 0.115, 0.52, 0.23)
-        const sh = new THREE.Mesh(new THREE.SphereGeometry(0.014, 5, 5), shineMat)
-        sh.position.set(sx * 0.11, 0.536, 0.264)
-        const ch = new THREE.Mesh(new THREE.CircleGeometry(0.048, 8), cheekMat)
-        ch.position.set(sx * 0.165, 0.45, 0.20); ch.rotation.y = sx * 0.55
-        bodyRig.add(eye, sh, ch)
-      }
-      const chickTail = makeCritterShapeMesh([[0, -0.02], [-0.05, 0.09], [0, 0.16], [0.05, 0.09]], '#e67e1e', 0.026)
-      chickTail.position.set(0, 0.33, -0.24)
-      chickTail.rotation.x = -0.55
-      bodyRig.add(chickTail)
-      wingL = new THREE.Group(); wingL.position.set(-0.24, 0.28, 0.0)
-      const wlC = makeCritterShapeMesh([[0, 0.04], [-0.14, 0], [-0.10, -0.10], [0, -0.06]], '#e67e1e', 0.032)
-      wlC.position.set(-0.06, -0.02, 0); wingL.add(wlC)
-      wingR = new THREE.Group(); wingR.position.set(0.24, 0.28, 0.0)
-      const wrC = makeCritterShapeMesh([[0, 0.04], [0.14, 0], [0.10, -0.10], [0, -0.06]], '#e67e1e', 0.032)
-      wrC.position.set(0.06, -0.02, 0); wingR.add(wrC)
-      bodyRig.add(wingL, wingR)
-      legL.position.set(-0.10, 0.07, 0.02)
-      legR.position.set(0.10, 0.07, 0.02)
-      bodyRig.add(legL, legR)
-    } else {
-      // 會走路的雞蛋：溫潤蛋形陶土殼＋鋸齒紙雕裂縫領圈＋偷窺大眼＋兩隻小橘腳
-      bodyRig.scale.set(0.67, 0.67, 0.67)
-      const eggMat = clayMat('#f2eadc', { roughness: 0.78, key: 'egg_' + spec.id })
-      const lowerShell = new THREE.Mesh(makeLatheGeo(THREE, [[0.01, 0], [0.22, 0.04], [0.29, 0.18], [0.28, 0.34], [0.01, 0.34]], 18), eggMat)
-      lowerShell.position.y = 0.12
-      lowerShell.castShadow = true
-      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.285, 0.285, 0.09, 18), paperMat(spec.color))
-      band.position.y = 0.30
-      const slit = new THREE.Mesh(new THREE.CylinderGeometry(0.265, 0.265, 0.09, 16), clayMat('#1f1a1c', { roughness: 0.94 }))
-      slit.position.y = 0.44
-      shellCap = new THREE.Group()
-      shellCap.position.y = 0.46
-      const upperShell = new THREE.Mesh(makeLatheGeo(THREE, [[0.01, 0], [0.27, 0], [0.23, 0.14], [0.13, 0.26], [0.01, 0.30]], 18), eggMat)
-      upperShell.castShadow = true
-      const zigRing = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.028, 6, 12), paperMat('#dfd5c3'))
-      zigRing.rotation.x = Math.PI * 0.5
-      shellCap.add(upperShell, zigRing)
-
-      for (const sx of [-1, 1]) {
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.040, 8, 6), eyeMat)
-        eye.position.set(sx * 0.095, 0.44, 0.245)
-        const sh = new THREE.Mesh(new THREE.SphereGeometry(0.014, 5, 5), shineMat)
-        sh.position.set(sx * 0.090, 0.456, 0.28)
-        bodyRig.add(eye, sh)
-      }
-      legL.position.set(-0.11, 0.08, 0.03)
-      legR.position.set(0.11, 0.08, 0.03)
-      bodyRig.add(lowerShell, band, slit, shellCap, legL, legR)
-    }
+    const { bodyRig, torso, wingL, wingR, legL, legR, shellCap } = sculptCritter(spec)
 
     const shRad = spec.kind === 'chick' || spec.kind === 'egg' ? 0.21 : 0.32
     const shadow = new THREE.Mesh(new THREE.CircleGeometry(shRad, 12), new THREE.MeshBasicMaterial({ color: '#241b14', transparent: true, opacity: 0.24, depthWrite: false }))
@@ -2830,7 +2616,9 @@ const ISLAND_CLIENT_BODY = String.raw`
       name: spec.name,
       icon: spec.icon,
       group: root,
+      shadow,
       bodyRig,
+      torso,
       wingL,
       wingR,
       legL,
@@ -2895,7 +2683,15 @@ const ISLAND_CLIENT_BODY = String.raw`
     return { rot: cur + Math.sign(diff) * maxStep, diff }
   }
 
+  // 一段時間沒有更靠近目標，代表路被擋住
+  function critterLags(c, d, dt) {
+    if (!(d > (c.goalBest || 1e3) - 0.05)) { c.goalBest = d; c.goalLag = 0 }
+    else c.goalLag = (c.goalLag || 0) + dt
+    return c.goalLag > 1.6
+  }
   function pickCritterWaypoint(c) {
+    c.goalBest = 0
+    c.goalLag = 0
     const henRef = CRITTERS[1]
     for (let t = 0; t < 24; t++) {
       let tx, tz
@@ -2996,6 +2792,11 @@ const ISLAND_CLIENT_BODY = String.raw`
   }
 
   const remoteAvatars = new Map()
+  // 身體含手臂寬約 1.1；橋面窄，縮小間距才錯得過身
+  const BODY_GAP = 1.12, BODY_GAP_PIER = 0.62
+  const bodyGapAt = (x, z) => Math.abs(x - POND_X) <= PIER_HALF_W + 0.1 && z >= PIER_Z_MIN - 0.2 && z <= PIER_Z_MAX + 0.2 ? BODY_GAP_PIER : BODY_GAP
+  const placeWalker = (cx, cz, x, z) => resolveWalkStep(cx, cz, x, z, 0.24, false)
+  const remoteBodies = () => [...remoteAvatars.values()].map((r) => ({ x: r.av.group.position.x, z: r.av.group.position.z, seed: r.seed }))
   if (api.onWsMessage) {
     api.onWsMessage((msg) => {
       if (!msg || msg.type !== 'island' || !msg.uid) return
@@ -3003,9 +2804,10 @@ const ISLAND_CLIENT_BODY = String.raw`
       if (my && my.uid && msg.uid === my.uid) return
       let r = remoteAvatars.get(msg.uid)
       if (!r) {
-        const av = createClayAvatar('#5c4a82', '#3d2c20', '#dba444', String(msg.name || '群友'), false)
+        const av = createClayAvatar(String(msg.name || '群友'), false, guestRole(msg.uid))
         scene.add(av.group)
-        r = { av, tx: Number(msg.x) || 0, tz: Number(msg.z) || 0, rot: Number(msg.rot) || 0, walkPhase: 0, lastSeen: Date.now() }
+        av.group.position.set(Number(msg.x) || 0, 0, Number(msg.z) || 0)
+        r = { av, seed: uidHash(msg.uid), tx: Number(msg.x) || 0, tz: Number(msg.z) || 0, rot: Number(msg.rot) || 0, walkPhase: 0, lastSeen: Date.now() }
         remoteAvatars.set(msg.uid, r)
       }
       r.tx = Number(msg.x) || 0
@@ -3519,8 +3321,9 @@ const ISLAND_CLIENT_BODY = String.raw`
       const c = CRITTERS[i]
       if (heldCritter === c) continue
       const ra = (i / Math.max(1, CRITTERS.length)) * Math.PI * 2
-      const rad = c.kind === 'chick' || c.kind === 'egg' ? 0.52 : 0.72
-      c.feedSpot = { x: safe.x + Math.cos(ra) * rad, z: safe.z + Math.sin(ra) * rad }
+      // 圍成一圈的間隔要大於彼此的最小間距，否則會一直互推
+      const rad = c.kind === 'chick' || c.kind === 'egg' ? 1.0 : 1.14
+      c.feedSpot = { x: safe.x + Math.cos(ra) * rad, z: safe.z + Math.sin(ra) * rad, cx: safe.x, cz: safe.z }
       c.feedEatTimer = 4.4
       c.fleeTimer = 0
       c.wait = 0
@@ -3968,7 +3771,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   })
   cv.addEventListener('wheel', (e) => {
     e.preventDefault()
-    orbit.targetDist = Math.max(16.0, Math.min(86.0, orbit.targetDist + e.deltaY * 0.022))
+    orbit.targetDist = Math.max(7.0, Math.min(86.0, orbit.targetDist + e.deltaY * 0.022))
   }, { passive: false })
 
   function triggerPlayerEmote() {
@@ -4512,7 +4315,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     }
   }
 
-  let lastT = performance.now(), wsSyncTimer = 0
+  let lastT = performance.now(), wsSyncTimer = 0, wsWasMoving = false
   const forwardVec = new THREE.Vector3(), rightVec = new THREE.Vector3(), upVec = new THREE.Vector3(0, 1, 0)
   const countsCache = { race: 0, metal: 0, tetris: 0, casual: 0, welfare: 0, rank: 0 }
   const playerPosRef = { x: pState.x, z: pState.z }
@@ -4545,11 +4348,14 @@ const ISLAND_CLIENT_BODY = String.raw`
     orbit.dist += (orbit.targetDist - orbit.dist) * damp
     orbit.focusX += (orbit.targetFocusX - orbit.focusX) * damp
     orbit.focusZ += (orbit.targetFocusZ - orbit.focusZ) * damp
-    const orbPosX = orbit.focusX + Math.sin(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
+    // 拉近時焦點移向玩家，否則站在島緣時近景只看得到廣場
+    const nearK = Math.max(0, Math.min(1, (18 - orbit.dist) / 8))
+    const viewX = lerpNum(orbit.focusX, pState.x, nearK), viewZ = lerpNum(orbit.focusZ, pState.z, nearK)
+    const orbPosX = viewX + Math.sin(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
     const orbPosY = Math.sin(orbit.phi) * orbit.dist + 1.8
-    const orbPosZ = orbit.focusZ + Math.cos(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
+    const orbPosZ = viewZ + Math.cos(orbit.theta) * Math.cos(orbit.phi) * orbit.dist
     camera.position.set(orbPosX, orbPosY, orbPosZ)
-    camera.lookAt(orbit.focusX, 1.35, orbit.focusZ)
+    camera.lookAt(viewX, 1.35, viewZ)
 
     const targetBlend = fishCam.active ? 1.0 : 0.0
     fishCam.blend += (targetBlend - fishCam.blend) * (1 - Math.exp(-dt * 5.2))
@@ -4585,6 +4391,7 @@ const ISLAND_CLIENT_BODY = String.raw`
 
     // 玩家移動、跳躍擠壓與腳步塵煙
     const prevPlayerX = pState.x, prevPlayerZ = pState.z
+    const crowd = [...npcs, ...remoteBodies()]
     let moving = false
     const ix = fishCam.active ? 0 : (keys.d - keys.a), iz = fishCam.active ? 0 : (keys.s - keys.w)
     if (ix !== 0 || iz !== 0) {
@@ -4607,7 +4414,7 @@ const ISLAND_CLIENT_BODY = String.raw`
         catchCritter(cc)
       } else {
         const step = Math.min(d, 5.2 * dt)
-        const safe = resolveWalkStep(pState.x, pState.z, pState.x + (dx / d) * step, pState.z + (dz / d) * step, 0.24, true)
+        const safe = resolveWalkStep(pState.x, pState.z, pState.x + (dx / d) * step, pState.z + (dz / d) * step, 0.24, pState)
         pState.x = safe.x; pState.z = safe.z
         pState.rot = Math.atan2(dx, dz)
         moving = true
@@ -4615,7 +4422,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     } else if (pState.via || pState.target) {
       const dest = pState.via || pState.target
       const dx = dest.x - pState.x, dz = dest.z - pState.z, d = Math.hypot(dx, dz)
-      const reachR = pState.via ? 0.22 : 0.34
+      const reachR = pState.via ? 0.22 : crowdReach(dest, crowd, bodyGapAt(dest.x, dest.z), 0.34)
       if (d < reachR) {
         if (pState.via) {
           pState.via = (pState.waypoints && pState.waypoints.length) ? pState.waypoints.shift() : null
@@ -4634,16 +4441,21 @@ const ISLAND_CLIENT_BODY = String.raw`
       } else {
         const step = Math.min(d, 5.4 * dt)
         const nx = pState.x + (dx / d) * step, nz = pState.z + (dz / d) * step
-        const safe = resolveWalkStep(pState.x, pState.z, nx, nz, 0.24, true)
+        const safe = resolveWalkStep(pState.x, pState.z, nx, nz, 0.24, pState)
         const moved = Math.hypot(safe.x - pState.x, safe.z - pState.z)
         pState.x = safe.x; pState.z = safe.z
         pState.rot = Math.atan2(dx, dz)
         const minProgress = Math.min(0.0015, step * 0.08)
-        if (moved <= minProgress) {
+        // 卡在兩個障礙的夾角會被輪流彈開，看似有移動其實沒靠近：太久沒進展就停下
+        if (pState.legDest !== dest || d < pState.legBest - 0.05) { pState.legDest = dest; pState.legBest = d; pState.legT = 0 }
+        pState.legT += dt
+        if (pState.legT > 0.5 && d < 1.6 || pState.legT > 1.5) {
+          pState.via = null; pState.waypoints = []; pState.target = null; pState.stuckT = 0
+        } else if (moved <= minProgress) {
           pState.stuckT = (pState.stuckT || 0) + dt
           if (pState.stuckT > 0.04) {
             const tx = -dz / d, tz = dx / d
-            const alt = resolveWalkStep(pState.x, pState.z, pState.x + (dx / d) * step * 0.6 + tx * step * 0.8, pState.z + (dz / d) * step * 0.6 + tz * step * 0.8, 0.24, true)
+            const alt = resolveWalkStep(pState.x, pState.z, pState.x + (dx / d) * step * 0.6 + tx * step * 0.8, pState.z + (dz / d) * step * 0.6 + tz * step * 0.8, 0.24, pState)
             if (Math.hypot(alt.x - pState.x, alt.z - pState.z) > minProgress) {
               pState.x = alt.x; pState.z = alt.z
             }
@@ -4655,6 +4467,11 @@ const ISLAND_CLIENT_BODY = String.raw`
           moving = true
         }
       }
+    }
+    if (!fishCam.active) {
+      const shoved = keepPlayerApart(pState, crowd, bodyGapAt(pState.x, pState.z), dt, placeWalker, prevPlayerX, prevPlayerZ, moving)
+      capStep(pState, prevPlayerX, prevPlayerZ, 5.6 * dt)
+      if (shoved > dt * 0.3) moving = true
     }
     // 玩家自行跨島行走時，鏡頭焦點柔和跟隨所在島嶼
     if (moving && typeof getRegionId === 'function' && !fishCam.active) {
@@ -4713,8 +4530,8 @@ const ISLAND_CLIENT_BODY = String.raw`
         ripple.position.set(pState.x, groundY + 0.08, pState.z); ripple.visible = true; rippleAge = 0.15
       }
     }
-    pState.squash += (1.0 - pState.squash) * (1 - Math.exp(-dt * 12))
-    pState.walkPhase = moving ? pState.walkPhase + dt * 13 : 0
+    pState.squash += (1.0 - pState.squash) * (1 - Math.exp(-dt * 8))
+    pState.walkPhase = moving ? pState.walkPhase + dt * 11.5 : 0
     if (moving && pState.y <= groundY + 0.08) {
       pState.dustTimer -= dt
       if (pState.dustTimer <= 0) {
@@ -4730,19 +4547,20 @@ const ISLAND_CLIENT_BODY = String.raw`
     }
     if (player.waveTimer > 0) player.waveTimer = Math.max(0, player.waveTimer - dt)
     player.group.position.set(pState.x, pState.y, pState.z)
-    player.group.rotation.y = pState.rot
-    player.bodyRig.position.y = moving ? Math.abs(Math.sin(pState.walkPhase)) * 0.14 : (player.waveTimer > 0 ? Math.abs(Math.sin(player.waveTimer * 14)) * 0.18 : 0)
-    const sy = pState.squash + (moving ? Math.sin(pState.walkPhase * 2) * 0.04 : 0)
-    const sxz = 1.0 / Math.sqrt(Math.max(0.5, sy))
+    player.group.rotation.y = turnToward(player.group.rotation.y, Math.sin(pState.rot), Math.cos(pState.rot), dt, 16)
+    applyClayGait(player, pState.walkPhase, moving, dt, 1)
+    // 起跳與落地只留一點壓扁，黏土不會回彈
+    const sy = 1 + (pState.squash - 1) * 0.3
+    const sxz = 1.0 / Math.sqrt(sy)
     player.bodyRig.scale.set(1.22 * sxz, 1.22 * sy, 1.22 * sxz)
-    player.legL.position.z = moving ? Math.sin(pState.walkPhase) * 0.14 : 0.04
-    player.legR.position.z = moving ? -Math.sin(pState.walkPhase) * 0.14 : 0.04
-    player.armL.rotation.x = heldCritter ? -2.65 : (moving ? -Math.sin(pState.walkPhase) * 0.65 : 0)
-    player.armR.rotation.x = heldCritter ? -2.65 : (player.waveTimer > 0 ? (-2.2 + Math.sin(t * 22) * 0.45) : (moving ? Math.sin(pState.walkPhase) * 0.65 : 0))
+    if (heldCritter) player.armL.rotation.x = player.armR.rotation.x = -2.65
+    else if (player.waveTimer > 0) player.armR.rotation.x += Math.sin(Math.floor(t * 12) / 12 * 16) * 0.25
 
     wsSyncTimer -= dt
-    if (moving && wsSyncTimer <= 0 && api.isWsOpen && api.isWsOpen()) {
+    // 站著不動也每 5 秒報到一次，其他人才分得出「停下」與「離開」
+    if (wsSyncTimer <= (moving || wsWasMoving ? 0 : -4.75) && api.isWsOpen && api.isWsOpen()) {
       wsSyncTimer = 0.25
+      wsWasMoving = moving
       api.sendWs('island/sync', { x: Number(pState.x.toFixed(2)), z: Number(pState.z.toFixed(2)), rot: Number(pState.rot.toFixed(2)) })
     }
     if (ripple.visible) {
@@ -5101,44 +4919,34 @@ const ISLAND_CLIENT_BODY = String.raw`
       }
     }
 
-    // NPC 與連線玩家步態動畫（含卡死脫困、彼此防推擠與避開玩家）
+    // NPC 漫步：先決定想去的位置，與推擠合成後再一起平滑
+    const friends = remoteBodies()
+    const people = [pState, ...friends, ...npcs]
     for (let idx = 0; idx < npcs.length; idx++) {
       const n = npcs[idx]
-      if (n.hopPhase > 0) n.hopPhase = Math.max(0, n.hopPhase - dt * 2.2)
-      const hopY = n.hopPhase > 0 ? Math.sin(n.hopPhase * Math.PI) * 0.42 : 0
+      n.fromX = n.x; n.fromZ = n.z
+      n.strolling = false
       if (n.wait > 0) {
-        n.wait -= dt
-        n.av.bodyRig.position.y = hopY
-        n.av.legL.position.z = 0.04; n.av.legR.position.z = 0.04
-        n.av.armL.rotation.x = 0; n.av.armR.rotation.x = 0
+        // 休息時有人靠過來，待一下就自己走開
+        const near = people.some((o) => o !== n && Math.hypot(o.x - n.x, o.z - n.z) < 1.9)
+        n.wait -= near ? dt * 2 : dt
+        if (n.wait <= 0 && near) pickNpcWaypoint(idx)
+        continue
+      }
+      n.legTimer = (n.legTimer || 0) + dt
+      const dx = n.tx - n.x, dz = n.tz - n.z, d = Math.hypot(dx, dz)
+      if (d < 0.35 || n.stuckTimer > 0.7 || n.legTimer > 9) {
+        // 被擋住就馬上換目的地離開，走到了才停下來休息
+        n.wait = d < 0.35 ? 1.2 + Math.random() * 2.2 : 0.3
+        n.stuckTimer = 0
+        n.legTimer = 0
+        pickNpcWaypoint(idx)
       } else {
-        n.legTimer = (n.legTimer || 0) + dt
-        const dx = n.tx - n.x, dz = n.tz - n.z, d = Math.hypot(dx, dz)
-        if (d < 0.35 || n.stuckTimer > 0.55 || n.legTimer > 6.5) {
-          n.stuckTimer = 0
-          n.legTimer = 0
-          n.wait = 1.2 + Math.random() * 2.2
-          pickNpcWaypoint(idx)
-        } else {
-          const step = 1.35 * dt
-          const px = n.x, pz = n.z
-          const safe = resolveWalkStep(n.x, n.z, n.x + (dx / d) * step, n.z + (dz / d) * step, 0.24, true)
-          const moved = Math.hypot(safe.x - px, safe.z - pz)
-          n.x = safe.x; n.z = safe.z
-          n.stepDistAcc = (n.stepDistAcc || 0) + moved
-          if (n.stepDistAcc >= 0.50) {
-            n.stepDistAcc = 0
-            spawnFootprint(n.x, n.z, n.av.group.rotation.y, n.stepSide || 1, 'boot', 0.94)
-            n.stepSide = -(n.stepSide || 1)
-          }
-          if (moved < 0.35 * dt) n.stuckTimer = (n.stuckTimer || 0) + dt
-          else n.stuckTimer = 0
-          n.av.group.rotation.y = Math.atan2(dx, dz)
-          const wp = t * 9 + idx
-          n.av.bodyRig.position.y = Math.abs(Math.sin(wp)) * 0.10 + hopY
-          n.av.legL.position.z = Math.sin(wp) * 0.10; n.av.legR.position.z = -Math.sin(wp) * 0.10
-          n.av.armL.rotation.x = -Math.sin(wp) * 0.5; n.av.armR.rotation.x = Math.sin(wp) * 0.5
-        }
+        const dir = steerClear(n, dx / d, dz / d, people, 2.1)
+        const step = Math.min(d, 1.35 * dt)
+        const safe = resolveWalkStep(n.x, n.z, n.x + dir.x * step, n.z + dir.z * step, 0.24, n)
+        n.x = safe.x; n.z = safe.z
+        n.strolling = true
       }
     }
     // NPC 彼此防擠推離（雙輪鬆弛、最小間距 1.85m）與避開玩家
@@ -5162,17 +4970,34 @@ const ISLAND_CLIENT_BODY = String.raw`
     }
     for (let i = 0; i < npcs.length; i++) {
       const n = npcs[i]
-      const pdx = n.x - pState.x, pdz = n.z - pState.z
-      const pd = Math.hypot(pdx, pdz)
-      if (pd < 0.90 && n.wait <= 0) {
-        const ux = pd > 0.001 ? pdx / pd : 1, uz = pd > 0.001 ? pdz / pd : 0
-        const sn = resolveWalkStep(n.x, n.z, n.x + ux * (0.90 - pd), n.z + uz * (0.90 - pd), 0.24, false)
-        n.x = sn.x; n.z = sn.z
+      const heading = n.wait > 0 ? null : { x: n.tx - n.x, z: n.tz - n.z }
+      const gap = bodyGapAt(n.x, n.z)
+      const around = [pState, ...friends]
+      // 對玩家多留一點距離，靠近時會先側身讓路
+      keepApart(n, [pState], gap + 0.12, 1.6 * dt, placeWalker, heading)
+      keepApart(n, friends, gap, 5 * dt, placeWalker, heading)
+      glide(n, n.fromX, n.fromZ, 1.9, dt, placeWalker)
+      holdBack(n, around, gap, n.fromX, n.fromZ)
+      const mx = n.x - n.fromX, mz = n.z - n.fromZ, moved = Math.hypot(mx, mz)
+      const walking = moved > 0.25 * dt
+      n.stuckTimer = n.strolling && moved < 0.45 * dt ? (n.stuckTimer || 0) + dt : 0
+      if (walking) {
+        n.walkPhase = (n.walkPhase || i) + dt * 9
+        n.av.group.rotation.y = turnToward(n.av.group.rotation.y, mx, mz, dt)
+        n.stepDistAcc = (n.stepDistAcc || 0) + moved
+        if (n.stepDistAcc >= 0.50) {
+          n.stepDistAcc = 0
+          spawnFootprint(n.x, n.z, n.av.group.rotation.y, n.stepSide || 1, 'boot', 0.94)
+          n.stepSide = -(n.stepSide || 1)
+        }
       }
+      if (n.hopPhase > 0) n.hopPhase = Math.max(0, n.hopPhase - dt * 2.2)
+      applyClayGait(n.av, n.walkPhase || 0, walking, dt, 0.9)
+      n.av.bodyRig.position.y += n.hopPhase > 0 ? Math.sin(n.hopPhase * Math.PI) * 0.22 : 0
       n.av.group.position.set(n.x, heightAt(n.x, n.z), n.z)
     }
     for (const [uid, r] of remoteAvatars) {
-      if (now - r.lastSeen > 15000 && Date.now() - r.lastSeen > 15000) {
+      if (Date.now() - r.lastSeen > 15000) {
         scene.remove(r.av.group)
         if (r.av.tagEl) r.av.tagEl.remove()
         if (r.av.bubbleEl) r.av.bubbleEl.remove()
@@ -5195,24 +5020,23 @@ const ISLAND_CLIENT_BODY = String.raw`
           r.stepSide = -(r.stepSide || 1)
         }
         r.walkPhase += dt * 12
-        r.av.bodyRig.position.y = Math.abs(Math.sin(r.walkPhase)) * 0.10
-        r.av.legL.position.z = Math.sin(r.walkPhase) * 0.11
-        r.av.legR.position.z = -Math.sin(r.walkPhase) * 0.11
-        r.av.armL.rotation.x = -Math.sin(r.walkPhase) * 0.55
-        r.av.armR.rotation.x = Math.sin(r.walkPhase) * 0.55
-      } else {
-        r.av.bodyRig.position.y = 0
-        r.av.legL.position.z = 0.04; r.av.legR.position.z = 0.04
-        r.av.armL.rotation.x = 0; r.av.armR.rotation.x = 0
       }
+      applyClayGait(r.av, r.walkPhase, isMoving, dt, 0.95)
     }
+    const cast = [player, ...npcs.map((n) => n.av), ...[...remoteAvatars.values()].map((r) => r.av)]
+    updateClayLife(cast, dt)
+    updateClayLod(THREE, cast, camera, renderer.domElement.height)
 
     // ── 農場小動物 AI：母雞帶小雞排排走、追趕驚嚇逃跑、高舉互動與滑翔 ──
     if (critterTossBonusCd > 0) critterTossBonusCd = Math.max(0, critterTossBonusCd - dt)
     if (henEggBonusCd > 0) henEggBonusCd = Math.max(0, henEggBonusCd - dt)
     const henObj = CRITTERS[1]
+    // 小動物也停拍：姿勢每秒 CLAY_FPS 格，位移仍維持平滑
+    const tHeld = Math.floor(t * CLAY_FPS) / CLAY_FPS
     for (let i = 0; i < CRITTERS.length; i++) {
       const c = CRITTERS[i]
+      // 影子貼在地上，舉高時不跟著浮起來
+      c.shadow.visible = heldCritter !== c
       if (heldCritter === c) {
         let tossY = 0, spinY = 0
         if (critterTossT > 0) {
@@ -5226,11 +5050,12 @@ const ISLAND_CLIENT_BODY = String.raw`
         c.group.position.set(c.x, c.y + Math.sin(t * 6.0) * 0.04, c.z)
         c.group.rotation.y = pState.rot + spinY
         if (c.wingL && c.wingR) {
-          const fl = Math.sin(t * (c.kind === 'rooster' && pState.vy < -0.1 ? 26 : 16)) * 0.55 + 0.35
+          const fl = Math.sin(tHeld * (c.kind === 'rooster' && pState.vy < -0.1 ? 26 : 16)) * 0.42 + 0.42
           c.wingL.rotation.z = -fl; c.wingR.rotation.z = fl
         }
-        c.legL.position.z = Math.sin(t * 14) * 0.08
-        c.legR.position.z = -Math.sin(t * 14) * 0.08
+        leanCritter(c, 0)
+        c.legL.position.z = Math.sin(tHeld * 14) * 0.06
+        c.legR.position.z = -Math.sin(tHeld * 14) * 0.06
         if (c.shellCap) c.shellCap.position.y = 0.58 + Math.sin(t * 10) * 0.03
         continue
       }
@@ -5260,15 +5085,22 @@ const ISLAND_CLIENT_BODY = String.raw`
         }
       }
       let spd = 0, moveX = 0, moveZ = 0, isPeckingFeed = false
+      if (c.strayTimer > 0) c.strayTimer -= dt
       if (c.feedSpot && c.feedEatTimer > 0) {
         c.feedEatTimer -= dt
         const fdx = c.feedSpot.x - c.x, fdz = c.feedSpot.z - c.z, fd = Math.hypot(fdx, fdz)
-        if (fd > 0.16) {
+        // 走到定點就停，被輕推一下不會又起步
+        // 被擋住、連續一小段時間沒有靠近，就在原地吃
+        if (fd < (c.feedSpot.best || 1e3) - 0.04) { c.feedSpot.best = fd; c.feedSpot.stall = 0 }
+        else c.feedSpot.stall = (c.feedSpot.stall || 0) + dt
+        if (c.feedSpot.stall > 0.3 && !c.feedSpot.there) c.feedSpot.settled = true
+        if (!c.feedSpot.settled && fd > (c.feedSpot.there ? 0.42 : 0.12)) {
+          c.feedSpot.there = false
           moveX = fdx / fd; moveZ = fdz / fd
           spd = 1.95
         } else {
-          isPeckingFeed = true
-          c.rot = stepCritterAngle(c.rot, Math.atan2(fdx || 0.01, fdz || 0.01), 6.0 * dt).rot
+          isPeckingFeed = c.feedSpot.there = true
+          c.rot = stepCritterAngle(c.rot, Math.atan2(c.feedSpot.cx - c.x, c.feedSpot.cz - c.z), 6.0 * dt).rot
           if (Math.random() < dt * 0.9) {
             const lines = c.kind === 'chick' ? ['啾啾♪ 好香！', '好好吃喔！'] : c.kind === 'hen' ? ['咯咯！開飯囉～！'] : c.kind === 'rooster' ? ['咕咕！太美味了！'] : ['咔啦！點心！']
             showCritterBubble(c, lines[Math.floor(Math.random() * lines.length)], 1400)
@@ -5293,15 +5125,17 @@ const ISLAND_CLIENT_BODY = String.raw`
       } else if (heldCritter && heldCritter.kind === 'chick' && (c.kind === 'chick' || c.kind === 'hen')) {
         const fx = pState.x - c.x, fz = pState.z - c.z, fl = Math.hypot(fx, fz)
         if (fl > 1.7) { moveX = fx / fl; moveZ = fz / fl; spd = 1.95 }
-      } else if (c.kind === 'chick' && (c.chickSlot === 0 || c.chickSlot === 1) && henObj && heldCritter !== henObj && Math.hypot(c.x - henObj.x, c.z - henObj.z) > 2.5) {
+      } else if (c.kind === 'chick' && (c.chickSlot === 0 || c.chickSlot === 1) && henObj && heldCritter !== henObj && !(c.strayTimer > 0) && Math.hypot(c.x - henObj.x, c.z - henObj.z) > 2.5) {
         const fx = henObj.x - c.x, fz = henObj.z - c.z, fl = Math.hypot(fx, fz) || 1
         moveX = fx / fl; moveZ = fz / fl
         spd = 1.65
+        // 跟不到母雞就先自己逛一下
+        if (critterLags(c, fl, dt)) { c.strayTimer = 3; pickCritterWaypoint(c) }
       } else if (c.wait > 0) {
         c.wait -= dt
       } else {
         const dx = c.tx - c.x, dz = c.tz - c.z, d = Math.hypot(dx, dz)
-        if (d < 0.32 || c.stuckTimer > 0.55) {
+        if (d < 0.32 || c.stuckTimer > 0.55 || critterLags(c, d, dt)) {
           c.stuckTimer = 0
           c.wait = c.kind === 'chick' ? (1.5 + Math.random() * 2.0) : c.kind === 'egg' ? (1.6 + Math.random() * 2.0) : (2.2 + Math.random() * 2.4)
           pickCritterWaypoint(c)
@@ -5320,7 +5154,9 @@ const ISLAND_CLIENT_BODY = String.raw`
       }
       const isPoultry = c.kind === 'chick' || c.kind === 'hen' || c.kind === 'rooster'
       if (spd > 0) {
-        const wantRot = Math.atan2(moveX, moveZ)
+        // 前面有同伴就側身繞過，不要頂上去又被推回來
+        const dir = c.fleeTimer > 0 ? { x: moveX, z: moveZ } : steerClear(c, moveX, moveZ, CRITTERS, c.feedSpot ? 0.95 : 1.3)
+        const wantRot = Math.atan2(dir.x, dir.z)
         const maxTurn = (c.fleeTimer > 0 ? 8.5 : c.kind === 'chick' ? 5.6 : 4.2) * dt
         const turn = stepCritterAngle(c.rot, wantRot, maxTurn)
         c.rot = turn.rot
@@ -5328,9 +5164,11 @@ const ISLAND_CLIENT_BODY = String.raw`
         const turnFactor = Math.max(0.35, Math.cos(turn.diff))
         const px = c.x, pz = c.z
         const stepSpd = spd * turnFactor
-        const safe = resolveWalkStep(c.x, c.z, c.x + Math.sin(c.rot) * stepSpd * dt, c.z + Math.cos(c.rot) * stepSpd * dt, 0.20, true, ISLAND_R - 2.15)
-        const moved = Math.hypot(safe.x - px, safe.z - pz)
+        const safe = resolveWalkStep(c.x, c.z, c.x + Math.sin(c.rot) * stepSpd * dt, c.z + Math.cos(c.rot) * stepSpd * dt, 0.20, c, ISLAND_R - 2.15)
         c.x = safe.x; c.z = safe.z
+        // 從障礙旁滑開時不可瞬間彈出去
+        capStep(c, px, pz, Math.max(1.6, spd * 1.25) * dt)
+        const moved = Math.hypot(c.x - px, c.z - pz)
         if (c.y <= heightAt(c.x, c.z) + 0.08 && moved > 0.001) {
           c.stepDistAcc = (c.stepDistAcc || 0) + moved
           const stride = c.kind === 'chick' || c.kind === 'egg' ? 0.21 : 0.35
@@ -5350,44 +5188,41 @@ const ISLAND_CLIENT_BODY = String.raw`
       if (c.y <= cyG) { c.y = cyG; c.vy = 0 }
       c.group.position.set(c.x, c.y, c.z)
       if (spd > 0) {
-        const sL = Math.sin(c.walkPhase)
-        c.bodyRig.position.y = Math.abs(sL) * 0.055
-        c.bodyRig.rotation.x = c.kind !== 'egg' ? Math.sin(c.walkPhase * 2) * 0.045 : 0
-        c.bodyRig.rotation.z = sL * (c.kind === 'egg' ? 0.16 : 0.045)
+        const step = Math.PI * 2 / CLAY_POSES
+        const sL = Math.sin(Math.floor(c.walkPhase / step + 1e-4) * step)
+        leanCritter(c, c.kind === 'egg' ? 0 : 0.05, sL * (c.kind === 'egg' ? 0.11 : 0.045), Math.abs(sL) * 0.012)
         c.legL.position.z = sL * 0.085
         c.legL.position.y = 0.07 + Math.max(0, sL) * 0.045
         c.legR.position.z = -sL * 0.085
         c.legR.position.y = 0.07 + Math.max(0, -sL) * 0.045
       } else {
-        c.bodyRig.position.y = 0
-        c.bodyRig.rotation.z = 0
+        let peck = 0
         c.legL.position.z = 0.02; c.legL.position.y = 0.07
         c.legR.position.z = 0.02; c.legR.position.y = 0.07
         if (isPeckingFeed) {
-          c.bodyRig.rotation.x = Math.pow(Math.max(0, Math.sin(t * 22 + i)), 1.4) * 0.42
+          peck = Math.pow(Math.max(0, Math.sin(tHeld * 15 + i)), 1.4) * (c.kind === 'egg' ? 0.34 : 0.62)
           c.lookYaw = 0
         } else if (isPoultry) {
-          const pCyc = (t + i * 0.87) % 2.7
+          const pCyc = (tHeld + i * 0.87) % 2.7
           if (pCyc < 0.56) {
             const u = pCyc / 0.56
-            c.bodyRig.rotation.x = Math.pow(Math.max(0, Math.sin(u * Math.PI * 2)), 1.6) * 0.36
+            peck = Math.pow(Math.max(0, Math.sin(u * Math.PI * 2)), 1.6) * 0.62
             c.lookYaw = 0
           } else {
-            c.bodyRig.rotation.x = 0
             c.lookYaw = Math.sin((pCyc - 0.56) * 2.9) * 0.22
           }
         } else {
-          c.bodyRig.rotation.x = 0
           c.lookYaw = 0
         }
+        leanCritter(c, peck)
       }
       c.group.rotation.y = c.rot + (c.lookYaw || 0)
       if (c.wingL && c.wingR) {
-        const wf = c.fleeTimer > 0 ? Math.sin(t * 22) * 0.55 + 0.28 : (spd > 0 ? Math.sin(c.walkPhase) * 0.18 : 0.06)
+        const wf = c.fleeTimer > 0 ? Math.sin(tHeld * 22) * 0.42 + 0.42 : (spd > 0 ? 0.06 : 0)
         c.wingL.rotation.z = -wf; c.wingR.rotation.z = wf
       }
       if (c.shellCap) {
-        const targetCap = c.fleeTimer > 0 ? 0.56 + Math.sin(t * 16) * 0.04 : 0.46
+        const targetCap = c.fleeTimer > 0 ? 0.56 + Math.sin(tHeld * 16) * 0.04 : 0.46
         c.shellCap.position.y += (targetCap - c.shellCap.position.y) * Math.min(1, dt * 10)
       }
     }
@@ -5407,7 +5242,7 @@ const ISLAND_CLIENT_BODY = String.raw`
           if (d < minSep) {
             const ux = d > 0.001 ? dx / d : Math.cos(i + j * 1.7)
             const uz = d > 0.001 ? dz / d : Math.sin(i + j * 1.7)
-            const push = (minSep - d) * 0.52
+            const push = Math.min((minSep - d) * 0.52, dt * 0.9)
             const sa = resolveWalkStep(a.x, a.z, a.x - ux * push, a.z - uz * push, 0.20, false, ISLAND_R - 2.15)
             const sb = resolveWalkStep(b.x, b.z, b.x + ux * push, b.z + uz * push, 0.20, false, ISLAND_R - 2.15)
             a.x = sa.x; a.z = sa.z
@@ -5611,6 +5446,9 @@ const ISLAND_CLIENT_BODY = String.raw`
 export const ISLAND_CLIENT_JS = [
 	ISLAND_CLIENT_HEAD,
 	ISLAND_SHADERS_JS,
+	ISLAND_SCULPT_JS,
+	ISLAND_SCENERY_JS,
+	ISLAND_CRITTERS_JS,
 	ISLAND_LANDMARKS_JS,
 	ISLAND_CLIENT_BODY,
 ].join('\n')

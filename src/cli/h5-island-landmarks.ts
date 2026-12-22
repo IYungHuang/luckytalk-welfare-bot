@@ -1894,16 +1894,7 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     pondWater.renderOrder = 2
     pondGroup.add(pondWater)
 
-    // 4 片層次紙藝荷葉（隨水波起伏搖曳，青蛙／烏龜停歇時微微下沉）
-    const padSh = new THREE.Shape()
-    padSh.moveTo(0, 0)
-    padSh.absarc(0, 0, 0.42, 0.25, Math.PI * 2 - 0.25, false)
-    padSh.closePath()
-    const padGeo = h.makePaperCutGeo(padSh, 0.028, 0.004)
-    padGeo.rotateX(-Math.PI * 0.5)
-    const padMatA = h.paperMat('#4e7d34')
-    const padMatB = h.paperMat('#608e42')
-    const petalMat = h.paperMat('#e892ac')
+    // 4 片荷葉（隨水波起伏搖曳，青蛙／烏龜停歇時微微下沉）；造型在 h5-island-scenery.ts
     const lotusSpecs = [
       { x: POND_X - 1.82, z: POND_Z - 0.23, hasBlossom: false },
       { x: POND_X + 1.65, z: POND_Z - 0.37, hasBlossom: true },
@@ -1915,23 +1906,14 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       const ls = lotusSpecs[i]
       const padGroup = new THREE.Group()
       padGroup.position.set(ls.x, 0.77, ls.z)
-      const pad = new THREE.Mesh(padGeo, i % 2 ? padMatB : padMatA)
+      const pad = new THREE.Mesh(ctx.scenery.lilyPad(i, i % 2 ? '#6b9a45' : '#588a3a'), ctx.vertexClayMat)
+      pad.castShadow = true
       pad.rotation.y = i * 1.4
       padGroup.add(pad)
       if (ls.hasBlossom) {
-        const fl = new THREE.Group()
-        fl.position.set(-0.14, 0.03, -0.10)
-        for (let p = 0; p < 6; p++) {
-          const pa = (p / 6) * Math.PI * 2
-          const pet = new THREE.Mesh(h.makePennantGeo(0.14, 0.09, false), petalMat)
-          pet.position.set(Math.cos(pa) * 0.04, 0.03, Math.sin(pa) * 0.04)
-          pet.rotation.y = -pa
-          pet.rotation.z = 0.48
-          fl.add(pet)
-        }
-        const core = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 6), h.clayMat('#facc15'))
-        core.position.y = 0.04
-        fl.add(core)
+        const fl = new THREE.Mesh(ctx.scenery.lotus(), ctx.vertexClayMat)
+        fl.position.set(-0.14, 0.012, -0.10)
+        fl.castShadow = true
         padGroup.add(fl)
       }
       pondGroup.add(padGroup)
@@ -2029,274 +2011,44 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       pondRipples.push({ mesh: rMesh, mat: rMat, age: 99 })
     }
 
-    // 共用公仔級亮面黑圓珠眼、雙白高光、草莓腮紅與微笑材質
+    // 共用公仔級亮面黑圓珠眼、雙白高光、草莓腮紅材質（池中游魚）
     const cuteEyeMat = new THREE.MeshStandardMaterial({ color: '#161821', roughness: 0.06, metalness: 0.12 })
     const cuteShineMat = new THREE.MeshBasicMaterial({ color: '#ffffff' })
     const cuteCheekMat = h.clayMat('#f48ca4', { roughness: 0.72 })
-    const cuteSmileMat = h.clayMat('#284d22', { roughness: 0.80 })
 
-    // ── Q 版抹茶麻糬小青蛙（🐸 呱呱：圓滾坐姿、卡士達肚肚、黑亮雙高光珠眼、粉紅腮紅、微笑蝴蝶結與歪戴小金冠）──
+    // ── 青蛙（呱呱）與烏龜（慢慢）：造型在 h5-island-critters.ts ──
+    const sculptPond = createClayCritters(THREE)
     const frogGroup = new THREE.Group()
-    const frogY = h.makeYard()
-    frogY.sphere([0, 0.13, -0.02], 0.178, '#69c350', [1.10, 0.96, 1.04], null, 0.18)
-    frogY.sphere([0, 0.125, 0.062], 0.148, '#faf1d6', [0.96, 0.90, 0.84], null, 0.10)
-    frogY.sphere([0, 0.265, 0.035], 0.188, '#75ce5c', [1.24, 0.90, 1.02], null, 0.16)
-    frogY.sphere([0, 0.212, 0.102], 0.132, '#faf1d6', [1.10, 0.56, 0.88], null, 0.08)
-    for (const sx of [-1, 1]) {
-      frogY.sphere([sx * 0.145, 0.232, 0.078], 0.092, '#75ce5c', [1.05, 0.86, 0.95], null, 0.14)
-      frogY.sphere([sx * 0.122, 0.382, 0.062], 0.084, '#75ce5c', [1.02, 1.02, 0.96], null, 0.14)
-    }
-    const frogBody = new THREE.Mesh(frogY.finish(), ctx.vertexClayMat)
-    frogBody.castShadow = true
-
-    const fEyeGeo = new THREE.SphereGeometry(0.050, 14, 12)
-    const fSh1Geo = new THREE.SphereGeometry(0.018, 8, 8)
-    const fSh2Geo = new THREE.SphereGeometry(0.008, 6, 6)
-    const fChkGeo = new THREE.SphereGeometry(0.044, 10, 8)
-    for (const sx of [-1, 1]) {
-      const eye = new THREE.Mesh(fEyeGeo, cuteEyeMat)
-      eye.position.set(sx * 0.124, 0.386, 0.122)
-      const sh1 = new THREE.Mesh(fSh1Geo, cuteShineMat)
-      sh1.position.set(sx * 0.108, 0.405, 0.164)
-      const sh2 = new THREE.Mesh(fSh2Geo, cuteShineMat)
-      sh2.position.set(sx * 0.138, 0.370, 0.163)
-      const chk = new THREE.Mesh(fChkGeo, cuteCheekMat)
-      chk.scale.set(1.25, 0.78, 0.55)
-      chk.position.set(sx * 0.176, 0.236, 0.168)
-      frogBody.add(eye, sh1, sh2, chk)
-    }
-    const fSmile = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.010, 7, 16, Math.PI), cuteSmileMat)
-    fSmile.rotation.z = Math.PI
-    fSmile.rotation.x = -0.10
-    fSmile.position.set(0, 0.252, 0.210)
-    frogBody.add(fSmile)
-
-    const frogThroat = new THREE.Mesh(new THREE.SphereGeometry(0.064, 10, 8), h.clayMat('#fcf4dc', { roughness: 0.76 }))
-    frogThroat.position.set(0, 0.198, 0.138)
-    frogThroat.scale.set(1.12, 0.80, 0.90)
-    frogBody.add(frogThroat)
-
-    const bowGroup = new THREE.Group()
-    bowGroup.position.set(0, 0.176, 0.186)
-    const bowKnot = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), h.clayMat('#e11d48', { roughness: 0.62 }))
-    const bowWingGeo = h.makePennantGeo(0.058, 0.048, false)
-    const bowWingMat = h.paperMat('#fb7185')
-    const bowL = new THREE.Mesh(bowWingGeo, bowWingMat)
-    bowL.position.set(-0.030, 0, 0)
-    const bowR = new THREE.Mesh(bowWingGeo, bowWingMat)
-    bowR.rotation.z = Math.PI
-    bowR.position.set(0.030, 0, 0)
-    bowGroup.add(bowKnot, bowL, bowR)
-    frogBody.add(bowGroup)
-
-    function makeFrogArm(sideSign) {
-      const grp = new THREE.Group()
-      grp.position.set(sideSign * 0.158, 0.162, 0.095)
-      const ay = h.makeYard()
-      ay.cyl([-sideSign * 0.012, -0.028, 0.022], 0.032, 0.038, 0.088, 9, '#6fd056', [0.55, 0, sideSign * 0.42], 0.12)
-      ay.sphere([-sideSign * 0.026, -0.056, 0.052], 0.036, '#7ce062', [1.08, 0.85, 1.08], null, 0.10)
-      const m = new THREE.Mesh(ay.finish(), ctx.vertexClayMat)
-      m.castShadow = true
-      grp.add(m)
-      return grp
-    }
-    const frogArmL = makeFrogArm(-1)
-    const frogArmR = makeFrogArm(1)
-
-    const webFootSh = new THREE.Shape()
-    webFootSh.moveTo(0, 0)
-    webFootSh.lineTo(-0.072, 0.132)
-    webFootSh.quadraticCurveTo(-0.028, 0.108, 0, 0.150)
-    webFootSh.quadraticCurveTo(0.028, 0.108, 0.072, 0.132)
-    webFootSh.closePath()
-    const webFootGeo = h.makePaperCutGeo(webFootSh, 0.022, 0.004)
-    webFootGeo.rotateX(-Math.PI * 0.5)
-    const webFootMat = h.paperMat('#8be068')
-    function makeFrogHindLeg(sideSign) {
-      const grp = new THREE.Group()
-      grp.position.set(sideSign * 0.182, 0.095, -0.045)
-      const ly = h.makeYard()
-      ly.sphere([sideSign * 0.024, 0.014, -0.008], 0.086, '#64be4c', [0.84, 0.84, 1.24], [0.16, sideSign * 0.22, 0], 0.16)
-      const legMesh = new THREE.Mesh(ly.finish(), ctx.vertexClayMat)
-      legMesh.castShadow = true
-      const footMesh = new THREE.Mesh(webFootGeo, webFootMat)
-      footMesh.position.set(sideSign * 0.064, -0.056, 0.012)
-      footMesh.rotation.y = sideSign * 0.42
-      footMesh.castShadow = true
-      grp.add(legMesh, footMesh)
-      return grp
-    }
-    const frogLegL = makeFrogHindLeg(-1)
-    const frogLegR = makeFrogHindLeg(1)
-
-    const frogCrown = new THREE.Group()
-    frogCrown.position.set(0, 0.428, 0.035)
-    frogCrown.rotation.set(-0.08, 0, -0.14)
-    const crownGold = h.paperMat('#f5c95b')
-    const crownRing = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.010, 7, 16), ctx.brassMat)
-    crownRing.rotation.x = Math.PI * 0.5
-    frogCrown.add(crownRing)
-    for (let cp = 0; cp < 5; cp++) {
-      const ca = (cp / 5) * Math.PI * 2
-      const pt = new THREE.Mesh(h.makePennantGeo(0.044, 0.064, false), crownGold)
-      pt.position.set(Math.cos(ca) * 0.044, 0.030, Math.sin(ca) * 0.044)
-      pt.rotation.y = -ca + Math.PI * 0.5
-      pt.rotation.z = Math.PI * 0.5
-      frogCrown.add(pt)
-    }
-    frogGroup.add(frogBody, frogArmL, frogArmR, frogLegL, frogLegR, frogCrown)
+    const { rig: frogRig, throat: frogThroat, armL: frogArmL, armR: frogArmR, legL: frogLegL, legR: frogLegR } = sculptPond.frog()
+    frogGroup.add(frogRig)
     frogGroup.traverse((ch) => { if (ch.isMesh) ch.userData.isFrog = true })
     pondGroup.add(frogGroup)
+    // 後腿往後蹬、前腳收攏；姿勢逐格靠近目標，不瞬間跳換
+    const frogPose = { leg: 0, arm: 0, tilt: 0 }
+    function poseFrog(leg, arm, tilt, beat) {
+      if (!beat) return
+      frogPose.leg += (leg - frogPose.leg) * 0.55
+      frogPose.arm += (arm - frogPose.arm) * 0.55
+      frogPose.tilt += (tilt - frogPose.tilt) * 0.55
+      frogLegL.rotation.x = frogLegR.rotation.x = frogPose.leg
+      frogArmL.rotation.x = frogArmR.rotation.x = frogPose.arm
+      frogRig.rotation.x = frogPose.tilt
+    }
 
-    // ── Q 版「波蘿麵包」嫩綠小烏龜（🐢 慢慢：大圓嬰兒頭、雙高光黑珠眼、高拱翡翠糖殼＋奶油捲邊、雙葉小嫩芽與圓滾腳掌）──
     const turtleGroup = new THREE.Group()
     const turtleRig = new THREE.Group()
     turtleGroup.add(turtleRig)
-    const turtY = h.makeYard()
-    turtY.cyl([0, 0.062, -0.01], 0.228, 0.238, 0.052, 20, '#f3e4bf', null, 0.14)
-    turtY.sphere([0, 0.155, -0.015], 0.242, '#44a86b', [1.02, 0.88, 1.08], null, 0.20)
-    const turtleBody = new THREE.Mesh(turtY.finish(), ctx.vertexClayMat)
-    turtleBody.castShadow = true
-    turtleRig.add(turtleBody)
-
-    const shellRim = new THREE.Mesh(new THREE.TorusGeometry(0.238, 0.036, 10, 26), h.clayMat('#f4e5c0', { roughness: 0.76 }))
-    shellRim.rotation.x = Math.PI * 0.5
-    shellRim.scale.set(1.0, 1.07, 0.78)
-    shellRim.position.set(0, 0.088, -0.015)
-    shellRim.castShadow = true
-    turtleRig.add(shellRim)
-
-    const hexSh = new THREE.Shape()
-    for (let s = 0; s < 6; s++) {
-      const sa = (s / 6) * Math.PI * 2
-      const hx = Math.cos(sa) * 0.078
-      const hy = Math.sin(sa) * 0.078
-      if (s === 0) hexSh.moveTo(hx, hy)
-      else hexSh.lineTo(hx, hy)
-    }
-    hexSh.closePath()
-    const scuteGeo = h.makePaperCutGeo(hexSh, 0.026, 0.008)
-    scuteGeo.rotateX(-Math.PI * 0.5)
-    const centerScuteMat = h.clayMat('#74cc82', { roughness: 0.76 })
-    const centerCrestMat = h.clayMat('#eab95c', { roughness: 0.72 })
-    const sideScuteMat = h.clayMat('#5ec07a', { roughness: 0.76 })
-    for (const [vz, vy, vxRot, isMid] of [[-0.125, 0.342, -0.34, false], [-0.015, 0.362, 0, true], [0.095, 0.342, 0.34, false]]) {
-      const sc = new THREE.Mesh(scuteGeo, isMid ? centerCrestMat : centerScuteMat)
-      sc.position.set(0, vy, vz)
-      sc.rotation.x = vxRot
-      sc.castShadow = true
-      turtleRig.add(sc)
-    }
-    for (const sx of [-1, 1]) {
-      for (const sz of [-0.115, -0.015, 0.085]) {
-        const sc = new THREE.Mesh(scuteGeo, sideScuteMat)
-        sc.position.set(sx * 0.145, sz === -0.015 ? 0.285 : 0.268, sz)
-        sc.scale.setScalar(0.86)
-        sc.rotation.z = -sx * 0.58
-        sc.rotation.x = (sz + 0.015) * 1.6
-        sc.castShadow = true
-        turtleRig.add(sc)
-      }
-    }
-
-    const sproutGroup = new THREE.Group()
-    sproutGroup.position.set(0.065, 0.368, -0.03)
-    const stemMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.012, 0.085, 6), h.clayMat('#4e9d38'))
-    stemMesh.position.y = 0.042
-    const spLeafGeo = h.makePennantGeo(0.072, 0.044, false)
-    const spLeafMat = h.paperMat('#93e86c')
-    const spLeafL = new THREE.Mesh(spLeafGeo, spLeafMat)
-    spLeafL.position.set(-0.035, 0.088, 0)
-    spLeafL.rotation.set(-0.35, 0, 0.38)
-    const spLeafR = new THREE.Mesh(spLeafGeo, spLeafMat)
-    spLeafR.position.set(0.035, 0.088, 0)
-    spLeafR.rotation.set(-0.35, 0, Math.PI - 0.38)
-    const lotusBud = new THREE.Mesh(new THREE.SphereGeometry(0.030, 10, 8), h.clayMat('#f48fb1', { roughness: 0.68 }))
-    lotusBud.scale.set(0.95, 1.18, 0.95)
-    lotusBud.position.set(0, 0.105, 0)
-    sproutGroup.add(stemMesh, spLeafL, spLeafR, lotusBud)
-    turtleRig.add(sproutGroup)
-
-    const turtleHeadPivot = new THREE.Group()
-    turtleHeadPivot.position.set(0, 0.142, 0.185)
-    const headYard = h.makeYard()
-    headYard.cyl([0, -0.005, 0.045], 0.068, 0.076, 0.095, 10, '#78cf72', [Math.PI * 0.45, 0, 0], 0.14)
-    headYard.sphere([0, 0.046, 0.128], 0.136, '#84d87d', [1.14, 0.98, 1.04], null, 0.16)
-    headYard.sphere([0, -0.008, 0.142], 0.092, '#f7efd4', [1.04, 0.56, 0.92], null, 0.08)
-    for (const sx of [-1, 1]) {
-      headYard.sphere([sx * 0.086, 0.018, 0.145], 0.066, '#89dc82', null, null, 0.12)
-    }
-    const turtleHeadMesh = new THREE.Mesh(headYard.finish(), ctx.vertexClayMat)
-    turtleHeadMesh.castShadow = true
-    turtleHeadPivot.add(turtleHeadMesh)
-
-    const tEyeGeo = new THREE.SphereGeometry(0.039, 14, 12)
-    const tSh1Geo = new THREE.SphereGeometry(0.014, 8, 8)
-    const tSh2Geo = new THREE.SphereGeometry(0.0065, 6, 6)
-    const tChkGeo = new THREE.SphereGeometry(0.036, 10, 8)
-    for (const sx of [-1, 1]) {
-      const eye = new THREE.Mesh(tEyeGeo, cuteEyeMat)
-      eye.position.set(sx * 0.094, 0.064, 0.222)
-      const sh1 = new THREE.Mesh(tSh1Geo, cuteShineMat)
-      sh1.position.set(sx * 0.082, 0.079, 0.255)
-      const sh2 = new THREE.Mesh(tSh2Geo, cuteShineMat)
-      sh2.position.set(sx * 0.105, 0.051, 0.253)
-      const chk = new THREE.Mesh(tChkGeo, cuteCheekMat)
-      chk.scale.set(0.85, 0.68, 1.12)
-      chk.position.set(sx * 0.124, 0.026, 0.196)
-      turtleHeadPivot.add(eye, sh1, sh2, chk)
-    }
-    const tSmile = new THREE.Mesh(new THREE.TorusGeometry(0.032, 0.008, 7, 14, Math.PI), cuteSmileMat)
-    tSmile.rotation.z = Math.PI
-    tSmile.position.set(0, 0.028, 0.254)
-    turtleHeadPivot.add(tSmile)
-    turtleRig.add(turtleHeadPivot)
-
-    const flipperMat = h.clayMat('#78cf72', { roughness: 0.76 })
-    const toeBeanMat = h.clayMat('#f5ecd2', { roughness: 0.74 })
-    const turtleTailPivot = new THREE.Group()
-    turtleTailPivot.position.set(0, 0.075, -0.25)
-    const turtleTail = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.11, 8), flipperMat)
-    turtleTail.rotation.x = -Math.PI * 0.5
-    turtleTail.position.set(0, 0, -0.048)
-    turtleTailPivot.add(turtleTail)
-    turtleRig.add(turtleTailPivot)
-
-    const padFlipperSh = new THREE.Shape()
-    padFlipperSh.moveTo(-0.082, -0.044)
-    padFlipperSh.quadraticCurveTo(0.0, -0.072, 0.088, -0.038)
-    padFlipperSh.quadraticCurveTo(0.112, 0.0, 0.084, 0.046)
-    padFlipperSh.quadraticCurveTo(0.0, 0.070, -0.082, 0.042)
-    padFlipperSh.closePath()
-    const padFlipperGeo = h.makePaperCutGeo(padFlipperSh, 0.042, 0.010)
-    padFlipperGeo.rotateX(-Math.PI * 0.5)
-    const toeBeanGeo = new THREE.SphereGeometry(0.014, 7, 6)
-    function makeTurtleLimb(sideSign, zPos, isFront) {
-      const pivot = new THREE.Group()
-      pivot.position.set(sideSign * (isFront ? 0.175 : 0.16), 0.065, zPos)
-      const paw = new THREE.Mesh(padFlipperGeo, flipperMat)
-      paw.position.set(sideSign * 0.092, -0.01, 0)
-      if (sideSign < 0) paw.rotation.y = Math.PI
-      paw.castShadow = true
-      pivot.add(paw)
-      for (const tz of [-0.018, 0.018]) {
-        const tb = new THREE.Mesh(toeBeanGeo, toeBeanMat)
-        tb.position.set(sideSign * 0.168, -0.010, tz)
-        pivot.add(tb)
-      }
-      turtleRig.add(pivot)
-      return { pivot, sideSign }
-    }
+    const { rig: turtleClay, head: turtleHeadPivot, tail: turtleTailPivot, limbs: turtleLimbs } = sculptPond.turtle()
+    turtleRig.add(turtleClay)
+    // 停拍：每個划水週期 16 格
+    const holdPhase = (ph) => Math.floor(ph / (Math.PI / 8)) * (Math.PI / 8)
     function poseTurtleLimb(limb, phase, amp, restBias, liftAmp) {
       const fwdReach = Math.sin(phase) * amp + restBias
       const lift = Math.cos(phase) * liftAmp - 0.05
       limb.pivot.rotation.y = -limb.sideSign * fwdReach
       limb.pivot.rotation.z = limb.sideSign * lift
     }
-    const tFL = makeTurtleLimb(1, 0.14, true)
-    const tFR = makeTurtleLimb(-1, 0.14, true)
-    const tBL = makeTurtleLimb(1, -0.15, false)
-    const tBR = makeTurtleLimb(-1, -0.15, false)
+    const [tFL, tFR, tBL, tBR] = turtleLimbs.map((pivot, i) => ({ pivot, sideSign: i % 2 ? -1 : 1 }))
     turtleGroup.traverse((ch) => { if (ch.isMesh) ch.userData.isTurtle = true })
     pondGroup.add(turtleGroup)
 
@@ -2968,8 +2720,11 @@ export const ISLAND_LANDMARKS_JS = String.raw`
       emitRipple(x, z, '#fde047')
     }
 
+    let frogBeat = -1
     function stepFrog(t, dt) {
       const st = frogState
+      const tick = Math.floor(t * CLAY_FPS), th = tick / CLAY_FPS, beat = tick !== frogBeat
+      frogBeat = tick
       if (st.mode === 'pad') {
         const p = lilyPads[Math.max(0, st.padIdx)]
         if (p) {
@@ -2980,12 +2735,10 @@ export const ISLAND_LANDMARKS_JS = String.raw`
         st.timer -= dt
         if (st.timer <= 0) startJumpToWater(st)
         frogGroup.position.set(st.x, st.y, st.z)
-        frogGroup.rotation.y = st.rot + Math.sin(t * 1.4) * 0.12
-        frogLegL.rotation.x = 0; frogLegR.rotation.x = 0
-        frogArmL.rotation.x = 0; frogArmR.rotation.x = 0
-        frogBody.scale.y = 1.0 + Math.sin(t * 4.5) * 0.04
-        const puff = 1.0 + Math.max(0, Math.sin(t * 3.4)) * 0.10
-        frogThroat.scale.set(1.12 * puff, 0.80 * puff, 0.90 * puff)
+        frogGroup.rotation.y = st.rot + Math.sin(th * 1.4) * 0.12
+        poseFrog(0, 0, 0, beat)
+        // 只有鳴囊鼓起，身體不伸縮
+        frogThroat.scale.setScalar(1 + Math.max(0, Math.sin(th * 3.4)) * 0.22)
       } else if (st.mode === 'jump_water' || st.mode === 'jump_pad') {
         st.jumpT = Math.min(1, st.jumpT + dt / 0.55)
         const u = st.jumpT
@@ -2995,9 +2748,10 @@ export const ISLAND_LANDMARKS_JS = String.raw`
         st.rot = Math.atan2(st.tx - st.sx, st.tz - st.sz)
         frogGroup.position.set(st.x, st.y, st.z)
         frogGroup.rotation.y = st.rot
-        frogLegL.rotation.x = -0.95; frogLegR.rotation.x = -0.95
-        frogArmL.rotation.x = 0.65; frogArmR.rotation.x = 0.65
-        frogThroat.scale.set(1.12, 0.82, 0.95)
+        // 蹬出去時後腿伸直，落下前收回坐姿
+        if (u < 0.72) poseFrog(1.75, 0.65, -0.32, beat)
+        else poseFrog(0.2, -0.25, 0.16, beat)
+        frogThroat.scale.setScalar(1)
         if (u >= 1) {
           if (st.mode === 'jump_water') {
             st.mode = 'swim'
@@ -3035,11 +2789,8 @@ export const ISLAND_LANDMARKS_JS = String.raw`
         st.y = 0.69 + w.h * 0.08
         frogGroup.position.set(st.x, st.y, st.z)
         frogGroup.rotation.y = st.rot
-        const kick = Math.sin(kickPhase) * 0.62
-        frogLegL.rotation.x = kick; frogLegR.rotation.x = kick
-        const armPad = Math.sin(kickPhase + Math.PI) * 0.32
-        frogArmL.rotation.x = armPad; frogArmR.rotation.x = armPad
-        frogThroat.scale.set(1.08, 0.78, 0.92)
+        poseFrog(1.05 + Math.sin(th * 7.2) * 0.62, 0.30 - Math.sin(th * 7.2) * 0.40, 0, beat)
+        frogThroat.scale.setScalar(1)
         if (pondSim && st.wakeTimer <= 0) {
           st.wakeTimer = 0.32
           pondSim.disturb(st.x, st.z, 0.26, 0.28)
@@ -3050,6 +2801,7 @@ export const ISLAND_LANDMARKS_JS = String.raw`
 
     function stepTurtle(t, dt) {
       const st = turtState
+      const th = Math.floor(t * CLAY_FPS) / CLAY_FPS
       if (st.mode === 'bask') {
         const pIdx = Math.max(0, st.padIdx)
         const p = lilyPads[pIdx]
@@ -3064,9 +2816,9 @@ export const ISLAND_LANDMARKS_JS = String.raw`
         st.timer -= dt
         turtleGroup.position.set(st.x, st.y, st.z)
         turtleGroup.rotation.y = st.rot
-        turtleHeadPivot.rotation.y = Math.sin(t * 0.82) * 0.30
-        turtleHeadPivot.rotation.x = -0.06 + Math.sin(t * 0.5) * 0.04
-        turtleTailPivot.rotation.y = Math.sin(t * 0.9) * 0.08
+        turtleHeadPivot.rotation.y = Math.sin(th * 0.82) * 0.30
+        turtleHeadPivot.rotation.x = -0.06 + Math.sin(th * 0.5) * 0.04
+        turtleTailPivot.rotation.y = Math.sin(th * 0.9) * 0.08
         poseTurtleLimb(tFL, 0, 0, 0.20, 0)
         poseTurtleLimb(tFR, 0, 0, 0.20, 0)
         poseTurtleLimb(tBL, 0, 0, -0.22, 0)
@@ -3087,7 +2839,7 @@ export const ISLAND_LANDMARKS_JS = String.raw`
         const swimY = 0.688 + w.h * 0.08
         st.y = padY + (swimY - padY) * moveU
         st.gaitPhase += dt * 4.4
-        const ph = st.gaitPhase
+        const ph = holdPhase(st.gaitPhase)
         poseTurtleLimb(tFL, ph, 0.36, 0.08, 0.16)
         poseTurtleLimb(tBR, ph + 0.35, 0.36, -0.08, 0.16)
         poseTurtleLimb(tFR, ph + Math.PI, 0.36, 0.08, 0.16)
@@ -3124,7 +2876,7 @@ export const ISLAND_LANDMARKS_JS = String.raw`
         st.z = st.sz + (st.tz - st.sz) * ease
         st.y = st.sy + (padY - st.sy) * ease
         st.gaitPhase += dt * 4.5
-        const ph = st.gaitPhase
+        const ph = holdPhase(st.gaitPhase)
         poseTurtleLimb(tFL, ph, 0.48, 0.10, 0.24)
         poseTurtleLimb(tBR, ph + 0.35, 0.48, -0.10, 0.24)
         poseTurtleLimb(tFR, ph + Math.PI, 0.48, 0.10, 0.24)
@@ -3181,12 +2933,12 @@ export const ISLAND_LANDMARKS_JS = String.raw`
         st.rot = turn.rot
         const turnFactor = Math.max(0.35, Math.cos(turn.diff))
         st.gaitPhase += dt * 3.3
-        const ph = st.gaitPhase
+        const ph = holdPhase(st.gaitPhase)
         poseTurtleLimb(tFL, ph, 0.46, 0.06, 0.18)
         poseTurtleLimb(tBR, ph + 0.35, 0.46, -0.06, 0.18)
         poseTurtleLimb(tFR, ph + Math.PI, 0.46, 0.06, 0.18)
         poseTurtleLimb(tBL, ph + Math.PI + 0.35, 0.46, -0.06, 0.18)
-        const surge = 0.68 + 0.32 * Math.abs(Math.cos(ph))
+        const surge = 0.68 + 0.32 * Math.abs(Math.cos(st.gaitPhase))
         const spd = 0.27 * surge * turnFactor
         const nextPos = clampPondSwimPos(
           st.x + Math.sin(st.rot) * spd * dt,

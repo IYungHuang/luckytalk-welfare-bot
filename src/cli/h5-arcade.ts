@@ -82,6 +82,12 @@ import { METALSLUG_CLIENT_JS } from './h5-metalslug-client.js'
 import { RACING_CLIENT_JS } from './h5-racing-client.js'
 import { TETRIS_CLIENT_JS } from './h5-tetris-client.js'
 import { BOSS_CLIENT_JS } from './h5-boss-client.js'
+import {
+	AQUARIUM_VEIL_SCENE,
+	getVeilAsset,
+	ISLAND_VEIL_SCENE,
+	VEIL_SCENE_CSS,
+} from './h5-veil-scenes.js'
 
 interface Player {
 	uid: string
@@ -1558,28 +1564,6 @@ const ARCADE_HTML = `<!doctype html>
   #aq-stage { position: absolute; inset: 0; width: 100%; height: 100%; }
   #aq-loading { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: radial-gradient(ellipse at 50% -6%, #56ccf2 0%, #1c7ba8 22%, #0b3352 54%, #030e19 100%); color: #f6ead4; z-index: 20; font-size: 14px; overflow: hidden; opacity: 1; transform: scale(1); transition: opacity 0.55s ease, transform 0.55s ease; }
   #aq-loading.aq-ld-done { opacity: 0; transform: scale(1.03); pointer-events: none; }
-  /* 水面滲光波光（Snell's Window 亮頂 + 雙層水面焦散微波） */
-  .aq-ld-surface { position: absolute; top: -18px; left: -12%; right: -12%; height: 22%; pointer-events: none; background: radial-gradient(ellipse 68% 80% at 50% 0%, rgba(235,252,255,0.72) 0%, rgba(125,232,255,0.34) 36%, rgba(56,189,248,0.08) 68%, transparent 100%), repeating-linear-gradient(96deg, transparent 0 42px, rgba(224,249,255,0.16) 42px 68px, transparent 68px 124px); filter: blur(6px); animation: aqSurfaceWave 5.4s ease-in-out infinite alternate; }
-  @keyframes aqSurfaceWave { 0% { transform: translateX(-3%) scaleY(0.92); opacity: 0.85; } 50% { transform: translateX(2%) scaleY(1.08); opacity: 1; } 100% { transform: translateX(-1%) scaleY(0.96); opacity: 0.9; } }
-  .aq-ld-caustics { position: absolute; inset: -10% -15% 25%; pointer-events: none; mix-blend-mode: screen; opacity: 0.42; background: repeating-radial-gradient(ellipse at 32% 8%, transparent 0 26px, rgba(165,243,252,0.18) 28px 34px, transparent 36px 70px), repeating-radial-gradient(ellipse at 70% 12%, transparent 0 32px, rgba(186,230,253,0.16) 34px 40px, transparent 42px 84px); mask-image: linear-gradient(180deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.45) 55%, transparent 100%); -webkit-mask-image: linear-gradient(180deg, rgba(0,0,0,0.95) 0%, rgba(0,0,0,0.45) 55%, transparent 100%); animation: aqCausticsShift 8.5s ease-in-out infinite alternate; }
-  @keyframes aqCausticsShift { 0% { transform: translate(-2%, 0) scale(1); } 100% { transform: translate(3%, 2%) scale(1.06); } }
-  .aq-ld-rays { position: absolute; inset: -20%; background: conic-gradient(from 180deg at 50% 0%, transparent 0deg, rgba(186,238,255,0.20) 9deg, transparent 22deg, rgba(255,247,214,0.15) 34deg, transparent 48deg, rgba(103,232,249,0.18) 62deg, transparent 78deg, rgba(224,242,254,0.14) 90deg, transparent 106deg); animation: aqRayDrift 8s ease-in-out infinite alternate; pointer-events: none; filter: blur(10px); mix-blend-mode: screen; }
-  @keyframes aqRayDrift { 0% { transform: rotate(-6deg) scale(1); opacity: 0.72; } 100% { transform: rotate(6deg) scale(1.08); opacity: 1; } }
-  /* 多層景深玻璃感折射氣泡（左上高光月牙 + 青藍 Fresnel 邊 + 底部反光點 + 輕微變形） */
-  .aq-ld-bubbles { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-  .aq-ld-bubbles span { position: absolute; bottom: -36px; border-radius: 50%; background: radial-gradient(circle at 30% 26%, rgba(255,255,255,0.95) 0%, rgba(224,249,255,0.48) 16%, rgba(125,211,252,0.08) 48%, rgba(8,47,73,0.18) 82%, rgba(186,242,255,0.52) 100%); box-shadow: inset -2px -3px 6px rgba(186,242,255,0.38), inset 2px 3px 5px rgba(255,255,255,0.42), 0 0 8px rgba(125,211,252,0.16); border: 1px solid rgba(224,249,255,0.45); animation: aqBubbleFloat 6.5s ease-in-out infinite; }
-  .aq-ld-bubbles span::before { content: ''; position: absolute; bottom: 16%; right: 20%; width: 22%; height: 14%; border-radius: 50%; background: rgba(207,250,254,0.65); filter: blur(0.6px); transform: rotate(-28deg); }
-  .aq-ld-bubbles span:nth-child(1) { left: 9%; width: 18px; height: 18px; animation-duration: 6.8s; animation-delay: -1.4s; }
-  .aq-ld-bubbles span:nth-child(2) { left: 19%; width: 9px; height: 9px; animation-duration: 5.1s; animation-delay: -3.2s; filter: blur(0.8px); opacity: 0.72; }
-  .aq-ld-bubbles span:nth-child(3) { left: 29%; width: 25px; height: 25px; animation-duration: 8.6s; animation-delay: -0.9s; filter: blur(0.4px); }
-  .aq-ld-bubbles span:nth-child(4) { left: 41%; width: 11px; height: 11px; animation-duration: 5.7s; animation-delay: -4.1s; }
-  .aq-ld-bubbles span:nth-child(5) { left: 53%; width: 8px; height: 8px; animation-duration: 4.8s; animation-delay: -2.0s; filter: blur(1.2px); opacity: 0.6; }
-  .aq-ld-bubbles span:nth-child(6) { left: 64%; width: 22px; height: 22px; animation-duration: 7.9s; animation-delay: -2.7s; }
-  .aq-ld-bubbles span:nth-child(7) { left: 74%; width: 12px; height: 12px; animation-duration: 6.1s; animation-delay: -0.4s; }
-  .aq-ld-bubbles span:nth-child(8) { left: 82%; width: 28px; height: 28px; animation-duration: 9.2s; animation-delay: -5.1s; filter: blur(0.7px); }
-  .aq-ld-bubbles span:nth-child(9) { left: 89%; width: 10px; height: 10px; animation-duration: 5.4s; animation-delay: -1.9s; }
-  .aq-ld-bubbles span:nth-child(10) { left: 95%; width: 15px; height: 15px; animation-duration: 7.0s; animation-delay: -3.6s; filter: blur(1.1px); opacity: 0.68; }
-  @keyframes aqBubbleFloat { 0% { transform: translateY(0) translateX(0) scale(1.04, 0.96); opacity: 0; } 10% { opacity: 0.9; } 35% { transform: translateY(-28vh) translateX(12px) scale(0.96, 1.04); } 65% { transform: translateY(-54vh) translateX(-10px) scale(1.03, 0.97); opacity: 0.82; } 100% { transform: translateY(-86vh) translateX(16px) scale(0.95, 1.05); opacity: 0; } }
   .aq-ld-card { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 24px 32px; border-radius: 18px; background: rgba(6,16,28,0.62); border: 1px solid rgba(212,169,74,0.48); box-shadow: 0 20px 60px rgba(0,0,0,0.48), inset 0 1px 0 rgba(255,245,214,0.18); backdrop-filter: blur(8px); width: min(360px, 86%); text-align: center; }
   .aq-ld-crest { width: 58px; height: 58px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 28px; background: radial-gradient(circle at 35% 30%, rgba(253,230,138,0.28), rgba(14,116,144,0.22)); border: 2px solid rgba(212,169,74,0.72); box-shadow: 0 0 26px rgba(56,189,248,0.32), 0 0 14px rgba(250,204,21,0.22); animation: aqCrestPulse 2.4s ease-in-out infinite; }
   @keyframes aqCrestPulse { 0%, 100% { transform: scale(1); box-shadow: 0 0 20px rgba(56,189,248,0.28), 0 0 10px rgba(250,204,21,0.18); } 50% { transform: scale(1.06); box-shadow: 0 0 34px rgba(125,211,252,0.52), 0 0 18px rgba(250,204,21,0.38); } }
@@ -1602,22 +1586,6 @@ const ARCADE_HTML = `<!doctype html>
   .av-meta { font-size: 11px; color: #cbd5e1; letter-spacing: 0.02em; min-height: 16px; }
   /* 1. 幸運群島：晴空海風、金色太陽暈、飄浮雲層與暖金微光花粉 */
   .av-island { --av-bg: linear-gradient(180deg, #1b6b8f 0%, #2b8ca0 42%, #155c57 74%, #0d3a39 100%); --av-ray1: rgba(52,211,153,0.18); --av-ray2: rgba(253,224,71,0.22); --av-border: rgba(234,179,8,0.58); --av-title: #fef08a; --av-bar: linear-gradient(90deg, #10b981 0%, #34d399 50%, #fde047 100%); --av-glow: rgba(253,224,71,0.38); }
-  .av-isl-sun { position: absolute; top: -10%; right: 12%; width: 320px; height: 320px; border-radius: 50%; background: radial-gradient(circle, rgba(255,250,214,0.65) 0%, rgba(253,224,71,0.24) 38%, transparent 72%); filter: blur(10px); pointer-events: none; animation: islSunPulse 5.5s ease-in-out infinite alternate; }
-  @keyframes islSunPulse { 0% { transform: scale(0.95); opacity: 0.78; } 100% { transform: scale(1.08); opacity: 1; } }
-  .av-isl-clouds { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-  .av-isl-clouds span { position: absolute; border-radius: 999px; background: radial-gradient(ellipse at 50% 60%, rgba(255,253,245,0.42), rgba(255,253,245,0.08) 72%, transparent 100%); filter: blur(14px); animation: islCloudDrift 26s linear infinite; }
-  .av-isl-clouds span:nth-child(1) { top: 14%; left: -24%; width: 340px; height: 96px; animation-duration: 28s; }
-  .av-isl-clouds span:nth-child(2) { top: 34%; left: -18%; width: 260px; height: 74px; animation-duration: 34s; animation-delay: -12s; }
-  .av-isl-clouds span:nth-child(3) { top: 62%; left: -22%; width: 420px; height: 84px; animation-duration: 30s; animation-delay: -6s; opacity: 0.6; }
-  @keyframes islCloudDrift { 0% { transform: translateX(0); } 100% { transform: translateX(150vw); } }
-  .av-isl-motes { position: absolute; inset: 0; pointer-events: none; }
-  .av-isl-motes span { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: #fef08a; box-shadow: 0 0 10px rgba(254,240,138,0.9); animation: islMoteDrift 7s ease-in-out infinite; }
-  .av-isl-motes span:nth-child(1) { left: 16%; top: 72%; animation-delay: -0.5s; }
-  .av-isl-motes span:nth-child(2) { left: 32%; top: 48%; animation-delay: -2.1s; }
-  .av-isl-motes span:nth-child(3) { left: 68%; top: 64%; animation-delay: -3.4s; }
-  .av-isl-motes span:nth-child(4) { left: 82%; top: 38%; animation-delay: -1.6s; }
-  .av-isl-motes span:nth-child(5) { left: 52%; top: 78%; animation-delay: -4.2s; }
-  @keyframes islMoteDrift { 0%, 100% { transform: translate(0, 0) scale(0.7); opacity: 0.2; } 50% { transform: translate(22px, -36px) scale(1.25); opacity: 0.95; } }
   /* 2. 城市競速 GT3：暗夜賽道透視網格 + 高速尾燈／頭燈流光線 */
   .av-race { --av-bg: radial-gradient(ellipse at 50% 60%, #2a1219 0%, #10131c 56%, #05070c 100%); --av-ray1: rgba(248,113,113,0.18); --av-ray2: rgba(251,191,36,0.15); --av-border: rgba(248,113,113,0.56); --av-title: #fde68a; --av-bar: linear-gradient(90deg, #dc2626 0%, #f97316 55%, #facc15 100%); --av-glow: rgba(248,113,113,0.45); }
   .av-race-grid { position: absolute; left: -20%; right: -20%; bottom: -8%; height: 52%; pointer-events: none; background: linear-gradient(90deg, rgba(248,113,113,0.14) 1px, transparent 1px), linear-gradient(0deg, rgba(251,191,36,0.16) 1px, transparent 1px); background-size: 64px 36px; transform: perspective(360px) rotateX(68deg); transform-origin: center bottom; mask-image: linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.85) 65%); -webkit-mask-image: linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.85) 65%); animation: raceGridMove 1.1s linear infinite; }
@@ -1701,11 +1669,23 @@ const ARCADE_HTML = `<!doctype html>
   .aq-hall-label.empty { pointer-events: none; opacity: 0.62; border-style: dashed; }
   .aq-player-tag { position: absolute; top: 0; left: 0; display: none; padding: 2px 8px; border-radius: 999px; background: rgba(15,23,42,0.8); border: 1px solid rgba(255,255,255,0.28); color: #f8fafc; font-size: 11px; font-weight: 600; white-space: nowrap; pointer-events: none; }
   .aq-chat-bubble { position: absolute; top: 0; left: 0; display: none; max-width: 180px; padding: 4px 10px; border-radius: 12px; background: rgba(255,252,244,0.96); border: 1px solid rgba(180,148,88,0.65); color: #1e293b; font-size: 12px; font-weight: 600; white-space: nowrap; pointer-events: none; box-shadow: 0 4px 12px rgba(0,0,0,0.25); }
-  #aq-hall-bar { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(10px + env(safe-area-inset-bottom, 0px)); z-index: 12; display: flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 999px; background: rgba(36,26,18,0.84); border: 1px solid rgba(212,169,74,0.52); color: #f6ead4; font-size: 12px; max-width: calc(100% - 20px); flex-wrap: nowrap; white-space: nowrap; overflow-x: auto; }
-  #aq-hall-bar.hidden, .aq-hud-bot.hidden, #aq-back-hall-btn.hidden { display: none; }
+  /* 大廳動作：收在右緣，畫面中央與下方留給角色與場景 */
+  #aq-hall-bar { position: absolute; right: calc(10px + env(safe-area-inset-right, 0px)); top: 50%; transform: translateY(-50%); z-index: 12; display: flex; flex-direction: column; gap: 6px; }
+  .aq-act { width: 48px; height: 48px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border-radius: 14px; border: 1px solid rgba(212,169,74,0.45); background: rgba(36,26,18,0.9); color: #f6ead4; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; }
+  .aq-act b { font-size: 18px; line-height: 1.15; font-weight: 400; }
+  .aq-act span { font-size: 10px; line-height: 1.2; white-space: nowrap; }
+  .aq-act:hover, .aq-act:focus-visible { background: rgba(70,50,30,0.92); border-color: rgba(253,224,71,0.8); }
+  .aq-act.on { background: #d9a441; border-color: #fde68a; color: #24180d; }
+  /* 觀賞近景時只留退出，其餘先收起 */
+  #aq-hall-bar.inspecting .aq-act:not(.on) { display: none; }
+  /* 操作說明只在進大廳時出現，數秒後淡出 */
+  #aq-hall-tip { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); z-index: 11; padding: 5px 12px; border-radius: 999px; background: rgba(36,26,18,0.62); color: #f6ead4; font-size: 12px; white-space: nowrap; pointer-events: none; animation: aqTipOut 0.8s ease 6s forwards; }
+  #aq-hall-bar.hidden ~ #aq-hall-tip { display: none; }
+  @keyframes aqTipOut { to { opacity: 0; visibility: hidden; } }
+  #aq-hall-bar.hidden, .aq-hud-bot.hidden, #aq-back-hall-btn.hidden, #aq-hall-exit-btn.hidden { display: none; }
   #aq-wrap.aq-readonly .aq-owner-only { display: none; }
   @media (pointer: coarse) {
-    .aq-hud-bot .btn.sm, #aq-hall-bar .btn.sm, #aq-back-hall-btn { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
+    .aq-hud-bot .btn.sm, #aq-back-hall-btn, #aq-hall-exit-btn { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; }
     #aq-drawer { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); }
   }
   /* ── ⚔️ Boss 半即時策略動作精簡 HUD ── */
@@ -1983,6 +1963,7 @@ const ARCADE_HTML = `<!doctype html>
   #isl-fh-btn.bite{background:#f59e0b;border-color:#fde047;color:#1f1608;box-shadow:0 0 18px rgba(250,204,21,.8)}
   #isl-fh-btn.reel{background:#16a34a;border-color:#86efac;color:#f0fdf4}
   @media (max-width:640px){#island-stage{height:min(68vh,540px);min-height:360px}.isl-tip{display:none}#isl-fish-hud{padding:48px 8px 10px}}
+__VEIL_SCENE_CSS__
 </style>
 </head><body>
 <div class="shell">
@@ -2080,9 +2061,7 @@ const ARCADE_HTML = `<!doctype html>
         <div id="isl-shop-list"></div>
       </div>
       <div id="isl-loading" class="arcade-veil av-island">
-        <div class="av-isl-sun"></div>
-        <div class="av-isl-clouds"><span></span><span></span><span></span></div>
-        <div class="av-isl-motes"><span></span><span></span><span></span><span></span><span></span></div>
+        __ISLAND_VEIL_SCENE__
         <div class="av-card">
           <div class="av-crest">🏝️</div>
           <div class="av-title">幸運群島 3D 世界</div>
@@ -2606,10 +2585,7 @@ const ARCADE_HTML = `<!doctype html>
       <div id="aq-stage"></div>
       <div id="aq-hall-labels"></div>
       <div id="aq-loading">
-        <div class="aq-ld-surface"></div>
-        <div class="aq-ld-caustics"></div>
-        <div class="aq-ld-rays"></div>
-        <div class="aq-ld-bubbles"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        __AQUARIUM_VEIL_SCENE__
         <div class="aq-ld-card">
           <div class="aq-ld-crest">🔱</div>
           <div class="aq-ld-title">波塞頓巴洛克海洋博物館</div>
@@ -2621,6 +2597,7 @@ const ARCADE_HTML = `<!doctype html>
       <div class="aq-hud-top">
         <div class="aq-pill">
           <button class="btn sm hidden" id="aq-back-hall-btn" style="padding:3px 8px;font-size:11px">← 大廳</button>
+          <button class="btn sm" id="aq-hall-exit-btn" style="padding:3px 8px;font-size:11px" title="離開水族館返回幸運島">← 返回島嶼</button>
           <span id="aq-name" style="color:#fff">🏛️ 波塞頓海神大廳</span>
           <span>⭐ <b id="aq-coins">45</b></span>
         </div>
@@ -2628,16 +2605,15 @@ const ARCADE_HTML = `<!doctype html>
           <span>💧 清澈 96%</span><span>🐋 環狀群組巨缸</span>
         </div>
       </div>
-      <div id="aq-hall-bar">
-        <span style="font-size:11px;color:#e7dac2">WASD／點擊地板走動・點大缸／水母牆觀賞</span>
-        <button class="btn sm pri" id="aq-hall-ring-btn">🔍 觀賞波塞頓大缸</button>
-        <button class="btn sm" id="aq-hall-jelly-btn">🪼 觀賞水母牆</button>
-        <button class="btn sm" id="aq-hall-feed-btn">🌾 餵食大缸</button>
-        <button class="btn sm" id="aq-hall-emote-btn">💬 打招呼</button>
-        <button class="btn sm" id="aq-hall-mine-btn">✨ 我的魚缸</button>
-        <button class="btn sm" id="aq-hall-exit-btn" title="離開水族館返回幸運島">🏝️ 返回島嶼</button>
-        <button class="btn sm" id="aq-hall-reset-btn" title="重置視角">🎯</button>
+      <div id="aq-hall-bar" role="toolbar" aria-label="大廳動作">
+        <button class="aq-act" id="aq-hall-ring-btn" title="觀賞波塞頓大缸" aria-label="觀賞波塞頓大缸"><b>🔍</b><span>大缸</span></button>
+        <button class="aq-act" id="aq-hall-jelly-btn" title="觀賞水母牆" aria-label="觀賞水母牆"><b>🪼</b><span>水母牆</span></button>
+        <button class="aq-act" id="aq-hall-feed-btn" title="餵食大缸" aria-label="餵食大缸"><b>🌾</b><span>餵食</span></button>
+        <button class="aq-act" id="aq-hall-mine-btn" title="前往我的魚缸" aria-label="前往我的魚缸"><b>🐠</b><span>我的缸</span></button>
+        <button class="aq-act" id="aq-hall-emote-btn" title="打招呼" aria-label="打招呼"><b>💬</b><span>打招呼</span></button>
+        <button class="aq-act" id="aq-hall-reset-btn" title="重置視角" aria-label="重置視角"><b>🎯</b><span>視角</span></button>
       </div>
+      <div id="aq-hall-tip">點地板走動・點大缸或水母牆可近看</div>
       <div id="aq-drawer" class="hidden">
         <div class="aq-drawer-hd">
           <button class="btn sm pri aq-dtab" data-dt="fish">🐠 魚群</button>
@@ -4355,6 +4331,9 @@ export function renderArcadeHtml(metalJs?: string): string {
 	const ver = (asset: StaticAsset) => asset.etag.replace(/[^a-zA-Z0-9]/g, '').slice(0, 10)
 	const metalAsset = metalJs === undefined ? CLIENT_ASSETS.metalslug : createStaticAsset(metalJs)
 	return ARCADE_HTML.replace('__WS_ORIGIN__', JSON.stringify(resolveWsOrigin()))
+		.replace('__VEIL_SCENE_CSS__', () => VEIL_SCENE_CSS)
+		.replace('__ISLAND_VEIL_SCENE__', () => ISLAND_VEIL_SCENE)
+		.replace('__AQUARIUM_VEIL_SCENE__', () => AQUARIUM_VEIL_SCENE)
 		.replace(/__ISLAND_VER__/g, ver(CLIENT_ASSETS.island))
 		.replace(/__RACING_VER__/g, ver(CLIENT_ASSETS.racing))
 		.replace(/__METALSLUG_VER__/g, ver(metalAsset))
@@ -4656,6 +4635,22 @@ export async function handleArcadeRequest(
 		const asset = getAudioStaticAsset(full)
 		sendStaticAsset(req, res, asset, {
 			contentType: mimeMap[ext],
+			cacheControl: staticAssetCacheControl(u),
+			compress: false,
+		})
+		return true
+	}
+
+	const veilMatch = u.pathname.match(/^\/api\/arcade\/assets\/veil\/([a-z_]+)$/)
+	if (isGetOrHead && veilMatch) {
+		const asset = getVeilAsset(veilMatch[1])
+		if (!asset) {
+			res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+			res.end('asset not found')
+			return true
+		}
+		sendStaticAsset(req, res, asset, {
+			contentType: 'image/webp',
 			cacheControl: staticAssetCacheControl(u),
 			compress: false,
 		})
