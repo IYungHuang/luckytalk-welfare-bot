@@ -2381,6 +2381,7 @@ const ISLAND_CLIENT_BODY = String.raw`
   function makeFpExtrude(shapes) {
     const g = new THREE.ExtrudeGeometry(shapes, { depth: 0.014, bevelEnabled: true, bevelThickness: 0.003, bevelSize: 0.003, bevelSegments: 1, curveSegments: 8 })
     g.rotateX(-Math.PI * 0.5)
+    g.rotateY(Math.PI)
     return g
   }
   const bootSoleSh = new THREE.Shape()
