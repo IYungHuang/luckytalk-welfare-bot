@@ -252,8 +252,8 @@ export const BOSS_TERRAIN_JS = String.raw`BossCine.createTerrain = (THREE, env) 
     breakPillar(lane) { if (pillarLane === lane) shatter(false) },
     /** 重砸命中裂橋：先震動，等伺服器結果才墜落 */
     quake(lane) { lanes[lane].quake = 1 },
-    /** 擋住鏡頭時淡出（1＝完整） */
-    seePillar(v) { for (const m of pillarMats) m.opacity = v },
+    /** 擋住鏡頭時淡出（1＝完整）。變淡時不寫深度，否則後面的光點與火花會被整片吃掉 */
+    seePillar(v) { for (const m of pillarMats) { m.opacity = v; m.depthWrite = v > 0.98 } },
     pillarStanding() { return pillarState === 'intact' ? pillarLane : -1 },
   }
 };

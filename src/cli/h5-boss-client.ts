@@ -373,7 +373,7 @@ export const BOSS_CLIENT_JS =
     const move = act === 'steady' && plannedLane !== null && canReach(me.lane, plannedLane) ? plannedLane : null
     ringSpecial = null
     const kind = myKind(), pat = BossCine.patternOf(kind, act)
-    qteActive = { card: act, kind, pat, hold: pat.type !== 'tap', waiting: pat.type !== 'tap' && !held, released: null, presses: [], grades: [], focus: special ? 0 : focusAlloc, move, startedAt: nowMs() }
+    qteActive = { card: act, kind, pat, hold: pat.type !== 'tap', waiting: pat.type !== 'tap' && !held, waitAt: nowMs(), released: null, presses: [], grades: [], focus: special ? 0 : focusAlloc, move, startedAt: nowMs() }
     stageEl.classList.add('boss-qte-on')
     plannedLane = null
     if (move !== null) sentLane = move
@@ -420,8 +420,14 @@ export const BOSS_CLIENT_JS =
   function releaseAttack() {
     const q = qteActive; if (!q || !q.hold || q.waiting || q.released !== null) return
     const el = nowMs() - q.startedAt
-    if (el < BossCine.HOLD_MIN) { q.waiting = true; return }
+    if (el < BossCine.HOLD_MIN) { q.waiting = true; q.waitAt = nowMs(); return }
     looseAttack(el)
+  }
+  /** 一直沒按住：收招退回選單，這回合還沒出手 */
+  function cancelAttack() {
+    qteActive = null; stageEl.classList.remove('boss-qte-on'); director.abortOwn(); sentLane = null
+    const w = $('boss-qte-wrap'); if (w) w.className = 'boss-qte-wrap'
+    renderHud()
   }
   function looseAttack(el) {
     const q = qteActive; q.released = el; director.syncOwn(el); director.looseOwn(); sfx.launch()
@@ -429,6 +435,7 @@ export const BOSS_CLIENT_JS =
   /** 每幀推進進攻判定。回傳演出要用的經過時間 */
   function tickAttack(now) {
     const q = qteActive, el = q.waiting ? 0 : now - q.startedAt, pat = q.pat
+    if (q.waiting && now - q.waitAt > 4000) { cancelAttack(); return }
     director.syncOwn(el)
     if (q.hold) {
       if (q.released === null) { if (el >= pat.end) looseAttack(el) } else if (el >= q.released + pat.loose) finishAttackQte(q.released >= pat.end && pat.type === 'draw' ? 'miss' : BossCine.judgeHold(pat, q.released))
@@ -1121,7 +1128,7 @@ export const BOSS_CLIENT_JS =
     const shadowGeo = new THREE.PlaneGeometry(1.55, 1.55)
 
     // 4 位真實雕塑 CC0 GLB 英雄（已於 Blender 物理移除騎士圓盤並綁定骨架動畫）
-    const HERO_FILES = ['hero_knight.glb?v=5', 'hero_mage.glb?v=4', 'hero_archer.glb?v=4', 'hero_paladin.glb?v=5']
+    const HERO_FILES = ['hero_knight.glb?v=6', 'hero_mage.glb?v=4', 'hero_archer.glb?v=4', 'hero_paladin.glb?v=6']
     const V_SPOTS = [{ x: -1.15, z: 1.6 }, { x: 1.15, z: 1.6 }, { x: -2.25, z: 2.4 }, { x: 2.25, z: 2.4 }]
     const villagers = []
     for (let i = 0; i < 4; i++) {

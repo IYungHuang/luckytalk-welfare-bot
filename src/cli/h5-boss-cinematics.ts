@@ -168,6 +168,12 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
   }
   function beatsOf(p) { const m = moveOf(kindOf(p), p.card); return (m && m.beats) || [0] }
   function lastBeat(p) { const b = beatsOf(p); return b[b.length - 1] }
+  /** 法師第 i 顆光點還有幾毫秒命中；還沒放開時是無限遠 */
+  function moteLeft(p, i) {
+    const b = beatsOf(p)[i]; if (p.impactT !== null) return b - (p.t - p.impactT)
+    if (!p.own) return T.REMOTE_WINDUP - p.t + b
+    return p.loose === null || p.loose === undefined ? Infinity : PATTERNS[1].loose - (p.t - p.loose) + b
+  }
   /** 蓄力總長（毫秒）與目前進度 0..1；按住型在放開前停在蓄滿 */
   function windOf(p) {
     if (!p.own) return { full: T.REMOTE_WINDUP, k: clamp(p.t / T.REMOTE_WINDUP, 0, 1) }
@@ -505,7 +511,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     ] }, { id: 'b', until: null, keys: [
       { at: ['k', 0.46], az: 124, azN: 148, d: 3.5, y: 0.5, fov: 56, n: [-0.5, -0.32] },
       { at: ['q', 0], az: 122, azN: 146, d: 3.35, y: 0.45, fov: 60, n: [-0.5, -0.34] },
-      { at: ['q', 700], az: 126, azN: 148, d: 3.0, y: 0.6, fov: 54, n: [-0.48, -0.28] },
+      { at: ['q', 420], az: 122, azN: 122, d: 3.0, y: 0.6, fov: 54, n: [-0.48, -0.28] },
     ] }],
     // 弓手：近側面長鏡頭，靜止；放箭瞬間鏡頭收緊
     2: [{ id: 'a', until: 0.46, keys: [
@@ -665,7 +671,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     return q < 0 ? 0 : smooth(-60, 170, q) * (1 - smooth(560, 1200, q))
   }
 
-  return { PATTERNS, HOLD_MIN, patternOf, judgeTaps, judgeHold, totalGrade, beatsOf, lastBeat, windOf, frame, TAKES, J, judge, LANE_X, laneSpot, laneOf, pillarX, menuCam, project, segDist, SHOTS, CUT, HEAD, T, clamp, lerp, smooth, createClock, createDirector, styleFor, MOVES, CLIP_FALLBACK, STANCE_LEN, moveOf, kindOf, stanceOf, swingT, heroPose, attackCam, visualLead, bossPose, waveAt, counterBars, counterHero, counterCam, counterReel }
+  return { PATTERNS, HOLD_MIN, patternOf, judgeTaps, judgeHold, totalGrade, beatsOf, lastBeat, windOf, moteLeft, frame, TAKES, J, judge, LANE_X, laneSpot, laneOf, pillarX, menuCam, project, segDist, SHOTS, CUT, HEAD, T, clamp, lerp, smooth, createClock, createDirector, styleFor, MOVES, CLIP_FALLBACK, STANCE_LEN, moveOf, kindOf, stanceOf, swingT, heroPose, attackCam, visualLead, bossPose, waveAt, counterBars, counterHero, counterCam, counterReel }
 })();
 `
 
@@ -929,7 +935,6 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
   const MOTE_FLY = 190
   /** p：正在演的法師普攻（沒有則 null） */
   function stepMotes(p, dv) {
-    if (p && p.motesDone) p = null
     const tip = v3c, has = p && muzzle(p.hero, tip), beats = p ? BossCine.beatsOf(p) : null, w = p ? BossCine.windOf(p) : null
     motes.forEach((m, i) => {
       const u = m.material.uniforms
@@ -938,9 +943,9 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
       if (lit && m.userData.lit < 0.05) { sparks({ x: tip.x, y: tip.y, z: tip.z, count: 8, speed: 2.4, color: KIND_COL[1], life: 0.35, size: 0.018 }) }
       m.userData.lit += ((lit ? 1 : 0) - m.userData.lit) * (1 - Math.exp(-dv * 0.02))
       const t = uTime.value * 3.2 + i * Math.PI * 2 / 3, tight = 0.34 - 0.1 * w.k
-      const toHit = p.impactT === null ? (p.own && p.loose === null ? 9999 : (1 - clamp((w.k - 0.84) / 0.16, 0, 1)) * BossCine.PATTERNS[1].loose + beats[i]) : beats[i] - (p.t - p.impactT)
+      const toHit = BossCine.moteLeft(p, i)
       if (toHit <= -20) { m.visible = false; return }
-      const u0 = clamp(1 - toHit / MOTE_FLY, 0, 1), e = u0 * u0 * 0.6 + u0 * 0.4, bow = Math.sin(u0 * Math.PI) * 0.9
+      const u0 = clamp(1 - toHit / Math.min(MOTE_FLY, pat.loose + beats[i]), 0, 1), e = u0 * u0 * 0.6 + u0 * 0.4, bow = Math.sin(u0 * Math.PI) * 0.9
       if (e === 0 || !m.userData.from) m.userData.from = { x: tip.x + Math.cos(t) * tight, y: tip.y + 0.12 + Math.sin(t) * tight, z: tip.z + Math.sin(t * 0.7) * 0.12 }
       const f = m.userData.from, to = STAR_AT[i]
       m.position.set(lerp(f.x, to[0], e) + [-0.7, 0.2, 0.8][i] * bow, lerp(f.y, to[1], e) + [0.5, 0.9, 0.2][i] * bow, lerp(f.z, to[2], e))

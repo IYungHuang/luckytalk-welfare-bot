@@ -345,6 +345,20 @@ describe('basic attack input patterns', () => {
 		])
 	})
 
+	it('mage motes count down smoothly from release to impact, own and remote', () => {
+		const own = { hero: 1, own: true, card: 'steady', impactT: null, t: 900 }
+		expect(Cine.moteLeft({ ...own, loose: null }, 0)).toBe(Infinity)
+		const beats = Cine.beatsOf(own)
+		for (const i of [0, 1, 2]) {
+			expect(Cine.moteLeft({ ...own, loose: 900 }, i)).toBe(mage.loose + beats[i])
+			expect(Cine.moteLeft({ ...own, loose: 900, t: 900 + mage.loose }, i)).toBe(beats[i])
+			expect(Cine.moteLeft({ ...own, own: false, t: 100 }, i)).toBe(
+				T.REMOTE_WINDUP - 100 + beats[i],
+			)
+			expect(Cine.moteLeft({ ...own, impactT: 1020, t: 1020 + beats[i] }, i)).toBe(0)
+		}
+	})
+
 	it('beats on screen line up with the blows of the clip and the last press', () => {
 		for (const [kind, pat] of [knight, null, null, paladin].entries()) {
 			if (!pat) continue
