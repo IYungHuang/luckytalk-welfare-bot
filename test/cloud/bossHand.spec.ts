@@ -27,6 +27,12 @@ describe('boss card hand', () => {
 			L.slots.forEach((c: { x: number; y: number; s: number }, i: number) => {
 				expect(c.s * Hand.NAME_EM).toBeGreaterThanOrEqual(w < 330 ? 10.5 : 11.5)
 				if (i === sel && L.compact) expect(c.s * Hand.INFO_EM).toBeGreaterThanOrEqual(12)
+				// 選中牌的字浮在牌面前，透視會往外推，仍不可出界
+				if (i === sel) {
+					const near = 5.6 / (5.6 - 0.36)
+					const edge = Math.abs(c.x - w / 2) * near + 0.43 * c.s * near
+					expect(edge).toBeLessThanOrEqual(w / 2)
+				}
 				expect(box(c).left).toBeGreaterThanOrEqual(0)
 				expect(box(c).right).toBeLessThanOrEqual(w)
 			})

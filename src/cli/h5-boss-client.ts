@@ -1051,7 +1051,7 @@ export const BOSS_CLIENT_JS =
       renderer.compile(cardScene, cardCamera) // 主畫布版本的著色器
       renderer.setRenderTarget(rt); renderer.render(cardScene, cardCamera); renderer.setRenderTarget(prev); rt.dispose()
     }
-    let seenState = false
+    let seenState = false, handTilt = 0
     const cardHand = new THREE.Group(); cardHand.position.z = -HAND_Z; cardScene.add(cardHand)
     const hand = BossHand.create(THREE, { cards: CARDS, group: cardHand, fov: CAM_FOV, camZ: HAND_Z, loadGlb, normalizeGlb, maxAniso, sfx, prewarm: warmHand })
 
@@ -1248,7 +1248,8 @@ export const BOSS_CLIENT_JS =
       stageRig.rotation.set(oPitch, oYaw, oRoll)
       envGroup.position.set(-oYaw * 4.0, oPitch * 2.0, 0)
       baseCamZ += ((8.4 - spDolly.pos * 0.45) - baseCamZ) * Math.min(1, dt * 7)
-      baseCam.pos.set(cine.camX * 0.42, 2.05, baseCamZ); baseCam.look.set(cine.camX * 0.12, 3.85, -6.2)
+      handTilt += ((hand.open && camera.aspect < 1.05 ? 1 : 0) - handTilt) * Math.min(1, rdt * 6) // 直式手機選牌時鏡頭略低，騎士不被手牌擋住
+      baseCam.pos.set(cine.camX * 0.42, 2.05, baseCamZ); baseCam.look.set(cine.camX * 0.12, 3.85 - handTilt * 1.25, -6.2)
       cine.camera(baseCam)
       // 骰槽固定在畫面下緣：依當下 FOV 與寬高比換算，隨鏡頭縮放大小不變
       const dz = 1.6, halfH = Math.tan(camera.fov * Math.PI / 360) * dz, ds1 = halfH * Math.min(0.2, 0.2 * camera.aspect / 1.2)
@@ -1260,6 +1261,7 @@ export const BOSS_CLIENT_JS =
         reduced,
         show: acting && !qteActive && !director.counter() && !director.own(),
         selected: selectedCard, focus: focusAlloc, castId: qteActive && CARD_MAP[qteActive.card] ? qteActive.card : null, px: ptrPx, py: ptrPy,
+        accuracy: effectiveAcc,
         affordable: (c) => !S || S.status !== 'playing' || !me || me.focus >= c.cost,
       })
 
@@ -1381,6 +1383,7 @@ export const BOSS_CLIENT_JS =
   let cineDebug = false
   try { cineDebug = localStorage.getItem('bossCineDebug') === '1' } catch {}
   if (cineDebug) window.__BOSS_CINE__ = {
+    hand() { return stage3d ? { ...stage3d.hand.events, open: stage3d.hand.open } : null },
     director,
     hold() { if (manualNow === null) manualNow = performance.now() },
     advance(ms) { if (stage3d && manualNow !== null) stage3d.debugStep(manualNow + ms) },

@@ -23,7 +23,7 @@ export const BOSS_HAND_JS = String.raw`var BossHand = (() => {
       const lift = i === sel
       const big = s * SEL
       let x = w / 2 + o * gap + away
-      if (lift) x = clamp(x, cw * SEL * 0.52, w - cw * SEL * 0.52)
+      if (lift) x = clamp(x, cw * SEL * 0.5 + 9, w - cw * SEL * 0.5 - 9)
       slots.push({ x, y: lift ? floor - (CARD_BOT - (compact ? 0 : 0.27)) * big : floor - (CARD_BOT - sink) * s + o * o * cw * (compact ? 0.012 : 0.03), s: lift ? big : s, rot: lift ? 0 : -o * (compact ? 0.02 : 0.05) })
     }
     return { slots, sel, cw, gap, compact, w, h }
@@ -73,7 +73,7 @@ export const BOSS_HAND_JS = String.raw`var BossHand = (() => {
     const g = c.getContext('2d'); g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'
     for (const l of lines) {
       g.font = '900 ' + l.size + 'px ' + (l.font || FONT)
-      const fit = Math.min(1, w * 0.97 / g.measureText(l.text).width)
+      const fit = Math.min(1, w * (l.max || 0.97) / g.measureText(l.text).width)
       g.save(); g.translate(w / 2, l.y); g.scale(fit, 1)
       g.strokeStyle = l.stroke || 'rgba(12,6,8,.92)'; g.lineWidth = l.size * 0.16; g.strokeText(l.text, 0, 0)
       const gr = g.createLinearGradient(0, -l.size / 2, 0, l.size / 2)
@@ -137,6 +137,10 @@ export const BOSS_HAND_JS = String.raw`var BossHand = (() => {
         '}',
       ].join('\n'),
     })
+    const infoCanvas = (card, acc) => textCanvas(800, 352, [
+      { text: '命中 ' + acc + '%' + (acc < Math.round(card.accuracy * 100) ? ' ▼' : ''), size: 800 * INFO_EM, y: 88, max: 0.86, colors: ['#fff6da', '#ffd98a'] },
+      { text: card.short, size: 800 * INFO_EM, y: 256, max: 0.86, colors: ['#ffffff', '#e8ecf8'] },
+    ])
     const winGeo = new THREE.PlaneGeometry(1.09, 1.55), auraGeo = new THREE.PlaneGeometry(2.4, 3)
     const nameGeo = new THREE.PlaneGeometry(1.0, 0.27), infoGeo = new THREE.PlaneGeometry(1.0, 0.44), costGeo = new THREE.PlaneGeometry(0.24, 0.24)
     const gemGeo = new THREE.OctahedronGeometry(0.075, 0)
@@ -151,10 +155,8 @@ export const BOSS_HAND_JS = String.raw`var BossHand = (() => {
       it.aura = new THREE.Mesh(auraGeo, auraMat(card.color)); it.aura.position.z = -0.11; g.add(it.aura)
       const px = 800
       it.name = label(nameGeo, textCanvas(px, px * 0.27, [{ text: card.name, size: px * NAME_EM, y: px * 0.14, colors: ['#fffaf0', '#ffe9b8', '#e8b45e'] }]), 0, 0.565, 0.125); g.add(it.name)
-      it.info = label(infoGeo, textCanvas(px, px * 0.44, [
-        { text: '命中 ' + Math.round(card.accuracy * 100) + '%', size: px * INFO_EM, y: px * 0.11, colors: ['#fff6da', '#ffd98a'] },
-        { text: card.short, size: px * INFO_EM, y: px * 0.32, colors: ['#ffffff', '#e8ecf8'] },
-      ]), 0, -0.52, 0.34); g.add(it.info)
+      it.acc = Math.round(card.accuracy * 100)
+      it.info = label(infoGeo, infoCanvas(card, it.acc), 0, -0.52, 0.2); it.info.material.depthTest = false; it.info.renderOrder = 5; g.add(it.info)
       if (card.cost > 0) { it.cost = label(costGeo, textCanvas(256, 256, [{ text: String(card.cost), size: 235, y: 138, colors: ['#fffdf2', '#ffe7a6'], stroke: 'rgba(70,24,0,.95)' }]), -0.5, 0.8, 0.2); g.add(it.cost) }
       // 武器：刀劍與鎚的模型以側刃朝前，轉 90 度亮出寬面再斜放
       const slot = new THREE.Group(), tilt = new THREE.Group(), face = new THREE.Group()
@@ -212,7 +214,8 @@ export const BOSS_HAND_JS = String.raw`var BossHand = (() => {
       leave() { hover = -1 },
       get layout() { return L },
       open: false,
-      /** f：reduced、show、selected、focus、castId、affordable(card)、ptrX/ptrY */
+      events: { deal: 0, cast: 0, drop: 0 }, // 除錯計數
+      /** f：reduced、show、selected、focus、castId、affordable(card)、accuracy(card)、ptrX/ptrY */
       update(now, dt, f) {
         const reduced = !!f.reduced
         uTime.value = now / 1000
@@ -220,6 +223,7 @@ export const BOSS_HAND_JS = String.raw`var BossHand = (() => {
         if (sel !== L.sel) L = layout(L.w, L.h, cards.length, sel)
         this.open = f.show; if (!f.show) hover = -1
         const ev = flow.step(f.show, now, f.castId ? cards.findIndex((c) => c.id === f.castId) : -1)
+        if (ev) this.events[ev]++
         if (ev === 'deal' && sfx) sfx.deal(cards.length, DEAL_GAP)
         const k = 1 - Math.exp(-dt * 15)
         for (const it of items) {
@@ -260,6 +264,8 @@ export const BOSS_HAND_JS = String.raw`var BossHand = (() => {
             else if (m.kind === 'gold') { m.m.emissive.setHex(0xffb347); m.m.emissiveIntensity = on * 0.1 + flash * 0.8 }
           }
           it.name.material.color.setScalar(lerp(0.5, 1, wu.uDim.value)); if (it.cost) it.cost.material.color.setScalar(ok ? 1 : 0.7)
+          const acc = Math.round(f.accuracy(it.card) * 100)
+          if (L.compact && acc !== it.acc) { it.acc = acc; const old = it.info.material.map; it.info.material.map = tex(infoCanvas(it.card, acc)); old.dispose() }
           it.info.material.opacity = smooth(0.35, 0.9, on); it.info.visible = L.compact && on > 0.35 // 寬螢幕的數值寫在左側說明板
           it.slot.position.set(it.tx * 0.03, -0.17 + on * 0.07 + Math.sin(t * 2.1 + it.idx) * 0.018, 0.17 + on * 0.06)
           it.slot.rotation.y = Math.sin(t * 1.1 + it.idx) * 0.16 + it.tx * 0.19
@@ -267,9 +273,9 @@ export const BOSS_HAND_JS = String.raw`var BossHand = (() => {
           const rnd = it.card.slots - (isSel ? f.focus : 0)
           it.gems.forEach((q, n) => {
             const lit = isSel && n >= rnd
-            q.mat.color.set(lit ? 0xffe066 : it.card.color).multiplyScalar(lum); q.mat.emissive.set(lit ? 0xf59f00 : it.card.color); q.mat.emissiveIntensity = lit ? 1.5 : 0.25 * lum + on * 0.3
+            q.mat.color.set(lit ? 0xffb300 : it.card.color).multiplyScalar(lum); q.mat.emissive.set(lit ? 0xf59f00 : it.card.color); q.mat.emissiveIntensity = lit ? 1.5 : 0.25 * lum + on * 0.3
             q.m.scale.setScalar((lit ? 1.35 : 1) * lerp(1, 0.85, on)); q.m.rotation.y = t * (lit ? 4.5 : 1.2) + n
-            q.m.position.y = L.compact ? lerp(-0.62, -0.2, on) : lerp(-0.36, -0.44, on); q.m.position.z = lerp(0.2, 0.36, on)
+            q.m.position.y = L.compact ? lerp(-0.62, -0.2, on) : lerp(-0.27, -0.29, on); q.m.position.z = lerp(0.2, 0.26, on)
           })
         }
       },
