@@ -1,8 +1,8 @@
-// 拼盤頁的背景音樂：幸運島兩首輪播、水族館一首循環，其他分頁靜音（各遊戲有自己的音樂）。
+// 拼盤頁的背景音樂：幸運島兩首輪播、水族館與 Boss 戰各一首循環，其他分頁靜音（各遊戲有自己的音樂）。
 // 這是送進瀏覽器的 JS，模板內不可有反引號、${ 或 TypeScript 語法。
 export const BGM_JS = String.raw`
 function createBgm(makeAudio, soundOn, doc) {
-  const PLAYLISTS = { island: ['island_1', 'island_2'], aquarium: ['aquarium'] }
+  const PLAYLISTS = { island: ['island_1', 'island_2'], aquarium: ['aquarium'], boss: ['boss'] }
   let audio = null, tab = '', loaded = '', index = 0
   function sync() {
     const list = PLAYLISTS[tab]
@@ -14,7 +14,7 @@ function createBgm(makeAudio, soundOn, doc) {
     const name = list[index % list.length]
     if (loaded !== name) {
       loaded = name
-      audio.src = '/api/arcade/assets/bgm/' + name + '?v=2'
+      audio.src = '/api/arcade/assets/bgm/' + name + '?v=3'
     }
     audio.loop = list.length === 1
     if (!audio.paused) return

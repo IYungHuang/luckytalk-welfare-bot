@@ -4741,7 +4741,9 @@ export async function handleArcadeRequest(
 		return true
 	}
 
-	const bgmMatch = u.pathname.match(/^\/api\/arcade\/assets\/bgm\/(island_1|island_2|aquarium)$/)
+	const bgmMatch = u.pathname.match(
+		/^\/api\/arcade\/assets\/bgm\/(island_1|island_2|aquarium|boss)$/,
+	)
 	if (isGetOrHead && bgmMatch) {
 		const full = new URL(`../../assets/bgm/${bgmMatch[1]}.m4a`, import.meta.url).pathname
 		sendStaticAsset(req, res, getAudioStaticAsset(full), {

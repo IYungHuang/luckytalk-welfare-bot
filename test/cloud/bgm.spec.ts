@@ -93,6 +93,15 @@ describe('arcade bgm player', () => {
 		expect(h.made[0]!.loop).toBe(false)
 	})
 
+	it('loops the battle track in the boss fight', () => {
+		const h = harness()
+		h.bgm.setTab('island')
+		h.bgm.setTab('boss')
+		expect(h.track()).toBe('boss')
+		expect(h.made[0]!.loop).toBe(true)
+		expect(h.playing()).toBe(true)
+	})
+
 	it('follows the global mute and downloads nothing while muted', () => {
 		const h = harness()
 		h.setSound(false)
@@ -155,8 +164,8 @@ describe('bgm assets', () => {
 		server.close()
 	})
 
-	it('serves the three tracks and nothing else', async () => {
-		for (const name of ['island_1', 'island_2', 'aquarium']) {
+	it('serves the four tracks and nothing else', async () => {
+		for (const name of ['island_1', 'island_2', 'aquarium', 'boss']) {
 			const res = await fetch(base + name)
 			expect(res.status).toBe(200)
 			expect(res.headers.get('content-type')).toBe('audio/mp4')
