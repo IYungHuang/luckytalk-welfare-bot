@@ -126,3 +126,27 @@
 
 - `window.__BOSS_ON_STATE__`、`window.__BOSS_DEBUG__()` → `{ S, myUid, selectedCard, focusAlloc, locked, resolving, cardCount }`
 - 逐格截圖：先設 `localStorage.bossCineDebug = '1'` 再載入，`window.__BOSS_CINE__` 提供 `hold()`（凍結時鐘）、`advance(ms)`（前進並重繪）、`resume()`、`info()`。`h5:lab` 不會熱重載，改完要重啟。
+
+## 背景音樂（2026-12-23）
+
+- 播放器 `src/cli/h5-bgm.ts`（送進瀏覽器的字串），在 `h5-arcade.ts` 的 `switchTab` 以 `bgm.setTab` 切曲，跟全域 🔊 靜音鍵。
+- 幸運島 `island_1`／`island_2` 輪播，離開再回來換另一首；水族館 `aquarium`、Boss `boss` 各自循環；其他分頁靜音。瀏覽器擋自動播放，第一次操作後才出聲。
+- 音量直接做進檔案（iOS 忽略 `audio.volume`）：島嶼與水族館約 -30 LUFS，Boss 約 -20。換檔要遞增 `?v=`。
+- 路由 `/api/arcade/assets/bgm/<name>` 支援 Range（`httpAssets.ts` 的 `ranges`），iOS 播放需要。
+- `assets/bgm/home.m4a` 留給「我的家」（島嶼 `my_home` 預留地已在），未接線，部署時排除。
+
+## Boss 音效（2026-12-23）
+
+- 混音 `src/cli/h5-boss-sfx.ts`：`RECIPES` 每個事件 2～3 層，蓋在 `h5-boss-client.ts` 的合成音 `sfx` 上，素材沒載到就退回合成音。
+- 抬手 `windup`、刀光 `gleam`、QTE 判定、勝敗沒有配方，刻意維持合成音。
+- 出手聲由 `strikeSound` 依英雄分開；法師與弓手不可有刀劍聲。
+- 素材 `assets/sfx/*.wav`（25 個，CC0）。新增檔名要符合 `名稱_數字.wav`；換內容要遞增 `VERSION`。
+- 各模組是字串相接，**結尾要有分號**。少了會讓整個 Boss 分頁起不來，`new Function` 抓不到，`bossSfx.spec.ts` 有實際執行的檢查。
+- 來源與授權：`assets/sfx/ATTRIBUTION.md`、`assets/bgm/ATTRIBUTION.md`。
+
+## 停在這裡（2026-12-23）
+
+- **八元素道具**：設計稿 `docs/superpowers/specs/2026-12-23-boss-items-design.md`，**使用者考慮中，未核准，不可動遊戲程式**。待決定項目列在稿末。核准後先寫實作計畫，第一段是伺服器規則與平衡模擬。
+- 待使用者試聽：Boss 音效配比。
+- 缺口：弓弦聲沒有素材（目前是升調揮空聲）；音樂授權條款未記錄；幸運島與水族館的環境音效未做；iPhone／LuckyTalk 實機未測音訊。
+- 分支已推 GitHub 與 GitLab（`8394871`），未合併 `main`、未部署。GitHub 倉庫是公開的。
