@@ -1514,7 +1514,8 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     const boss = env.getBossAnim(); if (boss) boss.drive(bossClip, bossT, bossSnap)
     sink = clamp(sink + (f.won ? dv / 1500 : -dv / 300), 0, 1)
     const sk = sink * sink
-    stuck += ((f.stuck ? 1 : 0) - stuck) * (1 - Math.exp(-dv * 0.006))
+    // 反擊演完才陷進斷橋，否則霸王往前沉會蓋住落點
+    stuck += ((f.stuck && !counter ? 1 : 0) - stuck) * (1 - Math.exp(-dv * 0.006))
     const st0 = stuck, strain = st0 * Math.sin(uTime.value * 9) * 0.025
     out.rear = rear
     bossGroup.position.set(0, -5.2 + Math.sin(uTime.value * 1.55) * 0.22 * (1 - sk) - sk * 11 - st0 * 1.5, -5.8 + st0 * 0.9 + rear * 0.9 - reel * 0.9 - cr * 0.95 - sk * 1.5)

@@ -24,7 +24,7 @@ export const BOT_FIRST_MS = 1400
 /** 真人還在選招：隊友輪流出手，不占鏡頭 */
 export const BOT_GAP_MS = 1100
 /** 真人都行動完：等上一段出招演完，鏡頭才不會在隊友間亂切 */
-export const BOT_SHOW_MS = 1900
+export const BOT_SHOW_MS = 2100
 /** 剛觸發反擊：等反擊演完 */
 export const BOT_AFTER_COUNTER_MS = 3200
 /** 最後一擊之後多久回報防守 */

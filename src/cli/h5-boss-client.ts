@@ -1497,6 +1497,7 @@ export const BOSS_CLIENT_JS =
         for (const m of v.mats) m.opacity = v.seen * (v.ghosted === undefined ? 1 : v.ghosted)
       }
       // 石柱擋在鏡頭與主角、或鏡頭與霸王之間時變淡
+      terrain.clearView(tmpV, close && star ? star.group.position : null)
       const pl = terrain.pillarStanding()
       if (pl >= 0) {
         const post = { x: BossCine.pillarX(pl), z: 0.2 }, hide = close && star && (BossCine.segDist(tmpV, star.group.position, post) < 1.15 || BossCine.segDist(tmpV, BossCine.HEAD, post) < 0.95 || Math.hypot(tmpV.x - post.x, tmpV.z - post.z) < (close === 'guard' ? 2.9 : 1.9)

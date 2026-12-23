@@ -246,6 +246,13 @@ export const BOSS_TERRAIN_JS = String.raw`BossCine.createTerrain = (THREE, env) 
   return {
     setPillarModel, sync, update,
     shards() { return chunks.map((c) => c.g) },
+    /** 特寫時藏起擋在鏡頭與主角之間的落地碎塊；star 為 null 表示全部顯示 */
+    clearView(cam, star) {
+      for (const c of chunks) {
+        const p = c.g.position
+        c.g.layers.mask = star && !c.fling && (Math.hypot(cam.x - p.x, cam.z - p.z) < 1.5 || BossCine.segDist(cam, star, p) < 0.75) ? 0 : 1
+      }
+    },
     /** 出招命中石柱：碎塊飛向霸王 */
     topple() { shatter(true) },
     /** 霸王第一刀砸在石柱上 */
