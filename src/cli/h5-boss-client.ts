@@ -10,11 +10,13 @@
 import { BOSS_CINE_JS } from './h5-boss-cinematics.js'
 import { BOSS_TERRAIN_JS } from './h5-boss-terrain.js'
 import { BOSS_RING_JS } from './h5-boss-ring.js'
+import { BOSS_SFX_JS } from './h5-boss-sfx.js'
 
 export const BOSS_CLIENT_JS =
 	BOSS_CINE_JS +
 	BOSS_TERRAIN_JS +
 	BOSS_RING_JS +
+	BOSS_SFX_JS +
 	String.raw`(async () => {
   'use strict'
   const api = window.__ARCADE_BRIDGE__
@@ -183,6 +185,27 @@ export const BOSS_CLIENT_JS =
     lose() { [392, 330, 262, 196].forEach((f, i) => tone(f, 0.24, 0.13, 'sine', null, i * 0.12)) },
   }
 
+  // ── 取樣混音蓋在合成音上面：素材沒載到就退回原本的合成音 ──
+  const bank = BossSfx.create({ getCtx: ensureAudio, enabled: sfxOk, fetch: (u) => fetch(u) })
+  for (const name in BossSfx.RECIPES) {
+    const synth = sfx[name]
+    sfx[name] = () => { if (!bank.play(name) && synth) synth() }
+  }
+  if (sfxOk()) bank.load()
+
+  /** 一次出手的聲音，依英雄與招式分開：法師、弓手不該有刀劍聲 */
+  function strikeSound(p) {
+    const kind = BossCine.kindOf(p), hit = p.grade !== 'miss'
+    if (p.style === 'support') { if (kind === 1 && p.card === 'guard') sfx.frost(); else sfx.rally(); return }
+    if (p.style === 'shove') { sfx.slam(); return }
+    if (kind === 1) { sfx.beam(); if (hit) sfx.blast() }
+    else if (kind === 2) { sfx.arrow(); if (hit) sfx.arrowHit() }
+    else { sfx.slash(); if (hit) sfx.clash() }
+  }
+
+  /** 反擊畫面的主角決定用哪種聲音 */
+  const counterKind = () => kindOfSeat(stage3d ? stage3d.cine.lead() : seatOf(myUid))
+
   // ── 電影化演出佇列（時間軸與規則見 h5-boss-cinematics.ts）──
   const director = BossCine.createDirector({
     kind: kindOfSeat,
@@ -191,15 +214,13 @@ export const BOSS_CLIENT_JS =
       if (p) {
         if (stage3d) stage3d.cine.onImpact(p)
         if (p.style === 'shove' && stage3d) stage3d.terrain.topple()
-        if (p.style === 'ranged') sfx.beam(); else if (p.style === 'melee') sfx.slash()
-        if (p.grade !== 'miss') sfx.clash()
+        strikeSound(p)
       }
       if (act) syncBossHp()
     },
     onBeat(p, i) {
       if (stage3d) stage3d.cine.onBeat(p, i)
-      if (p.style === 'ranged') sfx.beam(); else sfx.slash()
-      sfx.clash()
+      strikeSound(p)
     },
     onCounterStart() {
       sfx.counter()
@@ -208,7 +229,9 @@ export const BOSS_CLIENT_JS =
     },
     onCounterHit() {
       if (stage3d) stage3d.cine.onCounterHit()
-      sfx.slash(); sfx.slam()
+      const k = counterKind()
+      if (k === 1) sfx.blast(); else if (k === 2) sfx.arrowHit(); else sfx.slash()
+      sfx.slam()
       if (api.haptic) api.haptic(60, 0.7, 0.5)
       if (S && S.lastDefense && S.lastDefense.counterTriggered) flashQuality('反擊 -' + S.lastDefense.counterDamage, 'boss-q-perfect')
       syncBossHp()
@@ -216,7 +239,10 @@ export const BOSS_CLIENT_JS =
     counterBeats() { return BossCine.COUNTERS[kindOfSeat(stage3d ? stage3d.cine.lead() : seatOf(myUid))].beats },
     onCounterBeat(i) {
       if (stage3d) stage3d.cine.onCounterBeat(i)
-      sfx.slam(); sfx.clash(); if (api.haptic) api.haptic(40, 0.6, 0.5)
+      const k = counterKind()
+      sfx.slam()
+      if (k === 1) sfx.beam(); else if (k === 2) sfx.arrow(); else sfx.clash()
+      if (api.haptic) api.haptic(40, 0.6, 0.5)
     },
     onIdle() { renderHud() },
   })
@@ -418,6 +444,7 @@ export const BOSS_CLIENT_JS =
     const kind = myKind(), pat = BossCine.patternOf(kind, act)
     qteActive = { card: act, kind, pat, hold: pat.type !== 'tap', waiting: pat.type !== 'tap' && !held, waitAt: nowMs(), released: null, presses: [], grades: [], focus: special ? 0 : focusAlloc, move, startedAt: nowMs() }
     stageEl.classList.add('boss-qte-on')
+    if (kind === 1) sfx.cast()
     plannedLane = null
     if (move !== null) sentLane = move
     director.beginOwn(seat, act, move !== null ? from : null)
@@ -520,6 +547,7 @@ export const BOSS_CLIENT_JS =
     const mine = myPending()
     if (!pat || !mine || !mine.hits.length) return
     const all = pat.hitOffsetsMs
+    sfx.roar()
     defSession = {
       pat, hits: mine.hits, all,
       skip: all.length - mine.hits.length, // 前幾段不是打我的（石柱擋下或砸在別路）

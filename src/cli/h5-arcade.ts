@@ -4755,6 +4755,22 @@ export async function handleArcadeRequest(
 		return true
 	}
 
+	const sfxMatch = u.pathname.match(/^\/api\/arcade\/assets\/sfx\/([a-z]+_[0-9]\.wav)$/)
+	if (isGetOrHead && sfxMatch) {
+		const full = new URL(`../../assets/sfx/${sfxMatch[1]}`, import.meta.url).pathname
+		if (!existsSync(full)) {
+			res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+			res.end('asset not found')
+			return true
+		}
+		sendStaticAsset(req, res, getAudioStaticAsset(full), {
+			contentType: 'audio/wav',
+			cacheControl: staticAssetCacheControl(u),
+			compress: false,
+		})
+		return true
+	}
+
 	const veilMatch = u.pathname.match(/^\/api\/arcade\/assets\/veil\/([a-z_]+)$/)
 	if (isGetOrHead && veilMatch) {
 		const asset = getVeilAsset(veilMatch[1])
