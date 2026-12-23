@@ -121,12 +121,13 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
   }, extra)
   const MOVES = {
     // beats：普攻每一下命中，距第一下的毫秒數（騎士、聖騎士與動作檔的接觸格一致；法師、弓手是彈道落點）
-    // leap：命中時的離地高度，沒寫就用 MOVE_LEAP
+    // leap：命中時的離地高度，沒寫就用 MOVE_LEAP；back：原地施法命中後幾毫秒開始與結束退回陣位，要等定格的姿勢收完，才不會跪著往後滑
     0: movesOf({
       steady: { clip: 'Slash', raise: 0.24, contact: 0.36, end: 1.5, beats: [0, 250, 500] },
       power: { clip: 'Cleave', raise: 0.3, contact: 0.43, end: 1.5 },
       smash: { clip: 'Crush', raise: 0.42, contact: 0.54, end: 1.9, beats: [0, 480], leap: 0 },
-      guard: { clip: 'Ward', raise: 0.3, contact: 0.48, end: 1.6 },
+      guard: { clip: 'Ward', raise: 0.3, contact: 0.48, end: 1.6, back: [740, 1030] },
+      rally: { clip: 'Roar', raise: 0.28, contact: 0.4, end: 1.35, back: [620, 1000] },
       parryAt: [[-0.55, 2.25], [0.55, 2.25]],
     }),
     1: movesOf({ steady: { clip: 'Slash', raise: 0.24, contact: 0.36, end: 1.1, beats: [0, 130, 260] }, parryAt: [[-0.25, 2.1], [0.15, 2.0]], tip: ['HandR', 0.5] }),
@@ -372,8 +373,8 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     const e = smooth(620, 1030, q - (last || 0))
     return { x: lerp(c.x, home.x, e), y: c.y * (1 - smooth(30, 230, q)), z: lerp(c.z, home.z, e) }
   }
-  function recoverPos(home, c, q, melee) {
-    if (!melee) { const e = smooth(480, 980, q); return { x: lerp(c.x, home.x, e), y: 0, z: lerp(c.z, home.z, e) } }
+  function recoverPos(home, c, q, melee, back) {
+    if (!melee) { const e = smooth(back ? back[0] : 480, back ? back[1] : 980, q); return { x: lerp(c.x, home.x, e), y: 0, z: lerp(c.z, home.z, e) } }
     const e = smooth(400, 960, q)
     const hop = Math.sin(clamp((q - 400) / 560, 0, 1) * Math.PI) * 0.55
     return { x: lerp(c.x, home.x, e), y: c.y * (1 - smooth(110, 400, q)) + hop, z: lerp(c.z, home.z, e) }
@@ -398,7 +399,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     }
     // 提早按（含失誤）時從當下位置 60ms 內補到接觸點
     const from = windupPos(start, c, hitK, melee)
-    const land = mv && melee ? recoverHeavy(home, c, q, last) : recoverPos(home, c, melee ? q : q - last, melee), snapK = smooth(0, 60, q + 20)
+    const land = mv && melee ? recoverHeavy(home, c, q, last) : recoverPos(home, c, melee ? q : q - last, melee, mv && mv.back), snapK = smooth(0, 60, q + 20)
     return {
       pos: { x: lerp(from.x, land.x, snapK), y: lerp(from.y, land.y, snapK), z: lerp(from.z, land.z, snapK) },
       clip: q < (mv ? (mv.end - mv.contact) * 1000 : 760) ? clip : null, clipT: mv ? Math.min(mv.end, mv.contact + q / 1000) : Math.min(0.8, contact + q * 0.0006),

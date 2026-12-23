@@ -353,6 +353,32 @@ describe('attack input patterns', () => {
 		])
 	})
 
+	it('the knight stays planted while kneeling or roaring, then returns to formation', () => {
+		// 定格結束的動作時間（秒），與 scripts/knight_moves.py 一致
+		for (const [card, holdEnd] of [
+			['guard', 1.2],
+			['rally', 1.0],
+		] as const) {
+			const m = Cine.moveOf(0, card)
+			const at = (q: number) =>
+				Cine.heroPose(
+					{
+						hero: 0,
+						own: true,
+						card,
+						style: Cine.styleFor(0, card),
+						t: 760 + q,
+						impactT: 760,
+						loose: 640,
+					},
+					HOME,
+				).pos
+			for (let q = 80; q <= (holdEnd - m.contact) * 1000; q += 20)
+				expect(at(q).z, card + q).toBeCloseTo(HOME.z - 1, 5)
+			expect(at(T.POST).z).toBeCloseTo(HOME.z, 5)
+		}
+	})
+
 	it('a held move waits at the raised pose until it is released', () => {
 		for (const card of ['power', 'rally']) {
 			const m = Cine.moveOf(0, card)

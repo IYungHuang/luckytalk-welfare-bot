@@ -1116,6 +1116,7 @@ export const BOSS_CLIENT_JS =
 
     // 玄武岩柱（真實雕塑 GLB 退至兩側外緣並壓暗色調，完整露出霸王）
     const flameTime = { value: 0 }
+    let nearCol = null // 右側中間那根背景柱：右路特寫的機位就在它旁邊，會擋掉半個畫面
     loadGlb('pillar_basalt.glb').then((res) => {
       if (!res || !res.scene) return
       const sc = res.scene
@@ -1148,7 +1149,7 @@ export const BOSS_CLIENT_JS =
           const col = proto.clone(true)
           col.position.set(sx, -0.35, pz)
           col.rotation.y = (pz * 1.3 + sx * 0.7)
-          stageRig.add(col)
+          stageRig.add(col); if (sx > 0 && pz === -2.0) nearCol = col
           const flame = new THREE.Mesh(flameGeo, flameMat)
           flame.position.set(sx > 0 ? sx - 1.6 : sx + 1.6, 5.9, pz); stageRig.add(flame)
         }
@@ -1518,6 +1519,8 @@ export const BOSS_CLIENT_JS =
       }
       // 石柱擋在鏡頭與主角、或鏡頭與霸王之間時變淡
       terrain.clearView(tmpV, close && star ? star.group.position : null)
+      // 整段特寫都收起來，開場與結束都落在切鏡或鏡頭離開時，不會在鏡頭裡憑空消失
+      if (nearCol) nearCol.visible = !(cine.shot && !cine.path && star && star.home.x > 1)
       const pl = terrain.pillarStanding()
       if (pl >= 0) {
         const post = { x: BossCine.pillarX(pl), z: 0.2 }, hide = close && star && (BossCine.segDist(tmpV, star.group.position, post) < 1.15 || BossCine.segDist(tmpV, BossCine.HEAD, post) < 0.95 || Math.hypot(tmpV.x - post.x, tmpV.z - post.z) < (close === 'guard' ? 2.9 : 1.9)
