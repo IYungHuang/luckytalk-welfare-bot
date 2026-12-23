@@ -220,22 +220,6 @@ describe('attack storyboard', () => {
 			1400: 56,
 		},
 	}
-	const COUNTER_CHEST = {
-		a: {
-			50: 40,
-			100: 35,
-			150: 13,
-			200: -16,
-			250: -41,
-			300: -58,
-			350: -66,
-			400: -69,
-			450: -69,
-			500: -69,
-			550: -67,
-		},
-		c: { 1550: -73, 1600: -72, 1700: -72, 1800: -73, 1900: -73, 2000: -73 },
-	}
 	const seen = (yaw: number, chest: number) => Math.abs(((yaw - chest + 540) % 360) - 180)
 	/** 連續看得到胸口（夾角小於 70 度）最久幾毫秒 */
 	const frontal = (
@@ -281,11 +265,6 @@ describe('attack storyboard', () => {
 							[card, shot, x, pillar].join(' '),
 						).toBeGreaterThanOrEqual(150)
 				}
-				for (const shot of ['a', 'c'] as const)
-					expect(
-						frontal(COUNTER_CHEST[shot], shot, (t) => Cine.counterCam(t, home, false, 0, pillar)),
-						'counter ' + shot,
-					).toBeGreaterThanOrEqual(200)
 			}
 	})
 
@@ -313,7 +292,6 @@ describe('attack storyboard', () => {
 				for (let t = 0; t < 760; t += 20) check(camAt(0, card, t, null, x).c)
 				for (let t = 760; t < 1500; t += 20) check(camAt(0, card, t, 760, x).c)
 			}
-		for (let t = 0; t < 2380; t += 20) check(Cine.counterCam(t, HOME, false, 0, null))
 		function check(c: { pos: { x: number; y: number; z: number } }) {
 			expect(c.pos.z).toBeGreaterThan(-4.4)
 			expect(Math.abs(c.pos.x)).toBeLessThan(5)
@@ -597,5 +575,233 @@ describe('basic attack takes', () => {
 				expect(far(hit) + far(open), a + '-' + b).toBeGreaterThan(0.8)
 				expect(Cine.patternOf(a, 'steady')).not.toEqual(Cine.patternOf(b, 'steady'))
 			}
+	})
+})
+
+describe('counter takes', () => {
+	const LANES = [-2.4, 0, 2.4]
+	const ASPECTS = [1.8, 0.66]
+	const cam = (kind: number, seat: number, x: number, aspect: number, t: number) =>
+		Cine.counterCam(t, { x, z: 1.6 }, aspect < 1.05, seat, kind, aspect)
+	const each = (
+		fn: (kind: number, seat: number, x: number, aspect: number, tag: string) => void,
+	) => {
+		for (const kind of [0, 1, 2, 3])
+			for (const seat of [0])
+				// 畫面主角一律用 0 號落點，與座位無關
+				for (const x of LANES)
+					for (const aspect of ASPECTS)
+						fn(kind, seat, x, aspect, 'hero ' + kind + ' seat ' + seat + ' x ' + x + ' @' + aspect)
+	}
+
+	// 反擊時的胸口朝向（度，0＝朝霸王，正值＝朝 +x），由 __BOSS_CINE__.facing() 實機逐格量得，動作改了要重量
+	const CHEST: Record<number, number>[] = [
+		{
+			100: 37,
+			200: -14,
+			300: -57,
+			400: -68,
+			500: -69,
+			550: -68,
+			1500: 75,
+			1600: 83,
+			1700: 82,
+			1800: 82,
+			1900: 82,
+			2000: 83,
+		},
+		{
+			100: 29,
+			200: -11,
+			300: -47,
+			400: -57,
+			500: -58,
+			550: -58,
+			1500: 49,
+			1600: 64,
+			1700: 63,
+			1800: 63,
+			1900: 62,
+			2000: 61,
+		},
+		{
+			100: 44,
+			200: 43,
+			300: 44,
+			400: 45,
+			500: 45,
+			550: 46,
+			1500: 81,
+			1600: 79,
+			1700: 78,
+			1800: 78,
+			1900: 78,
+			2000: 78,
+		},
+		{
+			100: 39,
+			200: 41,
+			300: 43,
+			400: 45,
+			500: 45,
+			550: 45,
+			1500: 45,
+			1600: 66,
+			1700: 65,
+			1800: 64,
+			1900: 63,
+			2000: 62,
+		},
+	]
+
+	it('shows every hero from the chest side while crouching and when holding the finish', () => {
+		each((kind, seat, x, aspect, tag) => {
+			// 右路機位被岩壁限制，收招時只求側面
+			const limit = aspect < 1 ? 82 : 72
+			for (const [t, chest] of Object.entries(CHEST[kind])) {
+				const c = cam(kind, seat, x, aspect, +t)
+				const off = Math.abs(((c.yaw - chest + 540) % 360) - 180)
+				if (+t < 600 || +t >= 1900) expect(off, tag + ' t ' + t).toBeLessThan(limit)
+			}
+		})
+	})
+
+	it('cuts once, well before the blow, and glides in between, inside the arena', () => {
+		each((kind, seat, x, aspect, tag) => {
+			let prev = cam(kind, seat, x, aspect, 0)
+			const cuts: number[] = []
+			for (let t = 10; t <= 2460; t += 10) {
+				const c = cam(kind, seat, x, aspect, t)
+				if (c.id !== prev.id) cuts.push(t)
+				else {
+					const step = Math.hypot(c.pos.x - prev.pos.x, c.pos.y - prev.pos.y, c.pos.z - prev.pos.z)
+					expect(step, tag + ' t ' + t).toBeLessThan(0.3)
+				}
+				expect(c.pos.x, tag).toBeLessThanOrEqual(3.41)
+				expect(c.pos.x, tag).toBeGreaterThanOrEqual(-4.5)
+				expect(c.pos.z, tag).toBeGreaterThan(-4.4)
+				expect(c.pos.y, tag).toBeGreaterThan(0.3)
+				prev = c
+			}
+			expect(cuts.length, tag).toBe(1)
+			expect(cuts[0], tag).toBeLessThan(Cine.T.COUNTER_IMPACT - 300)
+		})
+	})
+
+	it('keeps the hero left, the boss right and both in frame from the leap to the last blow', () => {
+		each((kind, seat, x, aspect, tag) => {
+			for (let t = 800; t <= Cine.T.COUNTER_IMPACT + 300; t += 40) {
+				const c = cam(kind, seat, x, aspect, t)
+				const h = Cine.counterHero(t, { x, z: 1.6 }, seat, kind).pos
+				const chest = Cine.project(c, { x: h.x, y: h.y + 1.6, z: h.z }, aspect)
+				const boss = Cine.project(c, { x: 0, y: 3.6, z: -5 }, aspect)
+				expect(chest.w, tag).toBeGreaterThan(1)
+				expect(Math.abs(chest.x), tag + ' t ' + t).toBeLessThan(0.85)
+				expect(Math.abs(chest.y), tag + ' t ' + t).toBeLessThan(0.75)
+				expect(boss.x, tag + ' t ' + t).toBeGreaterThan(chest.x + 0.15)
+				expect(boss.x, tag + ' t ' + t).toBeLessThan(1)
+			}
+		})
+	})
+
+	it('stands on the ground for the second blow, holds the finish, and is home by the end', () => {
+		each((kind, seat, x, _aspect, tag) => {
+			const home = { x, z: 1.6 }
+			const at = (t: number) => Cine.counterHero(t, home, seat, kind).pos
+			const { beats, land } = Cine.COUNTERS[kind]
+			expect(beats[0]).toBe(0)
+			expect(at(Cine.T.COUNTER_IMPACT + Math.max(beats[1], land)).y, tag).toBeLessThan(
+				0.02 + (beats[1] < land ? 0.2 : 0),
+			)
+			const finish = at(Cine.T.COUNTER_IMPACT + 300)
+			expect(at(Cine.T.COUNTER_IMPACT + 800)).toEqual(finish)
+			const end = at(Cine.T.COUNTER_END)
+			expect(Math.hypot(end.x - home.x, end.z - home.z), tag).toBeLessThan(0.01)
+			let prev = at(0)
+			for (let t = 10; t <= Cine.T.COUNTER_END; t += 10) {
+				const p = at(t)
+				expect(Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z), tag + ' t ' + t).toBeLessThan(
+					0.45,
+				)
+				prev = p
+			}
+		})
+	})
+
+	it('every hero gets a different counter', () => {
+		for (let k = 0; k < 4; k++)
+			for (let n = k + 1; n < 4; n++) {
+				const [p, q] = [cam(k, 0, 0, 1.8, 1180), cam(n, 0, 0, 1.8, 1180)]
+				const [r, s] = [cam(k, 0, 0, 1.8, 560), cam(n, 0, 0, 1.8, 560)]
+				const far = (u: typeof p, v: typeof p) =>
+					Math.hypot(u.pos.x - v.pos.x, u.pos.y - v.pos.y, u.pos.z - v.pos.z) +
+					Math.abs(u.fov - v.fov) / 10
+				expect(far(p, q) + far(r, s), k + '-' + n).toBeGreaterThan(0.8)
+			}
+	})
+})
+
+describe('guard camera', () => {
+	const shots: [number, number, number][] = []
+	for (const kind of [0, 1, 2, 3])
+		for (const x of [-2.4, 0, 2.4])
+			for (const aspect of [1.8, 1.43, 0.66]) shots.push([kind, x, aspect])
+
+	it('never hides the tells: skull, both gleams and the hero stay in frame and apart', () => {
+		for (const [kind, x, aspect] of shots) {
+			const c = Cine.guardCam({ x, z: 1.6 }, aspect, kind, 0)
+			const at = (p: { x: number; y: number; z: number }) => Cine.project(c, p, aspect)
+			const tag = [kind, x, aspect].join(' ')
+			const head = at(Cine.HEAD)
+			expect(Math.abs(head.x), tag).toBeLessThan(0.85)
+			expect(head.y, tag).toBeLessThan(0.86)
+			for (const side of [-1.5, 1.5]) {
+				const g = at({ x: side, y: 5, z: -3.6 })
+				expect(Math.abs(g.x), tag + ' gleam ' + side).toBeLessThan(1.05)
+				expect(Math.abs(g.y), tag + ' gleam ' + side).toBeLessThan(0.9)
+			}
+			const top = at({ x, y: 2.3, z: 1.6 })
+			expect(Math.abs(top.x), tag).toBeLessThan(0.75)
+			expect(top.y, tag).toBeGreaterThan(-0.4)
+			expect((head.x - top.x) * (x > 1 ? -1 : 1), tag).toBeGreaterThan(0.2) // 右路左右鏡像
+			// 岩壁內
+			expect(Math.abs(c.pos.x), tag).toBeLessThanOrEqual(3.75)
+			expect(c.pos.y, tag).toBeGreaterThan(0.3)
+		}
+	})
+
+	it('closes in without a cut after the last parry', () => {
+		for (const [kind, x, aspect] of shots) {
+			let prev = Cine.guardCam({ x, z: 1.6 }, aspect, kind, 0)
+			for (let k = 0.05; k <= 1.001; k += 0.05) {
+				const c = Cine.guardCam({ x, z: 1.6 }, aspect, kind, k)
+				expect(
+					Math.hypot(c.pos.x - prev.pos.x, c.pos.y - prev.pos.y, c.pos.z - prev.pos.z),
+				).toBeLessThan(0.3)
+				prev = c
+			}
+			const chest = Cine.project(prev, { x, y: 1.6, z: 1.6 }, aspect)
+			expect(Math.abs(chest.x)).toBeLessThan(0.7)
+		}
+	})
+
+	it('dodges into open space and returns in time for the next strike', () => {
+		expect(Cine.dodgeSide(-2.4, null, 0)).toBe(1)
+		expect(Cine.dodgeSide(2.4, null, 0)).toBe(-1)
+		expect(Cine.dodgeSide(0, Cine.pillarX(1), 0)).toBe(-1)
+		expect(Cine.dodgeSide(0, Cine.pillarX(1), 1)).toBe(-1)
+		expect(Cine.dodgeSide(0, null, 0)).toBe(-Cine.dodgeSide(0, null, 1))
+		const peak = [0, 1, 2, 3].map((kind) => {
+			let best = 0
+			for (let t = 0; t <= Cine.DODGE_MS; t += 10)
+				best = Math.max(best, Cine.dodgePose(kind, t, 1).x)
+			const end = Cine.dodgePose(kind, Cine.DODGE_MS, 1)
+			expect(Math.abs(end.x) + Math.abs(end.y) + Math.abs(end.z) + Math.abs(end.roll)).toBeLessThan(
+				0.01,
+			)
+			expect(end.seen).toBe(1)
+			return best
+		})
+		expect(peak[3]).toBeLessThan(peak[0]) // 聖騎士頂著盾只退半步
 	})
 })

@@ -177,6 +177,11 @@ export const BOSS_CLIENT_JS =
       if (S && S.lastDefense && S.lastDefense.counterTriggered) flashQuality('反擊 -' + S.lastDefense.counterDamage, 'boss-q-perfect')
       syncBossHp()
     },
+    counterBeats() { return BossCine.COUNTERS[kindOfSeat(seatOf(myUid))].beats },
+    onCounterBeat(i) {
+      if (stage3d) stage3d.cine.onCounterBeat(i)
+      sfx.slam(); sfx.clash(); if (api.haptic) api.haptic(40, 0.6, 0.5)
+    },
     onIdle() { renderHud() },
   })
   /** 血條等畫面真的打到才扣 */
@@ -513,10 +518,12 @@ export const BOSS_CLIENT_JS =
       if (r.results[i] === 'parry') {
         sfx.parry(); if (ds.bonus) guardFlash = 0.35
         flashQuality('🛡️ 格擋！', 'boss-q-perfect')
-        director.clock.freeze(BossCine.T.PARRY_FREEZE)
-        if (stage3d) stage3d.cine.onParry()
+        const last = i === ds.hits.length - 1
+        director.clock.freeze(last ? BossCine.T.LAST_PARRY_FREEZE : BossCine.T.PARRY_FREEZE)
+        if (last && !reducedMotion()) director.clock.slow(0.4, 260)
+        if (stage3d) stage3d.cine.onParry(last)
       } else if (r.results[i] === 'dodge') {
-        sfx.dodge(); if (stage3d) stage3d.cine.onDodge(i % 2 === 0 ? 1 : -1)
+        sfx.dodge(); if (stage3d) stage3d.dodge(i)
         flashQuality('💨 閃避！', 'boss-q-good')
       } else {
         sfx.slam(); if (stage3d) stage3d.cine.onHit()
@@ -1128,7 +1135,7 @@ export const BOSS_CLIENT_JS =
     const shadowGeo = new THREE.PlaneGeometry(1.55, 1.55)
 
     // 4 位真實雕塑 CC0 GLB 英雄（已於 Blender 物理移除騎士圓盤並綁定骨架動畫）
-    const HERO_FILES = ['hero_knight.glb?v=6', 'hero_mage.glb?v=4', 'hero_archer.glb?v=4', 'hero_paladin.glb?v=6']
+    const HERO_FILES = ['hero_knight.glb?v=7', 'hero_mage.glb?v=4', 'hero_archer.glb?v=4', 'hero_paladin.glb?v=7']
     const V_SPOTS = [{ x: -1.15, z: 1.6 }, { x: 1.15, z: 1.6 }, { x: -2.25, z: 2.4 }, { x: 2.25, z: 2.4 }]
     const villagers = []
     for (let i = 0; i < 4; i++) {
@@ -1471,18 +1478,19 @@ export const BOSS_CLIENT_JS =
       }
       cine.camera(baseCam)
       // 特寫或選招時，擋在鏡頭與主角之間的隊友淡出；切鏡當下直接換，不留殘影
-      const close = cine.shot || (menuW > 0.3 ? 'menu' : ''), star = villagers[cine.shot ? cine.star : Math.max(0, seatOf(myUid))]
+      const close = cine.shot || (cine.guard ? 'guard' : menuW > 0.3 ? 'menu' : ''), star = villagers[cine.shot ? cine.star : Math.max(0, seatOf(myUid))]
       tmpV.copy(camera.position); stageRig.worldToLocal(tmpV)
       for (const v of villagers) {
         const block = close && star && v !== star && (cine.shot || Math.abs(v.home.x - star.home.x) < 1.4 || BossCine.segDist(tmpV, star.group.position, v.group.position) < 0.7 || Math.hypot(tmpV.x - v.group.position.x, tmpV.z - v.group.position.z) < 1.5)
         const to = block ? 0 : 1; v.seen = close !== lastClose && cine.shot ? to : v.seen + (to - v.seen) * (1 - Math.exp(-rdt * 12))
         if (Math.abs(v.seen - to) < 0.01) v.seen = to
-        for (const m of v.mats) m.opacity = v.seen
+        for (const m of v.mats) m.opacity = v.seen * (v.ghosted === undefined ? 1 : v.ghosted)
       }
       // 石柱擋在鏡頭與主角、或鏡頭與霸王之間時變淡
       const pl = terrain.pillarStanding()
       if (pl >= 0) {
-        const post = { x: BossCine.pillarX(pl), z: 0.2 }, hide = close && star && (BossCine.segDist(tmpV, star.group.position, post) < 1.15 || BossCine.segDist(tmpV, BossCine.HEAD, post) < 0.95 || Math.hypot(tmpV.x - post.x, tmpV.z - post.z) < 1.9), to = hide ? 0.22 : 1
+        const post = { x: BossCine.pillarX(pl), z: 0.2 }, hide = close && star && (BossCine.segDist(tmpV, star.group.position, post) < 1.15 || BossCine.segDist(tmpV, BossCine.HEAD, post) < 0.95 || Math.hypot(tmpV.x - post.x, tmpV.z - post.z) < (close === 'guard' ? 2.9 : 1.9)
+          || !!(cine.path && [0, 0.35, 0.7, 1].some((k) => BossCine.segDist(tmpV, { x: BossCine.lerp(cine.path[0].x, cine.path[1].x, k), z: BossCine.lerp(cine.path[0].z, cine.path[1].z, k) }, post) < 1.15))), to = hide ? 0.22 : 1
         pillarSeen = close !== lastClose && cine.shot ? to : pillarSeen + (to - pillarSeen) * (1 - Math.exp(-rdt * 10)); terrain.seePillar(pillarSeen)
       }
       lastClose = close
@@ -1516,6 +1524,8 @@ export const BOSS_CLIENT_JS =
       onState(s, instant) { syncHeroes(s); cine.setHomes(laneGoals(), instant); if (instant) terrain.sync(s, true); if (!seenState) { seenState = true; ring.flow.skip() } }, // 進房或重新整理：選單直接就位
       homes() { return villagers.map((v) => v.home) },
       /** 英雄胸口朝向（度，局部座標；0＝朝霸王，正值＝朝 +x）與鏡頭看到的夾角（0＝正對胸口） */
+      /** 閃避：往有空間的一側，不撞石柱與岩壁 */
+      dodge(i) { const pl = terrain.pillarStanding(); cine.onDodge(i, pl >= 0 ? BossCine.pillarX(pl) : null) },
       debugFacing(seat) {
         let sk = null; villagers[seat].group.traverse((o) => { if (o.isSkinnedMesh && !sk) sk = o })
         if (!sk) return null

@@ -142,6 +142,20 @@ describe('boss cinematics core', () => {
 		expect(d.perfs()).toHaveLength(1)
 	})
 
+	it('counter lands every blow of the hero once, in order', () => {
+		const log: string[] = []
+		const d = Cine.createDirector({
+			counterBeats: () => [0, 140],
+			onCounterHit: () => log.push('hit'),
+			onCounterBeat: (i: number) => log.push('beat ' + i),
+		})
+		d.enabled = true
+		d.startCounter()
+		for (let i = 0; i < 400; i++) d.step(16)
+		expect(log).toEqual(['hit', 'beat 1'])
+		expect(d.counter()).toBeNull()
+	})
+
 	it('boss only collapses after the killing blow has landed', () => {
 		const { d, run } = director()
 		d.action(act('mate'), 1, false)
