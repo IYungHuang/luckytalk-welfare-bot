@@ -735,7 +735,7 @@ describe('storyboarded takes', () => {
 						for (const [k, beta] of Object.entries(table)) {
 							if (+k < from || +k > to || !f[Math.round(+k / 10)]) continue
 							const yaw = f[Math.round(+k / 10)].c.yaw
-							if (Math.abs(((yaw - beta + 540) % 360) - 180) < 80) {
+							if (Math.abs(((yaw - beta + 540) % 360) - 180) < 75) {
 								if (start < 0) start = +k
 								best = Math.max(best, +k - start)
 							} else start = -1
@@ -744,7 +744,7 @@ describe('storyboarded takes', () => {
 					}
 					const tag = [key, x, aspect].join(' ')
 					expect(longest(0, 760), tag + ' wind-up').toBeGreaterThanOrEqual(200)
-					expect(longest(f[0].hitAt, f[0].hitAt + 1290), tag + ' after').toBeGreaterThanOrEqual(300)
+					expect(longest(f[0].hitAt, f[0].hitAt + 1200), tag + ' after').toBeGreaterThanOrEqual(300)
 				}
 		}
 	})
@@ -757,6 +757,15 @@ describe('storyboarded takes', () => {
 				expect(f.filter((k) => k.c.party).length).toBeGreaterThan(50)
 			}
 		expect(run(0, 0, 1.8, null, 720, 'power').some((k) => k.c.party)).toBe(false)
+	})
+
+	it('cuts away from a frontal ending instead of blending through the hero', () => {
+		for (const hero of [0, 1, 2, 3])
+			for (const card of ['steady', 'power', 'smash', 'guard', 'rally'])
+				for (const x of [-2.4, 0, 2.4])
+					for (const { c, t } of run(hero, x, 1.8, null, held(hero, card), card))
+						if (c.w > 0 && c.w < 1)
+							expect(Math.abs(c.yaw), [hero, card, x, t].join(' ')).toBeGreaterThan(80)
 	})
 
 	it('every hero is shot and timed differently', () => {

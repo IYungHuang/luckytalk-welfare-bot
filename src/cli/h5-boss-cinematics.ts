@@ -624,7 +624,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     ] }, { id: 'b', until: null, keys: [
       { at: ['k', 0.42], az: 128, azN: 146, d: 4.2, y: 0.1, fov: 66, n: [-0.5, -0.5] },
       { at: ['q', 60], az: 124, azN: 136, d: 4.0, y: 0.1, fov: 67, n: [-0.5, -0.5] },
-      { at: ['q', 620], az: 112, azN: 114, d: 3.3, y: 0.25, fov: 58, n: [-0.48, -0.36] },
+      { at: ['q', 620], az: 104, azN: 102, d: 3.3, y: 0.25, fov: 58, n: [-0.48, -0.36] },
     ] }],
     // 冰霜緩刀：近看杖落地，再拉開看寒氣鋪向隊伍
     guard: [{ id: 'a', until: null, party: true, keys: [
@@ -665,7 +665,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     ] }, { id: 'b', until: null, keys: [
       { at: ['k', 0.34], az: 112, azN: 136, d: 4.3, y: 0.05, fov: 64, n: [-0.5, -0.36] },
       { at: ['q', 60], az: 118, azN: 140, d: 4.0, y: 0.1, fov: 64, n: [-0.5, -0.4] },
-      { at: ['q', 560], az: 110, azN: 124, d: 3.1, y: 0.3, fov: 54, n: [-0.46, -0.28] },
+      { at: ['q', 560], az: 102, azN: 104, d: 3.1, y: 0.3, fov: 54, n: [-0.46, -0.28] },
     ] }],
     // 煙幕：俯看箭釘地面，煙起之後拉開
     guard: [{ id: 'a', until: null, party: true, open: [{ az: 48, azN: 42, d: 2.3, y: 0.8, fov: 52, n: [-0.28, -0.14] }, { az: 52, azN: 46, d: 2.15, y: 0.7, fov: 52, n: [-0.28, -0.18] }], keys: [
@@ -695,7 +695,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     ] }, { id: 'b', until: null, keys: [
       { at: ['k', 0.55], az: 98, azN: 118, r: 0.5, d: 4.4, y: 0.35, fov: 62, n: [-0.46, -0.42] },
       { at: ['q', 120], az: 100, azN: 118, r: 0.9, d: 4.2, y: 0.3, fov: 62, n: [-0.44, -0.42] },
-      { at: ['q', 620], az: 70, azN: 74, d: 3.1, y: 0.4, fov: 54, n: [-0.36, -0.16] },
+      { at: ['q', 620], az: 88, azN: 94, d: 2.9, y: 0.5, fov: 54, n: [-0.4, -0.2] },
     ] }],
     // 天槌：拉遠，讓巨錘整支入鏡，砸下時往前推
     smash: [{ id: 'a', until: 0.5, open: [{ az: 48, azN: 42, d: 2.3, y: 0.4, fov: 52, n: [-0.28, -0.14] }, { az: 52, azN: 46, d: 2.15, y: 0.2, fov: 52, n: [-0.28, -0.18] }], keys: [
@@ -757,8 +757,10 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     if (fol < 1) { anchor.x = cx; anchor.z = cz }
     const shot = keyed(a, b, e, c, anchor, home, narrow, aspect), pos = shot.pos
     const end = T.POST - 120
+    // 從英雄正面混合回後方會穿過他的身體，拍到一整片背：這種收尾直接切鏡
+    const front = take.party || Math.abs(Math.atan2(pos.x - anchor.x, anchor.z - pos.z)) < 1.4
     return {
-      w: 1 - smooth(end - 260, end, q), shot: take.id, id: p.id + take.id, party: !!take.party && hit && q < T.POST - 380, // 蓄力特寫只拍主角，命中後隊友才入鏡
+      w: front ? (q < end - 130 ? 1 : 0) : 1 - smooth(end - 260, end, q), shot: take.id, id: p.id + take.id, party: !!take.party && hit && q < T.POST - 380, // 蓄力特寫只拍主角，命中後隊友才入鏡
       yaw: Math.atan2(pos.x - anchor.x, anchor.z - pos.z) * 180 / Math.PI,
       pos, look: shot.look, fov: shot.fov,
       roll: kind === 0 && hit && p.style === 'melee' ? 0.045 * Math.exp(-Math.max(0, q + last) / 220) : 0,
@@ -1468,15 +1470,23 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     const span = [0, 0]; for (let k = 0; k < out0.length; k += 3) { span[0] = Math.max(span[0], Math.abs(out0[k])); span[1] = Math.max(span[1], Math.abs(out0[k + 2])) }
     hammer.userData.spin = span[0] > span[1] ? Math.PI / 2 : 0 // 錘面朝下砸：長軸要落在揮動的平面上
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(out0, 3)); geo.computeVertexNormals()
+    // 打擊面：錘頭中段朝揮動方向最外側的一點，命中的光要從這裡炸開
+    const headAt = top - Math.min(span[0], span[1]); hammer.userData.face = [headAt, Math.max(span[0], span[1])]
     hammer.geometry = geo; hammer.userData.ready = true; hammer.userData.tall = top; return true
   }
-  const HAMMER_FLY = 420, HAMMER_STAY = 460
+  const HAMMER_FLY = 420, HAMMER_STAY = 460, HAMMER_END = -0.7
+  function hammerPivot(home) { return { x: home.x * 0.2, y: 3.9, z: -0.1 } }
+  function hammerHit(home) {
+    const o = hammerPivot(home), f = hammer.userData.face; if (!f) return { x: o.x, y: CHEST.y, z: CHEST.z }
+    const k = 3.9 / hammer.userData.tall, c = Math.cos(HAMMER_END), s = Math.sin(HAMMER_END)
+    return { x: o.x, y: o.y + k * (f[0] * c + f[1] * s), z: o.z + k * (f[0] * s - f[1] * c) }
+  }
   function stepHammer(p) {
     const left = p && !p.abort && hammerFrom(p.hero) ? BossCine.moteLeft(p, 0) : -9999
     if (!(left < HAMMER_FLY && left > -HAMMER_STAY)) { hammer.visible = false; return }
     const u = clamp(1 - left / HAMMER_FLY, 0, 1), e = u * u * (0.4 + 0.6 * u), gone = smooth(120, HAMMER_STAY, -left), rise = left < 0 ? 0.25 * Math.sin(clamp(-left / 160, 0, 1) * Math.PI) : 0
     // 跟聖騎士同一個動作：從他頭上往後仰，整支往前掄下
-    hammer.position.set(heroes[p.hero].home.x * 0.2, 6.1, -1.2); hammer.rotation.set(lerp(0.75, -1.62, e) + rise, hammer.userData.spin, 0); hammer.scale.setScalar(4.3 / hammer.userData.tall)
+    const o = hammerPivot(heroes[p.hero].home); hammer.position.set(o.x, o.y, o.z); hammer.rotation.set(lerp(0.9, HAMMER_END, e) + rise, hammer.userData.spin, 0); hammer.scale.setScalar(3.9 / hammer.userData.tall)
     hammer.material.uniforms.uK.value = gone; setCol(hammer.material.uniforms.uCol, KIND_COL[3]); hammer.visible = true
   }
 
@@ -1538,7 +1548,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
   })
   function frost(o) {
     if (quiet) return
-    const m = take(frosts); m.userData.age = 0; m.userData.life = o.life || 1300; m.position.set(o.x, o.y, o.z); m.rotation.set(o.up ? 0 : -Math.PI / 2, 0, 0); m.scale.setScalar(o.size)
+    const m = take(frosts); m.userData.age = 0; m.userData.life = o.life || 1300; m.position.set(o.x, o.y, o.z); m.rotation.set(-Math.PI / 2, 0, 0); m.scale.setScalar(o.size)
     setCol(m.material.uniforms.uCol, 0x9fe4ff); m.material.uniforms.uSeed.value = Math.random() * 20; m.visible = true; updateStar(m, 0)
   }
 
@@ -1738,9 +1748,10 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
       sparks({ x, y: 0.7, z: -3.6, count: miss ? 14 : perfect ? 120 : 72, speed: 5 * pow, dy: 5, color: col, life: 1.0, spread: 1.2 })
       kick(p, 0.66 * pow, 0, 2.2 * pow); if (p.cam && perfect) flash = 0.08
     } else if (p.card === 'smash') {
-      star({ x: 0, y: 4.6, z: -3.2, size: 2.6 * pow, color: col, life: 340 }); ring({ x: 0, y: 4.6, z: -3.4, size: 3.2 * pow, color: white, life: 520 })
+      const at = hammerHit(heroes[p.hero].home)
+      star({ x: at.x, y: at.y, z: at.z + 0.2, size: 2.6 * pow, color: col, life: 340 }); ring({ x: at.x, y: at.y, z: at.z, size: 3.2 * pow, color: white, life: 520 })
       ring({ x: 0, y: 0.44, z: -3.4, size: 5.4 * pow, color: col, life: 900, ground: true }); ring({ x: 0, y: 0.46, z: -3.4, size: 3.0 * pow, color: white, life: 560, ground: true, age: 90 })
-      sparks({ x: 0, y: 4.4, z: -3.3, count: miss ? 20 : perfect ? 140 : 96, speed: 7 * pow, dy: 2, color: col, life: 0.9, spread: 1.0, dz: 2 })
+      sparks({ x: at.x, y: at.y, z: at.z + 0.1, count: miss ? 20 : perfect ? 140 : 96, speed: 7 * pow, dy: 2, color: col, life: 0.9, spread: 1.0, dz: 2 })
       sparks({ x: 0, y: 0.6, z: -3.4, count: miss ? 8 : 50, speed: 4, dy: 5, color: 0xffdf9a, life: 1.0, spread: 2.4 })
       kick(p, 0.85 * pow, 0, 3.0 * pow); if (p.cam && perfect) flash = 0.1
     } else if (p.card === 'guard') {
@@ -1771,8 +1782,8 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
       sparks({ x: 0, y: CHEST.y - 0.4, z: CHEST.z + 0.2, count: 130, speed: 8, dy: 1.5, color: C.shard, life: 1.0, spread: 1.6, size: 0.034 })
     }
     if (!a.guarded && !a.rallied) return
-    // 冰霜緩刀：霸王持杖的手結霜，格擋變寬是因為刀真的慢了
-    if (a.guarded && kind === 1) { frost({ x: 0, y: 3.1, z: -3.7, size: 2.4, life: 1100, up: true }); sparks({ x: 0, y: 3.4, z: -3.6, count: 50, speed: 1.4, dy: -0.8, color: 0xd6f2ff, life: 1.2, spread: 1.8, size: 0.022 }) }
+    // 冰霜緩刀：寒氣爬到霸王腳下，格擋變寬是因為刀真的慢了
+    if (a.guarded && kind === 1) { frost({ x: 0, y: 0.45, z: -3.4, size: 3.2, life: 1300 }); sparks({ x: 0, y: 3.4, z: -3.6, count: 50, speed: 1.4, dy: -0.8, color: 0xd6f2ff, life: 1.2, spread: 1.8, size: 0.022 }) }
     for (const v of heroes) {
       if (!v.group.visible || v.downed) continue
       const x = v.group.position.x, z = v.group.position.z
