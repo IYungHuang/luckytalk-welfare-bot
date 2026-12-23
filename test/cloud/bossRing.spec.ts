@@ -146,64 +146,6 @@ describe('attack storyboard', () => {
 
 	// 騎士胸口朝向（度，0＝朝霸王，正值＝朝 +x），由 __BOSS_CINE__.facing() 在實機逐格量得；動作改了要重量
 	const CHEST: Record<string, Record<number, number>> = {
-		power: {
-			50: 42,
-			100: 39,
-			150: 35,
-			200: 30,
-			250: 26,
-			300: 23,
-			1110: -24,
-			1150: -14,
-			1200: 13,
-			1250: 38,
-			1300: 50,
-			1350: 49,
-			1400: 48,
-			1500: 44,
-		},
-		smash: {
-			50: -56,
-			100: -62,
-			150: -68,
-			200: -53,
-			1110: 67,
-			1150: 66,
-			1200: 63,
-			1250: 60,
-			1300: 56,
-			1350: 54,
-			1400: 52,
-			1500: 50,
-		},
-		guard: {
-			50: -16,
-			100: -14,
-			150: -12,
-			200: -10,
-			250: -8,
-			300: -7,
-			760: 4,
-			800: 6,
-			900: 8,
-			1000: 8,
-			1100: 8,
-			1200: 8,
-		},
-		rally: {
-			50: 24,
-			100: 26,
-			150: 30,
-			200: 34,
-			250: 38,
-			300: 40,
-			760: 15,
-			800: 8,
-			900: 8,
-			1000: 8,
-			1100: 8,
-			1200: 8,
-		},
 		topple: {
 			50: 50,
 			100: 53,
@@ -239,13 +181,13 @@ describe('attack storyboard', () => {
 		return best
 	}
 
-	it('the knight is seen from the chest side in the wind-up and the follow-through', () => {
+	it('the knight pushing a pillar is seen from the chest side in the wind-up and the follow-through', () => {
 		for (const x of [-2.4, 0, 2.4])
 			for (const pillar of [null, Cine.pillarX(0), Cine.pillarX(1), Cine.pillarX(2)]) {
 				const home = { ...HOME, x }
-				for (const card of CARDS) {
+				for (const card of ['topple']) {
 					// 推石柱只會發生在石柱所在的那一路
-					if (card === 'topple' && (pillar === null || Math.abs(pillar - x) > 1)) continue
+					if (pillar === null || Math.abs(pillar - x) > 1) continue
 					const cam = (t: number) => {
 						const p = {
 							id: 1,
@@ -300,10 +242,17 @@ describe('attack storyboard', () => {
 	})
 })
 
-describe('basic attack takes', () => {
-	const run = (hero: number, x: number, aspect: number, pillar: number | null, released = 780) => {
+describe('storyboarded takes', () => {
+	const run = (
+		hero: number,
+		x: number,
+		aspect: number,
+		pillar: number | null,
+		released = 780,
+		card = 'steady',
+	) => {
 		const home = { x, z: 1.6 }
-		const kindPat = Cine.patternOf(hero, 'steady')
+		const kindPat = Cine.patternOf(hero, card)
 		const hitAt = kindPat.type === 'tap' ? kindPat.beats[0] : released + kindPat.loose
 		const out: {
 			t: number
@@ -316,8 +265,8 @@ describe('basic attack takes', () => {
 				id: 1,
 				hero,
 				own: true,
-				card: 'steady',
-				style: Cine.styleFor(hero, 'steady'),
+				card,
+				style: Cine.styleFor(hero, card),
 				t,
 				loose: t >= released ? released : null,
 				impactT: t >= hitAt ? hitAt : null,
@@ -327,18 +276,33 @@ describe('basic attack takes', () => {
 		}
 		return out
 	}
+	/** 有自己分鏡的招式 */
+	const TAKEN: [number, string][] = Object.entries(Cine.TAKES).flatMap(([h, cards]) =>
+		Object.keys(cards as object).map((c): [number, string] => [Number(h), c]),
+	)
+	/** 按住型在蓄滿的那一刻放開 */
+	const held = (hero: number, card: string) => {
+		const p = Cine.patternOf(hero, card)
+		return card === 'steady'
+			? 780
+			: p.type === 'draw'
+				? p.full
+				: p.type === 'charge'
+					? p.steps[2] + 100
+					: 0
+	}
 	const at = (f: ReturnType<typeof run>[number], x: number, y: number, z: number, aspect: number) =>
 		Cine.project(f.c, { x, y, z }, aspect)
 
 	it('is continuous inside a shot, inside the arena, and never cuts close to the hit', () => {
-		for (const hero of [0, 1, 2, 3])
+		for (const [hero, card] of TAKEN)
 			for (const x of [-2.4, 0, 2.4])
 				for (const aspect of [1.8, 0.66])
 					for (const pillar of [null, Cine.pillarX(1)]) {
-						const f = run(hero, x, aspect, pillar)
+						const f = run(hero, x, aspect, pillar, held(hero, card), card)
 						for (let i = 1; i < f.length; i++) {
 							const [a, b] = [f[i - 1].c, f[i].c]
-							const tag = [hero, x, aspect, pillar, f[i].t].join(' ')
+							const tag = [hero, card, x, aspect, pillar, f[i].t].join(' ')
 							if (a.shot !== b.shot) expect(f[i].hitAt - f[i].t, tag).toBeGreaterThanOrEqual(300)
 							else
 								expect(
@@ -355,16 +319,18 @@ describe('basic attack takes', () => {
 	})
 
 	it('keeps the hero left and the boss right on the blow, and the body in frame', () => {
-		for (const hero of [0, 1, 2, 3])
+		for (const [hero, card] of TAKEN)
 			for (const x of [-2.4, 0, 2.4])
 				for (const aspect of [1.8, 0.66]) {
-					const f = run(hero, x, aspect, null).find((k) => k.t >= k.hitAt)!
+					const f = run(hero, x, aspect, null, held(hero, card), card).find((k) => k.t >= k.hitAt)!
 					const chest = at(f, f.pos.x, 1.5, f.pos.z, aspect)
 					const boss = at(f, 0, 2.6, -4.6, aspect)
-					const tag = [hero, x, aspect].join(' ')
+					const tag = [hero, card, x, aspect].join(' ')
 					expect(chest.w, tag).toBeGreaterThan(1)
 					expect(Math.abs(chest.x), tag).toBeLessThan(0.75)
-					expect(boss.x, tag).toBeGreaterThan(chest.x + 0.2)
+					// 鐵壁與戰吼拍的是隊伍，不拍霸王
+					if (Cine.styleFor(hero, card) !== 'support' || card === 'steady')
+						expect(boss.x, tag).toBeGreaterThan(chest.x + 0.2)
 				}
 	})
 
@@ -562,6 +528,205 @@ describe('basic attack takes', () => {
 		const k = run(0, 0, 1.8, null)
 		for (const t of [1280, 1480, 1680])
 			expect(Math.abs(k[t / 10].c.yaw - FACING[0][t]), String(t)).toBeLessThan(70)
+	})
+
+	// 騎士四招的胸口朝向，量法同上（斷空斬在 720、戰吼在 700 放開）
+	const MOVE_FACING: Record<string, Record<number, number>> = {
+		power: {
+			50: 42,
+			100: 42,
+			150: 42,
+			200: 42,
+			250: 41,
+			300: 40,
+			350: 38,
+			400: 36,
+			450: 36,
+			500: 36,
+			550: 36,
+			600: 36,
+			650: 36,
+			700: 36,
+			750: 30,
+			800: 11,
+			830: 10,
+			880: 49,
+			930: 55,
+			980: 55,
+			1030: 54,
+			1080: 53,
+			1130: 53,
+			1180: 52,
+			1230: 52,
+			1280: 52,
+			1330: 52,
+			1380: 52,
+			1430: 51,
+			1480: 50,
+			1530: 50,
+			1580: 49,
+			1630: 49,
+			1680: 47,
+			1730: 45,
+			1780: 43,
+			1830: 41,
+			1880: 40,
+		},
+		smash: {
+			50: 64,
+			100: 66,
+			150: 70,
+			200: 73,
+			250: 75,
+			300: 77,
+			350: 80,
+			400: 83,
+			450: 83,
+			500: 82,
+			550: 82,
+			600: 82,
+			650: 82,
+			700: 66,
+			750: 19,
+			800: -79,
+			850: -95,
+			900: -137,
+			950: 169,
+			1000: 113,
+			1050: 49,
+			1100: 34,
+			1150: 27,
+			1200: 12,
+			1250: 32,
+			1280: 47,
+			1330: 53,
+			1380: 53,
+			1430: 53,
+			1480: 53,
+			1530: 54,
+			1580: 54,
+			1630: 55,
+			1680: 55,
+			1730: 56,
+			1780: 55,
+			1830: 54,
+			1880: 53,
+		},
+		guard: {
+			50: 50,
+			100: 48,
+			150: 44,
+			200: 40,
+			250: 37,
+			300: 35,
+			350: 34,
+			400: 34,
+			450: 34,
+			500: 34,
+			550: 34,
+			600: 34,
+			650: 34,
+			700: 38,
+			750: 20,
+			770: 10,
+			820: 8,
+			870: 8,
+			920: 8,
+			970: 8,
+			1020: 8,
+			1070: 8,
+			1120: 8,
+			1170: 8,
+			1220: 8,
+			1270: 8,
+			1320: 8,
+			1370: 8,
+			1420: 8,
+			1470: 8,
+			1520: 7,
+			1570: 7,
+			1620: 6,
+			1670: 6,
+			1720: 6,
+			1770: 6,
+			1820: 6,
+			1870: 6,
+		},
+		rally: {
+			50: 24,
+			100: 27,
+			150: 31,
+			200: 36,
+			250: 39,
+			300: 41,
+			350: 42,
+			400: 42,
+			450: 41,
+			500: 41,
+			550: 41,
+			600: 41,
+			650: 41,
+			700: 41,
+			750: 35,
+			800: 23,
+			820: 8,
+			830: 8,
+			880: 8,
+			930: 8,
+			980: 8,
+			1030: 8,
+			1080: 8,
+			1130: 8,
+			1180: 8,
+			1230: 8,
+			1280: 8,
+			1330: 8,
+			1380: 8,
+			1430: 8,
+			1480: 8,
+			1530: 8,
+			1580: 8,
+			1630: 7,
+			1680: 6,
+			1730: 6,
+			1780: 7,
+			1830: 13,
+			1880: 16,
+		},
+	}
+
+	it('every knight move shows the chest before and after the blow, in every lane', () => {
+		for (const [card, table] of Object.entries(MOVE_FACING))
+			for (const x of [-2.4, 0, 2.4])
+				for (const aspect of [1.8, 0.66])
+					for (const pillar of [null, Cine.pillarX(Cine.laneOf(x))]) {
+						const f = run(0, x, aspect, pillar, held(0, card), card)
+						const longest = (from: number, to: number) => {
+							let start = -1
+							let best = 0
+							for (const [k, beta] of Object.entries(table)) {
+								if (+k < from || +k > to) continue
+								const yaw = f[Math.round(+k / 10)].c.yaw
+								if (Math.abs(((yaw - beta + 540) % 360) - 180) < 75) {
+									if (start < 0) start = +k
+									best = Math.max(best, +k - start)
+								} else start = -1
+							}
+							return best
+						}
+						const tag = [card, x, aspect, pillar].join(' ')
+						expect(longest(0, 700), tag + ' wind-up').toBeGreaterThanOrEqual(250)
+						expect(longest(f[0].hitAt, 1850), tag + ' after').toBeGreaterThanOrEqual(300)
+					}
+	})
+
+	it('guard and rally bring the party into frame only once they land', () => {
+		for (const card of ['guard', 'rally']) {
+			const f = run(0, 0, 1.8, null, held(0, card), card)
+			expect(f.filter((k) => k.c.party).map((k) => k.t >= k.hitAt)).not.toContain(false)
+			expect(f.filter((k) => k.c.party).length).toBeGreaterThan(50)
+		}
+		expect(run(0, 0, 1.8, null, 720, 'power').some((k) => k.c.party)).toBe(false)
 	})
 
 	it('every hero is shot and timed differently', () => {

@@ -34,11 +34,26 @@ export const BOSS_CLIENT_JS =
   ]
   // 四個角色：名稱、代表色、普攻名稱與按法（判定規則在 BossCine.PATTERNS）
   const HEROES = [
-    { name: '騎士', color: '#ff8a5c', basic: '疾風連斬', how: '三段快斬・跟著刀按三下', cue: '連按三下！' },
-    { name: '法師', color: '#6fd6ff', basic: '星火', how: '按住聚光・三顆亮起再放開', cue: '按住聚光' },
-    { name: '弓手', color: '#9be86a', basic: '三連矢', how: '按住拉弓・滿弦瞬間放開', cue: '按住拉弓' },
+    {
+      name: '騎士', color: '#ff8a5c', basic: '疾風連斬', how: '三段快斬・跟著刀按三下', cue: '連按三下！',
+      // 專屬招式：how 放在說明最前面；hold＝按住型四個階段的提示（等按、蓄力、可放、過頭）；look＝判定圈外觀
+      acts: {
+        power: { name: '斷空斬', how: '按住舉劍，滿了放開', cue: '按住舉劍', look: 'cut', hold: ['按住舉劍', '舉劍…', '斬！', '手沉了！'] },
+        smash: { name: '旋身碎擊', how: '一掃一砸，重按兩下', cue: '一掃・一砸！' },
+        guard: { name: '鐵壁', how: '劍落地時按一下', cue: '插劍！' },
+        rally: { name: '戰吼', how: '按住吸氣，亮了放開', cue: '按住吸氣', look: 'roar', hold: ['按住吸氣', '吸氣…', '吼！', '憋太久！'] },
+      },
+    },
+    { name: '法師', color: '#6fd6ff', basic: '星火', how: '按住聚光・三顆亮起再放開', cue: '按住聚光', hold: ['按住聚光', '聚光中…', '放開！', '過熱！'] },
+    { name: '弓手', color: '#9be86a', basic: '三連矢', how: '按住拉弓・滿弦瞬間放開', cue: '按住拉弓', hold: ['按住拉弓', '拉弓…', '放箭！', '手抖了！'] },
     { name: '聖騎士', color: '#ffc850', basic: '掃盾', how: '錘接盾・兩下重拍', cue: '兩下重拍！' },
   ]
+  /** 這個角色的這一招叫什麼、怎麼按；沒有專屬設計的用共用卡名與單擊 */
+  function actOf(kind, card) {
+    const h = HEROES[kind]
+    if (card === 'steady') return { name: h.basic, how: '', cue: h.cue, hold: h.hold, look: '' }
+    return (h.acts && h.acts[card]) || { name: CARD_MAP[card] ? CARD_MAP[card].name : '', how: '', cue: '⚡ 空白鍵 / 點擊！', look: '' }
+  }
   const CARD_MAP = {}
   for (const c of CARDS) CARD_MAP[c.id] = c
   const INTENT_META = {
@@ -268,7 +283,7 @@ export const BOSS_CLIENT_JS =
       const tr = S.terrain[lane], m = TERRAIN_META[tr.id], hot = S.candidates.includes(lane)
       out.push({ id, cat: 'basic', lane, name: d ? (d < 0 ? '左移' : '右移') : HEROES[myKind()].basic, sub: (hot ? '⚠ ' : '') + (tr.state === 'intact' ? m.name : m.spent), danger: hot, ok: true })
     }
-    for (const c of CARDS) if (c.id !== 'steady') out.push({ id: c.id, cat: c.id === 'power' || c.id === 'smash' ? 'phys' : 'skill', name: c.name, sub: '專注 ' + c.cost, danger: !ap(c.cost), ok: ap(c.cost) })
+    for (const c of CARDS) if (c.id !== 'steady') out.push({ id: c.id, cat: c.id === 'power' || c.id === 'smash' ? 'phys' : 'skill', name: actOf(myKind(), c.id).name, sub: '專注 ' + c.cost, danger: !ap(c.cost), ok: ap(c.cost) })
     const t = terrainAt(me.lane)
     if (t && t.id === 'pillar' && t.state === 'intact') out.push({ id: 'topple', cat: 'field', name: '推倒石柱', sub: '專注 ' + TOPPLE_COST, danger: !ap(TOPPLE_COST), ok: ap(TOPPLE_COST) })
     if (downedMate()) out.push({ id: 'rescue', cat: 'field', name: '救起隊友', sub: '', ok: true })
@@ -345,7 +360,7 @@ export const BOSS_CLIENT_JS =
     if (!CARD_MAP[cardId] || qteActive || defSession) return
     const me = getMe(), meta = CARD_MAP[cardId]
     if (S && S.status === 'playing' && me && me.focus < meta.cost) {
-      setCallout('⚡ AP 不足，需要 ' + meta.cost + ' 點「' + meta.name + '」', 'dim')
+      setCallout('⚡ AP 不足，需要 ' + meta.cost + ' 點「' + actOf(myKind(), cardId).name + '」', 'dim')
       return
     }
     if (allowCastIfSame && selectedCard === cardId && isMyTurnReady()) {
@@ -389,8 +404,8 @@ export const BOSS_CLIENT_JS =
     const co = $('boss-callout'); if (co) co.className = 'boss-callout'
     sfx.launch()
     const qw = $('boss-qte-wrap'), ql = $('boss-qte-lbl')
-    if (qw) { qw.className = 'boss-qte-wrap show ' + pat.type; qw.style.setProperty('--hc', HEROES[kind].color) }
-    if (ql) ql.textContent = act === 'steady' ? HEROES[kind].cue : '⚡ 空白鍵 / 點擊！'
+    if (qw) { qw.className = 'boss-qte-wrap show ' + pat.type + ' ' + (actOf(kind, act).look || ''); qw.style.setProperty('--hc', HEROES[kind].color) }
+    if (ql) ql.textContent = actOf(kind, act).cue
     qteKey = ''; renderActionBar()
   }
   function finishAttackQte(grade) {
@@ -457,7 +472,8 @@ export const BOSS_CLIENT_JS =
   /** 判定提示：連拍收圈、三顆光點、拉弓雙線，各角色不同 */
   function drawQte(now) {
     const q = qteActive, el = q.waiting ? 0 : now - q.startedAt, pat = q.pat, ringEl = $('boss-qte-ring'), dots = $('boss-qte-dots'), lbl = $('boss-qte-lbl'), wrap = $('boss-qte-wrap')
-    let cls = 'boss-qte-wrap show ' + pat.type, marks = [], text = q.card === 'steady' ? HEROES[q.kind].cue : '⚡ 空白鍵 / 點擊！'
+    const say = actOf(q.kind, q.card)
+    let cls = 'boss-qte-wrap show ' + pat.type + ' ' + (say.look || ''), marks = [], text = say.cue
     if (pat.type === 'tap') {
       let i = pat.beats.findIndex((b, n) => !q.grades[n] && el < b + pat.good); if (i < 0) i = pat.beats.length - 1
       const from = i ? pat.beats[i - 1] : 0, lead = pat.beats[i] - el
@@ -468,12 +484,12 @@ export const BOSS_CLIENT_JS =
       marks = pat.steps.map((s) => (h > pat.over ? 'hot' : h >= s ? 'lit' : ''))
       const full = h >= pat.steps[2]; if (full) cls += h > pat.over ? ' hot' : ' ready'
       if (ringEl) ringEl.style.transform = 'scale(' + (full ? 0.72 : 1 - 0.28 * h / pat.steps[2]).toFixed(3) + ')'
-      text = q.waiting ? '按住聚光' : full ? (h > pat.over ? '過熱！' : '放開！') : '聚光中…'
+      text = say.hold[q.waiting ? 0 : full ? (h > pat.over ? 3 : 2) : 1]
     } else {
       const h = q.released === null ? el : q.released, gap = 64 * Math.max(0, 1 - h / pat.full) + (h > pat.full + pat.perfect ? 3 * Math.sin(now * 0.09) : 0)
       if (wrap) wrap.style.setProperty('--gap', gap.toFixed(1) + 'px')
       if (Math.abs(h - pat.full) <= pat.perfect) cls += ' ready'; else if (h > pat.full) cls += ' hot'
-      text = q.waiting ? '按住拉弓' : h > pat.full + pat.perfect ? '手抖了！' : Math.abs(h - pat.full) <= pat.perfect ? '放箭！' : '拉弓…'
+      text = say.hold[q.waiting ? 0 : h > pat.full + pat.perfect ? 3 : Math.abs(h - pat.full) <= pat.perfect ? 2 : 1]
     }
     const key = cls + '|' + marks.join() + '|' + text; if (key === qteKey) return
     qteKey = key; if (wrap) wrap.className = cls; if (lbl) lbl.textContent = text
@@ -589,7 +605,7 @@ export const BOSS_CLIENT_JS =
       const sel = ringSel(), move = sel === 'left' || sel === 'right'
       const html = ringSpecial === 'topple' ? '<b>推倒石柱</b><i>耗 ' + TOPPLE_COST + ' 專注</i><span>把石柱推向霸王，之後這一路不再有掩護</span>'
         : ringSpecial === 'rescue' ? '<b>救起隊友</b><i>用掉這回合</i><span>讓倒地的隊友站起來</span>'
-        : '<b>' + (meta.id === 'steady' ? HEROES[myKind()].basic : meta.name) + '</b><i>命中 ' + Math.round(effectiveAcc(meta) * 100) + '%' + (debuff ? ' ▼' : '') + '・' + (meta.cost ? '耗 ' + meta.cost + ' 專注' : '免費') + '</i><span>' + (move ? '先移到' + LANE_NAMES[plannedLane] + '再普攻，回 1 專注' : meta.desc) + '</span>'
+        : '<b>' + actOf(myKind(), meta.id).name + '</b><i>命中 ' + Math.round(effectiveAcc(meta) * 100) + '%' + (debuff ? ' ▼' : '') + '・' + (meta.cost ? '耗 ' + meta.cost + ' 專注' : '免費') + '</i><span>' + (move ? '先移到' + LANE_NAMES[plannedLane] + '再普攻，回 1 專注' : (actOf(myKind(), meta.id).how ? actOf(myKind(), meta.id).how + '。' : '') + meta.desc) + '</span>'
       if (html !== hintKey) { hintKey = html; hint.innerHTML = html }
     }
     const ready = isMyTurnReady()
@@ -1144,7 +1160,7 @@ export const BOSS_CLIENT_JS =
     const shadowGeo = new THREE.PlaneGeometry(1.55, 1.55)
 
     // 4 位真實雕塑 CC0 GLB 英雄（已於 Blender 物理移除騎士圓盤並綁定骨架動畫）
-    const HERO_FILES = ['hero_knight.glb?v=7', 'hero_mage.glb?v=4', 'hero_archer.glb?v=4', 'hero_paladin.glb?v=7']
+    const HERO_FILES = ['hero_knight.glb?v=8', 'hero_mage.glb?v=4', 'hero_archer.glb?v=4', 'hero_paladin.glb?v=7']
     const V_SPOTS = [{ x: -1.15, z: 1.6 }, { x: 1.15, z: 1.6 }, { x: -2.25, z: 2.4 }, { x: 2.25, z: 2.4 }]
     const villagers = []
     for (let i = 0; i < 4; i++) {
@@ -1413,7 +1429,9 @@ export const BOSS_CLIENT_JS =
             }
           }
         }
-        if (el >= (resolveCine ? 0.52 : 0.78) && !resolveClashed) {
+        // 隊友的多段招式：結果字樣等最後一下打到才出現（自己的結果本來就在最後一拍之後才回來）
+        const lag = resolveCine && resolveAct.uid !== myUid ? BossCine.lastBeat({ hero: kindOfSeat(seatOf(resolveAct.uid)), card: resolveAct.roll.card }) / 1000 : 0
+        if (el >= (resolveCine ? 0.52 + lag : 0.78) && !resolveClashed) {
           resolveClashed = true
           const msg = resolveAct.roll.card === 'rescue' ? '🤝 救起隊友' : resolveAct.shieldBroken ? '破盾 -' + Math.round(resolveAct.damage)
             : (resolveAct.guarded ? '🛡️ 結界展開'
@@ -1421,7 +1439,7 @@ export const BOSS_CLIENT_JS =
             : (resolveAct.damage > 0 ? '-' + Math.round(resolveAct.damage) : '未造成傷害')))
           flashQuality(msg, resolveAct.guarded || resolveAct.roll.card === 'rescue' ? 'boss-q-good' : 'boss-q-perfect')
         }
-        if (el >= 1.15) { resolving = false; resolveAct = null; for (const tk of tokens) tk.mesh.visible = false }
+        if (el >= 1.15 + lag) { resolving = false; resolveAct = null; for (const tk of tokens) tk.mesh.visible = false }
       } else { for (const tk of tokens) tk.mesh.visible = false }
 
       guardFlash *= Math.exp(-dt * 3.5)
@@ -1489,8 +1507,10 @@ export const BOSS_CLIENT_JS =
       // 特寫或選招時，擋在鏡頭與主角之間的隊友淡出；切鏡當下直接換，不留殘影
       const close = cine.shot || (cine.guard ? 'guard' : menuW > 0.3 ? 'menu' : ''), star = villagers[cine.shot ? cine.star : Math.max(0, seatOf(myUid))]
       tmpV.copy(camera.position); stageRig.worldToLocal(tmpV)
+      const onStage = director.perfs()
       for (const v of villagers) {
-        const block = close && star && v !== star && (cine.shot || Math.abs(v.home.x - star.home.x) < 1.4 || BossCine.segDist(tmpV, star.group.position, v.group.position) < 0.7 || Math.hypot(tmpV.x - v.group.position.x, tmpV.z - v.group.position.z) < 1.5
+        const block = close && star && v !== star && ((cine.shot && (!cine.party || onStage.some((p) => villagers[p.hero] === v))) || (!cine.party && Math.abs(v.home.x - star.home.x) < 1.4) || BossCine.segDist(tmpV, star.group.position, v.group.position) < 0.7 || Math.hypot(tmpV.x - v.group.position.x, tmpV.z - v.group.position.z) < 1.5
+          || (close !== 'guard' && !cine.shot && BossCine.segDist(tmpV, BossCine.HEAD, v.group.position) < 1.1)
           || (close === 'guard' && (BossCine.segDist(tmpV, BossCine.HEAD, v.group.position) < 1.1 || BossCine.segDist(tmpV, { x: star.home.x * 0.94, z: star.home.z - 0.95 }, v.group.position) < 1)))
         const to = block ? 0 : 1; v.seen = close !== lastClose && cine.shot ? to : v.seen + (to - v.seen) * (1 - Math.exp(-rdt * 12))
         if (Math.abs(v.seen - to) < 0.01) v.seen = to

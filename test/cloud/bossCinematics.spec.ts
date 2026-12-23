@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { BOSS_CINE_CORE_JS } from '../../src/cli/h5-boss-cinematics.js'
 import { BOSS_TERRAIN_JS } from '../../src/cli/h5-boss-terrain.js'
 import { BOSS_CLIENT_JS } from '../../src/cli/h5-boss-client.js'
+import { BOT_SHOW_MS } from '../../src/cloud/tugbossBot.js'
 import { BOSS_PATTERNS, BOSS_STAY_MULT, judgeDefense, tempoHits } from '../../src/cloud/tugboss.js'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -314,16 +315,61 @@ describe('boss terrain client contract', () => {
 	})
 })
 
-describe('basic attack input patterns', () => {
+describe('attack input patterns', () => {
 	const [knight, mage, archer, paladin] = [0, 1, 2, 3].map((k) => Cine.patternOf(k, 'steady'))
 	const taps = (pat: object, at: number[]) => Cine.judgeTaps(pat, at)
 
-	it('only the basic attack is hero specific; the other cards keep the single tap', () => {
-		for (const card of ['power', 'smash', 'guard', 'rally', 'topple'])
-			expect(Cine.patternOf(1, card)).toMatchObject({ type: 'tap', beats: [760] })
-		expect(taps(Cine.patternOf(0, 'power'), [760 + 115])).toEqual(['perfect'])
-		expect(taps(Cine.patternOf(0, 'power'), [760 - 230])).toEqual(['good'])
-		expect(taps(Cine.patternOf(0, 'power'), [300])).toEqual(['miss'])
+	it('cards without their own design keep the single tap', () => {
+		for (const hero of [1, 2, 3])
+			for (const card of ['power', 'smash', 'guard', 'rally', 'topple'])
+				expect(Cine.patternOf(hero, card)).toMatchObject({ type: 'tap', beats: [760] })
+		expect(Cine.patternOf(0, 'topple')).toMatchObject({ type: 'tap', beats: [760] })
+		expect(taps(Cine.patternOf(1, 'power'), [760 + 115])).toEqual(['perfect'])
+		expect(taps(Cine.patternOf(1, 'power'), [760 - 230])).toEqual(['good'])
+		expect(taps(Cine.patternOf(1, 'power'), [300])).toEqual(['miss'])
+	})
+
+	it('every knight move is played with a different gesture', () => {
+		const pats = ['steady', 'power', 'smash', 'guard', 'rally'].map((c) => Cine.patternOf(0, c))
+		const gesture = (p: { type: string; beats?: number[] }) => p.type + (p.beats?.length ?? '')
+		expect(new Set(pats.map(gesture)).size).toBe(5)
+		const [, power, smash, guard, rally] = pats
+		expect([300, 560, 720, 800, 1000].map((t) => Cine.judgeHold(power, t))).toEqual([
+			'miss',
+			'good',
+			'perfect',
+			'perfect',
+			'miss',
+		])
+		expect(taps(smash, [770, 1230])).toEqual(['perfect', 'perfect'])
+		expect(taps(smash, [770])).toEqual(['perfect', null])
+		// 效果不看按得準不準，判定要比攻擊寬
+		expect(guard.perfect).toBeGreaterThan(Cine.patternOf(1, 'guard').perfect)
+		expect([300, 450, 700, 1450].map((t) => Cine.judgeHold(rally, t))).toEqual([
+			'miss',
+			'good',
+			'perfect',
+			'perfect',
+		])
+	})
+
+	it('a held move waits at the raised pose until it is released', () => {
+		for (const card of ['power', 'rally']) {
+			const m = Cine.moveOf(0, card)
+			const p = {
+				hero: 0,
+				own: true,
+				card,
+				style: Cine.styleFor(0, card),
+				impactT: null,
+				loose: null as number | null,
+				t: 1100,
+			}
+			expect(Cine.heroPose(p, HOME).clipT).toBeCloseTo(m.raise, 3)
+			p.loose = 1100
+			p.t = 1100 + Cine.patternOf(0, card).loose
+			expect(Cine.heroPose(p, HOME).clipT).toBeCloseTo(m.contact - 0.015, 3)
+		}
 	})
 
 	it('grades every press against its nearest beat, once', () => {
@@ -374,11 +420,15 @@ describe('basic attack input patterns', () => {
 	})
 
 	it('beats on screen line up with the blows of the clip and the last press', () => {
-		for (const [kind, pat] of [knight, null, null, paladin].entries()) {
-			if (!pat) continue
-			const beats = Cine.beatsOf({ hero: kind, card: 'steady' })
+		for (const [kind, card] of [
+			[0, 'steady'],
+			[0, 'smash'],
+			[3, 'steady'],
+		] as const) {
+			const pat = Cine.patternOf(kind, card)
+			const beats = Cine.beatsOf({ hero: kind, card })
 			expect(pat.beats.map((b: number) => b - pat.beats[0])).toEqual(beats)
-			const m = Cine.moveOf(kind, 'steady')
+			const m = Cine.moveOf(kind, card)
 			expect(m.contact * 1000 + beats.at(-1)).toBeLessThan(m.end * 1000 - 300)
 		}
 	})
@@ -437,6 +487,14 @@ describe('hero move table', () => {
 			const names = gltf.nodes.map((n: { name: string }) => n.name)
 			expect(names).toContain(Cine.moveOf(hero, 'tip')[0])
 		}
+	})
+
+	it('AI teammates leave enough time for the longest performance', () => {
+		for (const hero of [0, 1, 2, 3])
+			for (const card of ACTS.slice(0, 7))
+				expect(T.REMOTE_WINDUP + Cine.lastBeat({ hero, card }) + T.POST, hero + card).toBeLessThan(
+					BOT_SHOW_MS,
+				)
 	})
 
 	it('every hero resolves every action to a clip its own model has', () => {
