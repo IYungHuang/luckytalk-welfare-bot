@@ -1700,6 +1700,7 @@ export const BOSS_CLIENT_JS =
     block(near) { return stage3d ? stage3d.debugBlock(near) : [] },
     ring() { return stage3d ? { ...stage3d.ring.events, open: stage3d.ring.open, spots: stage3d.ring.spots, center: stage3d.ring.center, sel: ringSel(), items: ringItems().map((x) => x.id) } : null },
     director,
+    core: BossCine,
     hold() { if (manualNow === null) manualNow = performance.now() },
     advance(ms) { if (stage3d && manualNow !== null) stage3d.debugStep(manualNow + ms) },
     resume() {

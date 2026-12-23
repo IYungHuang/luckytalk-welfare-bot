@@ -319,6 +319,11 @@ describe('attack input patterns', () => {
 	const [knight, mage, archer, paladin] = [0, 1, 2, 3].map((k) => Cine.patternOf(k, 'steady'))
 	const taps = (pat: object, at: number[]) => Cine.judgeTaps(pat, at)
 
+	it('the stage looks patterns up per move, never per hero only', () => {
+		// PATTERNS[角色] 是一張招式表，直接拿來用會讓法師普攻每格都報錯
+		expect(BOSS_CLIENT_JS).not.toMatch(/BossCine\.PATTERNS\[/)
+	})
+
 	it('cards without their own design keep the single tap', () => {
 		for (const hero of [1, 2, 3])
 			for (const card of ['power', 'smash', 'guard', 'rally', 'topple'])

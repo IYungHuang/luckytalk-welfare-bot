@@ -1072,7 +1072,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     motes.forEach((m, i) => {
       const u = m.material.uniforms
       if (!has || p.abort) { m.visible = false; m.userData.lit = 0; return }
-      const pat = BossCine.PATTERNS[1], lit = p.own && p.impactT === null ? (p.loose === null ? p.t : p.loose) >= pat.steps[i] : w.k > 0.25 + i * 0.25 || p.impactT !== null
+      const pat = BossCine.patternOf(1, 'steady'), lit = p.own && p.impactT === null ? (p.loose === null ? p.t : p.loose) >= pat.steps[i] : w.k > 0.25 + i * 0.25 || p.impactT !== null
       if (lit && m.userData.lit < 0.05) { sparks({ x: tip.x, y: tip.y, z: tip.z, count: 8, speed: 2.4, color: KIND_COL[1], life: 0.35, size: 0.018 }) }
       m.userData.lit += ((lit ? 1 : 0) - m.userData.lit) * (1 - Math.exp(-dv * 0.02))
       const t = uTime.value * 3.2 + i * Math.PI * 2 / 3, tight = 0.34 - 0.1 * w.k
