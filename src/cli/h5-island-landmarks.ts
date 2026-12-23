@@ -854,6 +854,224 @@ export const ISLAND_LANDMARKS_JS = String.raw`
     },
   })
 
+  // ── 4b. 🐲 岩魔討伐殿（整棟就是霸王：斗篷敞開成門洞、角冠兜帽當屋頂、手握青光杖；背後一圈玄武岩柱）──
+  registerLandmark({
+    id: 'boss',
+    name: '🐲 岩魔討伐殿',
+    tab: 'boss',
+    x: -25.0,
+    z: 0.4,
+    r: 2.7,
+    labelH: 4.1,
+    entryYaw: 0,
+    action: { label: '🐲 進入 Boss 對決', tab: 'boss', pri: true },
+    build(ctx, g) {
+      const THREE = ctx.THREE
+      const h = makeLandmarkHelpers(ctx)
+      const ly = h.makeYard()
+      const ROBE = '#4b4357', ROBE_DK = '#383144', BONE = '#d8c9a8', STONE = '#8b7f86'
+
+      // 一體成形的漸細泥條：pts 走向，r0→r1 粗細，兩端收圓
+      const horn = (yard, pts, r0, r1, hex, ao, flat) => {
+        const cv = new THREE.CatmullRomCurve3(pts.map((q) => new THREE.Vector3(q[0], q[1], q[2])))
+        const N = 26, M = 12, geo = new THREE.TubeGeometry(cv, N, 1, M, false), p = geo.attributes.position, c = new THREE.Vector3()
+        for (let i = 0; i <= N; i++) {
+          const q = i / N, cap = Math.min(1, Math.sqrt(Math.max(0, Math.min(q, 1 - q) * 14 + 0.02))), r = (r0 + (r1 - r0) * q) * cap
+          cv.getPointAt(q, c)
+          for (let k = 0; k <= M; k++) {
+            const id = i * (M + 1) + k
+            p.setXYZ(id, c.x + (p.getX(id) - c.x) * r, c.y + (p.getY(id) - c.y) * r, c.z + (p.getZ(id) - c.z) * r * (flat || 1))
+          }
+        }
+        geo.computeVertexNormals()
+        yard.add(geo, hex, null, null, null, ao === undefined ? 0.2 : ao)
+      }
+
+      // 圓潤石座與門前踏石
+      ly.lathe([0, 0, 0], [[0.01, 0], [1.62, 0], [1.66, 0.10], [1.56, 0.22], [0.01, 0.24]], 30, STONE, null, 0.42)
+      ly.lathe([0.02, 0, 1.52], [[0.01, 0], [0.50, 0], [0.50, 0.07], [0.42, 0.12], [0.01, 0.13]], 18, '#a39890', null, 0.35)
+      ly.lathe([-0.05, 0, 2.02], [[0.01, 0], [0.34, 0], [0.34, 0.05], [0.28, 0.08], [0.01, 0.09]], 16, '#b0a59a', null, 0.35)
+
+      // 背後的六角玄武岩柱：中間高、兩側低，頂端收一圈圓角
+      const pCols = ['#7b6a6c', '#6a6172', '#86736a', '#5e5868']
+      for (let i = 0; i < 13; i++) {
+        const u = i / 12, a = Math.PI * (1.13 - u * 1.26)
+        const wob = Math.sin(i * 12.9) * 0.5 + 0.5
+        const rr = 1.30 + (i % 2) * 0.15, hh = 0.75 + Math.sin(u * Math.PI) * 1.25 + wob * 0.42, w = 0.24 + wob * 0.05
+        const col = new THREE.LatheGeometry([[0.001, 0], [w * 1.08, 0], [w, hh - 0.07], [w * 0.80, hh], [0.001, hh + 0.02]].map((q) => new THREE.Vector2(q[0], q[1])), 6)
+        ly.add(col.toNonIndexed(), pCols[(i * 7) % 4], [Math.cos(a) * rr, 0.08, -Math.sin(a) * rr * 0.92 - 0.02], [Math.sin(i * 3.1) * 0.05, i * 0.7, Math.cos(i * 2.3) * 0.05], null, 0.45)
+      }
+
+      // 斗篷：帶垂褶的旋轉體，下襬外擴
+      const robe = new THREE.LatheGeometry([[0.98, 0.18], [0.92, 0.42], [0.80, 0.86], [0.70, 1.30], [0.66, 1.66], [0.60, 1.90], [0.40, 2.12], [0.20, 2.24]].map((q) => new THREE.Vector2(q[0], q[1])), 72)
+      const rp = robe.attributes.position
+      for (let i = 0; i < rp.count; i++) {
+        const x = rp.getX(i), y = rp.getY(i), z = rp.getZ(i), a = Math.atan2(x, z)
+        const deep = Math.max(0, 1 - y / 2.1), fold = 1 + (Math.sin(a * 11 + y * 0.9) * 0.055 + Math.sin(a * 5 + 1.3) * 0.03) * (0.25 + deep)
+        rp.setXYZ(i, x * fold, y + (y < 0.2 ? Math.sin(a * 11) * 0.035 : 0), z * fold * 0.92)
+      }
+      robe.computeVertexNormals()
+      ly.add(robe, ROBE, null, null, null, 0.40)
+
+      // 肩上的破披肩：一圈下垂的厚布片
+      ly.sphere([0, 1.94, -0.02], 0.70, ROBE_DK, [1.02, 0.36, 0.82], null, 0.30)
+      const cape = new THREE.LatheGeometry([[0.42, 2.14], [0.66, 2.05], [0.80, 1.90], [0.87, 1.70], [0.91, 1.46], [0.86, 1.45], [0.80, 1.68]].map((q) => new THREE.Vector2(q[0], q[1])), 96)
+      const cp = cape.attributes.position
+      for (let i = 0; i < cp.count; i++) {
+        const x = cp.getX(i), y = cp.getY(i), z = cp.getZ(i), a = Math.atan2(x, z), low = Math.max(0, Math.min(1, (1.95 - y) / 0.5))
+        // 下襬撕成長短不一的尖片；正面往上收，讓出門洞
+        const tear = Math.pow(Math.abs(Math.sin(a * 6.5 + 0.6)), 0.7) * (0.11 + 0.06 * Math.sin(a * 3 + 1)), open = Math.exp(-a * a * 5)
+        const wave = 1 + Math.sin(a * 13 + 1.2) * 0.035 * low
+        cp.setXYZ(i, x * wave, y - low * (tear - 0.06) + low * open * 0.30, z * wave * 0.86)
+      }
+      cape.computeVertexNormals()
+      ly.add(cape, ROBE_DK, null, null, null, 0.34)
+      // 肩上骨刺
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 3; k++) {
+          const bx = side * (0.50 + k * 0.13), by = 2.10 - k * 0.09
+          horn(ly, [[bx, by - 0.08, -0.02 - k * 0.06], [bx + side * (0.12 + k * 0.03), by + 0.12, -0.06 - k * 0.06], [bx + side * (0.16 + k * 0.05), by + 0.34, -0.12 - k * 0.06]], 0.098, 0.018, BONE, 0.16)
+        }
+      }
+
+      // 門洞：斗篷往兩側掀開，裡面是深色內腔、石階與肋骨
+      const arch = new THREE.Shape()
+      arch.moveTo(-0.40, 0); arch.lineTo(-0.36, 0.72); arch.quadraticCurveTo(-0.30, 1.16, 0, 1.42)
+      arch.quadraticCurveTo(0.30, 1.16, 0.36, 0.72); arch.lineTo(0.40, 0); arch.closePath()
+      const cave = new THREE.ExtrudeGeometry(arch, { depth: 0.34, bevelEnabled: false, curveSegments: 10 })
+      ly.add(cave, '#17131a', [0, 0.20, 0.50], null, null, 0.1)
+      for (const side of [-1, 1]) {
+        // 掀起的布邊：由上往下越來越厚
+        horn(ly, [[side * 0.03, 1.74, 0.66], [side * 0.20, 1.36, 0.80], [side * 0.36, 0.86, 0.90], [side * 0.47, 0.22, 0.98]], 0.10, 0.17, '#5a5068', 0.24)
+        horn(ly, [[side * 0.16, 1.70, 0.62], [side * 0.36, 1.30, 0.74], [side * 0.55, 0.80, 0.82], [side * 0.68, 0.22, 0.86]], 0.07, 0.13, '#50475e', 0.24)
+        for (let k = 0; k < 3; k++) {
+          const y = 1.30 - k * 0.17, w = 0.13 + k * 0.05
+          ly.tube([[side * 0.02, y + 0.03, 0.87], [side * w, y + 0.02, 0.88], [side * (w + 0.05), y - 0.07, 0.86]], 0.026, BONE, 10, 6, 0.1)
+        }
+      }
+      ly.bevelBox([0, 0.27, 0.98], [0.66, 0.12, 0.30], '#9a8f93', 0.045, null, 0.30)
+      ly.bevelBox([0, 0.38, 0.86], [0.56, 0.12, 0.22], '#857a82', 0.045, null, 0.30)
+
+      // 右臂垂下按著劍柄、左臂握杖：袖子由粗到細，袖口外翻
+      const sleeve = (pts) => {
+        horn(ly, pts, 0.25, 0.17, '#403850', 0.24)
+        const e = pts[pts.length - 1], m = pts[pts.length - 2], d = [e[0] - m[0], e[1] - m[1], e[2] - m[2]]
+        // 袖口：垂下一片尖角布
+        horn(ly, [[e[0] - d[0] * 0.55, e[1] - d[1] * 0.55 - 0.03, e[2] - d[2] * 0.55], [e[0] - d[0] * 0.18, e[1] - 0.17, e[2] - d[2] * 0.18], [e[0] - d[0] * 0.02, e[1] - 0.46, e[2] - d[2] * 0.10]], 0.18, 0.02, ROBE_DK, 0.2)
+      }
+      sleeve([[-0.62, 1.84, 0.02], [-0.98, 1.62, 0.34], [-1.24, 1.44, 0.72]])
+      sleeve([[0.62, 1.84, 0.02], [1.00, 1.56, 0.34], [1.27, 1.26, 0.66]])
+      const hand = (x, y, z, side) => {
+        ly.sphere([x, y, z], 0.115, BONE, [1, 0.95, 1], null, 0.15)
+        for (let k = 0; k < 4; k++) ly.tube([[x - side * 0.05, y + 0.07 - k * 0.055, z + 0.06], [x + side * 0.04, y + 0.075 - k * 0.055, z + 0.14], [x + side * 0.12, y + 0.06 - k * 0.055, z + 0.06]], 0.027, BONE, 8, 6, 0.1)
+      }
+      hand(-1.34, 1.42, 0.82, -1); hand(1.36, 1.18, 0.78, 1)
+
+      // 扭轉木杖：兩股泥條絞在一起，頂端四爪抓著青光石
+      for (let n = 0; n < 2; n++) {
+        const pts = []
+        for (let s = 0; s <= 18; s++) { const q = s / 18, a = q * 11 + n * Math.PI; pts.push([-1.36 + Math.cos(a) * 0.05, 0.02 + q * 2.42, 0.86 + Math.sin(a) * 0.05]) }
+        ly.tube(pts, 0.062, n ? '#6d4a35' : '#5a3b2a', 48, 7, 0.2)
+      }
+      for (let k = 0; k < 4; k++) {
+        const a = k * Math.PI * 0.5 + 0.4, c = Math.cos(a), s = Math.sin(a)
+        ly.tube([[-1.36 + c * 0.05, 2.36, 0.86 + s * 0.05], [-1.36 + c * 0.25, 2.52, 0.86 + s * 0.25], [-1.36 + c * 0.24, 2.78, 0.86 + s * 0.24], [-1.36 + c * 0.10, 2.98, 0.86 + s * 0.10]], 0.044, '#5a3b2a', 14, 6, 0.1)
+      }
+
+      // 討伐隊留下的大劍：插在石頭上
+      ly.rock([1.38, 0.10, 0.82], 0.30, '#7d737c', [1.15, 0.62, 1.0], [0, 0.5, 0], 0.4)
+      const bl = new THREE.Shape()
+      bl.moveTo(-0.045, 0); bl.lineTo(-0.10, 0.18); bl.lineTo(-0.105, 0.80); bl.lineTo(0.105, 0.80); bl.lineTo(0.10, 0.18); bl.lineTo(0.045, 0); bl.closePath()
+      ly.add(new THREE.ExtrudeGeometry(bl, { depth: 0.03, bevelEnabled: true, bevelThickness: 0.022, bevelSize: 0.016, bevelSegments: 2 }), '#b9c0c8', [1.38, 0.16, 0.79], [0, 0.2, 0], null, 0.16)
+      ly.tube([[1.17, 0.94, 0.86], [1.38, 0.98, 0.81], [1.59, 0.94, 0.77]], 0.052, '#c9973f', 12, 8, 0.1)
+      ly.rod([1.38, 0.98, 0.81], [1.38, 1.26, 0.81], 0.045, '#7a3b30', 0.1)
+      ly.sphere([1.38, 1.32, 0.81], 0.075, '#c9973f', null, null, 0.1)
+
+      // 火盆
+      const flames = []
+      const fireMat = h.regGlow(h.clayMat('#ff9a3c', { emissive: '#ff7a1a', emissiveIntensity: 0.9 }), 3.0, 0.9, 2.1)
+      const fireGeo = h.lathe([[0.01, 0], [0.09, 0.015], [0.14, 0.07], [0.152, 0.14], [0.13, 0.22], [0.088, 0.30], [0.05, 0.37], [0.024, 0.43], [0.002, 0.49]], 20)
+      for (const side of [-1, 1]) {
+        const fx = side * 0.80, fz = 1.12
+        ly.lathe([fx, 0.18, fz], [[0.01, 0], [0.17, 0], [0.13, 0.07], [0.06, 0.13], [0.06, 0.34], [0.20, 0.46], [0.23, 0.54], [0.18, 0.54], [0.01, 0.46]], 16, '#5b4a48', null, 0.3)
+        const fl = new THREE.Group(); fl.position.set(fx, 0.68, fz)
+        fl.add(new THREE.Mesh(fireGeo, fireMat))
+        g.add(fl); flames.push(fl)
+      }
+
+      // 頭：兜帽、骷髏臉與角冠，會緩緩轉頭
+      const head = new THREE.Group(); head.position.set(0, 2.16, 0.10)
+      const hy = h.makeYard()
+      hy.sphere([0, 0.30, -0.10], 0.47, ROBE_DK, [0.98, 1.10, 0.94], null, 0.30)
+      hy.sphere([0, 0.05, -0.16], 0.40, ROBE_DK, [1.20, 0.72, 0.95], null, 0.30)
+      const rim = []
+      for (let s = 0; s <= 16; s++) { const a = -0.45 + (s / 16) * (Math.PI + 0.9); rim.push([Math.cos(a) * 0.36, 0.28 + Math.sin(a) * 0.43, 0.24 - Math.abs(Math.cos(a)) * 0.04]) }
+      hy.tube(rim, 0.075, '#4b4260', 40, 8, 0.12)
+      hy.sphere([0, 0.30, 0.17], 0.33, '#15111a', [0.92, 1.08, 0.50], null, 0)
+      hy.sphere([0, 0.36, 0.24], 0.245, BONE, [0.98, 0.98, 0.80], null, 0.14)
+      for (const side of [-1, 1]) {
+        hy.sphere([side * 0.135, 0.24, 0.32], 0.085, BONE, [1, 0.8, 0.9], null, 0.12)
+        hy.sphere([side * 0.095, 0.335, 0.405], 0.072, '#17131a', [1.05, 1.0, 0.55], null, 0)
+      }
+      hy.sphere([0, 0.255, 0.445], 0.030, '#17131a', [0.8, 1.3, 0.5], null, 0)
+      hy.sphere([0, 0.13, 0.28], 0.150, BONE, [0.95, 0.72, 0.85], null, 0.22)
+      for (let k = -2; k <= 2; k++) hy.sphere([k * 0.047, 0.165, 0.405 - Math.abs(k) * 0.012], 0.026, '#efe4c9', [0.8, 1.25, 0.6], null, 0.1)
+      // 角冠：前短後長，往外翻
+      for (let k = 0; k < 7; k++) {
+        const a = -1.35 + k * 0.45, tall = 0.36 + (k % 2 ? 0 : 0.20) + (k === 3 ? 0.12 : 0)
+        const cx = Math.sin(a), cz = Math.cos(a) * 0.72
+        const at = (q) => [cx * (0.38 + q * 0.10 + q * q * 0.10), 0.56 + q * tall - Math.abs(cx) * 0.10, cz * 0.38 - 0.06 - q * 0.05]
+        horn(hy, [at(0), at(0.5), at(1)], 0.088, 0.016, '#b98a48', 0.18)
+      }
+      const band = []
+      for (let s = 0; s <= 12; s++) { const a = -1.5 + s * 0.25; band.push([Math.sin(a) * 0.41, 0.63 - Math.abs(Math.sin(a)) * 0.10, Math.cos(a) * 0.30 - 0.05]) }
+      hy.tube(band, 0.055, '#b98a48', 40, 8, 0.12)
+      const headMesh = new THREE.Mesh(hy.finish(), ctx.vertexClayMat)
+      headMesh.castShadow = true
+      head.add(headMesh)
+      const eyeMat = h.regGlow(h.clayMat('#7ff0ff', { emissive: '#35d8ff', emissiveIntensity: 1.3 }), 3.2, 1.3, 2.4)
+      const eyes = []
+      for (const side of [-1, 1]) {
+        const e = new THREE.Mesh(new THREE.SphereGeometry(0.034, 12, 10), eyeMat)
+        e.position.set(side * 0.095, 0.335, 0.440); head.add(e); eyes.push(e)
+      }
+      g.add(head)
+
+      const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.17, 2), h.regGlow(h.clayMat('#6fe3f2', { emissive: '#28c6e6', emissiveIntensity: 0.85 }), 3.0, 0.85, 2.0))
+      orb.position.set(-1.36, 2.70, 0.86)
+      g.add(orb)
+      // 門內的火堆：與火盆同一種火
+      const ember = new THREE.Group(); ember.position.set(0, 0.42, 0.90)
+      const emberFire = new THREE.Mesh(fireGeo, fireMat); emberFire.scale.set(0.72, 0.80, 0.55)
+      ember.add(emberFire); g.add(ember)
+
+      const lmMesh = new THREE.Mesh(ly.finish(), ctx.vertexClayMat)
+      lmMesh.castShadow = true
+      lmMesh.receiveShadow = true
+      g.add(lmMesh)
+
+      return { head, eyes, orb, ember, flames, hoverAmt: 0 }
+    },
+    animate(ref, t, dt, state) {
+      if (!ref) return
+      const target = state && state.hovered ? 1 : 0
+      ref.hoverAmt += (target - ref.hoverAmt) * Math.min(1, dt * 9)
+      const a = ref.hoverAmt
+      if (ref.head) {
+        // 平時慢慢掃視；有人靠近就低頭盯著門口
+        ref.head.rotation.y = Math.sin(t * 0.42) * 0.30 * (1 - a)
+        ref.head.rotation.x = 0.05 + Math.sin(t * 0.9) * 0.025 + a * 0.20
+      }
+      if (ref.eyes) for (let i = 0; i < ref.eyes.length; i++) ref.eyes[i].scale.setScalar(1 + a * 0.45 + Math.sin(t * 2.2) * 0.06)
+      if (ref.orb) { ref.orb.rotation.y = t * (0.5 + a * 1.6); ref.orb.scale.setScalar(1 + Math.sin(t * 1.7) * 0.04 + a * 0.16) }
+      if (ref.ember) ref.ember.scale.setScalar(1 + Math.sin(t * 5.1) * 0.10 + a * 0.35)
+      if (ref.flames) for (let i = 0; i < ref.flames.length; i++) {
+        const f = ref.flames[i], n = Math.sin(t * 8.3 + i * 2.1) * 0.5 + Math.sin(t * 13.7 + i) * 0.5
+        f.scale.set(1 - n * 0.05, 1 + n * 0.13 + a * 0.30, 1 - n * 0.05); f.rotation.z = Math.sin(t * 4.1 + i * 1.7) * 0.07; f.rotation.y = t * 0.8 + i
+      }
+    },
+  })
+
   // ── 5. 🧩 休閒木格柵茶屋（架高緣側＋背光紙藝障子門＋72片朱瓦＋肋條紙燈籠＋紙藝暖簾／扇貝屋簷飾帶）──
   registerLandmark({
     id: 'casual',

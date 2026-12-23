@@ -112,6 +112,12 @@
 - `bossRing.spec.ts` 以投影檢查三路 × 1／2／4 人 × 四種畫面的構圖，以及每招都有正面鏡頭、鏡內連續、不穿進霸王。
 - 除錯：`__BOSS_CINE__.ring()` 回傳展開次數與各項座標；`__BOSS_CINE__.cam([x,y,z, lookx,y,z, fov])` 固定鏡頭，傳 `null` 解除。
 
+## 幸運島入口（2026-12-23）
+
+- 遊樂衛星島的「岩魔討伐殿」（`h5-island-landmarks.ts` 的 `boss`），蓋在原本的遊戲館預留地。全程式捏製，島嶼檔案不可引用外部模型。
+- 碰撞只用一個圓：杖、劍另外放小圓會和本體夾出死角，從橋頭走來會卡住。`island.spec.ts` 從四個方向走到門前驗證。
+- 館名旁的人數不含 AI 隊友。
+
 ## 除錯鉤子
 
 - `window.__BOSS_ON_STATE__`、`window.__BOSS_DEBUG__()` → `{ S, myUid, selectedCard, focusAlloc, locked, resolving, cardCount }`

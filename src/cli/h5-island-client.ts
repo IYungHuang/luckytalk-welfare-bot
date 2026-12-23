@@ -148,7 +148,6 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     { id: 'my_home', islandId: 'homestead', x: 24.0, z: -19.7, w: 4.0, d: 3.4, label: '🏡 我的家（即將開放）', msg: '🏡 預留給未來的「我的家」！屆時可自由擺設多個水族箱與家具' },
     { id: 'plot_a', islandId: 'homestead', x: 18.4, z: -20.1, w: 3.2, d: 2.8, label: '🔨 建設空地 A', msg: '🔨 預留建設空地 A，未來可解鎖專屬設施或花園' },
     { id: 'plot_b', islandId: 'homestead', x: 25.4, z: -14.1, w: 3.2, d: 2.8, label: '🌱 建設空地 B', msg: '🌱 預留建設空地 B，未來可解鎖農場／溫室互動' },
-    { id: 'game_plot', islandId: 'gaming', x: -25.0, z: 0.4, w: 3.6, d: 3.0, label: '🎮 未來遊戲預留地', msg: '🎮 未來新遊戲館預留地！' },
   ]
   function getRegionId(x, z) {
     if (Math.hypot(x, z) <= ISLAND_R - 0.72) return 'main'
@@ -468,7 +467,8 @@ const ISLAND_CLIENT_HEAD = String.raw`(async () => {
     [-2.7, -2.9, 0.28],
     [2.8, -2.6, 0.28],
     [-2.4, 3.6, 0.28],
-    // 遊樂衛星島：賽車工坊、鋼鐵哨站、方塊魔法小屋
+    // 遊樂衛星島：賽車工坊、鋼鐵哨站、方塊魔法小屋、岩魔討伐殿（杖與劍包進同一個圓，分開放會夾出卡人的死角）
+    [-25.0, 0.15, 1.72],
     [-29.78, 0.0, 1.68],
     [-32.04, 0.0, 0.86],
     [-31.7, -7.34, 1.24],
@@ -1125,7 +1125,7 @@ const ISLAND_CLIENT_BODY = String.raw`
     archipelagoGroup.add(bg)
   }
 
-  // 建置 4 塊預留建設空地（木圍欄＋平整地基＋告示牌＋標籤＋點擊說明）
+  // 建置預留建設空地（木圍欄＋平整地基＋告示牌＋標籤＋點擊說明）
   const plotFenceMat = new THREE.MeshStandardMaterial({ color: '#c4a47c', roughness: 0.78 })
   const plotBaseMat = new THREE.MeshStandardMaterial({ color: '#e6dcc8', roughness: 0.88 })
   const plotSignMat = new THREE.MeshStandardMaterial({ color: '#fef3c7', roughness: 0.65 })
@@ -4317,7 +4317,7 @@ const ISLAND_CLIENT_BODY = String.raw`
 
   let lastT = performance.now(), wsSyncTimer = 0, wsWasMoving = false
   const forwardVec = new THREE.Vector3(), rightVec = new THREE.Vector3(), upVec = new THREE.Vector3(0, 1, 0)
-  const countsCache = { race: 0, metal: 0, tetris: 0, casual: 0, welfare: 0, rank: 0 }
+  const countsCache = { race: 0, metal: 0, tetris: 0, boss: 0, casual: 0, welfare: 0, rank: 0 }
   const playerPosRef = { x: pState.x, z: pState.z }
   const upgradeEnvRef = { daylightMask: 1.0 }
 
@@ -5403,6 +5403,16 @@ const ISLAND_CLIENT_BODY = String.raw`
       }
       countsCache.metal = metalCnt
 
+      // AI 隊友不算人數
+      let bossCnt = 0
+      const bPlayers = st.tugBoss && st.tugBoss.players
+      if (bPlayers) {
+        for (const k in bPlayers) {
+          if (Object.prototype.hasOwnProperty.call(bPlayers, k) && !bPlayers[k].bot) bossCnt++
+        }
+      }
+      countsCache.boss = bossCnt
+
       let tetCnt = 0
       const tRank = st.tetris && st.tetris.ranking
       if (tRank && tRank.length) {
@@ -5429,7 +5439,7 @@ const ISLAND_CLIENT_BODY = String.raw`
       }
       countsCache.casual = casCnt
     } else {
-      countsCache.race = 0; countsCache.metal = 0; countsCache.tetris = 0; countsCache.casual = 0
+      countsCache.race = 0; countsCache.metal = 0; countsCache.tetris = 0; countsCache.boss = 0; countsCache.casual = 0
     }
     layoutLabels(now, countsCache)
     renderActionBar()

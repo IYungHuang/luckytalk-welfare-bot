@@ -60,9 +60,7 @@ describe('lucky island 3D client & contracts', () => {
 		// Boss 對決刻意使用 GLB：只豁免它素材路由的 content-type 判斷，其餘整檔仍禁止外部模型／照片
 		const bossGlbContentType = "name.endsWith('.glb') ? 'model/gltf-binary'"
 		expect(arcadeRaw.split(bossGlbContentType)).toHaveLength(2)
-		expect(arcadeRaw.replace(bossGlbContentType, '')).not.toMatch(
-			/\.(glb|gltf|obj|jpe?g|webp)\b/i,
-		)
+		expect(arcadeRaw.replace(bossGlbContentType, '')).not.toMatch(/\.(glb|gltf|obj|jpe?g|webp)\b/i)
 		const islandHtmlStart = arcadeRaw.indexOf('<!-- 0. 3D 可互動幸運島 -->')
 		const islandHtmlEnd = arcadeRaw.indexOf('<!-- 1. 井字棋', islandHtmlStart)
 		expect(islandHtmlStart).toBeGreaterThan(-1)
@@ -71,10 +69,10 @@ describe('lucky island 3D client & contracts', () => {
 		expect(islandHtmlSlice).not.toMatch(/\.png\b/i)
 	})
 
-	it('preserves all 6 landmarks, 3 NPCs, 6 upgrades, DOM hooks, WS island/sync, and localStorage key', () => {
+	it('preserves all 7 landmarks, 3 NPCs, 6 upgrades, DOM hooks, WS island/sync, and localStorage key', () => {
 		const arcadeRaw = readFileSync(resolve(ROOT, ARCADE_TS_FILE), 'utf8')
 
-		for (const id of ['rank', 'race', 'metal', 'tetris', 'casual', 'welfare']) {
+		for (const id of ['rank', 'race', 'metal', 'tetris', 'boss', 'casual', 'welfare']) {
 			expect(ISLAND_CLIENT_JS).toMatch(new RegExp(`id:\\s*'${id}'`))
 		}
 		for (const name of [
@@ -514,12 +512,13 @@ describe('lucky island 3D client & contracts', () => {
 			const dynamicObstacles = []
 			${terrainMatch![0]}
 			${resolveMatch![0]}
-			return { POND_X, POND_Z, SKY_BRIDGES, isOnPondPier, planIslandWalkRoute, resolveWalkStep }
+			return { POND_X, POND_Z, SKY_BRIDGES, isWalkable, isOnPondPier, planIslandWalkRoute, resolveWalkStep }
 		`)
 		const h = factory() as {
 			POND_X: number
 			POND_Z: number
 			SKY_BRIDGES: Array<{ id: string; ax: number; az: number; bx: number; bz: number }>
+			isWalkable: (x: number, z: number) => boolean
 			isOnPondPier: (x: number, z: number) => boolean
 			planIslandWalkRoute: (
 				fx: number,
@@ -669,6 +668,22 @@ describe('lucky island 3D client & contracts', () => {
 		const fromFeedToPortico = simulateWalk(-3.85, 8.85, porticoX, porticoZ, 0.016, 900)
 		expect(fromFeedToPortico.arrived).toBe(true)
 		expect(fromFeedToPortico.touchedPondPier).toBe(false)
+		// 9. 岩魔討伐殿蓋在原本的遊戲館預留地：本體不可穿過，門前走得到，預留地標示已撤掉
+		expect(ISLAND_CLIENT_JS).not.toContain('game_plot')
+		expect(ISLAND_CLIENT_JS).toContain("tab: 'boss'")
+		expect(h.isWalkable(-25.0, 0.1), 'boss hall must be blocked').toBe(false)
+		const hallDoor = { x: -25.0, z: 0.4 + 2.7 * 0.78 }
+		expect(h.isWalkable(hallDoor.x, hallDoor.z), 'boss hall door must be walkable').toBe(true)
+		for (const [fx, fz] of [
+			[0, 3.6],
+			[-23.4, -3.0],
+			[-27.6, -6.4],
+			[-30.3, 2.6],
+		])
+			expect(
+				simulateWalk(fx, fz, hallDoor.x, hallDoor.z, 0.016, 1500).arrived,
+				`walk to boss hall from ${fx},${fz}`,
+			).toBe(true)
 		expect(ISLAND_CLIENT_JS).toContain('rotY: -0.68')
 		expect(ISLAND_CLIENT_JS).toContain('entryYaw: -0.68')
 		expect(ISLAND_CLIENT_JS).toContain('whaleGrp')

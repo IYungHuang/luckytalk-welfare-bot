@@ -3381,7 +3381,7 @@ function ensureAquariumScript() {
 function updateHeaderPill() {
   if (!state) return
   const name = me.name || '訪客'
-  const isGameTab = ['ttt', 'oth', 'rps', 'tetris', 'race', 'metal', 'aquarium'].includes(currentTab)
+  const isGameTab = ['ttt', 'oth', 'rps', 'tetris', 'race', 'metal', 'boss', 'aquarium'].includes(currentTab)
   if (state.gameShared) {
     if (isGameTab) {
       $('me-pill').textContent = name + ' · 群組同房 ' + (state.gameOnline ?? state.online) + ' 人'
