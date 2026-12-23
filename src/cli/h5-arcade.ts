@@ -79,6 +79,7 @@ import {
 } from '../cloud/welfare.js'
 import { verifyInitData } from './h5-demo.js'
 import { createStaticAsset, sendStaticAsset, type StaticAsset } from './httpAssets.js'
+import { BGM_JS } from './h5-bgm.js'
 import { aquariumStore, type AquariumAction } from '../cloud/aquarium.js'
 import { AQUARIUM_CLIENT_JS } from './h5-aquarium-client.js'
 import { ISLAND_CLIENT_JS } from './h5-island-client.js'
@@ -2960,6 +2961,9 @@ try {
 } catch {}
 let audioCtx = null
 const sfxListeners = new Set()
+${BGM_JS}
+const bgm = createBgm(() => new Audio(), () => sfxOn, document)
+sfxListeners.add(() => bgm.sync())
 function syncSfxBtn() {
   const b = $('btn-sfx')
   if (!b) return
@@ -3414,6 +3418,7 @@ function updateNavBadges(s) {
 function switchTab(t) {
   const prevTab = currentTab
   currentTab = t
+  bgm.setTab(t)
   if (hubId && initData && state && me && me.uid) {
     if (prevTab === 'race' && t !== 'race' && ((state.race && state.race.players && state.race.players[me.uid]) || (state.race && state.race.queuedPlayers && state.race.queuedPlayers[me.uid]))) {
       post('race/leave').catch(() => {})
@@ -4732,6 +4737,18 @@ export async function handleArcadeRequest(
 			contentType: mimeMap[ext],
 			cacheControl: staticAssetCacheControl(u),
 			compress: false,
+		})
+		return true
+	}
+
+	const bgmMatch = u.pathname.match(/^\/api\/arcade\/assets\/bgm\/(island_1|island_2|aquarium)$/)
+	if (isGetOrHead && bgmMatch) {
+		const full = new URL(`../../assets/bgm/${bgmMatch[1]}.m4a`, import.meta.url).pathname
+		sendStaticAsset(req, res, getAudioStaticAsset(full), {
+			contentType: 'audio/mp4',
+			cacheControl: staticAssetCacheControl(u),
+			compress: false,
+			ranges: true,
 		})
 		return true
 	}

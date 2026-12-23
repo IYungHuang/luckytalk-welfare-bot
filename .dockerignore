@@ -19,3 +19,5 @@ firebase.json
 *.db-journal
 *.db-wal
 *.db-shm
+# 家園 BGM 尚未啟用
+assets/bgm/home.m4a
