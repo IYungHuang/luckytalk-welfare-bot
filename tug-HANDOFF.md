@@ -8,7 +8,7 @@
 | 檔案                                | 角色                                                                                                                                                                                                                              |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/cloud/tugboss.ts`              | 反應回合制核心：`player_turn` 進攻 QTE（`perfect`/`good`/`miss`）→ `boss_turn` 多段預告攻擊（`abyss_slash` / `wolnir_slam` / `void_barrage` / `shield_ritual`）、即時格擋（`±145ms`）／閃避（`±245ms`）／全段格擋反擊、1~4 人支援 |
-| `src/cli/h5-boss-client.ts`         | Three.js 沃尼爾視角場景：Z 軸玄武岩石橋、暮色靛藍天空與漂浮霧氣、3 色調輪廓光、6 份 CC0 寫實 GLB、`THREE.AnimationMixer` 骨骼動畫、以英雄為圓心的環狀選單（`h5-boss-ring.ts`）、Dark Souls 極簡 HUD                        |
+| `src/cli/h5-boss-client.ts`         | Three.js 沃尼爾視角場景：Z 軸玄武岩石橋、暮色靛藍天空與漂浮霧氣、3 色調輪廓光、6 份 CC0 寫實 GLB、`THREE.AnimationMixer` 骨骼動畫、以英雄為圓心的環狀選單（`h5-boss-ring.ts`）、Dark Souls 極簡 HUD                               |
 | `src/cli/h5-boss-cinematics.ts`     | 電影化演出：`BOSS_CINE_CORE_JS`（雙時鐘、演出佇列、時間軸取樣，不碰 THREE）＋ `BOSS_CINE_STAGE_JS`（劍氣／斬波／星芒／光束／火花／殘影特效池、鏡位混合、暗角與黑邊疊層）。以字串串在 `BOSS_CLIENT_JS` 前面                        |
 | `src/cli/h5-boss-terrain.ts`        | 三路橋面、石柱碎裂、裂橋坍塌、符文陣與預告光                                                                                                                                                                                      |
 | `src/cli/h5-arcade.ts`              | 伺服器接線：`tugboss/*` 端點、`/api/arcade/assets/boss/<name>`、WS 推送、QTE 環 `#boss-qte-wrap` 與防守列 `#boss-defend-bar`                                                                                                      |
@@ -80,7 +80,8 @@
 
 ## 英雄專屬防守與反擊（2026-12-23，待使用者試玩）
 
-- 防守機位在 `GUARDS`／`guardCam`，整串連擊不切鏡。右路緊貼岩壁，改從場內側拍（左右鏡像）；其他鏡頭仍是英雄在左。`near` 只在最後一刀格擋後從 0 走到 1。
+- 防守機位在 `GUARDS`／`guardCam`，整串連擊不切鏡。右路緊貼岩壁，改從場內側拍（左右鏡像）；其他鏡頭仍是英雄在左。`near` 只在最後一刀格擋後從 0 走到 1。右路切到選單或反擊時直接切鏡（`crossT`／`out.cut`），混合過去會穿過石柱。
+- 倒地的人不演反擊；自己倒地時由第一位站著的隊友當畫面主角（`cine.lead()`）。快刀打斷還沒歸位的閃避時，用 `carry` 從當下位置接續。
 - 反擊的位移與拍點在 `COUNTERS`，分鏡在 `COUNTER_TAKES`。`beats` 要與 `Counter` 動作的關鍵格一致，`land` 要早於第二拍。命中與扣血仍在共用的 `COUNTER_IMPACT`，第二拍由 director 的 `onCounterBeat` 觸發。
 - 落點 `slot` 不是座位：畫面主角一律用 0，座位 3 的落點會把鏡頭推進岩壁。
 - 改了 `Counter` 動作要重量胸口朝向，更新 `bossRing.spec.ts` 反擊段的 `CHEST`。騎士第二刀刻意改成反手往右拉開，收招才看得到正面。

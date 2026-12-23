@@ -177,7 +177,7 @@ export const BOSS_CLIENT_JS =
       if (S && S.lastDefense && S.lastDefense.counterTriggered) flashQuality('反擊 -' + S.lastDefense.counterDamage, 'boss-q-perfect')
       syncBossHp()
     },
-    counterBeats() { return BossCine.COUNTERS[kindOfSeat(seatOf(myUid))].beats },
+    counterBeats() { return BossCine.COUNTERS[kindOfSeat(stage3d ? stage3d.cine.lead() : seatOf(myUid))].beats },
     onCounterBeat(i) {
       if (stage3d) stage3d.cine.onCounterBeat(i)
       sfx.slam(); sfx.clash(); if (api.haptic) api.haptic(40, 0.6, 0.5)
@@ -1471,7 +1471,7 @@ export const BOSS_CLIENT_JS =
         menuShot = BossCine.menuCam(mv.home, camera.aspect); menuShot.lane = mv.home.x; menuShot.aspect = camera.aspect
       }
       if (!ring.open && menuW < 0.02) menuShot = null
-      menuW = reduced ? (ring.open ? 1 : 0) : cine.sway < 0.5 ? 0 : menuW + ((ring.open ? 1 : 0) - menuW) * (1 - Math.exp(-rdt * 5.5))
+      menuW = cine.cut && ring.open ? 1 : reduced ? (ring.open ? 1 : 0) : cine.sway < 0.5 ? 0 : menuW + ((ring.open ? 1 : 0) - menuW) * (1 - Math.exp(-rdt * 5.5))
       if (menuShot) {
         const m = menuShot, ry = stageRig.position.y
         baseCam.pos.lerp(tmpV.set(m.pos.x, m.pos.y + ry, m.pos.z), menuW); baseCam.look.lerp(tmpV.set(m.look.x, m.look.y + ry, m.look.z), menuW); baseCam.fov += (m.fov - baseCam.fov) * menuW
@@ -1490,7 +1490,7 @@ export const BOSS_CLIENT_JS =
       const pl = terrain.pillarStanding()
       if (pl >= 0) {
         const post = { x: BossCine.pillarX(pl), z: 0.2 }, hide = close && star && (BossCine.segDist(tmpV, star.group.position, post) < 1.15 || BossCine.segDist(tmpV, BossCine.HEAD, post) < 0.95 || Math.hypot(tmpV.x - post.x, tmpV.z - post.z) < (close === 'guard' ? 2.9 : 1.9)
-          || !!(cine.path && [0, 0.35, 0.7, 1].some((k) => BossCine.segDist(tmpV, { x: BossCine.lerp(cine.path[0].x, cine.path[1].x, k), z: BossCine.lerp(cine.path[0].z, cine.path[1].z, k) }, post) < 1.15))), to = hide ? 0.22 : 1
+          || (close === 'guard' && BossCine.segDist(tmpV, { x: star.home.x * 0.94, z: star.home.z - 0.95 }, post) < 1.15) || !!(cine.path && [0, 0.35, 0.7, 1].some((k) => BossCine.segDist(tmpV, { x: BossCine.lerp(cine.path[0].x, cine.path[1].x, k), z: BossCine.lerp(cine.path[0].z, cine.path[1].z, k) }, post) < 1.15))), to = hide ? 0.22 : 1
         pillarSeen = close !== lastClose && cine.shot ? to : pillarSeen + (to - pillarSeen) * (1 - Math.exp(-rdt * 10)); terrain.seePillar(pillarSeen)
       }
       lastClose = close

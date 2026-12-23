@@ -704,6 +704,18 @@ describe('counter takes', () => {
 		})
 	})
 
+	it('keeps the whole head in the opening portrait, even when a wall limits the camera', () => {
+		each((kind, seat, x, aspect, tag) => {
+			for (let t = 0; t <= 600; t += 50) {
+				const c = cam(kind, seat, x, aspect, t)
+				const h = Cine.counterHero(t, { x, z: 1.6 }, seat, kind).pos
+				const top = Cine.project(c, { x: h.x, y: h.y + 2.05, z: h.z }, aspect)
+				expect(top.y, tag + ' t ' + t).toBeLessThan(t >= 500 ? 0.8 : 0.98) // 後段有上黑邊
+				expect(Math.abs(top.x), tag + ' t ' + t).toBeLessThan(0.8)
+			}
+		})
+	})
+
 	it('stands on the ground for the second blow, holds the finish, and is home by the end', () => {
 		each((kind, seat, x, _aspect, tag) => {
 			const home = { x, z: 1.6 }
@@ -785,7 +797,22 @@ describe('guard camera', () => {
 		}
 	})
 
-	it('dodges into open space and returns in time for the next strike', () => {
+	it('chains reactions without a jump, even at the fastest tempo', () => {
+		// void_barrage 快刀間隔 350ms，短於閃避全長
+		for (const kind of [0, 1, 2, 3])
+			for (const gap of [260, 350, 425]) {
+				const at = Cine.dodgePose(kind, gap, 1)
+				const next = Cine.dodgePose(kind, 0, -1)
+				const c = Cine.carry(at, 0)
+				expect(next.x + c.x).toBeCloseTo(at.x, 5)
+				expect(next.y + c.y).toBeCloseTo(at.y, 5)
+				expect(next.z + c.z).toBeCloseTo(at.z, 5)
+				expect(Cine.carry(at, 110).x).toBeCloseTo(0, 5)
+			}
+		expect(Cine.carry(null, 0)).toEqual({ x: 0, y: 0, z: 0, roll: 0 })
+	})
+
+	it('dodges into open space and ends back in formation', () => {
 		expect(Cine.dodgeSide(-2.4, null, 0)).toBe(1)
 		expect(Cine.dodgeSide(2.4, null, 0)).toBe(-1)
 		expect(Cine.dodgeSide(0, Cine.pillarX(1), 0)).toBe(-1)

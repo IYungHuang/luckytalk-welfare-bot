@@ -260,7 +260,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
         if (!d.enabled) { if (h.onCounterHit) h.onCounterHit(); return }
         d.finishPerfs()
         clock.clear()
-        counter = { t: 0, hit: false, beatNo: 1, beats: h.counterBeats ? h.counterBeats() : [0] }
+        counter = { t: 0, hit: false, beatNo: 1, beats: [0] }
         if (!(h.reduced && h.reduced())) clock.slow(T.COUNTER_SCALE, T.COUNTER_SLOW)
         if (h.onCounterStart) h.onCounterStart()
       },
@@ -286,6 +286,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
           counter.t += dt
           if (!counter.hit && counter.t >= T.COUNTER_IMPACT) {
             counter.t = T.COUNTER_IMPACT; counter.hit = true
+            if (h.counterBeats) counter.beats = h.counterBeats()
             clock.freeze(T.COUNTER_FREEZE)
             if (h.onCounterHit) h.onCounterHit()
           }
@@ -544,6 +545,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
   function keyed(a, b, e, c, anchor, home, narrow, aspect, wall) {
     const place = (g) => { let az = narrow ? g.azN : g.az; if (!wall && home.x > 1.2 && az > 92) az = 92 + (az - 92) * 0.45 // 右路：機位往側面收，霸王才會留在畫面右邊
       const o = around(c, az, g.d * (narrow ? 1.1 : 1), g.y, 1); o.x = clamp(o.x, -4.5, wall || 4.5); if (wall && az > 90 && o.x === wall) o.z = Math.max(o.z, c.z + Math.sqrt(Math.max(0, 11.5 - (o.x - c.x) * (o.x - c.x)))) // 被岩壁擋住就往後退，不貼著英雄
+      if (wall && az <= 90 && o.x === wall) { const d = g.d * (narrow ? 1.1 : 1); o.z = Math.min(o.z, c.z - Math.sqrt(Math.max(0, d * d - (o.x - c.x) * (o.x - c.x)))) } // 正面鏡頭則繞到前方，維持原距離
       o.z = Math.max(o.z, CONTACT_Z - 1.05)
       o.y = Math.max(o.y, 0.35 + 1.0 * smooth(3.1, 4.1, Math.abs(o.x))) // 場邊有矮牆，機位靠外就得抬高
       return o }
@@ -673,7 +675,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     // 騎士：正面沉身 → 側面一鏡跟到底，兩刀斬完才推近殘心
     [{ until: 620, keys: [
       { at: 0, az: -4, azN: -4, d: 2.6, y: 0.5, fov: 46, n: [-0.2, -0.1] },
-      { at: 620, az: -18, azN: -18, d: 2.1, y: 0.25, fov: 46, n: [-0.2, -0.05] },
+      { at: 620, az: -18, azN: -18, d: 2.35, y: 0.25, fov: 46, n: [-0.2, -0.14] },
     ] }, { until: null, keys: [
       { at: 620, az: 116, azN: 128, d: 4.5, y: 0.2, fov: 62, n: [-0.46, -0.42] },
       { at: 1180, az: 126, azN: 132, d: 4.4, y: 0.25, fov: 62, n: [-0.48, -0.4] },
@@ -683,7 +685,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     // 法師：慢慢升起，切到身後高處看她懸空砸杖、推掌
     [{ until: 640, keys: [
       { at: 0, az: -6, azN: -6, d: 2.7, y: 0.9, fov: 46, n: [-0.2, -0.12] },
-      { at: 640, az: -20, azN: -20, d: 2.3, y: 0.3, fov: 48, n: [-0.2, -0.08] },
+      { at: 640, az: -20, azN: -20, d: 2.55, y: 0.3, fov: 48, n: [-0.2, -0.24] },
     ] }, { until: null, keys: [
       { at: 640, az: 140, azN: 152, d: 4.2, y: 1.5, fov: 54, n: [-0.46, -0.3] },
       { at: 1180, az: 128, azN: 146, d: 3.8, y: 1.1, fov: 56, n: [-0.48, -0.3] },
@@ -693,7 +695,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     // 弓手：側臉特寫 → 低機位從肩後看他躍起，放箭瞬間收緊
     [{ until: 620, keys: [
       { at: 0, az: 70, azN: 58, d: 2.8, y: 1.0, fov: 42, n: [-0.34, -0.08] },
-      { at: 620, az: 62, azN: 52, d: 2.4, y: 0.6, fov: 40, n: [-0.32, -0.05] },
+      { at: 620, az: 62, azN: 52, d: 2.65, y: 0.6, fov: 42, n: [-0.32, -0.24] },
     ] }, { until: null, keys: [
       { at: 620, az: 146, azN: 158, d: 3.6, y: 0.1, fov: 62, n: [-0.5, -0.3] },
       { at: 1060, az: 144, azN: 156, d: 3.3, y: 0.1, fov: 62, n: [-0.5, -0.3] },
@@ -753,6 +755,8 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     if (kind === 3) return { x: dir * 0.6 * s, y: 0, z: 0.6 * s, roll: -dir * 0.1 * s, seen: 1 }
     return { x: dir * 1.2 * s, y: 0, z: 0.35 * s, roll: -dir * 0.3 * s, seen: 1 }
   }
+  /** 快刀會打斷還沒歸位的閃避：從當下的偏移平滑接到新反應，不瞬移 */
+  function carry(from, t) { const k = from ? 1 - smooth(0, 110, t) : 0; return { x: k && from.x * k, y: k && from.y * k, z: k && from.z * k, roll: k && from.roll * k } }
   /** 往有空間的一側閃：邊路往中間，中路避開石柱，沒有石柱就左右輪流 */
   function dodgeSide(homeX, pillar, i) {
     const lane = laneOf(homeX)
@@ -765,7 +769,7 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     return q < 0 ? 0 : smooth(-60, 170, q) * (1 - smooth(560, 1200, q))
   }
 
-  return { PATTERNS, HOLD_MIN, patternOf, judgeTaps, judgeHold, totalGrade, beatsOf, lastBeat, windOf, moteLeft, frame, TAKES, J, judge, LANE_X, laneSpot, laneOf, pillarX, menuCam, project, segDist, SHOTS, CUT, HEAD, T, clamp, lerp, smooth, createClock, createDirector, styleFor, MOVES, CLIP_FALLBACK, STANCE_LEN, moveOf, kindOf, stanceOf, swingT, heroPose, attackCam, visualLead, bossPose, waveAt, counterBars, COUNTERS, counterSpot, counterHero, COUNTER_TAKES, counterCam, counterReel, GUARDS, guardCam, DODGE_MS, dodgePose, dodgeSide }
+  return { PATTERNS, HOLD_MIN, patternOf, judgeTaps, judgeHold, totalGrade, beatsOf, lastBeat, windOf, moteLeft, frame, TAKES, J, judge, LANE_X, laneSpot, laneOf, pillarX, menuCam, project, segDist, SHOTS, CUT, HEAD, T, clamp, lerp, smooth, createClock, createDirector, styleFor, MOVES, CLIP_FALLBACK, STANCE_LEN, moveOf, kindOf, stanceOf, swingT, heroPose, attackCam, visualLead, bossPose, waveAt, counterBars, COUNTERS, COUNTER_HOLD, counterSpot, counterHero, COUNTER_TAKES, counterCam, counterReel, GUARDS, guardCam, DODGE_MS, dodgePose, dodgeSide, carry }
 })();
 `
 
@@ -1336,11 +1340,15 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     shake = 1.25; reactAll('Hit')
   }
   // 只有自己：每個人面對的是不同站位的攻擊
-  function reactAll(kind, dir) { const i = env.mySeat(); if (heroes[i]) heroReact[i] = { kind, t: 0, dir: dir || 1 } }
-  const slotFor = (i) => { const me = env.mySeat(); return i === me ? 0 : i < me ? i + 1 : i }
+  function reactAll(kind, dir) { const i = env.mySeat(); if (heroes[i]) heroReact[i] = { kind, t: 0, dir: dir || 1, from: heroReact[i] ? heroes[i].off : null } }
+  // 反擊的畫面主角：自己；自己倒地時改拍第一位站著的隊友
+  let lead = -1, crossT = 0
+  function findLead() { const me = env.mySeat(); if (heroes[me] && !heroes[me].downed) return me; const i = heroes.findIndex((v) => v.group.visible && !v.downed); return i < 0 ? me : i }
+  const leadSeat = () => (lead < 0 ? findLead() : lead)
+  const slotFor = (i) => { const me = leadSeat(); return i === me ? 0 : i < me ? i + 1 : i }
   /** 反擊的第 i 下。爆光一律落在霸王身上（z 約 -4 以後），不蓋住英雄 */
   function counterFx(i) {
-    const seat = env.mySeat(), kind = kindAt(seat), col = KIND_COL[kind], c = BossCine.counterSpot(0, kind), x = c.x * 0.55
+    const seat = leadSeat(), kind = kindAt(seat), col = KIND_COL[kind], c = BossCine.counterSpot(0, kind), x = c.x * 0.55
     if (kind === 0) {
       // 兩刀分開落下，第二刀補成叉：鋼白刀光，刀緣才帶餘燼
       slash({ x, y: 2.75, z: -4.35, size: 1.95, rz: i ? -0.85 : 0.6, ry: 0.15, flip: !!i, color: 0xa9caff, hot: 0xffffff, body: 0.45, age: 45, life: i ? 480 : 420, sweep: 90, grow: 0.08 })
@@ -1386,7 +1394,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
   let allies = [] // 隊友同時反擊：特寫裡看不到人，用各自顏色的命中光表示
   function onCounterHit() {
     counterFx(0); allies = []
-    for (let i = 0; i < heroes.length; i++) if (i !== env.mySeat() && heroes[i].group.visible && !heroes[i].downed) allies.push({ left: 70 + allies.length * 80, col: KIND_COL[kindAt(i)], at: STAR_AT[allies.length % 3] })
+    for (let i = 0; i < heroes.length; i++) if (i !== leadSeat() && heroes[i].group.visible && !heroes[i].downed) allies.push({ left: 70 + allies.length * 80, col: KIND_COL[kindAt(i)], at: STAR_AT[allies.length % 3] })
   }
   function stepAllies(dv) {
     allies = allies.filter((a) => {
@@ -1397,10 +1405,12 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
 
   /** 陣位跟著站位走。出招中的人由演出帶位，其他人滑步過去 */
   let camX = 0
-  function stepHomes(dv, perfs, hold) {
+  function stepHomes(dv, perfs, counter) {
+    // 反擊中站位坍塌：鏡頭與出手都用舊陣位，收招要退回時才換到新陣位（這一刻位置還沒開始動，不會跳）
+    const hold = counter && counter.t < T.COUNTER_IMPACT + BossCine.COUNTER_HOLD
     for (let i = 0; i < heroes.length; i++) {
-      const v = heroes[i]; if (!v.goal || hold) continue // 反擊中站位坍塌：演完才移動，鏡頭不飄
-      const k = perfs.some((p) => p.hero === i && !p.abort) ? 1 : 1 - Math.exp(-dv * 0.007)
+      const v = heroes[i]; if (!v.goal || hold) continue
+      const k = counter || perfs.some((p) => p.hero === i && !p.abort) ? 1 : 1 - Math.exp(-dv * 0.007)
       v.home.x += (v.goal.x - v.home.x) * k; v.home.z += (v.goal.z - v.home.z) * k
     }
     const me = heroes[env.mySeat()] || heroes[0]
@@ -1427,14 +1437,18 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
 
     // 英雄
     const perfs = D.perfs()
-    stepHomes(dv, perfs, !!counter); stepAllies(dv)
+    if (!counter) lead = -1; else if (lead < 0) lead = findLead()
+    const me0 = heroes[env.mySeat()] || heroes[0]
+    stepHomes(dv, perfs, counter); stepAllies(dv)
     for (let i = 0; i < heroes.length; i++) {
       const v = heroes[i]; if (!v.group.visible) continue
       let pose = null
-      if (counter) pose = BossCine.counterHero(counter.t, v.home, slotFor(i), v.kind)
+      if (counter && v.downed) pose = null
+      else if (counter) pose = BossCine.counterHero(counter.t, v.home, slotFor(i), v.kind)
       else { for (const p of perfs) if (p.hero === i) pose = BossCine.heroPose(p, v.home) }
       let x = v.home.x, y = 0, z = v.home.z, lean = 0, roll = 0, clip = null, clipT = 0, snap = false
       const r = heroReact[i]; v.ghosted = 1
+      v.off = null
       if (pose) {
         x = pose.pos.x; y = pose.pos.y; z = pose.pos.z; lean = pose.lean; clip = pose.clip; clipT = pose.clipT; snap = pose.snap
         heroReact[i] = null
@@ -1451,6 +1465,8 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
           if (pc) { clip = pc[parryNo % 2]; clipT = Math.min(0.5, BossCine.moveOf(v.kind, 'parryContact') + r.t / 1000) } else { clip = 'Parry'; clipT = clamp(0.167 + r.t / 1400, 0, 0.55) }
           snap = r.t < 30 }
         else { const s = smooth(0, 60, r.t) * (1 - smooth(150, dur, r.t)); z += 0.55 * s; lean = -0.22 * s; clip = 'Hit'; clipT = clamp(0.1 + r.t / 1000, 0, 0.6) }
+        const c = BossCine.carry(r.from, r.t); x += c.x; y += c.y; z += c.z; roll += c.roll
+        v.off = { x: x - v.home.x, y, z: z - v.home.z, roll }
       }
       v.group.position.set(x, 0.35 + y + (pose ? 0 : Math.sin(uTime.value * 2.8 + v.phase) * 0.012), z)
       // 倒地：往後躺下，被救起時站回來
@@ -1474,6 +1490,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     let rear = 0, bossClip = null, bossT = 0, bossSnap = false
     const bp = D0 ? BossCine.bossPose(f.defElapsed, D0.hits, D0.results, D0.at, D0.feintAt) : null
     if (bp) { rear = bp.rear; bossClip = bp.clip; bossT = bp.clipT; bossSnap = Math.abs(bp.lead) < 20 }
+    const side = me0.home.x > 1 ? -0.5 : 0.5 // 斬波面向防守鏡頭；右路的鏡頭在另一側
     for (let i = 0; i < waves.length; i++) {
       const m = waves[i]
       const w = D0 && i < D0.hits.length ? BossCine.waveAt(D0.hits[i] - f.defElapsed, D0.results[i]) : null
@@ -1482,7 +1499,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
       const st = (WAVE_STYLE[D0.id] || WAVE_STYLE.abyss_slash)[i] || { rz: 0, s: 2.4 }
       const u = m.material.uniforms
       m.position.set(lerp(0, BossCine.LANE_X[D0.lane] * 0.94, w.k), st.ground ? lerp(0.9, 0.35, Math.min(1, w.k)) : lerp(3.4, 1.35, Math.min(1, w.k)), lerp(-4.2, 1.05, w.k))
-      m.rotation.set(st.ground ? -0.25 : 0, st.ground ? 0 : 0.5, st.rz); m.scale.setScalar(st.s * lerp(0.55, 1, Math.min(1, w.k)))
+      m.rotation.set(st.ground ? -0.25 : 0, st.ground ? 0 : side, st.rz); m.scale.setScalar(st.s * lerp(0.55, 1, Math.min(1, w.k)))
       u.uFade.value = w.fade; u.uSeed.value = i * 4.7
       if (w.k > 0.1 && w.k < 1 && dv > 0) sparks({ x: m.position.x, y: m.position.y, z: m.position.z, count: 2, speed: 2.5, color: 0xff3a1e, spread: st.s * 1.1, life: 0.4, size: 0.02 })
     }
@@ -1505,14 +1522,19 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
 
     // 鏡位
     const kd = 1 - Math.exp(-f.realDt * 0.007)
-    defW += ((f.defending && !counter ? 1 : 0) - defW) * kd
+    // 右路的防守機位在英雄另一側，混合過去會穿過英雄與石柱：停在原鏡，等選單或反擊開始時直接切
+    const across = !f.defending && defW > 0.02 && me0.home.x > 1
+    out.cut = false; crossT = across ? crossT + f.realDt : 0
+    if (across && (counter || f.menuOpen || crossT > 900)) { out.cut = f.menuOpen && !counter; defW = 0; near = 0 }
+    else if (!across) defW += ((f.defending && !counter ? 1 : 0) - defW) * kd
     // 最後一刀格擋後繞近，直到輪到我方或反擊開始
-    if (counter || !f.defending) nearAt = -1; else if (nearAt >= 0) nearAt += f.realDt
-    near = nearAt < 0 ? near * (1 - kd) : smooth(0, 420, nearAt)
+    if (across) nearAt = -1
+    else if (counter || !f.defending) nearAt = -1; else if (nearAt >= 0) nearAt += f.realDt
+    near = across ? near : nearAt < 0 ? near * (1 - kd) : smooth(0, 420, nearAt)
     vig += ((counter ? 0.7 : f.defending ? 1 : 0) - vig) * kd
     let c = null, star = env.mySeat()
-    const me = heroes[env.mySeat()] || heroes[0]
-    if (counter) c = BossCine.counterCam(counter.t, me.home, f.narrow, 0, me.kind, camera.aspect)
+    const me = heroes[counter ? lead : env.mySeat()] || heroes[0]
+    if (counter) { star = lead; c = BossCine.counterCam(counter.t, me.home, f.narrow, 0, me.kind, camera.aspect) }
     else for (const p of perfs) if (p.cam && !(f.menuOpen && !p.own)) { // 自己正在選招時，隊友出招不搶鏡頭
       // 出招當下就決定從哪側拍，石柱中途碎掉也不換邊
       if (p.camPillar === undefined) p.camPillar = f.pillarX
@@ -1574,7 +1596,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     flash = 0; shake = 0; thud = 0; punch = 0; reel = 0; tilt = 0; near = 0; nearAt = -1; allies = []; cam.w = 0
   }
   return Object.assign(out, {
-    sunk: () => sink >= 0.9,
+    sunk: () => sink >= 0.9, lead: leadSeat,
     update, cancel, warm, addHero, dropHero, onImpact, onBeat, onTick, onParry, onDodge, onHit, onCounterHit, onCounterBeat: counterFx, onRubble, onGleam, onAftershock, sparks,
     /** goals: [{ x, z, downed }]，instant 用於開局 */
     setHomes(goals, instant) {
