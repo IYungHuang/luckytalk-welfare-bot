@@ -48,18 +48,19 @@ import {
 } from '../cloud/racing.js'
 import {
 	chooseBossHero,
-	bossTick,
 	formatBossShare,
 	joinBossRoom,
 	publicBossView,
 	leaveBossRoom,
 	newBossRoom,
 	resetBossToLobby,
+	setBossBots,
 	startBossMatch,
 	submitBossBeat,
 	type BossRoomState,
 	type BossSubmitInput,
 } from '../cloud/tugboss.js'
+import { tickBossRoom } from '../cloud/tugbossBot.js'
 import {
 	drawMultipleItems,
 	formatOrderShare,
@@ -412,9 +413,9 @@ setInterval(() => {
 	const now = Date.now()
 	for (const h of hubs.values()) {
 		if (h.tugBoss.status !== 'playing') continue
-		if (bossTick(h.tugBoss, now)) {
-			pushWs(h, { type: 'tugboss', serverNow: now, tugBoss: publicBossView(h.tugBoss) })
-			if (h.tugBoss.winner !== null) broadcastGameHub(h, false)
+		if (tickBossRoom(h.tugBoss, now)) {
+			// AI 出手與逾時都不是由請求觸發，SSE 備援連線也要收到
+			broadcastGameHub(h, false)
 		}
 	}
 }, 200).unref()
@@ -733,7 +734,7 @@ function pruneStaleGamePlayers(gh: ArcadeHub, now: number): void {
 	}
 	for (const p of Object.values(gh.metal.players)) record(p.uid, p.updatedAt)
 	for (const r of Object.values(gh.race.players)) record(r.uid, r.updatedAt)
-	for (const b of Object.values(gh.tugBoss.players)) record(b.uid)
+	for (const b of Object.values(gh.tugBoss.players)) if (!b.bot) record(b.uid)
 	record(gh.ttt.players.X?.uid)
 	record(gh.ttt.players.O?.uid)
 	record(gh.oth.players.B?.uid)
@@ -766,7 +767,7 @@ function publicHub(h: ArcadeHub) {
 		gameOnline = gameUids.size
 	}
 	advanceRaceClock(gh.race, now)
-	if (bossTick(gh.tugBoss, now)) {
+	if (tickBossRoom(gh.tugBoss, now)) {
 		pushWs(gh, { type: 'tugboss', serverNow: now, tugBoss: publicBossView(gh.tugBoss) })
 	}
 	return {
@@ -1054,13 +1055,8 @@ export function attachArcadeWebSocket(server: HttpServer, token: string): void {
 					return
 				}
 				if (msg.type === 'tugboss/beat') {
-					const r = submitBossBeat(
-						gh.tugBoss,
-						player.uid,
-						parseBossBeat(body),
-						now,
-					)
-					const ticked = bossTick(gh.tugBoss, now)
+					const r = submitBossBeat(gh.tugBoss, player.uid, parseBossBeat(body), now)
+					const ticked = tickBossRoom(gh.tugBoss, now)
 					if (r.accepted || r.resolved || ticked || now - gh.lastTugBossWsPushAt >= 33) {
 						gh.lastTugBossWsPushAt = now
 						pushWs(gh, { type: 'tugboss', serverNow: now, tugBoss: publicBossView(gh.tugBoss) })
@@ -1699,6 +1695,7 @@ const ARCADE_HTML = `<!doctype html>
   .boss-3d-on #boss-cards{display:none}
   .ftk-action-bar{width:auto;display:flex;align-items:center;gap:6px;padding:4px 7px;border-radius:999px;background:rgba(10,7,14,.74);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(6px);z-index:10;pointer-events:auto}
   .boss-ring-panel{position:absolute;z-index:10;left:0;top:0;pointer-events:none;color:#f1f5ff}
+  .boss-ring-panel.off{display:none}
   .boss-ring-panel.side{width:216px;padding:10px 12px 11px;box-sizing:border-box;background:linear-gradient(100deg,rgba(8,12,26,.78),rgba(8,12,26,.42));border-left:2px solid rgba(255,198,92,.85);border-radius:2px 14px 14px 2px;backdrop-filter:blur(5px)}
   .boss-ring-panel.strip,.boss-ring-panel.idle{left:auto;top:auto;right:10px;bottom:8px}
   .boss-ring-panel.strip{left:8px;right:8px;display:flex;align-items:center;gap:8px;padding:7px 8px 7px 11px;background:rgba(8,12,26,.78);border:1px solid rgba(255,198,92,.45);border-radius:12px;backdrop-filter:blur(5px)}
@@ -1795,6 +1792,12 @@ const ARCADE_HTML = `<!doctype html>
   .boss-hero:hover{border-left-color:rgba(255,255,255,.6)}
   .boss-hero.on{border-left-color:var(--hc);background:linear-gradient(90deg,rgba(8,12,26,.72),rgba(8,12,26,0))}
   .boss-hero.on b{color:var(--hc);font-size:23px}
+  .boss-hero i{margin-left:8px;font:700 12px/1 system-ui,sans-serif;color:#c6d0e4}
+  .boss-bots{display:flex;align-items:center;gap:4px;padding:10px 14px 0;color:#e8edf8;font-size:14px;text-shadow:0 1px 6px #000,0 0 2px #000}
+  .boss-bots span{margin-right:6px;white-space:nowrap}
+  .boss-bots button{min-width:44px;min-height:44px;border:0;border-bottom:3px solid rgba(255,255,255,.22);background:none;color:inherit;font:800 17px/1 system-ui,sans-serif;cursor:pointer;text-shadow:inherit}
+  .boss-bots button.on{border-bottom-color:#ffd66b;color:#ffd66b}
+  .boss-bots button:disabled{opacity:.35;cursor:default}
   .boss-lanes{position:absolute;right:12px;bottom:12px;display:flex;flex-wrap:wrap;justify-content:center;gap:6px;z-index:9;width:min(94%,460px)}
   .boss-lane{flex:1 1 0;min-width:0;min-height:44px;padding:4px 6px;border-radius:10px;border:1px solid rgba(255,255,255,.2);background:rgba(10,7,14,.7);color:#e2e8f0;cursor:pointer;backdrop-filter:blur(5px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px}
   .boss-lane b{font-size:12.5px;white-space:nowrap}
@@ -1856,6 +1859,7 @@ const ARCADE_HTML = `<!doctype html>
     .boss-heroes{top:auto;bottom:10px;left:8px;right:8px;width:auto;transform:none;flex-direction:row;flex-wrap:wrap}
     .boss-hero{flex:1 1 46%;padding:6px 10px;background:rgba(8,12,26,.55)}
     .boss-hero b,.boss-hero.on b{font-size:17px}
+    .boss-bots{flex:1 1 100%;padding:2px 10px 0;background:rgba(8,12,26,.55)}
     .boss-lanes{right:8px;bottom:104px;width:calc(100% - 16px);gap:4px;flex-wrap:nowrap}
     .boss-lane{min-height:28px;padding:2px 4px;border-radius:8px}
     .boss-lane span{display:none}
@@ -2611,7 +2615,7 @@ __VEIL_SCENE_CSS__
           <button class="boss-def-btn dodge" id="boss-btn-dodge" type="button">💨 閃避 [D / Shift]</button>
         </div>
       </div>
-      <div class="boss-heroes" id="boss-heroes" role="radiogroup" aria-label="選擇角色" style="display:none"></div>
+      <div class="boss-heroes" id="boss-heroes" role="group" aria-label="討伐隊編成" style="display:none"></div>
       <div class="boss-lanes" id="boss-lanes" style="display:none">
         <button class="boss-lane" id="boss-lane-0" type="button"></button>
         <button class="boss-lane" id="boss-lane-1" type="button"></button>
@@ -3392,7 +3396,7 @@ function updateNavBadges(s) {
     tetris: (s.tetris?.ranking || []).filter((x) => x.alive && (!x.updatedAt || Date.now() - x.updatedAt < 120000)).length,
     race: Object.keys(s.race?.players || {}).length,
     metal: Object.keys(s.metal?.players || {}).length,
-    boss: Object.keys(s.tugBoss?.players || {}).length,
+    boss: Object.values(s.tugBoss?.players || {}).filter((p) => !p.bot).length,
   }
   const caps = { ttt: 2, oth: 2, rps: 2, race: 6, metal: 4, boss: 4 }
   document.querySelectorAll('#nav button[data-t]').forEach((b) => {
@@ -4794,7 +4798,9 @@ export async function handleArcadeRequest(
 		return true
 	}
 
-	const bossAssetMatch = u.pathname.match(/^\/api\/arcade\/assets\/boss\/([a-z0-9_]+\.(?:glb|png))$/)
+	const bossAssetMatch = u.pathname.match(
+		/^\/api\/arcade\/assets\/boss\/([a-z0-9_]+\.(?:glb|png))$/,
+	)
 	if (isGetOrHead && bossAssetMatch) {
 		const entry = getBossStaticAsset(bossAssetMatch[1])
 		if (!entry) {
@@ -6079,6 +6085,18 @@ export async function handleArcadeRequest(
 			true
 		)
 	}
+	if (action === 'tugboss/bots') {
+		const ok = setBossBots(gh.tugBoss, player.uid, body.count)
+		if (ok) broadcastGameHub(gh, false)
+		return (
+			ctx.json(res, ok ? 200 : 400, {
+				ok,
+				error: ok ? undefined : '現在不能調整 AI 隊友',
+				state: publicHub(h),
+			}),
+			true
+		)
+	}
 	if (action === 'tugboss/leave') {
 		leaveBossRoom(gh.tugBoss, player.uid)
 		broadcastGameHub(gh, false)
@@ -6101,13 +6119,8 @@ export async function handleArcadeRequest(
 	}
 	if (action === 'tugboss/beat') {
 		const now = Date.now()
-		const r = submitBossBeat(
-			gh.tugBoss,
-			player.uid,
-			parseBossBeat(body),
-			now,
-		)
-		const ticked = bossTick(gh.tugBoss, now)
+		const r = submitBossBeat(gh.tugBoss, player.uid, parseBossBeat(body), now)
+		const ticked = tickBossRoom(gh.tugBoss, now)
 		if (r.accepted || r.resolved || ticked) broadcastGameHub(gh, false)
 		return (
 			ctx.json(res, 200, {

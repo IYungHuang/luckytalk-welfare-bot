@@ -313,6 +313,8 @@ export const BOSS_CLIENT_JS =
   /** 每個座位的陣位；自己已出手但伺服器還沒確認時，以送出的站位為準 */
   function laneGoals() {
     if (!S) return []
+    // 大廳還沒選路：排成一列，每個人都看得到
+    if (S.status === 'lobby') return S.seatOrder.map((u, i, a) => ({ x: (i - (a.length - 1) / 2) * 1.12, z: 1.6, downed: false }))
     const at = (u) => (u === myUid && sentLane !== null ? sentLane : S.players[u] ? S.players[u].lane : 1)
     return S.seatOrder.map((u) => {
       const mates = S.seatOrder.filter((x) => at(x) === at(u)), p = S.players[u]
@@ -709,21 +711,28 @@ export const BOSS_CLIENT_JS =
   let heroKey = ''
   function renderHeroPick() {
     const box = $('boss-heroes'); if (!box) return
-    const show = !!(S && S.status === 'lobby' && getMe()), key = show ? 'k' + myKind() : ''
+    const show = !!(S && S.status === 'lobby' && getMe()), bots = show ? S.seatOrder.filter((u) => S.players[u] && S.players[u].bot) : [], room = show ? Math.min(3, 4 - humans()) : 0
+    const key = show ? 'k' + myKind() + '/' + room + '/' + bots.map((u) => S.players[u].hero).join('') : ''
     if (key === heroKey) return
     heroKey = key; box.style.display = show ? 'flex' : 'none'
     if (!show) return
-    box.innerHTML = HEROES.map((h, i) => { const on = i === myKind(); return '<button type="button" class="boss-hero' + (on ? ' on' : '') + '" role="radio" aria-checked="' + on + '" data-hero="' + i + '" style="--hc:' + h.color + '"><b>' + h.name + '</b><span>' + h.basic + '：' + h.how + '</span></button>' }).join('')
+    box.innerHTML = '<div role="radiogroup" aria-label="選擇角色" style="display:contents">' + HEROES.map((h, i) => { const on = i === myKind(); return '<button type="button" class="boss-hero' + (on ? ' on' : '') + '" role="radio" aria-checked="' + on + '" data-hero="' + i + '" style="--hc:' + h.color + '"><b>' + h.name + (bots.some((u) => S.players[u].hero === i) ? '<i>AI 隊友</i>' : '') + '</b><span>' + h.basic + '：' + h.how + '</span></button>' }).join('') + '</div>'
+      + '<div class="boss-bots" role="radiogroup" aria-label="AI 隊友人數"><span>AI 隊友</span>' + [0, 1, 2, 3].map((n) => '<button type="button" role="radio" data-bots="' + n + '" aria-checked="' + (n === bots.length) + '" class="' + (n === bots.length ? 'on' : '') + '"' + (n > room ? ' disabled' : '') + '>' + n + '</button>').join('') + '</div>'
   }
   function pickHero(i) {
     if (!S || S.status !== 'lobby' || !HEROES[i] || i === myKind()) return
     sfx.select(); api.post('tugboss/hero', { hero: i }).then((d) => { if (d && !d.ok) api.toast(d.error || '換角色失敗') }).catch(() => api.toast('換角色失敗'))
   }
 
+  /** 真人數：滿房時 AI 會讓位，能不能加入只看真人 */
+  function humans() { return S.seatOrder.filter((u) => S.players[u] && !S.players[u].bot).length }
+  function setBots(n) {
+    sfx.select(); api.post('tugboss/bots', { count: n }).then((d) => { if (d && !d.ok) api.toast(d.error || '調整 AI 隊友失敗') }).catch(() => api.toast('調整 AI 隊友失敗'))
+  }
   let joinInFlight = false
   function ensureJoin() {
     if (!S || !myUid || joinInFlight) return
-    if (S.status !== 'playing' && !S.players[myUid] && S.seatOrder.length < 4) {
+    if (S.status !== 'playing' && !S.players[myUid] && humans() < 4) {
       joinInFlight = true; api.post('tugboss/join').catch(() => {}).then(() => { joinInFlight = false })
     }
   }
@@ -1295,7 +1304,7 @@ export const BOSS_CLIENT_JS =
     let panelKey = ''
     function placePanel() {
       if (!panelEl) return
-      const on = ring.open, m = ring.metrics; let key = on ? (m.compact ? 'strip' : 'side') : 'idle'
+      const on = ring.open, m = ring.metrics; let key = on ? (m.compact ? 'strip' : 'side') : S && S.status === 'lobby' ? 'off' : 'idle' // 大廳沒有出招可調，不擋選角與 AI 人數
       if (on && !m.compact) {
         const w = panelEl.offsetWidth || 220, h = panelEl.offsetHeight || 150, e = ring.edge
         key += '|' + Math.round(clamp(e.dir > 0 ? e.x : e.x - w, 8, stageEl.clientWidth - w - 8)) + '|' + Math.round(clamp(e.y - h / 2, 70, stageEl.clientHeight - h - 8))
@@ -1481,7 +1490,8 @@ export const BOSS_CLIENT_JS =
       const close = cine.shot || (cine.guard ? 'guard' : menuW > 0.3 ? 'menu' : ''), star = villagers[cine.shot ? cine.star : Math.max(0, seatOf(myUid))]
       tmpV.copy(camera.position); stageRig.worldToLocal(tmpV)
       for (const v of villagers) {
-        const block = close && star && v !== star && (cine.shot || Math.abs(v.home.x - star.home.x) < 1.4 || BossCine.segDist(tmpV, star.group.position, v.group.position) < 0.7 || Math.hypot(tmpV.x - v.group.position.x, tmpV.z - v.group.position.z) < 1.5)
+        const block = close && star && v !== star && (cine.shot || Math.abs(v.home.x - star.home.x) < 1.4 || BossCine.segDist(tmpV, star.group.position, v.group.position) < 0.7 || Math.hypot(tmpV.x - v.group.position.x, tmpV.z - v.group.position.z) < 1.5
+          || (close === 'guard' && (BossCine.segDist(tmpV, BossCine.HEAD, v.group.position) < 1.1 || BossCine.segDist(tmpV, { x: star.home.x * 0.94, z: star.home.z - 0.95 }, v.group.position) < 1)))
         const to = block ? 0 : 1; v.seen = close !== lastClose && cine.shot ? to : v.seen + (to - v.seen) * (1 - Math.exp(-rdt * 12))
         if (Math.abs(v.seen - to) < 0.01) v.seen = to
         for (const m of v.mats) m.opacity = v.seen * (v.ghosted === undefined ? 1 : v.ghosted)
@@ -1590,7 +1600,7 @@ export const BOSS_CLIENT_JS =
   }
   for (let i = 0; i < 3; i++) { const b = $('boss-lane-' + i); if (b) b.addEventListener('click', () => { b.blur(); planMove(i) }) }
   const heroBox = $('boss-heroes')
-  if (heroBox) heroBox.addEventListener('click', (e) => { const b = e.target.closest('button[data-hero]'); if (b) { b.blur(); pickHero(Number(b.dataset.hero)) } })
+  if (heroBox) heroBox.addEventListener('click', (e) => { const b = e.target.closest('button[data-hero]'); if (b) { b.blur(); pickHero(Number(b.dataset.hero)) } const n = e.target.closest('button[data-bots]'); if (n) { n.blur(); setBots(Number(n.dataset.bots)) } })
   const btnTopple = $('boss-topple'), btnRescue = $('boss-rescue')
   if (btnTopple) btnTopple.addEventListener('click', () => { btnTopple.blur(); startTopple() })
   if (btnRescue) btnRescue.addEventListener('click', () => { btnRescue.blur(); startRescue() })

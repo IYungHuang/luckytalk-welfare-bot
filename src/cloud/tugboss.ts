@@ -189,6 +189,9 @@ export const BOSS_CARD_LIST: readonly BossCardId[] = ['steady', 'power', 'smash'
 
 /** 可選角色：0 騎士、1 法師、2 弓手、3 聖騎士（可重複） */
 export const BOSS_HERO_COUNT = 4
+export const BOSS_HERO_NAMES = ['騎士', '法師', '弓手', '聖騎士'] as const
+/** AI 隊友上限；至少要留一席給真人 */
+export const BOSS_MAX_BOTS = 3
 
 export interface BossPlayerState {
 	uid: string
@@ -207,6 +210,8 @@ export interface BossPlayerState {
 	hp: number
 	maxHp: number
 	downed: boolean
+	/** AI 隊友。判斷一律看這個欄位，不看 uid */
+	bot: boolean
 }
 
 export interface BossTerrain {
@@ -574,7 +579,7 @@ export function publicBossView(room: BossRoomState): Omit<BossRoomState, 'seed'>
 	return view as Omit<BossRoomState, 'seed'>
 }
 
-function freshBossPlayer(uid: string, name: string, hero: number): BossPlayerState {
+function freshBossPlayer(uid: string, name: string, hero: number, bot = false): BossPlayerState {
 	return {
 		uid,
 		name,
@@ -591,6 +596,7 @@ function freshBossPlayer(uid: string, name: string, hero: number): BossPlayerSta
 		hp: BOSS_PARTY_MAX_HP,
 		maxHp: BOSS_PARTY_MAX_HP,
 		downed: false,
+		bot,
 	}
 }
 
@@ -651,12 +657,60 @@ export function joinBossRoom(room: BossRoomState, player: { uid: string; name: s
 	}
 	// 開打後不收新人：否則只是打開分頁的人會變成全隊每回合都要等的席位
 	if (room.status === 'playing') return false
-	if (room.seatOrder.length >= BOSS_MAX_PLAYERS) return false
-	const taken = room.seatOrder.map((u) => room.players[u].hero)
-	const hero = Array.from({ length: BOSS_HERO_COUNT }, (_, i) => i).find((i) => !taken.includes(i))
-	room.players[player.uid] = freshBossPlayer(player.uid, player.name, hero ?? 0)
+	if (room.seatOrder.length >= BOSS_MAX_PLAYERS) {
+		// 滿房時 AI 讓位給真人
+		const bots = botSeats(room)
+		if (bots.length === 0) return false
+		dropBot(room, bots[bots.length - 1])
+	}
+	room.players[player.uid] = freshBossPlayer(player.uid, player.name, freeHero(room))
 	room.seatOrder.push(player.uid)
 	if (!room.hostUid) room.hostUid = player.uid
+	return true
+}
+
+// ── AI 隊友的席位（決策在 tugbossBot.ts） ─────────────────────
+
+export function humanSeats(room: BossRoomState): string[] {
+	return room.seatOrder.filter((u) => room.players[u] && !room.players[u].bot)
+}
+
+export function botSeats(room: BossRoomState): string[] {
+	return room.seatOrder.filter((u) => room.players[u]?.bot)
+}
+
+/** 還沒人用的角色，都有人用就回到第一個 */
+function freeHero(room: BossRoomState): number {
+	const taken = room.seatOrder.map((u) => room.players[u].hero)
+	return Array.from({ length: BOSS_HERO_COUNT }, (_, i) => i).find((i) => !taken.includes(i)) ?? 0
+}
+
+const botName = (hero: number): string => `AI ${BOSS_HERO_NAMES[hero]}`
+
+function dropBot(room: BossRoomState, uid: string): void {
+	delete room.players[uid]
+	room.seatOrder = room.seatOrder.filter((u) => u !== uid)
+}
+
+/** 設定 AI 隊友總數（不是增減量，連點也不會超加） */
+export function setBossBots(room: BossRoomState, byUid: string, count: unknown): boolean {
+	const by = room.players[byUid]
+	if (!by || by.bot || room.status === 'playing' || !Number.isInteger(count)) return false
+	const want = count as number
+	if (want < 0 || want > Math.min(BOSS_MAX_BOTS, BOSS_MAX_PLAYERS - humanSeats(room).length)) {
+		return false
+	}
+	for (let bots = botSeats(room); bots.length > want; bots = botSeats(room)) {
+		dropBot(room, bots[bots.length - 1])
+	}
+	for (let n = 1; botSeats(room).length < want; n++) {
+		const uid = `bot:${n}`
+		if (room.players[uid]) continue
+		const hero = freeHero(room)
+		room.players[uid] = freshBossPlayer(uid, botName(hero), hero, true)
+		room.seatOrder.push(uid)
+	}
+	syncPartyHp(room)
 	return true
 }
 
@@ -666,6 +720,12 @@ export function chooseBossHero(room: BossRoomState, uid: string, hero: unknown):
 	if (!p || room.status === 'playing') return false
 	if (!Number.isInteger(hero) || (hero as number) < 0 || (hero as number) >= BOSS_HERO_COUNT) {
 		return false
+	}
+	// 選到 AI 正在用的角色：兩邊互換，隊伍才不會無故重複
+	const holder = botSeats(room).find((u) => u !== uid && room.players[u].hero === hero)
+	if (holder) {
+		room.players[holder].hero = p.hero
+		room.players[holder].name = botName(p.hero)
 	}
 	p.hero = hero as number
 	return true
@@ -678,7 +738,9 @@ export function leaveBossRoom(room: BossRoomState, uid: string, now = Date.now()
 	room.defendedUids = room.defendedUids.filter((u) => u !== uid)
 	delete room.pendingDefenses[uid]
 	delete room.pendingHits[uid]
-	if (room.hostUid === uid) room.hostUid = room.seatOrder[0] ?? null
+	// 沒有真人就不留 AI 自己打
+	if (humanSeats(room).length === 0) for (const b of botSeats(room)) dropBot(room, b)
+	if (room.hostUid === uid) room.hostUid = humanSeats(room)[0] ?? null
 	if (room.status === 'playing' && room.seatOrder.length < BOSS_MIN_PLAYERS) {
 		room.status = 'finished'
 		room.winner = 'boss'
@@ -727,7 +789,8 @@ export function startBossMatch(
 	room.lastAction = null
 	room.lastDefense = null
 	for (const uid of room.seatOrder) {
-		room.players[uid] = freshBossPlayer(uid, room.players[uid].name, room.players[uid].hero)
+		const { name, hero, bot } = room.players[uid]
+		room.players[uid] = freshBossPlayer(uid, name, hero, bot)
 	}
 	if (!room.hostUid) room.hostUid = starter.uid
 	room.terrain = shuffledTerrain(room)
@@ -1208,11 +1271,11 @@ export function submitBossTurn(
 /** 向下相容端點別名 */
 export const submitBossBeat = submitBossTurn
 
-/** 逾時保護：多人時防止隊友斷線卡住回合（單人 player_turn 不強制逾時，讓玩家從容思考） */
+/** 逾時保護：多人時防止隊友斷線卡住回合（只有一位真人時 player_turn 不強制逾時，讓玩家從容思考） */
 export function bossTick(room: BossRoomState, now = Date.now()): boolean {
 	if (room.status !== 'playing') return false
 	if (room.phase === 'player_turn') {
-		if (room.seatOrder.length <= 1) return false
+		if (humanSeats(room).length <= 1) return false
 		if (now - room.phaseStartedAt < BOSS_PLAYER_TIMEOUT_MS) return false
 		for (const uid of activeSeats(room)) {
 			if (!room.actedUids.includes(uid)) {
@@ -1256,7 +1319,8 @@ export function resetBossToLobby(room: BossRoomState): void {
 	room.lastAction = null
 	room.lastDefense = null
 	for (const uid of room.seatOrder) {
-		room.players[uid] = freshBossPlayer(uid, room.players[uid].name, room.players[uid].hero)
+		const { name, hero, bot } = room.players[uid]
+		room.players[uid] = freshBossPlayer(uid, name, hero, bot)
 	}
 	room.terrain = defaultTerrain()
 	room.candidates = []
