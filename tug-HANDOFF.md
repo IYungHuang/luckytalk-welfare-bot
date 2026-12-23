@@ -70,8 +70,11 @@
 
 ## 英雄專屬普攻（樣本，待使用者試玩）
 
-- 設計見 `docs/superpowers/specs/2026-12-23-boss-hero-identity-design.md`。四人的普攻與騎士全部五招是專屬的；法師、弓手、聖騎士的其他四張仍共用名稱、單擊判定與特效。
-- 替一招做專屬設計要動五處：`PATTERNS[角色][招式]`（按法）、`MOVES`（動作時間）、`TAKES[角色][招式]`（分鏡，沒列就走 `SHOTS`）、`h5-boss-client.ts` 的 `HEROES[].acts`（名稱與提示），以及特效（騎士在 `knightFx`，伺服器確認後的全隊效果在 `confirmFx`）。
+- 設計見 `docs/superpowers/specs/2026-12-23-boss-hero-identity-design.md`。四人的五招全部專屬；推倒石柱與救人仍共用單擊判定。
+- 替一招做專屬設計要動五處：`PATTERNS[角色][招式]`（按法）、`MOVES`（動作時間）、`TAKES[角色][招式]`（分鏡，沒列就走 `SHOTS`）、`h5-boss-client.ts` 的 `HEROES[].acts`（名稱與提示），以及特效（`knightFx`／`mageFx`／`archerFx`／`paladinFx`，伺服器確認後的全隊效果在 `confirmFx`）。
+- 法師 `Call`、弓手 `Flare`、聖騎士 `Oath` 是各自 rally 的動作；`Roar` 留給 `rescue`。光錘的形狀取自聖騎士模型手上的錘（`hammerFrom`），隕石、煙、冰霜都是預先建好的物件池，不增減燈光。
+- 三人的胸口朝向在 `test/fixtures/boss-party-facing.json`，動作改了要用 `__BOSS_CINE__.facing()` 重量。扭身的方向決定鏡頭看到胸口還是背：Blender 內 `hrot` 的 z 為負值時轉向鏡頭側。
+- 遠程招式的特寫會讓同路石柱變淡，右側靠鏡頭的兩根背景柱在特寫時收起。
 - 騎士的 `rescue` 共用 `Roar` 動作，改戰吼時間點要一起改。最後一拍加收尾不可超過 `BOT_SHOW_MS`，有測試。
 - 座位與英雄分開：伺服器存 `players[uid].hero`，路由 `tugboss/hero`，大廳可選、允許重複。前端一律用 `kindOf`／`kindOfSeat` 取英雄，不可拿座位當英雄。
 - 按法在 `BossCine.PATTERNS`，判定是純函式 `judgeTaps`／`judgeHold`／`totalGrade`。`MOVES[i].steady.beats` 是每一下命中的時間差，騎士與聖騎士必須和動作檔的接觸格一致（騎士 .36／.61／.86，聖騎士 .36／.76），測試會檢查。

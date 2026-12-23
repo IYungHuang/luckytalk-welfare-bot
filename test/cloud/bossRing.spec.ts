@@ -1,3 +1,5 @@
+// 法師、弓手、聖騎士的胸口朝向：'角色 招式' → 毫秒 → 度，由 __BOSS_CINE__.facing() 實機量得，動作改了要重量
+import partyFacing from '../fixtures/boss-party-facing.json'
 import { describe, expect, it } from 'vitest'
 import { BOSS_CINE_CORE_JS } from '../../src/cli/h5-boss-cinematics.js'
 import { BOSS_RING_JS } from '../../src/cli/h5-boss-ring.js'
@@ -212,7 +214,7 @@ describe('attack storyboard', () => {
 
 	it('stays continuous inside a shot and never cuts close to the hit', () => {
 		for (const hero of [0, 1, 2, 3])
-			for (const card of CARDS) {
+			for (const card of CARDS.filter((c) => !Cine.takesOf(hero, c))) {
 				let last = 0
 				let prev = camAt(hero, card, 0, null)
 				for (let t = 10; t < 760; t += 10) {
@@ -720,12 +722,40 @@ describe('storyboarded takes', () => {
 					}
 	})
 
-	it('guard and rally bring the party into frame only once they land', () => {
-		for (const card of ['guard', 'rally']) {
-			const f = run(0, 0, 1.8, null, held(0, card), card)
-			expect(f.filter((k) => k.c.party).map((k) => k.t >= k.hitAt)).not.toContain(false)
-			expect(f.filter((k) => k.c.party).length).toBeGreaterThan(50)
+	it('mage, archer and paladin show the chest before and after the blow, in every lane', () => {
+		for (const [key, table] of Object.entries(partyFacing)) {
+			const hero = +key[0]
+			const card = key.slice(2)
+			for (const x of [-2.4, 0, 2.4])
+				for (const aspect of [1.8, 0.66]) {
+					const f = run(hero, x, aspect, null, held(hero, card), card)
+					const longest = (from: number, to: number) => {
+						let start = -1
+						let best = 0
+						for (const [k, beta] of Object.entries(table)) {
+							if (+k < from || +k > to || !f[Math.round(+k / 10)]) continue
+							const yaw = f[Math.round(+k / 10)].c.yaw
+							if (Math.abs(((yaw - beta + 540) % 360) - 180) < 80) {
+								if (start < 0) start = +k
+								best = Math.max(best, +k - start)
+							} else start = -1
+						}
+						return best
+					}
+					const tag = [key, x, aspect].join(' ')
+					expect(longest(0, 760), tag + ' wind-up').toBeGreaterThanOrEqual(200)
+					expect(longest(f[0].hitAt, f[0].hitAt + 1290), tag + ' after').toBeGreaterThanOrEqual(300)
+				}
 		}
+	})
+
+	it('guard and rally bring the party into frame only once they land', () => {
+		for (const hero of [0, 1, 2, 3])
+			for (const card of ['guard', 'rally']) {
+				const f = run(hero, 0, 1.8, null, held(hero, card), card)
+				expect(f.filter((k) => k.c.party).map((k) => k.t >= k.hitAt)).not.toContain(false)
+				expect(f.filter((k) => k.c.party).length).toBeGreaterThan(50)
+			}
 		expect(run(0, 0, 1.8, null, 720, 'power').some((k) => k.c.party)).toBe(false)
 	})
 

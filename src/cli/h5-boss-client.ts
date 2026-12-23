@@ -44,9 +44,30 @@ export const BOSS_CLIENT_JS =
         rally: { name: '戰吼', how: '按住吸氣，亮了放開', cue: '按住吸氣', look: 'roar', hold: ['按住吸氣', '吸氣…', '吼！', '憋太久！'] },
       },
     },
-    { name: '法師', color: '#6fd6ff', basic: '星火', how: '按住聚光・三顆亮起再放開', cue: '按住聚光', hold: ['按住聚光', '聚光中…', '放開！', '過熱！'] },
-    { name: '弓手', color: '#9be86a', basic: '三連矢', how: '按住拉弓・滿弦瞬間放開', cue: '按住拉弓', hold: ['按住拉弓', '拉弓…', '放箭！', '手抖了！'] },
-    { name: '聖騎士', color: '#ffc850', basic: '掃盾', how: '錘接盾・兩下重拍', cue: '兩下重拍！' },
+    { name: '法師', color: '#6fd6ff', basic: '星火', how: '按住聚光・三顆亮起再放開', cue: '按住聚光', hold: ['按住聚光', '聚光中…', '放開！', '過熱！'],
+      acts: {
+        power: { name: '指星', how: '按住舉手聚光，滿了放開', cue: '按住聚光', look: 'star', hold: ['按住聚光', '聚光…', '指！', '光散了！'] },
+        smash: { name: '天墜', how: '三顆隕石，跟著落點按三下', cue: '三連墜！' },
+        guard: { name: '冰霜緩刀', how: '杖落地時按一下', cue: '頓地！' },
+        rally: { name: '祈喚', how: '按地一下，舉天一下', cue: '低・高！' },
+      },
+    },
+    { name: '弓手', color: '#9be86a', basic: '三連矢', how: '按住拉弓・滿弦瞬間放開', cue: '按住拉弓', hold: ['按住拉弓', '拉弓…', '放箭！', '手抖了！'],
+      acts: {
+        power: { name: '滿弦', how: '按住拉三段，全亮再放', cue: '按住拉弦', look: '', hold: ['按住拉弦', '一段一段拉…', '放！', '弦要斷了！'] },
+        smash: { name: '迴旋躍射', how: '躍起、下墜、落地，連按三箭', cue: '連射三箭！' },
+        guard: { name: '煙幕', how: '箭釘地面時按一下', cue: '放煙！' },
+        rally: { name: '信號箭', how: '射出按一下，炸開再一下', cue: '射・炸！' },
+      },
+    },
+    { name: '聖騎士', color: '#ffc850', basic: '掃盾', how: '錘接盾・兩下重拍', cue: '兩下重拍！',
+      acts: {
+        power: { name: '審判', how: '按住聚聖光，三段全亮放開', cue: '按住聚光', look: '', hold: ['按住聚光', '聖光聚集…', '審判！', '舉太久！'] },
+        smash: { name: '天槌', how: '轉完一圈，落槌時重按一下', cue: '等落槌…' },
+        guard: { name: '聖盾', how: '按住舉盾，滿了放開砸下', cue: '按住舉盾', look: '', hold: ['按住舉盾', '舉盾…', '砸下！', '手痠了！'] },
+        rally: { name: '聖誓', how: '錘敲盾面，跟著按三下', cue: '咚・咚・咚！' },
+      },
+    },
   ]
   /** 這個角色的這一招叫什麼、怎麼按；沒有專屬設計的用共用卡名與單擊 */
   function actOf(kind, card) {
@@ -1116,7 +1137,7 @@ export const BOSS_CLIENT_JS =
 
     // 玄武岩柱（真實雕塑 GLB 退至兩側外緣並壓暗色調，完整露出霸王）
     const flameTime = { value: 0 }
-    let nearCol = null // 右側中間那根背景柱：右路特寫的機位就在它旁邊，會擋掉半個畫面
+    const nearCol = [] // 右側靠鏡頭的兩根背景柱與火：特寫機位就在旁邊，會擋掉半個畫面
     loadGlb('pillar_basalt.glb').then((res) => {
       if (!res || !res.scene) return
       const sc = res.scene
@@ -1149,9 +1170,9 @@ export const BOSS_CLIENT_JS =
           const col = proto.clone(true)
           col.position.set(sx, -0.35, pz)
           col.rotation.y = (pz * 1.3 + sx * 0.7)
-          stageRig.add(col); if (sx > 0 && pz === -2.0) nearCol = col
+          stageRig.add(col); if (sx > 0 && pz > -3) nearCol.push(col)
           const flame = new THREE.Mesh(flameGeo, flameMat)
-          flame.position.set(sx > 0 ? sx - 1.6 : sx + 1.6, 5.9, pz); stageRig.add(flame)
+          flame.position.set(sx > 0 ? sx - 1.6 : sx + 1.6, 5.9, pz); stageRig.add(flame); if (sx > 0 && pz > -3) nearCol.push(flame)
         }
       }
     })
@@ -1161,7 +1182,7 @@ export const BOSS_CLIENT_JS =
     const shadowGeo = new THREE.PlaneGeometry(1.55, 1.55)
 
     // 4 位真實雕塑 CC0 GLB 英雄（已於 Blender 物理移除騎士圓盤並綁定骨架動畫）
-    const HERO_FILES = ['hero_knight.glb?v=8', 'hero_mage.glb?v=4', 'hero_archer.glb?v=4', 'hero_paladin.glb?v=7']
+    const HERO_FILES = ['hero_knight.glb?v=8', 'hero_mage.glb?v=5', 'hero_archer.glb?v=5', 'hero_paladin.glb?v=8']
     const V_SPOTS = [{ x: -1.15, z: 1.6 }, { x: 1.15, z: 1.6 }, { x: -2.25, z: 2.4 }, { x: 2.25, z: 2.4 }]
     const villagers = []
     for (let i = 0; i < 4; i++) {
@@ -1434,9 +1455,10 @@ export const BOSS_CLIENT_JS =
         const lag = resolveCine && resolveAct.uid !== myUid ? BossCine.lastBeat({ hero: kindOfSeat(seatOf(resolveAct.uid)), card: resolveAct.roll.card }) / 1000 : 0
         if (el >= (resolveCine ? 0.52 + lag : 0.78) && !resolveClashed) {
           resolveClashed = true
+          const who = S.players[resolveAct.uid], actName = actOf(who ? who.hero : 0, resolveAct.roll.card).name
           const msg = resolveAct.roll.card === 'rescue' ? '🤝 救起隊友' : resolveAct.shieldBroken ? '破盾 -' + Math.round(resolveAct.damage)
-            : (resolveAct.guarded ? '🛡️ 結界展開'
-            : (resolveAct.rallied ? '🔥 戰吼鼓舞'
+            : (resolveAct.guarded ? '🛡️ ' + actName + '・全隊減傷'
+            : (resolveAct.rallied ? '✨ ' + actName + '・全隊回血'
             : (resolveAct.damage > 0 ? '-' + Math.round(resolveAct.damage) : '未造成傷害')))
           flashQuality(msg, resolveAct.guarded || resolveAct.roll.card === 'rescue' ? 'boss-q-good' : 'boss-q-perfect')
         }
@@ -1520,10 +1542,10 @@ export const BOSS_CLIENT_JS =
       // 石柱擋在鏡頭與主角、或鏡頭與霸王之間時變淡
       terrain.clearView(tmpV, close && star ? star.group.position : null)
       // 整段特寫都收起來，開場與結束都落在切鏡或鏡頭離開時，不會在鏡頭裡憑空消失
-      if (nearCol) nearCol.visible = !(cine.shot && !cine.path && star && star.home.x > 1)
+      for (const m of nearCol) m.visible = !(cine.shot && !cine.path)
       const pl = terrain.pillarStanding()
       if (pl >= 0) {
-        const post = { x: BossCine.pillarX(pl), z: 0.2 }, hide = close && star && (BossCine.segDist(tmpV, star.group.position, post) < 1.15 || BossCine.segDist(tmpV, BossCine.HEAD, post) < 0.95 || Math.hypot(tmpV.x - post.x, tmpV.z - post.z) < (close === 'guard' ? 2.9 : 1.9)
+        const post = { x: BossCine.pillarX(pl), z: 0.2 }, hide = close && star && ((cine.shot && !cine.party && BossCine.laneOf(star.home.x) === pl && onStage.some((p) => p.cam && p.style === 'ranged')) || BossCine.segDist(tmpV, star.group.position, post) < 1.15 || BossCine.segDist(tmpV, BossCine.HEAD, post) < 0.95 || Math.hypot(tmpV.x - post.x, tmpV.z - post.z) < (close === 'guard' ? 2.9 : 1.9)
           || (close === 'guard' && BossCine.segDist(tmpV, { x: star.home.x * 0.94, z: star.home.z - 0.95 }, post) < 1.15) || !!(cine.path && [0, 0.35, 0.7, 1].some((k) => BossCine.segDist(tmpV, { x: BossCine.lerp(cine.path[0].x, cine.path[1].x, k), z: BossCine.lerp(cine.path[0].z, cine.path[1].z, k) }, post) < 1.15))), to = hide ? 0.22 : 1
         pillarSeen = close !== lastClose && cine.shot ? to : pillarSeen + (to - pillarSeen) * (1 - Math.exp(-rdt * 10)); terrain.seePillar(pillarSeen)
       }

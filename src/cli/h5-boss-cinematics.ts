@@ -130,12 +130,34 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
       rally: { clip: 'Roar', raise: 0.28, contact: 0.4, end: 1.35, back: [620, 1000] },
       parryAt: [[-0.55, 2.25], [0.55, 2.25]],
     }),
-    1: movesOf({ steady: { clip: 'Slash', raise: 0.24, contact: 0.36, end: 1.1, beats: [0, 130, 260] }, parryAt: [[-0.25, 2.1], [0.15, 2.0]], tip: ['HandR', 0.5] }),
-    2: movesOf({ steady: { clip: 'Slash', raise: 0.24, contact: 0.36, end: 1.1, beats: [0, 90, 180] }, parryAt: [[-0.45, 2.0], [0.2, 1.95]], tip: ['HandL', 0.16] }),
-    3: movesOf({ steady: { clip: 'Slash', raise: 0.24, contact: 0.36, end: 1.5, beats: [0, 400] }, parryAt: [[-0.4, 1.95], [0.08, 1.95]] }),
+    // 法師、弓手的 back 從最後一拍起算；tip 寫在招式裡的，優先於角色的
+    1: movesOf({
+      steady: { clip: 'Slash', raise: 0.24, contact: 0.36, end: 1.1, beats: [0, 130, 260] },
+      power: { clip: 'Cleave', raise: 0.3, contact: 0.43, end: 1.4, back: [480, 880], tip: ['HandL', 0.16] },
+      smash: { clip: 'Crush', raise: 0.42, contact: 0.54, end: 1.8, beats: [0, 250, 500], back: [370, 760] },
+      guard: { clip: 'Ward', raise: 0.3, contact: 0.48, end: 1.55, back: [650, 1000] },
+      rally: { clip: 'Call', raise: 0.28, contact: 0.4, end: 1.75, beats: [0, 480], back: [490, 900] },
+      parryAt: [[-0.25, 2.1], [0.15, 2.0]], tip: ['HandR', 0.5],
+    }),
+    2: movesOf({
+      steady: { clip: 'Slash', raise: 0.24, contact: 0.36, end: 1.1, beats: [0, 90, 180] },
+      power: { clip: 'Cleave', raise: 0.3, contact: 0.43, end: 1.45, back: [570, 960] },
+      smash: { clip: 'Crush', raise: 0.42, contact: 0.54, end: 1.85, beats: [0, 250, 500], back: [420, 800] },
+      guard: { clip: 'Ward', raise: 0.3, contact: 0.48, end: 1.55, back: [670, 1010] },
+      rally: { clip: 'Flare', raise: 0.28, contact: 0.4, end: 1.75, beats: [0, 480], back: [490, 900] },
+      parryAt: [[-0.45, 2.0], [0.2, 1.95]], tip: ['HandL', 0.16],
+    }),
+    3: movesOf({
+      steady: { clip: 'Slash', raise: 0.24, contact: 0.36, end: 1.5, beats: [0, 400] },
+      power: { clip: 'Cleave', raise: 0.3, contact: 0.43, end: 1.45, leap: 0, tip: ['HandR', 0.62] },
+      smash: { clip: 'Crush', raise: 0.42, contact: 0.54, end: 1.55, leap: 0 },
+      guard: { clip: 'Ward', raise: 0.3, contact: 0.48, end: 1.55, back: [680, 1020] },
+      rally: { clip: 'Oath', raise: 0.28, contact: 0.4, end: 1.85, beats: [0, 250, 500], back: [560, 940] },
+      parryAt: [[-0.4, 1.95], [0.08, 1.95]],
+    }),
   }
   // 沒有專屬動作的模型（或舊快取）退回通用動作，不可停在 Idle
-  const CLIP_FALLBACK = { Slash: 'Attack', Cleave: 'Attack', Crush: 'Attack', Ram: 'Attack', Counter: 'Attack', Ward: 'Cast', Roar: 'Cast', ParryA: 'Parry', ParryB: 'Parry', Down: 'Hit' }
+  const CLIP_FALLBACK = { Slash: 'Attack', Cleave: 'Attack', Crush: 'Attack', Ram: 'Attack', Counter: 'Attack', Ward: 'Cast', Roar: 'Cast', Call: 'Cast', Flare: 'Cast', Oath: 'Cast', ParryA: 'Parry', ParryB: 'Parry', Down: 'Hit' }
   const STANCE_LEN = { ReadyDefend: 1.4 }
   function moveOf(kind, act) { return (MOVES[kind] && MOVES[kind][act]) || null }
   /** 座位（p.hero）與角色（p.kind）是兩回事：同一角色可以重複上場 */
@@ -157,9 +179,28 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
       guard: { type: 'tap', beats: [760], perfect: 150, good: 280, end: 1050 },
       rally: { type: 'charge', steps: [200, 400, 600], over: 1500, end: 1900, loose: 120 },
     },
-    { steady: { type: 'charge', steps: [260, 520, 780], over: 1250, end: 1800, loose: 120 } },
-    { steady: { type: 'draw', full: 820, perfect: 80, good: 190, end: 1200, loose: 50 } },
-    { steady: { type: 'tap', beats: [760, 1160], perfect: 100, good: 195, end: 1360 } },
+    // 四個角色都一樣：五招用五種不同的按法（單擊、兩拍、三拍、按到滿、三段蓄力）
+    {
+      steady: { type: 'charge', steps: [260, 520, 780], over: 1250, end: 1800, loose: 120 },
+      power: { type: 'draw', full: 760, perfect: 95, good: 205, end: 1250, loose: 110 },
+      smash: { type: 'tap', beats: [760, 1010, 1260], perfect: 80, good: 124, end: 1390 },
+      guard: { type: 'tap', beats: [760], perfect: 150, good: 280, end: 1050 },
+      rally: { type: 'tap', beats: [760, 1240], perfect: 140, good: 235, end: 1480 },
+    },
+    {
+      steady: { type: 'draw', full: 820, perfect: 80, good: 190, end: 1200, loose: 50 },
+      power: { type: 'charge', steps: [300, 600, 900], over: 1300, end: 1900, loose: 60 },
+      smash: { type: 'tap', beats: [760, 1010, 1260], perfect: 80, good: 124, end: 1390 },
+      guard: { type: 'tap', beats: [760], perfect: 150, good: 280, end: 1050 },
+      rally: { type: 'tap', beats: [760, 1240], perfect: 140, good: 235, end: 1480 },
+    },
+    {
+      steady: { type: 'tap', beats: [760, 1160], perfect: 100, good: 195, end: 1360 },
+      power: { type: 'charge', steps: [280, 560, 840], over: 1350, end: 1900, loose: 120 },
+      smash: { type: 'tap', beats: [1000], perfect: 90, good: 190, end: 1200 },
+      guard: { type: 'draw', full: 700, perfect: 170, good: 330, end: 1400, loose: 120 },
+      rally: { type: 'tap', beats: [760, 1010, 1260], perfect: 105, good: 125, end: 1390 },
+    },
   ]
   const HOLD_MIN = 180 // 比這更短的按住當成誤觸，重新等玩家按住
   function patternOf(kind, card) { return (PATTERNS[kind] && PATTERNS[kind][card]) || TAP }
@@ -185,11 +226,12 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
   }
   function beatsOf(p) { const m = moveOf(kindOf(p), p.card); return (m && m.beats) || [0] }
   function lastBeat(p) { const b = beatsOf(p); return b[b.length - 1] }
-  /** 法師第 i 顆光點還有幾毫秒命中；還沒放開時是無限遠 */
+  /** 第 i 拍還有幾毫秒命中；按住型還沒放開時是無限遠 */
   function moteLeft(p, i) {
     const b = beatsOf(p)[i]; if (p.impactT !== null) return b - (p.t - p.impactT)
     if (!p.own) return T.REMOTE_WINDUP - p.t + b
-    return p.loose === null || p.loose === undefined ? Infinity : PATTERNS[1].steady.loose - (p.t - p.loose) + b
+    const pat = patternOf(kindOf(p), p.card); if (pat.type === 'tap') return pat.beats[0] - p.t + b
+    return p.loose === null || p.loose === undefined ? Infinity : pat.loose - (p.t - p.loose) + b
   }
   /** 蓄力總長（毫秒）與目前進度 0..1；按住型在放開前停在蓄滿 */
   function windOf(p) {
@@ -565,6 +607,37 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
       { at: ['k', 0.46], az: 124, azN: 148, d: 3.5, y: 0.5, fov: 56, n: [-0.5, -0.32] },
       { at: ['q', 0], az: 122, azN: 146, d: 3.35, y: 0.45, fov: 60, n: [-0.5, -0.34] },
       { at: ['q', 420], az: 122, azN: 122, d: 3.0, y: 0.6, fov: 54, n: [-0.48, -0.28] },
+    ] }],
+    // 指星：仰拍舉到天上的手指，切到肩後看光束貫穿
+    power: [{ id: 'a', until: 0.5, open: [{ az: 48, azN: 42, d: 2.3, y: 0.4, fov: 52, n: [-0.28, -0.14] }, { az: 52, azN: 46, d: 2.15, y: 0.2, fov: 52, n: [-0.28, -0.18] }], keys: [
+      { at: ['k', 0], az: 52, azN: 44, d: 2.8, y: 0.4, fov: 50, n: [-0.26, -0.24] },
+      { at: ['k', 0.5], az: 44, azN: 38, d: 2.4, y: 0.15, fov: 54, n: [-0.26, -0.4] },
+    ] }, { id: 'b', until: null, keys: [
+      { at: ['k', 0.5], az: 116, azN: 140, d: 3.7, y: 0.4, fov: 60, n: [-0.5, -0.36] },
+      { at: ['q', 60], az: 114, azN: 138, d: 3.5, y: 0.4, fov: 62, n: [-0.5, -0.36] },
+      { at: ['q', 560], az: 106, azN: 122, d: 3.0, y: 0.5, fov: 54, n: [-0.46, -0.26] },
+    ] }],
+    // 天墜：壓低仰拍，留出整片天空給隕石
+    smash: [{ id: 'a', until: 0.42, keys: [
+      { at: ['k', 0], az: 40, azN: 34, d: 3.1, y: 0.2, fov: 54, n: [-0.26, -0.3] },
+      { at: ['k', 0.42], az: 34, azN: 30, d: 2.9, y: 0.05, fov: 56, n: [-0.26, -0.36] },
+    ] }, { id: 'b', until: null, keys: [
+      { at: ['k', 0.42], az: 128, azN: 146, d: 4.2, y: 0.1, fov: 66, n: [-0.5, -0.5] },
+      { at: ['q', 60], az: 124, azN: 136, d: 4.0, y: 0.1, fov: 67, n: [-0.5, -0.5] },
+      { at: ['q', 620], az: 112, azN: 114, d: 3.3, y: 0.25, fov: 58, n: [-0.48, -0.36] },
+    ] }],
+    // 冰霜緩刀：近看杖落地，再拉開看寒氣鋪向隊伍
+    guard: [{ id: 'a', until: null, party: true, keys: [
+      { at: ['k', 0], az: 38, azN: 32, d: 2.8, y: 0.6, fov: 48, n: [-0.24, -0.14] },
+      { at: ['q', 0], az: 40, azN: 34, d: 2.6, y: 0.35, fov: 50, n: [-0.24, -0.2] },
+      { at: ['q', 620], az: 50, azN: 40, d: 4.3, y: 1.2, fov: 56, n: [-0.18, -0.3] },
+    ] }],
+    // 祈喚：跟著她俯身、再跟著她起身仰望
+    rally: [{ id: 'a', until: null, party: true, keys: [
+      { at: ['k', 0], az: 40, azN: 32, d: 2.7, y: 0.7, fov: 48, n: [-0.22, -0.1] },
+      { at: ['k', 0.86], az: 36, azN: 30, d: 2.5, y: 0.45, fov: 48, n: [-0.22, -0.14] },
+      { at: ['q', 120], az: 26, azN: 22, d: 3.4, y: 0.1, fov: 58, n: [-0.12, -0.36] },
+      { at: ['q', 700], az: 18, azN: 16, d: 4.0, y: 0.3, fov: 58, n: [-0.08, -0.34] },
     ] }] },
     // 弓手：近側面長鏡頭，靜止；放箭瞬間鏡頭收緊
     2: { steady: [{ id: 'a', until: 0.46, keys: [
@@ -575,6 +648,37 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
       { at: ['q', -180], az: 146, azN: 158, d: 3.0, y: 0.9, fov: 60, n: [-0.52, -0.32] },
       { at: ['q', -40], az: 146, azN: 158, d: 2.95, y: 0.9, fov: 50, n: [-0.5, -0.3] },
       { at: ['q', 700], az: 148, azN: 159, d: 2.8, y: 0.9, fov: 52, n: [-0.5, -0.28] },
+    ] }],
+    // 滿弦：貼近拉弓的手，慢慢推近；放箭切到箭後方
+    power: [{ id: 'a', until: 0.62, open: [{ az: 48, azN: 42, d: 2.3, y: 0.5, fov: 52, n: [-0.28, -0.14] }, { az: 52, azN: 46, d: 2.15, y: 0.5, fov: 52, n: [-0.28, -0.18] }], keys: [
+      { at: ['k', 0], az: 72, azN: 60, d: 2.9, y: 0.5, fov: 44, n: [-0.32, -0.1] },
+      { at: ['k', 0.62], az: 58, azN: 50, d: 2.1, y: 0.6, fov: 42, n: [-0.26, -0.06] },
+    ] }, { id: 'b', until: null, keys: [
+      { at: ['k', 0.62], az: 132, azN: 150, d: 3.4, y: 0.25, fov: 60, n: [-0.52, -0.42] },
+      { at: ['q', 40], az: 128, azN: 146, d: 3.6, y: 0.25, fov: 64, n: [-0.52, -0.42] },
+      { at: ['q', 600], az: 118, azN: 130, d: 3.0, y: 0.35, fov: 54, n: [-0.48, -0.3] },
+    ] }],
+    // 迴旋躍射：低處等他跳起，三箭都在同一顆鏡頭裡，跟著他落地
+    smash: [{ id: 'a', until: 0.34, open: [{ az: 48, azN: 42, d: 2.3, y: 0.4, fov: 52, n: [-0.28, -0.14] }, { az: 52, azN: 46, d: 2.15, y: 0.3, fov: 52, n: [-0.28, -0.18] }], keys: [
+      { at: ['k', 0], az: 62, azN: 52, d: 3.0, y: 0.4, fov: 50, n: [-0.3, -0.2] },
+      { at: ['k', 0.34], az: 60, azN: 50, d: 2.9, y: 0.2, fov: 52, n: [-0.3, -0.26] },
+    ] }, { id: 'b', until: null, keys: [
+      { at: ['k', 0.34], az: 112, azN: 136, d: 4.3, y: 0.05, fov: 64, n: [-0.5, -0.36] },
+      { at: ['q', 60], az: 118, azN: 140, d: 4.0, y: 0.1, fov: 64, n: [-0.5, -0.4] },
+      { at: ['q', 560], az: 110, azN: 124, d: 3.1, y: 0.3, fov: 54, n: [-0.46, -0.28] },
+    ] }],
+    // 煙幕：俯看箭釘地面，煙起之後拉開
+    guard: [{ id: 'a', until: null, party: true, open: [{ az: 48, azN: 42, d: 2.3, y: 0.8, fov: 52, n: [-0.28, -0.14] }, { az: 52, azN: 46, d: 2.15, y: 0.7, fov: 52, n: [-0.28, -0.18] }], keys: [
+      { at: ['k', 0], az: 56, azN: 46, d: 2.8, y: 0.9, fov: 48, n: [-0.26, -0.1] },
+      { at: ['q', 0], az: 50, azN: 42, d: 2.8, y: 0.8, fov: 50, n: [-0.26, -0.1] },
+      { at: ['q', 620], az: 48, azN: 38, d: 4.4, y: 0.6, fov: 56, n: [-0.18, -0.28] },
+    ] }],
+    // 信號箭：仰拍，箭升空時鏡頭跟著抬，炸開時隊伍在下方
+    rally: [{ id: 'a', until: null, party: true, keys: [
+      { at: ['k', 0], az: 46, azN: 38, d: 2.8, y: 0.5, fov: 50, n: [-0.24, -0.22] },
+      { at: ['k', 0.86], az: 36, azN: 30, d: 2.7, y: 0.1, fov: 56, n: [-0.2, -0.42] },
+      { at: ['q', 0], az: 28, azN: 24, d: 3.8, y: 0.05, fov: 64, n: [-0.12, -0.52] },
+      { at: ['q', 700], az: 20, azN: 18, d: 4.1, y: 0.2, fov: 62, n: [-0.08, -0.46] },
     ] }] },
     // 聖騎士：貼地仰拍正面，切到低位釘住，看他整個人撞進畫面
     3: { steady: [{ id: 'a', until: 0.58, keys: [
@@ -583,6 +687,37 @@ export const BOSS_CINE_CORE_JS = String.raw`var BossCine = (() => {
     ] }, { id: 'b', until: null, follow: 0.7, keys: [
       { at: ['k', 0.58], az: 120, azN: 134, d: 4.0, y: 0.05, fov: 62, n: [-0.42, -0.52] },
       { at: ['q', 520], az: 120, azN: 134, d: 3.9, y: 0.05, fov: 60, n: [-0.42, -0.5] },
+    ] }],
+    // 審判：仰拍錘頭一段段亮起，切到側面看光柱砸落
+    power: [{ id: 'a', until: 0.55, keys: [
+      { at: ['k', 0], az: 40, azN: 34, d: 2.9, y: 0.2, fov: 52, n: [-0.26, -0.32] },
+      { at: ['k', 0.55], az: 34, azN: 28, d: 2.7, y: 0.05, fov: 56, n: [-0.26, -0.42] },
+    ] }, { id: 'b', until: null, keys: [
+      { at: ['k', 0.55], az: 98, azN: 118, r: 0.5, d: 4.4, y: 0.35, fov: 62, n: [-0.46, -0.42] },
+      { at: ['q', 120], az: 100, azN: 118, r: 0.9, d: 4.2, y: 0.3, fov: 62, n: [-0.44, -0.42] },
+      { at: ['q', 620], az: 70, azN: 74, d: 3.1, y: 0.4, fov: 54, n: [-0.36, -0.16] },
+    ] }],
+    // 天槌：拉遠，讓巨錘整支入鏡，砸下時往前推
+    smash: [{ id: 'a', until: 0.5, open: [{ az: 48, azN: 42, d: 2.3, y: 0.4, fov: 52, n: [-0.28, -0.14] }, { az: 52, azN: 46, d: 2.15, y: 0.2, fov: 52, n: [-0.28, -0.18] }], keys: [
+      { at: ['k', 0], az: 54, azN: 48, d: 3.1, y: 0.4, fov: 50, n: [-0.28, -0.16] },
+      { at: ['k', 0.5], az: 46, azN: 40, d: 2.9, y: 0.1, fov: 54, n: [-0.26, -0.36] },
+    ] }, { id: 'b', until: null, keys: [
+      { at: ['k', 0.5], az: 118, azN: 134, r: 0.6, d: 4.8, y: 0.1, fov: 68, n: [-0.48, -0.52] },
+      { at: ['q', 80], az: 114, azN: 130, r: 0.9, d: 4.6, y: 0.1, fov: 68, n: [-0.46, -0.52] },
+      { at: ['q', 640], az: 92, azN: 100, d: 3.4, y: 0.3, fov: 58, n: [-0.42, -0.3] },
+    ] }],
+    // 聖盾：平視盾面舉起，砸地時壓低，最後拉開
+    guard: [{ id: 'a', until: null, party: true, keys: [
+      { at: ['k', 0], az: 40, azN: 34, d: 2.9, y: 0.7, fov: 48, n: [-0.24, -0.12] },
+      { at: ['q', 0], az: 34, azN: 28, d: 2.7, y: 0.15, fov: 52, n: [-0.22, -0.24] },
+      { at: ['q', 620], az: 46, azN: 36, d: 4.4, y: 1.2, fov: 56, n: [-0.14, -0.3] },
+    ] }],
+    // 聖誓：近看錘敲盾，三下一下比一下退，舉錘時全隊入鏡
+    rally: [{ id: 'a', until: null, party: true, keys: [
+      { at: ['k', 0], az: 44, azN: 36, d: 3.1, y: 0.7, fov: 50, n: [-0.24, -0.2] },
+      { at: ['k', 0.86], az: 40, azN: 32, d: 2.8, y: 0.5, fov: 52, n: [-0.22, -0.24] },
+      { at: ['q', 0], az: 32, azN: 26, d: 3.0, y: 0.3, fov: 54, n: [-0.16, -0.24] },
+      { at: ['q', 420], az: 22, azN: 20, d: 4.0, y: 0.2, fov: 60, n: [-0.08, -0.38] },
     ] }] },
   }
   function takesOf(kind, card) { return (TAKES[kind] && TAKES[kind][card]) || null }
@@ -937,7 +1072,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
 
   // ── 衝擊環 ──
   const ringGeo = new THREE.PlaneGeometry(2, 2)
-  const rings = pool(6, () => {
+  const rings = pool(14, () => {
     const m = fxMesh(ringGeo, fxMat({
       uniforms: { uTime, uK: { value: 0 }, uSeed: { value: 0 }, uCol: { value: new THREE.Color() } },
       vertexShader: UV_VERT,
@@ -959,6 +1094,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     fxRoot.add(m); return m
   })
   function ring(o) {
+    if (quiet && o.z > -2) return
     const m = take(rings), u = m.material.uniforms
     m.userData.age = o.age || 40; m.userData.life = o.life || 520
     m.position.set(o.x, o.y, o.z); m.rotation.set(o.ground ? -Math.PI / 2 : (o.rx || 0), 0, 0); m.userData.ground = !!o.ground; m.scale.setScalar(o.size)
@@ -976,7 +1112,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     'void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(0.0, 0.0, 0.0, 1.0);',
     '  float c = cos(uRot), s = sin(uRot); mv.xy += mat2(c, s, -s, c) * position.xy * uSize; gl_Position = projectionMatrix * mv; }',
   ].join('\n')
-  const stars = pool(4, () => {
+  const stars = pool(8, () => {
     const m = fxMesh(ringGeo, fxMat({
       depthTest: false,
       uniforms: { uK: { value: 0 }, uSize: { value: 1 }, uRot: { value: 0 }, uSeed: { value: 0 }, uCol: { value: new THREE.Color() } },
@@ -1003,6 +1139,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     fxRoot.add(m); return m
   })
   function star(o) {
+    if (quiet && o.z > -2) return
     const m = take(stars), u = m.material.uniforms
     m.userData.age = 25; m.userData.life = o.life || 340; m.position.set(o.x, o.y, o.z)
     u.uSize.value = o.size; u.uRot.value = o.rot || 0; setCol(u.uCol, o.color || 0xffc23d); u.uSeed.value = Math.random() * 50; m.visible = true; updateStar(m, 0)
@@ -1014,7 +1151,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
   }
 
   // ── 法術光束／光矢 ──
-  const beams = pool(4, () => {
+  const beams = pool(8, () => {
     const m = fxMesh(ringGeo, fxMat({
       uniforms: { uTime, uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uW: { value: 0.3 }, uK: { value: 0 }, uThin: { value: 0 }, uCol: { value: new THREE.Color() } },
       vertexShader: [
@@ -1041,6 +1178,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     fxRoot.add(m); return m
   })
   function beam(a, b, color, thin) {
+    if (quiet) return
     const m = take(beams), u = m.material.uniforms
     m.userData.age = 55; m.userData.life = thin ? 380 : 560
     u.uA.value.copy(a); u.uB.value.copy(b); u.uW.value = thin ? 0.24 : 0.62; u.uThin.value = thin ? 1 : 0; setCol(u.uCol, color); m.visible = true; updateStar(m, 0)
@@ -1227,6 +1365,204 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
   function warm() { try { renderer.compile(scene, camera); renderer.compile(ovScene, ovCam) } catch {} }
 
   let flash = 0, shake = 0, thud = 0, punch = 0, defW = 0, vig = 0, reel = 0, sink = 0, stuck = 0
+  // ── 蓄力光：掛在指尖、弓弦或錘頭，按住越久越亮，分段蓄力一段跳一級 ──
+  const glows = pool(4, () => { const m = fxMesh(ringGeo, motes[0].material.clone(), 32); m.material.uniforms.uTime = uTime; m.material.uniforms.uSeed.value = Math.random() * 9; m.userData.lit = 0; fxRoot.add(m); return m })
+  function stepGlow(m, p, dv) {
+    const kind = BossCine.kindOf(p), pat = BossCine.patternOf(kind, p.card), u = m.material.uniforms, w = BossCine.windOf(p)
+    if (p.impactT !== null || p.abort || (!p.cam && out.shot) || !muzzle(p.hero, v3c, BossCine.moveOf(kind, p.card).tip)) { m.visible = false; m.userData.lit = 0; m.userData.stage = 0; return }
+    const held = p.loose === null || p.loose === undefined ? p.t : p.loose, stage = pat.type !== 'charge' ? 0 : p.own ? pat.steps.filter((s) => held >= s).length : Math.min(3, Math.floor(w.k * 3.4))
+    const want = pat.type === 'charge' ? stage / 3 : clamp(w.k / 0.84, 0, 1)
+    if (stage > (m.userData.stage || 0)) sparks({ x: v3c.x, y: v3c.y, z: v3c.z, count: 10 + stage * 8, speed: 2.2 + stage * 0.8, color: KIND_COL[kind], life: 0.4, size: 0.02 })
+    m.userData.stage = stage; m.userData.lit += (want - m.userData.lit) * (1 - Math.exp(-dv * 0.018))
+    m.position.copy(v3c); u.uLit.value = m.userData.lit; u.uSize.value = 0.22 + 0.62 * m.userData.lit + 0.03 * Math.sin(uTime.value * 22) * m.userData.lit; setCol(u.uCol, KIND_COL[kind]); m.visible = w.k > 0.05
+  }
+
+  // ── 隕石：帶裂紋的岩塊拖著火尾，位置由「還有幾毫秒命中」推算 ──
+  const rockGeo = (() => {
+    const g = new THREE.IcosahedronGeometry(1, 5), pos = g.attributes.position, v = new THREE.Vector3()
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).normalize()
+      const n = Math.sin(v.x * 3.1 + v.y * 2.3) * 0.13 + Math.sin(v.y * 5.7 - v.z * 4.1) * 0.09 + Math.sin(v.z * 9.3 + v.x * 7.9) * 0.045 + Math.sin(v.x * 17 + v.y * 13 + v.z * 19) * 0.02
+      v.multiplyScalar(1 + n - 0.12 * Math.max(0, Math.sin(v.x * 4.4 + v.z * 5.2))); pos.setXYZ(i, v.x, v.y, v.z)
+    }
+    g.computeVertexNormals(); return g
+  })()
+  const meteors = pool(3, (() => { let no = 0; return () => {
+    const rock = fxMesh(rockGeo, fxMat({
+      depthWrite: true, side: THREE.FrontSide,
+      uniforms: { uTime, uSeed: { value: no * 3.7 }, uCol: { value: new THREE.Color() } },
+      vertexShader: 'varying vec3 vN, vV, vP; void main() { vP = position; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: [
+        'uniform float uTime, uSeed; uniform vec3 uCol; varying vec3 vN, vV, vP;', NOISE,
+        'void main() {',
+        '  float n = fbm(vP.xy * 2.6 + vP.z * 1.9 + uSeed), m = fbm(vP.yz * 5.0 - vP.x * 3.0 + uSeed);',
+        '  float crack = pow(1.0 - abs(n * 2.0 - 1.0), 26.0) + 0.25 * pow(1.0 - abs(m * 2.0 - 1.0), 30.0);',
+        '  float f = pow(1.0 - max(0.0, dot(normalize(vN), normalize(vV))), 2.2);',
+        '  vec3 stone = vec3(0.34, 0.29, 0.40) * (0.35 + 1.1 * m) * (0.62 + 0.38 * vN.y);',
+        '  gl_FragColor = vec4(stone + uCol * (crack * 1.5 + f * 0.9) + vec3(1.0) * pow(crack, 3.0) * 0.5, 1.0);',
+        '}',
+      ].join('\n'),
+    }), 21)
+    const tail = fxMesh(ringGeo, fxMat({
+      uniforms: { uTime, uA: { value: new THREE.Vector3() }, uB: { value: new THREE.Vector3() }, uW: { value: 0.6 }, uSeed: { value: no * 2.1 }, uCol: { value: new THREE.Color() } },
+      vertexShader: [
+        'uniform vec3 uA, uB; uniform float uW; varying vec2 vUv;',
+        'void main() { vUv = uv; vec3 a = (modelViewMatrix * vec4(uA, 1.0)).xyz, b = (modelViewMatrix * vec4(uB, 1.0)).xyz;',
+        '  vec3 p = mix(a, b, uv.x); vec3 s = normalize(cross(b - a, -p)); p += s * (uv.y - 0.5) * 2.0 * uW * mix(1.0, 0.35, uv.x); gl_Position = projectionMatrix * vec4(p, 1.0); }',
+      ].join('\n'),
+      fragmentShader: [
+        'uniform float uTime, uSeed; uniform vec3 uCol; varying vec2 vUv;', NOISE,
+        'void main() {',
+        '  float y = abs(vUv.y - 0.5) * 2.0, x = vUv.x;',
+        '  float n = fbm(vec2(x * 4.0 - uTime * 7.0, vUv.y * 5.0 + uSeed)), e = y + (n - 0.5) * 0.9 + x * 0.35;',
+        '  float body = smoothstep(1.0, 0.25, e) * (1.0 - x) * smoothstep(0.0, 0.05, x), hot = smoothstep(0.55, 0.0, e + x * 0.9) * (1.0 - x);',
+        '  gl_FragColor = vec4(uCol * body * 0.9 + vec3(1.0, 0.95, 0.9) * hot * 0.7, body * 0.35);',
+        '}',
+      ].join('\n'),
+    }), 20)
+    rock.userData.tail = tail; rock.userData.no = no++; fxRoot.add(rock); fxRoot.add(tail); return rock
+  } })())
+  const METEOR_FLY = 460, METEOR_AT = [[-1.15, 3.1, -3.6, 0.8], [1.3, 4.1, -3.8, 0.85], [0.1, 4.6, -3.4, 1.5]]
+  function stepMeteors(p) {
+    meteors.forEach((m, i) => {
+      const left = p && !p.abort ? BossCine.moteLeft(p, i) : -1, t = m.userData.tail
+      if (!(left > 0 && left < METEOR_FLY)) { m.visible = t.visible = false; return }
+      const u = 1 - left / METEOR_FLY, e = u * u * 0.55 + u * 0.45, to = METEOR_AT[i], fx = to[0] * 1.6 - 1.4, fy = 12.5, fz = to[2] + 6.5, tu = t.material.uniforms
+      m.position.set(lerp(fx, to[0], e), lerp(fy, to[1], e), lerp(fz, to[2], e)); m.scale.setScalar(to[3]); m.rotation.set(uTime.value * 7 + i, uTime.value * 4, i)
+      tu.uA.value.set(m.position.x, m.position.y, m.position.z); const back = Math.max(0, e - 0.42)
+      tu.uB.value.set(lerp(fx, to[0], back), lerp(fy, to[1], back), lerp(fz, to[2], back)); tu.uW.value = to[3] * 1.5
+      setCol(m.material.uniforms.uCol, i === 1 ? 0xa77dff : KIND_COL[1]); setCol(tu.uCol, i === 1 ? 0xa77dff : KIND_COL[1]); m.visible = t.visible = true
+    })
+  }
+
+  // ── 天槌：直接取聖騎士模型手上那把錘，放大成光錘 ──
+  const hammer = fxMesh(ringGeo, fxMat({
+    side: THREE.FrontSide, depthWrite: true,
+    uniforms: { uTime, uK: { value: 0 }, uCol: { value: new THREE.Color() } },
+    vertexShader: 'varying vec3 vN, vV, vP; void main() { vP = position; vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
+    fragmentShader: [
+      'uniform float uTime, uK; uniform vec3 uCol; varying vec3 vN, vV, vP;', NOISE,
+      'void main() {',
+      '  float n = fbm(vP.xy * 7.0 + vP.z * 5.0); if (n < uK * 1.05 - 0.05) discard;',
+      '  float f = pow(1.0 - max(0.0, dot(normalize(vN), normalize(vV))), 1.8), edge = uK > 0.01 ? smoothstep(0.12, 0.0, n - uK) : 0.0;',
+      '  float vein = smoothstep(0.55, 0.75, fbm(vP.zy * 9.0 - uTime * 0.8));',
+      '  gl_FragColor = vec4(uCol * (0.3 + 0.22 * vN.y + f * 1.25 + vein * 0.4) + vec3(1.0, 0.97, 0.85) * (0.1 + f * f * 0.7 + edge), 0.4);',
+      '}',
+    ].join('\n'),
+  }), 21)
+  fxRoot.add(hammer)
+  /** 只取跟著右手骨走、位在握把以外的三角形；頂點搬到手骨座標：原點在握把，+y 是錘頭 */
+  function hammerFrom(i) {
+    const sm = heroes[i].skinned; if (hammer.userData.ready || !sm) return hammer.userData.ready
+    const b = sm.skeleton.bones.findIndex((x) => x.name === 'HandR'), g = sm.geometry; if (b < 0 || !g.index) return false
+    const mat = new THREE.Matrix4().multiplyMatrices(sm.skeleton.boneInverses[b], sm.bindMatrix), si = g.attributes.skinIndex, sw = g.attributes.skinWeight, pos = g.attributes.position
+    const held = (k) => { let w = 0; for (let c = 0; c < 4; c++) if (si.getComponent(k, c) === b) w += sw.getComponent(k, c); return w > 0.9 }
+    const out0 = [], a = new THREE.Vector3(), tri = [0, 0, 0]; let top = -Infinity
+    for (let k = 0; k < g.index.count; k += 3) {
+      for (let c = 0; c < 3; c++) tri[c] = g.index.getX(k + c)
+      if (!tri.every(held)) continue
+      const pts = tri.map((q) => a.fromBufferAttribute(pos, q).applyMatrix4(mat).toArray()); if (pts.some((q) => q[1] < 0.12)) continue
+      for (const q of pts) { out0.push(q[0], q[1], q[2]); top = Math.max(top, q[1]) }
+    }
+    if (out0.length < 300) return false
+    const span = [0, 0]; for (let k = 0; k < out0.length; k += 3) { span[0] = Math.max(span[0], Math.abs(out0[k])); span[1] = Math.max(span[1], Math.abs(out0[k + 2])) }
+    hammer.userData.spin = span[0] > span[1] ? Math.PI / 2 : 0 // 錘面朝下砸：長軸要落在揮動的平面上
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(out0, 3)); geo.computeVertexNormals()
+    hammer.geometry = geo; hammer.userData.ready = true; hammer.userData.tall = top; return true
+  }
+  const HAMMER_FLY = 420, HAMMER_STAY = 460
+  function stepHammer(p) {
+    const left = p && !p.abort && hammerFrom(p.hero) ? BossCine.moteLeft(p, 0) : -9999
+    if (!(left < HAMMER_FLY && left > -HAMMER_STAY)) { hammer.visible = false; return }
+    const u = clamp(1 - left / HAMMER_FLY, 0, 1), e = u * u * (0.4 + 0.6 * u), gone = smooth(120, HAMMER_STAY, -left), rise = left < 0 ? 0.25 * Math.sin(clamp(-left / 160, 0, 1) * Math.PI) : 0
+    // 跟聖騎士同一個動作：從他頭上往後仰，整支往前掄下
+    hammer.position.set(heroes[p.hero].home.x * 0.2, 6.1, -1.2); hammer.rotation.set(lerp(0.75, -1.62, e) + rise, hammer.userData.spin, 0); hammer.scale.setScalar(4.3 / hammer.userData.tall)
+    hammer.material.uniforms.uK.value = gone; setCol(hammer.material.uniforms.uCol, KIND_COL[3]); hammer.visible = true
+  }
+
+  // ── 煙：會長大、會飄的雲團，壓在英雄腳邊與身後 ──
+  const smokes = pool(18, () => {
+    const m = fxMesh(ringGeo, fxMat({
+      uniforms: { uTime, uSize: { value: 1 }, uRot: { value: 0 }, uK: { value: 0 }, uSeed: { value: 0 }, uCol: { value: new THREE.Color() } },
+      vertexShader: BILL_VERT,
+      fragmentShader: [
+        'uniform float uTime, uK, uSeed; uniform vec3 uCol; varying vec2 vUv;', NOISE,
+        'void main() {',
+        '  vec2 p = (vUv - 0.5) * 2.0; float r = length(p);',
+        '  float n = fbm(p * 1.7 + uSeed + vec2(0.0, -uTime * 0.25)), m = fbm(p * 4.2 - uSeed + uTime * 0.12);',
+        '  float d = smoothstep(1.0, 0.15, r + (n - 0.5) * 0.9) * smoothstep(0.12 + uK * 0.55, 0.6 + uK * 0.35, n * 0.65 + m * 0.5);',
+        '  float a = d * smoothstep(0.0, 0.08, uK) * (1.0 - smoothstep(0.55, 1.0, uK)) * 0.72;',
+        '  vec3 c = uCol * (0.42 + 0.75 * m + 0.35 * p.y);',
+        '  gl_FragColor = vec4(c * a, a);',
+        '}',
+      ].join('\n'),
+    }), 19)
+    fxRoot.add(m); return m
+  })
+  function smoke(o) {
+    if (quiet) return
+    const m = take(smokes), d = m.userData, u = m.material.uniforms
+    d.age = 0; d.life = (o.life || 1100) * (0.8 + Math.random() * 0.4); d.size = o.size * (0.8 + Math.random() * 0.4); d.vx = o.vx || 0; d.vy = o.vy === undefined ? 0.35 : o.vy; d.vz = o.vz || 0
+    m.position.set(o.x, o.y, o.z); u.uSeed.value = Math.random() * 40; u.uRot.value = Math.random() * 6.28; setCol(u.uCol, o.color); m.visible = true; updateSmoke(m, 0)
+  }
+  function updateSmoke(m, dt) {
+    const d = m.userData; d.age += dt; if (d.age >= d.life) { d.age = -1; m.visible = false; return }
+    const k = d.age / d.life, s = dt / 1000 * Math.exp(-k * 2.5); m.position.x += d.vx * s; m.position.y += d.vy * s; m.position.z += d.vz * s
+    m.material.uniforms.uK.value = k; m.material.uniforms.uSize.value = d.size * (0.45 + 0.75 * (1 - Math.pow(1 - k, 3)))
+  }
+
+  // ── 冰霜：結晶紋從落點長出去，停一下再化掉 ──
+  const frosts = pool(3, () => {
+    const m = fxMesh(ringGeo, fxMat({
+      uniforms: { uTime, uK: { value: 0 }, uSeed: { value: 0 }, uCol: { value: new THREE.Color() } },
+      vertexShader: UV_VERT,
+      fragmentShader: [
+        'uniform float uTime, uK, uSeed; uniform vec3 uCol; varying vec2 vUv;', NOISE,
+        'vec2 h2(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }',
+        'vec2 cell(vec2 p) { vec2 g = floor(p), f = fract(p); float a = 8.0, b = 8.0;',
+        '  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 o = vec2(float(x), float(y)); float d = length(o + h2(g + o) - f); if (d < a) { b = a; a = d; } else if (d < b) b = d; }',
+        '  return vec2(a, b - a); }',
+        'void main() {',
+        '  vec2 p = (vUv - 0.5) * 2.0; float r = length(p), a = atan(p.y, p.x);',
+        '  float spike = 0.72 + 0.28 * fbm(vec2(cos(a), sin(a)) * 4.0 + uSeed), grow = 1.0 - pow(1.0 - clamp(uK * 3.2, 0.0, 1.0), 3.0);',
+        '  vec2 c1 = cell(p * vec2(5.0, 5.0) + uSeed), c2 = cell(p * 12.0 - uSeed);',
+        '  float line = smoothstep(0.09, 0.0, c1.y) + 0.5 * smoothstep(0.12, 0.0, c2.y), rim = exp(-pow((r - spike * grow) * 14.0, 2.0));',
+        '  float in0 = smoothstep(spike * grow, spike * grow - 0.12, r) * smoothstep(1.0, 0.9, r), fade = 1.0 - smoothstep(0.6, 1.0, uK + (c1.x - 0.4) * 0.3);',
+        '  float glint = pow(max(0.0, sin(c1.x * 9.0 + uTime * 3.0 + uSeed)), 12.0) * 0.4;',
+        '  vec3 c = uCol * (line * 0.65 + 0.16 + glint) + vec3(1.0) * (line * line * 0.12 + rim * 0.4);',
+        '  gl_FragColor = vec4(c * in0 * fade + uCol * rim * fade * 0.6 * step(r, 1.0), in0 * fade * 0.38);',
+        '}',
+      ].join('\n'),
+    }), 17)
+    fxRoot.add(m); return m
+  })
+  function frost(o) {
+    if (quiet) return
+    const m = take(frosts); m.userData.age = 0; m.userData.life = o.life || 1300; m.position.set(o.x, o.y, o.z); m.rotation.set(o.up ? 0 : -Math.PI / 2, 0, 0); m.scale.setScalar(o.size)
+    setCol(m.material.uniforms.uCol, 0x9fe4ff); m.material.uniforms.uSeed.value = Math.random() * 20; m.visible = true; updateStar(m, 0)
+  }
+
+  // ── 信號彈：升空那一段；炸開由第二拍觸發 ──
+  const FLARE_TOP = { y: 5.6, z: 1.6 }
+  function stepFlare(m, p, dv) {
+    const d = m.userData, b = BossCine.beatsOf(p)[1], q = p.impactT === null ? -1 : p.t - p.impactT
+    if (p.abort || q < 20 || q > b || !d.from || hidden(p)) { m.visible = false; return }
+    const e = 1 - Math.pow(1 - q / b, 2), h = heroes[p.hero].home, u = m.material.uniforms
+    m.position.set(lerp(d.from.x, h.x * 0.9, e), lerp(d.from.y, FLARE_TOP.y, e), lerp(d.from.z, FLARE_TOP.z, e))
+    u.uLit.value = 1; u.uSize.value = 0.42; setCol(u.uCol, 0xffd27a); m.visible = true
+    if (dv > 0) sparks({ x: m.position.x, y: m.position.y - 0.1, z: m.position.z, count: 4, speed: 0.6, dy: -1.6, color: 0xffb85a, life: 0.7, size: 0.022, spread: 0.08 })
+  }
+
+  /** 各角色專屬招式中，要跟著進度走的東西 */
+  function stepActs(perfs, dv) {
+    const find = (kind, card) => perfs.find((p) => p.card === card && BossCine.kindOf(p) === kind) || null
+    stepMeteors(find(1, 'smash')); stepHammer(find(3, 'smash'))
+    for (const [n, kind] of [[0, 1], [1, 2], [2, 3]]) { const p = find(kind, 'power'); if (p) stepGlow(glows[n], p, dv); else { glows[n].visible = false; glows[n].userData.lit = 0; glows[n].userData.stage = 0 } }
+    const fl = find(2, 'rally'); if (fl) stepFlare(glows[3], fl, dv); else { glows[3].visible = false; glows[3].userData.from = null }
+    for (const m of smokes) if (m.visible) updateSmoke(m, dv)
+    for (const m of frosts) if (m.visible) updateStar(m, dv)
+  }
+
   const heroReact = heroes.map(() => null)
   const v3a = new THREE.Vector3(), v3b = new THREE.Vector3()
   const CHEST = { x: 0, y: 3.6, z: -3.9 }
@@ -1312,39 +1648,159 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
       reel = Math.max(reel, 0.28 * pow); if (p.cam) shake = Math.max(shake, 0.8 * pow)
     }
   }
-  /** 伺服器確認成功才有的效果：碎盾、全隊減傷、全隊回血 */
+  /** 三人共用的讀數：評價、強弱、站位 */
+  function actInfo(p, i) {
+    const g = (p.grades && p.grades[i]) || p.grade || 'good', home = heroes[p.hero].home, kind = BossCine.kindOf(p)
+    return { home, hp: BossCine.heroPose(p, home).pos, perfect: g === 'perfect', miss: g === 'miss', pow: g === 'miss' ? 0.6 : g === 'perfect' ? 1.25 : 1, col: KIND_COL[kind], x: home.x * 0.45, last: i === BossCine.beatsOf(p).length - 1 }
+  }
+  function kick(p, r, s, t) { reel = Math.max(reel, r); if (p.cam) { if (s) shake = Math.max(shake, s); if (t) thud = Math.max(thud, t) } }
+  /** 法師：藍紫星光，結晶與隕石 */
+  function mageFx(p, i) {
+    const { hp, perfect, miss, pow, col, last } = actInfo(p, i), violet = 0xa77dff
+    if (p.card === 'power') {
+      // 一道細而亮的主光，外面繞一層紫光，貫穿到霸王身後
+      if (!muzzle(p.hero, v3a, BossCine.moveOf(1, 'power').tip)) v3a.set(hp.x, 1.9, hp.z - 0.7)
+      star({ x: v3a.x, y: v3a.y, z: v3a.z - 0.1, size: 1.0 * pow, color: col, life: 240 })
+      v3b.set(0.1, 4.0, -8.5); beam(v3a, v3b, col, false); if (!miss) beam(v3a, v3b, 0xe8f6ff, true)
+      for (const n of [0, 1, 2]) { const k = 0.3 + n * 0.22; ring({ x: lerp(v3a.x, 0.1, k), y: lerp(v3a.y, 4, k), z: lerp(v3a.z, -8.5, k), size: (0.55 + n * 0.25) * pow, color: violet, life: 420 + n * 90, age: 60 }) }
+      star({ x: 0.05, y: 3.6, z: -3.7, size: 2.0 * pow, color: col, life: 320 }); ring({ x: 0.05, y: 3.6, z: -3.8, size: 2.7 * pow, color: col, life: 600 })
+      sparks({ x: 0.05, y: 3.6, z: -3.7, count: miss ? 14 : perfect ? 110 : 64, speed: 7 * pow, color: col, life: 0.8, dz: 2 })
+      kick(p, 0.62 * pow, 1.0 * pow); if (p.cam && perfect) flash = 0.08
+    } else if (p.card === 'smash') {
+      const at = METEOR_AT[i], c = i === 1 ? violet : col, s = last ? 1.6 : 1
+      star({ x: at[0], y: at[1], z: at[2] + 0.4, size: 1.3 * s * pow, color: c, life: 280 }); ring({ x: at[0], y: at[1], z: at[2] + 0.2, size: 1.7 * s * pow, color: c, life: 480 })
+      if (last) { ring({ x: 0, y: 0.44, z: -3.4, size: 4.8 * pow, color: col, life: 820, ground: true }); ring({ x: 0, y: 0.46, z: -3.4, size: 2.6 * pow, color: violet, life: 560, ground: true, age: 80 }) }
+      sparks({ x: at[0], y: at[1], z: at[2] + 0.3, count: miss ? 10 : (perfect ? 56 : 34) * s, speed: 5 * s, dy: 2.6, color: c, life: 0.8, spread: 0.6, dz: 1.5 })
+      sparks({ x: at[0], y: at[1], z: at[2] + 0.2, count: miss ? 4 : 18 * s, speed: 3.4, dy: 3, color: 0x6f6480, life: 1.0, spread: 0.7, size: 0.05 })
+      kick(p, (last ? 0.7 : 0.3) * pow, last ? 0 : 0.35 * pow, last ? 2.2 * pow : 0)
+    } else if (p.card === 'guard') {
+      const s = miss ? 0.6 : 1
+      frost({ x: hp.x, y: 0.42, z: hp.z - 0.5, size: 3.4 * s, life: 1500 }); star({ x: hp.x + 0.2, y: 0.6, z: hp.z - 0.4, size: 1.0 * pow, color: 0xd6f2ff, life: 220 })
+      for (let n = 0; n < (miss ? 3 : 7); n++) { const a = -0.9 + n * 0.3; smoke({ x: hp.x + Math.sin(a) * 0.7, y: 0.6, z: hp.z - 0.7 - Math.cos(a) * 0.5, size: 0.8, vx: Math.sin(a) * 2.2, vy: 0.2, vz: -Math.cos(a) * 3.2, color: 0x9fcfe6, life: 1000 }) }
+      sparks({ x: hp.x, y: 0.55, z: hp.z - 0.5, count: miss ? 10 : 54, speed: 3, dy: 2.4, color: 0xbfeaff, life: 0.9, spread: 0.6, size: 0.022 })
+      kick(p, 0.1, 0, 1.0 * pow)
+    } else if (i === 0) {
+      // 低：掌心按地，光從腳邊的地面亮起
+      ring({ x: hp.x, y: 0.44, z: hp.z, size: 1.9 * pow, color: violet, life: 760, ground: true }); ring({ x: hp.x, y: 0.46, z: hp.z, size: 1.1, color: col, life: 520, ground: true, age: 60 })
+      sparks({ x: hp.x, y: 0.5, z: hp.z, count: miss ? 10 : 36, speed: 0.9, dy: 2.2, color: violet, life: 1.0, spread: 1.4 }); kick(p, 0.05, 0.15)
+    } else {
+      // 高：光柱從地面升起，立環放在身後
+      v3a.set(hp.x, 0.4, hp.z + 0.9); v3b.set(hp.x, 7.5, hp.z + 1.2); beam(v3a, v3b, col, false)
+      for (const n of [0, 1]) ring({ x: hp.x, y: 1.8 + n * 0.7, z: hp.z + 0.9 + n * 0.2, size: (1.3 + n * 0.8) * pow, color: n ? violet : col, life: 640 + n * 160, age: 40 })
+      ring({ x: hp.x, y: 0.44, z: hp.z, size: 3.6 * pow, color: col, life: 860, ground: true })
+      sparks({ x: hp.x, y: 0.7, z: hp.z + 0.3, count: miss ? 14 : 80, speed: 1.6, dy: 4.6, color: 0xbfe6ff, life: 1.3, spread: 1.4 }); kick(p, 0.2 * pow, 0.4 * pow)
+    }
+  }
+  /** 弓手：葉綠箭光、灰綠煙、琥珀色信號彈 */
+  function archerFx(p, i) {
+    const { home, hp, perfect, miss, pow, col, last } = actInfo(p, i)
+    if (!muzzle(p.hero, v3a)) v3a.set(home.x, 1.8, home.z - 0.7)
+    if (p.card === 'power') {
+      // 一箭貫穿：箭身亮白、風壓環沿路張開、霸王身後噴出去
+      v3b.set(0, 3.9, -9); beam(v3a, v3b, col, false); if (!miss) beam(v3a, v3b, 0xf4ffe6, true)
+      star({ x: v3a.x, y: v3a.y, z: v3a.z - 0.2, size: 0.9 * pow, color: 0xdcffc4, life: 180, rot: 0.785 })
+      for (const n of [0, 1, 2]) { const k = 0.12 + n * 0.13; ring({ x: lerp(v3a.x, 0, k), y: lerp(v3a.y, 3.9, k), z: lerp(v3a.z, -9, k), size: (0.6 + n * 0.35) * pow, color: 0xdcffc4, life: 360 + n * 80, age: 40 }) }
+      star({ x: 0, y: 3.4, z: -3.7, size: 1.9 * pow, color: col, life: 260, rot: 0.785 }); ring({ x: 0, y: 3.4, z: -3.8, size: 2.4 * pow, color: col, life: 520 })
+      sparks({ x: 0, y: 3.4, z: -3.8, count: miss ? 12 : perfect ? 100 : 60, speed: 6 * pow, color: col, life: 0.6, dz: -6, size: 0.024 })
+      sparks({ x: hp.x, y: 0.5, z: hp.z, count: 24, speed: 3, dy: 1, dz: 2, color: 0xb9a48c, life: 0.6, spread: 0.7 })
+      kick(p, 0.6 * pow, 0.95 * pow); if (p.cam && perfect) flash = 0.07
+    } else if (p.card === 'smash') {
+      const at = [[-0.7, 4.3, -3.9], [0.7, 3.6, -3.9], [0, 2.8, -3.7]][i]
+      v3b.set(at[0], at[1], at[2] - 0.3); beam(v3a, v3b, col, true); if (last && !miss) { v3a.x += 0.08; beam(v3a, v3b, 0xf4ffe6, true) }
+      star({ x: at[0], y: at[1], z: at[2] + 0.2, size: (last ? 1.6 : 0.95) * pow, color: 0xdcffc4, life: 220, rot: 0.785 }); ring({ x: at[0], y: at[1], z: at[2], size: (last ? 2.4 : 1.3) * pow, color: col, life: 420 })
+      sparks({ x: at[0], y: at[1], z: at[2] + 0.2, count: miss ? 8 : last ? 64 : 28, speed: 6.5, color: col, life: 0.5, size: 0.024, dz: 2.5 })
+      if (last) { ring({ x: hp.x, y: 0.44, z: hp.z, size: 1.8, color: 0xb9a48c, life: 520, ground: true }); sparks({ x: hp.x, y: 0.5, z: hp.z, count: 26, speed: 2.8, dy: 1.4, color: 0xb9a48c, life: 0.6, spread: 0.6 }) }
+      kick(p, (last ? 0.55 : 0.26) * pow, (last ? 0.7 : 0.25) * pow)
+    } else if (p.card === 'guard') {
+      const gx = hp.x, gz = hp.z - 1.25
+      v3b.set(gx, 0.45, gz); beam(v3a, v3b, 0xdcffc4, true); ring({ x: gx, y: 0.44, z: gz, size: 1.8 * pow, color: col, life: 460, ground: true })
+      // 前面只留貼地的薄煙，厚的往兩側與身後捲，人還看得到
+      const N = miss ? 5 : 12
+      for (let n = 0; n < N; n++) { const a = n / N * Math.PI * 2, back = Math.cos(a) > -0.2; smoke({ x: gx + Math.sin(a) * 0.5, y: back ? 0.9 : 0.45, z: gz + Math.cos(a) * 0.5 + (back ? 0.6 : 0), size: back ? 1.25 : 0.7, vx: Math.sin(a) * 3.4, vy: back ? 0.8 : 0.1, vz: Math.cos(a) * 3.4, color: 0x8f9c86, life: 1400 }) }
+      sparks({ x: gx, y: 0.5, z: gz, count: 30, speed: 3.4, dy: 2, color: 0xb9a48c, life: 0.5, spread: 0.4 }); kick(p, 0.08, 0, 0.8 * pow)
+    } else if (i === 0) {
+      glows[3].userData.from = { x: v3a.x, y: v3a.y + 0.4, z: v3a.z }
+      star({ x: v3a.x, y: v3a.y + 0.3, z: v3a.z, size: 0.8, color: 0xffd27a, life: 180, rot: 0.785 }); sparks({ x: v3a.x, y: v3a.y + 0.2, z: v3a.z, count: 18, speed: 2, dy: 3, color: 0xffb85a, life: 0.4 }); kick(p, 0.05, 0.2)
+    } else {
+      const x = home.x * 0.9, y = FLARE_TOP.y, z = FLARE_TOP.z
+      star({ x, y, z, size: 2.4 * pow, color: 0xffd27a, life: 420 }); star({ x, y, z, size: 1.5 * pow, color: col, life: 520, rot: 0.785 }); ring({ x, y, z, size: 2.6 * pow, color: 0xffc46a, life: 760 })
+      sparks({ x, y, z, count: miss ? 30 : 150, speed: 4.4, dy: 0.4, color: 0xffc46a, life: 1.5, size: 0.034 }); sparks({ x, y, z, count: miss ? 10 : 60, speed: 2.6, dy: -0.6, color: col, life: 1.7, size: 0.028 }); kick(p, 0.2 * pow, 0.5 * pow)
+    }
+  }
+  /** 聖騎士：聖金光柱、巨錘、盾牆 */
+  function paladinFx(p, i) {
+    const { hp, perfect, miss, pow, col, x, last } = actInfo(p, i), white = 0xfff2c8
+    if (p.card === 'power') {
+      // 錘落地的同時，光柱從天上貫下來
+      v3a.set(x * 0.6, 11, -4.4); v3b.set(x * 0.6, 0.4, -3.9); beam(v3a, v3b, col, false); if (!miss) beam(v3a, v3b, white, true)
+      slash({ x: hp.x, y: 1.8, z: -3.0, size: 1.55 * pow, rz: -1.57, ry: 1.4, color: col, hot: white, body: 0.3, age: 45, life: 360, sweep: 90 })
+      ring({ x, y: 0.44, z: -3.4, size: 4.0 * pow, color: col, life: 780, ground: true }); star({ x: x * 0.6, y: 2.4, z: -3.7, size: 1.9 * pow, color: col, life: 300 })
+      sparks({ x, y: 0.7, z: -3.6, count: miss ? 14 : perfect ? 120 : 72, speed: 5 * pow, dy: 5, color: col, life: 1.0, spread: 1.2 })
+      kick(p, 0.66 * pow, 0, 2.2 * pow); if (p.cam && perfect) flash = 0.08
+    } else if (p.card === 'smash') {
+      star({ x: 0, y: 4.6, z: -3.2, size: 2.6 * pow, color: col, life: 340 }); ring({ x: 0, y: 4.6, z: -3.4, size: 3.2 * pow, color: white, life: 520 })
+      ring({ x: 0, y: 0.44, z: -3.4, size: 5.4 * pow, color: col, life: 900, ground: true }); ring({ x: 0, y: 0.46, z: -3.4, size: 3.0 * pow, color: white, life: 560, ground: true, age: 90 })
+      sparks({ x: 0, y: 4.4, z: -3.3, count: miss ? 20 : perfect ? 140 : 96, speed: 7 * pow, dy: 2, color: col, life: 0.9, spread: 1.0, dz: 2 })
+      sparks({ x: 0, y: 0.6, z: -3.4, count: miss ? 8 : 50, speed: 4, dy: 5, color: 0xffdf9a, life: 1.0, spread: 2.4 })
+      kick(p, 0.85 * pow, 0, 3.0 * pow); if (p.cam && perfect) flash = 0.1
+    } else if (p.card === 'guard') {
+      star({ x: hp.x, y: 0.7, z: hp.z - 0.6, size: 1.2 * pow, color: white, life: 240 }); ring({ x: hp.x, y: 0.44, z: hp.z - 0.5, size: 3.0 * pow, color: col, life: 700, ground: true })
+      for (const n of [-1, 0, 1]) { v3a.set(hp.x + n * 0.75, 0.4, hp.z - 0.75 + Math.abs(n) * 0.25); v3b.set(hp.x + n * 0.75, n ? 2.1 : 2.7, hp.z - 0.75 + Math.abs(n) * 0.25); beam(v3a, v3b, col, true) }
+      sparks({ x: hp.x, y: 0.5, z: hp.z - 0.6, count: miss ? 10 : 60, speed: 3.4, dy: 3.2, color: col, life: 0.8, spread: 0.8 }); kick(p, 0.12, 0, 1.6 * pow)
+    } else {
+      // 錘敲盾：盾面濺光，一下比一下大；最後一下從腳下升起光
+      const s = 0.8 + i * 0.35
+      star({ x: hp.x + 0.12, y: 1.45, z: hp.z - 0.62, size: 0.75 * s * pow, color: white, life: 180 }); ring({ x: hp.x, y: 0.44, z: hp.z, size: 1.5 * s * pow, color: col, life: 520 + i * 90, ground: true })
+      sparks({ x: hp.x + 0.12, y: 1.45, z: hp.z - 0.62, count: miss ? 6 : 16 + i * 12, speed: 3.6, color: col, life: 0.45, size: 0.022 })
+      if (last) { for (const n of [0, 1]) ring({ x: hp.x, y: 1.9, z: hp.z + 0.9 + n * 0.3, size: (1.6 + n) * pow, color: n ? white : col, life: 620 + n * 160, age: 40 }); sparks({ x: hp.x, y: 0.6, z: hp.z + 0.2, count: miss ? 14 : 70, speed: 1.8, dy: 4.6, color: 0xffdf9a, life: 1.2, spread: 1.3 }) }
+      kick(p, 0.08 + 0.08 * i, 0, 0.5 + i * 0.4)
+    }
+  }
+  const CONFIRM_COL = [
+    { shard: 0xa9caff, guard: 0x8db8ff, heal: 0xffb060 },
+    { shard: 0xb9a0ff, guard: 0x9fe4ff, heal: 0xa8dcff },
+    { shard: 0xc8f59a, guard: 0xa9b89a, heal: 0xb6f08a },
+    { shard: 0xffd873, guard: 0xffd468, heal: 0xffdf9a },
+  ]
+  /** 伺服器確認成功才有的效果：碎盾、全隊減傷、全隊回血。各角色自己的顏色與質感 */
   function confirmFx(p) {
-    const a = p.act; if (p.confirmed || BossCine.kindOf(p) !== 0 || !a || p.impactT === null || p.abort || p.t - p.impactT < BossCine.lastBeat(p) + 60) return
+    const a = p.act, kind = BossCine.kindOf(p), C = CONFIRM_COL[kind]; if (p.confirmed || p.card === 'steady' || !C || !a || p.impactT === null || p.abort || p.t - p.impactT < BossCine.lastBeat(p) + 60) return
     p.confirmed = true
     if (a.shieldBroken) {
-      star({ x: 0, y: CHEST.y, z: CHEST.z + 0.3, size: 2.0, color: 0xcfe2ff, life: 260 }); ring({ x: 0, y: CHEST.y - 0.4, z: CHEST.z, size: 3.4, color: 0x8fb8ff, life: 560 })
-      sparks({ x: 0, y: CHEST.y - 0.4, z: CHEST.z + 0.2, count: 130, speed: 8, dy: 1.5, color: 0xa9caff, life: 1.0, spread: 1.6, size: 0.034 })
+      star({ x: 0, y: CHEST.y, z: CHEST.z + 0.3, size: 2.0, color: C.shard, life: 260 }); ring({ x: 0, y: CHEST.y - 0.4, z: CHEST.z, size: 3.4, color: C.shard, life: 560 })
+      sparks({ x: 0, y: CHEST.y - 0.4, z: CHEST.z + 0.2, count: 130, speed: 8, dy: 1.5, color: C.shard, life: 1.0, spread: 1.6, size: 0.034 })
     }
     if (!a.guarded && !a.rallied) return
+    // 冰霜緩刀：霸王持杖的手結霜，格擋變寬是因為刀真的慢了
+    if (a.guarded && kind === 1) { frost({ x: 0, y: 3.1, z: -3.7, size: 2.4, life: 1100, up: true }); sparks({ x: 0, y: 3.4, z: -3.6, count: 50, speed: 1.4, dy: -0.8, color: 0xd6f2ff, life: 1.2, spread: 1.8, size: 0.022 }) }
     for (const v of heroes) {
       if (!v.group.visible || v.downed) continue
       const x = v.group.position.x, z = v.group.position.z
       if (a.guarded) {
-        ring({ x, y: 0.44, z, size: 1.9, color: 0x7fb2ff, life: 900, ground: true }); ring({ x, y: 1.5, z: z + 0.6, size: 1.3, color: 0x9fc4ff, life: 760, age: 70 }) // 立環放在身後，不蓋住臉
-        sparks({ x, y: 0.6, z: z - 0.4, count: 20, speed: 1.2, dy: 2.4, color: 0x9fc4ff, life: 0.9, spread: 0.8 })
+        ring({ x, y: 0.44, z, size: 1.9, color: C.guard, life: 900, ground: true }); ring({ x, y: 1.5, z: z + 0.6, size: 1.3, color: C.guard, life: 760, age: 70 }) // 立環放在身後，不蓋住臉
+        sparks({ x, y: 0.6, z: z - 0.4, count: 20, speed: 1.2, dy: 2.4, color: C.guard, life: 0.9, spread: 0.8 })
       } else {
-        ring({ x, y: 0.44, z, size: 2.0, color: KIND_COL[0], life: 800, ground: true })
-        sparks({ x, y: 0.5, z, count: 34, speed: 0.9, dy: 4.2, color: 0xffb060, life: 1.2, spread: 0.8 })
+        ring({ x, y: 0.44, z, size: 2.0, color: KIND_COL[kind], life: 800, ground: true })
+        sparks({ x, y: 0.5, z, count: 34, speed: 0.9, dy: 4.2, color: C.heal, life: 1.2, spread: 0.8 })
       }
     }
   }
-  const KNIGHT_ACTS = { power: 1, smash: 1, guard: 1, rally: 1 }
-  function ownFx(p) { return BossCine.kindOf(p) === 0 && KNIGHT_ACTS[p.card] }
-  function onBeat(p, i) { if (ownFx(p)) knightFx(p, i); else basicFx(p, i) }
+  const ACT_FX = [knightFx, mageFx, archerFx, paladinFx], OWN_CARDS = { power: 1, smash: 1, guard: 1, rally: 1 }
+  // 特寫中看不到的隊友也在出招：打在霸王身上的光照常，從他們身上發出來的收掉，不然畫面裡會有憑空的光球與光束
+  let quiet = false
+  function hidden(p) { return !p.cam && !!out.shot && !out.party }
+  function ownFx(p) { return OWN_CARDS[p.card] && ACT_FX[BossCine.kindOf(p)] }
+  function onBeat(p, i) { const fx = ownFx(p); quiet = hidden(p); if (fx) fx(p, i); else basicFx(p, i); quiet = false }
   /** 每一拍判定的回饋，落在霸王身上，不蓋住英雄 */
   function onTick(grade) {
     if (grade !== 'perfect') return
     const h = env.mySeat(), kind = kindAt(h); star({ x: heroes[h].home.x * 0.45, y: 3.0, z: -3.6, size: 1.0, color: KIND_COL[kind], life: 220, rot: 0.785 })
   }
   function onImpact(p) {
-    if (ownFx(p)) { knightFx(p, 0); return }
+    // 從杖頭、指尖、弓弦射出去的，要等骨架貼到接觸格才開火
+    if (ownFx(p)) { if (p.style === 'ranged' || BossCine.kindOf(p) === 2) late.push(p); else onBeat(p, 0); return }
     if (p.card === 'steady' && BossCine.takesOf(BossCine.kindOf(p), 'steady')) {
-      if (BossCine.kindOf(p) === 2) late.push(p); else basicFx(p, 0)
+      if (BossCine.kindOf(p) === 2) late.push(p); else onBeat(p, 0)
       return
     }
     if (p.style === 'ranged' && BossCine.moveOf(BossCine.kindOf(p), 'tip')) late.push(p); else impactFx(p)
@@ -1531,7 +1987,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
    */
   function update(f) {
     uTime.value += f.dVis / 1000
-    while (late.length) { const p = late.shift(); if (p.card === 'steady') basicFx(p, 0); else impactFx(p) }
+    while (late.length) { const p = late.shift(); if (p.card === 'steady' || ownFx(p)) onBeat(p, 0); else impactFx(p) }
     const dv = f.dVis, D = f.director, counter = D.counter(), red = f.reduced
     for (const m of slashes) if (m.userData.age !== -1 || m.visible) stepDelayed(m, dv, updateSlash)
     for (const m of rings) if (m.visible) updateRing(m, dv)
@@ -1591,6 +2047,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
       if (v.anim) v.anim.drive(clip, clipT, snap, !!stance)
     }
 
+    stepActs(perfs, dv)
     stepMotes(perfs.find((p) => p.card === 'steady' && BossCine.kindOf(p) === 1) || null, dv)
 
     // 霸王
@@ -1698,7 +2155,7 @@ export const BOSS_CINE_STAGE_JS = String.raw`BossCine.createStage = (THREE, env)
     faceFx()
   }
   function cancel() {
-    for (const m of slashes.concat(rings, stars, beams, motes, waves, ghosts)) { m.visible = false; m.userData.age = -1 }
+    for (const m of slashes.concat(rings, stars, beams, motes, waves, ghosts, glows, meteors, smokes, frosts, [hammer])) { m.visible = false; m.userData.age = -1 }
     for (let i = 0; i < heroReact.length; i++) heroReact[i] = null
     for (let i = 0; i < SN; i++) sMeta.setX(i, -100)
     sMeta.needsUpdate = true

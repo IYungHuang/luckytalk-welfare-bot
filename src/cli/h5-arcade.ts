@@ -1766,6 +1766,8 @@ const ARCADE_HTML = `<!doctype html>
   .boss-qte-wrap.draw .boss-qte-ring{transform:translateX(calc(7px + var(--gap,64px)))!important}
   .boss-qte-wrap.draw.cut .boss-qte-target{transform:rotate(32deg) translateX(calc(-7px - var(--gap,64px)))}
   .boss-qte-wrap.draw.cut .boss-qte-ring{transform:rotate(32deg) translateX(calc(7px + var(--gap,64px)))!important}
+  .boss-qte-wrap.draw.star .boss-qte-target{transform:rotate(90deg) translateX(calc(-7px - var(--gap,64px)))}
+  .boss-qte-wrap.draw.star .boss-qte-ring{transform:rotate(90deg) translateX(calc(7px + var(--gap,64px)))!important}
   .boss-qte-wrap.draw.ready .boss-qte-target,.boss-qte-wrap.draw.ready .boss-qte-ring{background:#fff;width:6px;box-shadow:0 0 22px 5px var(--hc)}
   .boss-qte-wrap.hot .boss-qte-target,.boss-qte-wrap.hot .boss-qte-ring{background-color:transparent;border-color:#ff6b57;box-shadow:0 0 14px #ff6b57}
   .boss-qte-wrap.draw.hot .boss-qte-target,.boss-qte-wrap.draw.hot .boss-qte-ring{background:#ff6b57}

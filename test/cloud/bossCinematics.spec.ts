@@ -324,14 +324,36 @@ describe('attack input patterns', () => {
 		expect(BOSS_CLIENT_JS).not.toMatch(/BossCine\.PATTERNS\[/)
 	})
 
-	it('cards without their own design keep the single tap', () => {
-		for (const hero of [1, 2, 3])
-			for (const card of ['power', 'smash', 'guard', 'rally', 'topple'])
+	it('pushing a pillar and rescuing keep the single tap', () => {
+		for (const hero of [0, 1, 2, 3])
+			for (const card of ['topple', 'rescue'])
 				expect(Cine.patternOf(hero, card)).toMatchObject({ type: 'tap', beats: [760] })
-		expect(Cine.patternOf(0, 'topple')).toMatchObject({ type: 'tap', beats: [760] })
-		expect(taps(Cine.patternOf(1, 'power'), [760 + 115])).toEqual(['perfect'])
-		expect(taps(Cine.patternOf(1, 'power'), [760 - 230])).toEqual(['good'])
-		expect(taps(Cine.patternOf(1, 'power'), [300])).toEqual(['miss'])
+		const push = Cine.patternOf(1, 'topple')
+		expect(taps(push, [760 + 115])).toEqual(['perfect'])
+		expect(taps(push, [760 - 230])).toEqual(['good'])
+		expect(taps(push, [300])).toEqual(['miss'])
+	})
+
+	it('all four heroes play their five moves with five different gestures', () => {
+		for (const hero of [0, 1, 2, 3]) {
+			const gestures = ['steady', 'power', 'smash', 'guard', 'rally'].map((c) => {
+				const p = Cine.patternOf(hero, c)
+				return p.type + (p.beats?.length ?? '')
+			})
+			expect(new Set(gestures).size, String(hero)).toBe(5)
+			for (const card of ['power', 'smash', 'guard', 'rally']) {
+				const p = Cine.patternOf(hero, card)
+				// 準確的按法一定拿得到完美，判定結束要在最後一拍的容錯之後
+				if (p.type === 'tap') {
+					expect(Cine.totalGrade(taps(p, p.beats)), hero + card).toBe('perfect')
+					expect(p.end).toBeGreaterThanOrEqual(p.beats.at(-1) + p.good)
+				} else {
+					const held = p.type === 'draw' ? p.full : p.steps[2] + 50
+					expect(Cine.judgeHold(p, held), hero + card).toBe('perfect')
+					expect(p.end).toBeGreaterThan(p.type === 'draw' ? p.full + p.good : p.over)
+				}
+			}
+		}
 	})
 
 	it('every knight move is played with a different gesture', () => {
@@ -349,7 +371,7 @@ describe('attack input patterns', () => {
 		expect(taps(smash, [770, 1230])).toEqual(['perfect', 'perfect'])
 		expect(taps(smash, [770])).toEqual(['perfect', null])
 		// 效果不看按得準不準，判定要比攻擊寬
-		expect(guard.perfect).toBeGreaterThan(Cine.patternOf(1, 'guard').perfect)
+		expect(guard.perfect).toBeGreaterThan(Cine.patternOf(0, 'topple').perfect)
 		expect([300, 450, 700, 1450].map((t) => Cine.judgeHold(rally, t))).toEqual([
 			'miss',
 			'good',
@@ -358,29 +380,32 @@ describe('attack input patterns', () => {
 		])
 	})
 
-	it('the knight stays planted while kneeling or roaring, then returns to formation', () => {
-		// 定格結束的動作時間（秒），與 scripts/knight_moves.py 一致
-		for (const [card, holdEnd] of [
-			['guard', 1.2],
-			['rally', 1.0],
+	it('nobody slides while a pose is held, and everyone returns to formation', () => {
+		// 定格結束的動作時間（秒），與 scripts/knight_moves.py、party_moves.py 一致
+		for (const [hero, card, holdEnd] of [
+			[0, 'guard', 1.2],
+			[0, 'rally', 1.0],
+			[1, 'power', 0.9],
+			[1, 'smash', 1.4],
+			[1, 'guard', 1.12],
+			[1, 'rally', 1.36],
+			[2, 'power', 1.0],
+			[2, 'smash', 1.45],
+			[2, 'guard', 1.14],
+			[2, 'rally', 1.36],
+			[3, 'guard', 1.15],
+			[3, 'rally', 1.46],
 		] as const) {
-			const m = Cine.moveOf(0, card)
+			const m = Cine.moveOf(hero, card)
+			const style = Cine.styleFor(hero, card)
+			const last = Cine.lastBeat({ hero, card })
 			const at = (q: number) =>
-				Cine.heroPose(
-					{
-						hero: 0,
-						own: true,
-						card,
-						style: Cine.styleFor(0, card),
-						t: 760 + q,
-						impactT: 760,
-						loose: 640,
-					},
-					HOME,
-				).pos
+				Cine.heroPose({ hero, own: true, card, style, t: 760 + q, impactT: 760, loose: 640 }, HOME)
+					.pos
+			const spot = { z: HOME.z - (style === 'support' ? 1 : 0.55) }
 			for (let q = 80; q <= (holdEnd - m.contact) * 1000; q += 20)
-				expect(at(q).z, card + q).toBeCloseTo(HOME.z - 1, 5)
-			expect(at(T.POST).z).toBeCloseTo(HOME.z, 5)
+				expect(at(q).z, [hero, card, q].join(' ')).toBeCloseTo(spot.z, 5)
+			expect(at(last + T.POST).z).toBeCloseTo(HOME.z, 5)
 		}
 	})
 
@@ -454,7 +479,12 @@ describe('attack input patterns', () => {
 		for (const [kind, card] of [
 			[0, 'steady'],
 			[0, 'smash'],
+			[1, 'smash'],
+			[1, 'rally'],
+			[2, 'smash'],
+			[2, 'rally'],
 			[3, 'steady'],
+			[3, 'rally'],
 		] as const) {
 			const pat = Cine.patternOf(kind, card)
 			const beats = Cine.beatsOf({ hero: kind, card })
