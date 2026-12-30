@@ -15,6 +15,7 @@ const AQUARIUM_BODY_JS = String.raw`
 
   const api = window.__ARCADE_BRIDGE__
   const LOCAL_SAVE_KEY = 'lt_aquarium_profile_v1'
+  const MAX_EGGS_PER_TANK = 10 // 與 src/cloud/aquarium.ts 同值
   const ISLAND_SAVE_KEY = 'luckytalk_island_v1'
   const $ = (id) => document.getElementById(id)
 
@@ -311,17 +312,26 @@ const AQUARIUM_BODY_JS = String.raw`
           },
           body: JSON.stringify({ uid, name, action }),
         })
-        if (res.ok) {
-          const data = await res.json()
-          if (data && data.profile && data.tank) {
+        const data = await res.json().catch(() => null)
+        if (res.ok && data && data.profile && data.tank) {
+          profile = data.profile
+          tank = data.tank
+          writeIslandCoins(profile.coins)
+          saveLocal()
+          if (data.message) toast(data.message)
+          onStateSynced(action)
+          return data
+        }
+        // 伺服器明確拒絕（例如魚卵已達上限）：不可再落回本機模擬，否則畫面會多出伺服器沒有的魚卵
+        if (data && data.ok === false) {
+          if (data.profile && data.tank) {
             profile = data.profile
             tank = data.tank
-            writeIslandCoins(profile.coins)
             saveLocal()
-            if (data.message) toast(data.message)
-            onStateSynced(action)
-            return data
+            onStateSynced(null)
           }
+          toast(data.message || '操作未成功，請稍後再試')
+          return null
         }
       } catch {}
     }
@@ -382,6 +392,7 @@ const AQUARIUM_BODY_JS = String.raw`
       tank.equipment[action.key] = curLv + 1
       msg = eq.emoji + ' ' + eq.name + ' 升至 Lv.' + (curLv + 1)
     } else if (action.type === 'breed') {
+      if ((tank.eggs || []).length >= MAX_EGGS_PER_TANK) { toast('魚卵已達上限，請等待孵化'); return null }
       const counts = {}
       for (const f of tank.fish) if (f.stage === 'adult') counts[f.speciesId] = (counts[f.speciesId] || 0) + 1
       const spId = Object.keys(counts).find((k) => counts[k] >= 2)
@@ -2412,6 +2423,19 @@ const AQUARIUM_BODY_JS = String.raw`
     }
   }
 
+  // 魚卵叢排在前景底砂：每排 4 叢，排數依底砂內側深度推算，超出的疊在既有位置上方，永遠不越過前玻璃
+  const EGG_COLS = 4, EGG_DX = 0.36, EGG_DZ = 0.28, EGG_X0 = -0.5, EGG_Z0 = 0.25, EGG_EDGE = 0.12
+  const EGG_ROWS = Math.max(1, Math.floor((SUB_INNER_D * 0.5 - EGG_EDGE - EGG_Z0) / EGG_DZ) + 1)
+  function eggClusterSpot(i) {
+    const perLayer = EGG_COLS * EGG_ROWS
+    const slot = i % perLayer
+    return {
+      x: EGG_X0 + (slot % EGG_COLS) * EGG_DX,
+      z: EGG_Z0 + Math.floor(slot / EGG_COLS) * EGG_DZ,
+      lift: Math.floor(i / perLayer) * 0.11,
+    }
+  }
+
   function rebuildPearlsAndEggs() {
     clearGroupAndDispose(pearlGroup)
     clearGroupAndDispose(eggGroup)
@@ -2442,9 +2466,10 @@ const AQUARIUM_BODY_JS = String.raw`
     }
     const eggMat = new THREE.MeshPhysicalMaterial({ color: 0xfff7d6, emissive: 0xf59e0b, emissiveIntensity: 0.34, transparent: true, opacity: 0.80, roughness: 0.08, envMapIntensity: 1.5 })
     for (let i = 0; i < (tank.eggs || []).length; i++) {
-      const ex = -0.5 + (i % 4) * 0.36
-      const ez = 0.25 + Math.floor(i / 4) * 0.28
-      const ey = substrateHeight(ex, ez) + 0.07
+      const spot = eggClusterSpot(i)
+      const ex = spot.x
+      const ez = spot.z
+      const ey = substrateHeight(ex, ez) + 0.07 + spot.lift
       const cluster = new THREE.Group()
       cluster.position.set(ex, ey, ez)
       for (let j = 0; j < 4; j++) {

@@ -15,6 +15,7 @@ import {
 	DECOR_CATALOG,
 	FISH_SPECIES,
 	getActiveTank,
+	MAX_EGGS_PER_TANK,
 	MAX_FISH_PER_TANK,
 	tickAquariumState,
 } from '../../src/cloud/aquarium.js'
@@ -477,6 +478,50 @@ describe('aquarium client bundle', () => {
 		}
 		// 預設視角（正對水母牆）不受影響
 		expect(maxR(0, 1)).toBeGreaterThan(14.13)
+	})
+
+	it('lays every egg cluster on the substrate inside the glass and caps local breeding', () => {
+		const src = AQUARIUM_CLIENT_JS.replace(/\r\n/g, '\n')
+		const pick = (re: RegExp) => {
+			const m = src.match(re)
+			expect(m).not.toBeNull()
+			return m![0]
+		}
+		const tankLine = pick(/const TANK_W = [^\n]+/)
+		const subW = pick(/const SUB_INNER_W = [^\n]+/)
+		const subD = pick(/const SUB_INNER_D = [^\n]+/)
+		const start = src.indexOf('  const EGG_COLS =')
+		const end = src.indexOf('\n  function rebuildPearlsAndEggs')
+		expect(start).toBeGreaterThan(0)
+		expect(end).toBeGreaterThan(start)
+		const { spot, halfW, halfD } = new Function(
+			[tankLine, subW, subD, src.slice(start, end)].join('\n') +
+				'\nreturn { spot: eggClusterSpot, halfW: SUB_INNER_W / 2, halfD: SUB_INNER_D / 2 }',
+		)() as {
+			spot: (i: number) => { x: number; z: number; lift: number }
+			halfW: number
+			halfD: number
+		}
+		// 一叢 4 顆卵、半徑 0.048，叢心外擴約 0.08
+		const reach = 0.08
+		for (let i = 0; i < 60; i++) {
+			const p = spot(i)
+			expect(Math.abs(p.x) + reach).toBeLessThan(halfW)
+			expect(p.z + reach).toBeLessThan(halfD)
+			expect(p.z - reach).toBeGreaterThan(-halfD)
+		}
+		// 上限內的 10 叢各有自己的位置，不疊在一起
+		const firstTen = new Set(Array.from({ length: 10 }, (_, i) => spot(i).x + ',' + spot(i).z))
+		expect(firstTen.size).toBe(10)
+
+		// 本機繁殖與伺服器同一上限；伺服器拒絕時不落回本機模擬
+		expect(src).toContain('const MAX_EGGS_PER_TANK = ' + MAX_EGGS_PER_TANK)
+		const breed = src.slice(
+			src.indexOf("action.type === 'breed'"),
+			src.indexOf("action.type === 'collect_pearl'"),
+		)
+		expect(breed).toContain('>= MAX_EGGS_PER_TANK')
+		expect(src).toContain('data.ok === false')
 	})
 
 	it('keeps String.raw templates safe and loads zero external 3D models or raster textures', () => {
